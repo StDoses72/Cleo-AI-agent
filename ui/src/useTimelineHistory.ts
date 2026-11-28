@@ -2,6 +2,7 @@ import { t as tr } from "../electron/i18n.mjs";
 import { useEffect, useRef, useState } from "react";
 import { cleoClient } from "./services/cleoClient";
 import { mergeTimelinePage } from "./timeline-cache";
+import { SEEK_LEAD } from "./timeline-geometry";
 import type { Thread } from "./types";
 
 type Direction = "latest" | "before" | "after";
@@ -17,6 +18,11 @@ interface LoadOptions {
   /** Asked when the page has arrived, with the window it would leave: false drops the page. The
    * reader has gone on scrolling while it was on its way. */
   accept?: (next: Thread) => boolean;
+  /** Load the page that holds the item at this order instead of the one next to the window, and
+   * make it the window: the reader dragged the scrollbar to history that is not loaded. */
+  position?: number;
+  /** Whether the viewport still wants this seek, including when the request fails. */
+  stillAtTarget?: () => boolean;
 }
 
 export function useTimelineHistory(thread: Thread | null, update: (id: string, fn: (t: Thread) => Thread) => void) {
@@ -49,19 +55,26 @@ export function useTimelineHistory(thread: Thread | null, update: (id: string, f
   }, [thread?.id]);
 
   const request = async (direction: Direction, options: LoadOptions = {}) => {
-    const { beforeApply, preserveUnpersisted = false, keepPosition = false, retain, accept } = options;
+    const { beforeApply, preserveUnpersisted = false, keepPosition = false, retain, accept, position, stillAtTarget } = options;
     const { thread: current } = latest.current;
-    if (!current || (inFlight.current && direction !== "latest")) return;
+    // The newest page and a jump replace whatever page is on its way; an edge page waits for it.
+    if (!current || (inFlight.current && direction !== "latest" && position === undefined)) return;
     if (inFlight.current) generation.current++;
     const token = generation.current;
     inFlight.current = true; failed.current = false; setBusy(direction); setError(null);
     retried.current = { direction, options };
     try {
       const cursor = direction === "before" ? current.history?.before : current.history?.after;
-      const page = await cleoClient.loadTimeline(current.id, cursor ? direction : "latest", cursor);
+      const page = position !== undefined
+        ? await cleoClient.loadTimeline(current.id, "around", undefined, position, SEEK_LEAD)
+        : await cleoClient.loadTimeline(current.id, cursor ? direction : "latest", cursor);
       if (token !== generation.current || latest.current.thread?.id !== current.id) return;
-      const merge = (saved: Thread) => mergeTimelinePage(saved, page, direction, current, preserveUnpersisted,
-        { retain, keepEarlier: keepPosition });
+      if (stillAtTarget && !stillAtTarget()) return false;
+      // A jump is merged like the newest page without what was loaded before it: the page is the
+      // window. Only a page that reaches the end keeps the live items that are not saved yet.
+      const merge = (saved: Thread) => position !== undefined
+        ? mergeTimelinePage(saved, page, "latest", page.hasAfter ? undefined : current, !page.hasAfter, { retain: "start" })
+        : mergeTimelinePage(saved, page, direction, current, preserveUnpersisted, { retain, keepEarlier: keepPosition });
       const shown = latest.current.thread;
       const merged = accept && shown ? merge(shown) : null;
       if (merged && !accept!(merged)) return false;
@@ -71,7 +84,7 @@ export function useTimelineHistory(thread: Thread | null, update: (id: string, f
       if (direction === "latest" && !keepPosition) { follow.current = true; setFollowing(true); setUnread(false); }
       return true;
     } catch (failure) {
-      if (token === generation.current) { failed.current = true; setError(failure instanceof Error ? failure.message : tr("usetimelinehistory.could_not_load_history")); }
+      if (token === generation.current && latest.current.thread?.id === current.id && (!stillAtTarget || stillAtTarget())) { failed.current = true; setError(failure instanceof Error ? failure.message : tr("usetimelinehistory.could_not_load_history")); }
     } finally {
       if (token === generation.current) { inFlight.current = false; setBusy(null); }
     }
@@ -87,8 +100,20 @@ export function useTimelineHistory(thread: Thread | null, update: (id: string, f
     return request(direction, options);
   };
 
+  /** Purpose: Replace the window with the page that holds item order `position` (from 1), with
+   * `SEEK_LEAD` items before it as far as the page's size allows, or with the newest page for
+   * "end". Output: as `load`, undefined when nothing was asked for.
+   * Unlike an edge page it is asked for while another page is on its way, and replaces it: that one
+   * is dropped without an error. After a page failed it is not asked for until `retry`, so a view
+   * resting where the history cannot be loaded does not ask again and again. */
+  const seek = (position: number | "end", options: Omit<LoadOptions, "position"> = {}) => {
+    if (failed.current) return Promise.resolve(undefined);
+    return position === "end" ? request("latest", options)
+      : request("after", { ...options, position: Math.max(1, Math.floor(position)) });
+  };
+
   return {
-    busy, error, unread, following, followRef: follow, load,
+    busy, error, unread, following, followRef: follow, load, seek,
     isActive: (id: string) => latest.current.thread?.id === id,
     retry: () => request(retried.current.direction, retried.current.options),
     follow: (value: boolean) => { follow.current = value; setFollowing(value); if (value) setUnread(false); },

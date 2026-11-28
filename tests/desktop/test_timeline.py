@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,79 @@ def test_ten_thousand_items_page_both_ways_without_rereading_log(tmp_path, monke
         page = index.page(cursor=page["after"], direction="after")
         ids += [i["id"] for i in page["items"]]
     assert ids == [f"message-{i}" for i in range(10000)]
+
+
+def test_a_page_can_start_at_any_position_for_a_dragged_scrollbar(tmp_path):
+    events = [
+        {
+            "id": f"message-{i}",
+            "type": "user_message" if i % 2 == 0 else "assistant_message",
+            "actor": "user" if i % 2 == 0 else "codex",
+            "content": f"message {i}",
+        }
+        for i in range(1000)
+    ]
+    _, index = fixture(tmp_path, events)
+    page = index.page(direction="after", position=459)
+    assert [item["order"] for item in page["items"]] == list(range(460, 540))
+    assert page["items"][0]["id"] == "message-459"
+    assert page["hasBefore"] and page["hasAfter"] and page["total"] == 1000
+    # The page joins up with ordinary cursor paging on both sides.
+    before = index.page(cursor=page["before"], direction="before")
+    assert before["items"][-1]["order"] == 459
+    page = index.page(direction="before", position=41)
+    assert [item["order"] for item in page["items"]] == list(range(1, 41))
+    assert not page["hasBefore"]
+    # Past the end is the end.
+    page = index.page(direction="after", position=5000)
+    assert page["items"] == [] and not page["hasAfter"]
+    for bad in ({"direction": "latest", "position": 3}, {"direction": "after", "position": -1},
+                {"direction": "after", "position": True}, {"direction": "after", "position": "3"}):
+        with pytest.raises(ValueError):
+            index.page(**bad)
+
+
+def test_a_dragged_scrollbar_page_holds_its_item_past_long_messages_before_it(tmp_path):
+    # 400 items; the thumb dropped half way lands on item 197. Items 187 to 196, the ten a page
+    # starting ten items above it would open with, are long enough to fill a page's bytes.
+    long = {order: "长" * 32768 for order in range(187, 197)}
+    events = [
+        {
+            "id": f"message-{i}",
+            "type": "user_message" if i % 2 == 0 else "assistant_message",
+            "actor": "user" if i % 2 == 0 else "codex",
+            "content": long.get(i + 1, f"message {i}"),
+        }
+        for i in range(400)
+    ]
+    _, index = fixture(tmp_path, events)
+    # Paging forward from ten items above runs out of bytes before it gets there.
+    after = [item["order"] for item in index.page(direction="after", position=186)["items"]]
+    assert 197 not in after and after[0] == 187
+    page = index.page(direction="around", position=197, lead=10)
+    orders = [item["order"] for item in page["items"]]
+    assert 197 in orders and orders == list(range(orders[0], orders[-1] + 1))
+    # The long items before it get what room is left; the short ones after it fill the page.
+    assert 187 not in orders and orders[0] > 187 and orders[-1] > 260
+    assert page["hasBefore"] and page["hasAfter"] and page["total"] == 400
+    payload = json.dumps(page["items"], ensure_ascii=False).encode()
+    assert len(payload) < 600 * 1024
+    # It joins up with ordinary paging on both sides.
+    before = index.page(cursor=page["before"], direction="before")
+    assert before["items"][-1]["order"] == orders[0] - 1
+    nxt = index.page(cursor=page["after"], direction="after")
+    assert nxt["items"][0]["order"] == orders[-1] + 1
+    # The item asked for is in its page however long it is, and at either end.
+    assert index.page(direction="around", position=190)["items"][0]["order"] == 190
+    first = index.page(direction="around", position=1, lead=10)
+    assert first["items"][0]["order"] == 1 and not first["hasBefore"]
+    end = index.page(direction="around", position=5000, lead=10)
+    assert end["items"][-1]["order"] == 400 and not end["hasAfter"]
+    for bad in ({"direction": "around"}, {"direction": "around", "position": 3, "lead": 80},
+                {"direction": "around", "position": 3, "lead": -1},
+                {"direction": "around", "position": True}):
+        with pytest.raises(ValueError):
+            index.page(**bad)
 
 
 def test_tool_updates_and_final_answer_survive_page_boundaries(tmp_path):

@@ -1,5 +1,6 @@
 import { t as tr } from "../../electron/i18n.mjs";
 import { VirtualTimeline } from "./VirtualTimeline";
+import { orderAt, type TimelineGaps } from "../timeline-geometry";
 import { Timing } from "./Timing";
 import { cleoClient } from "../services/cleoClient";
 import type { useTimelineHistory } from "../useTimelineHistory";
@@ -99,6 +100,9 @@ const QUESTION_TOP = 20;
 const TURN_DISTANCE = 12;
 // The keys that scroll the history, each as a push of one line: more than TURN_DISTANCE, a key is meant.
 const KEY_PUSH: Record<string, number> = { ArrowUp: -40, PageUp: -40, Home: -40, ArrowDown: 40, PageDown: 40, End: 40 };
+// The scrollbar stands for the whole conversation. A view that rests this long (ms) in the space held
+// for history that is not loaded, out of reach of the loaded rows, loads the history there instead.
+const SEEK_DELAY = 150;
 
 interface ConversationProps {
   history?: ReturnType<typeof useTimelineHistory>;
@@ -300,6 +304,57 @@ export function Conversation({
     if (travel.current === null || against.current >= TURN_DISTANCE) { travel.current = way; against.current = 0; }
   };
   const rest = () => { travel.current = null; against.current = 0; };
+  // Where the loaded rows sit between the space held for the rest of the history, as last rendered.
+  const gaps = useRef<TimelineGaps>({ top: 0, before: 0, rows: 0, after: 0 });
+  // How many items lie before and after the loaded ones. Items count from order 1 to `total`;
+  // unsaved live items have no order and are always at the end.
+  const firstOrder = thread?.items.find(item => item.order !== undefined)?.order;
+  const lastOrder = thread?.items.findLast(item => item.order !== undefined)?.order;
+  const unloaded = {
+    before: thread?.history?.hasBefore && firstOrder ? Math.max(0, firstOrder - 1) : 0,
+    after: thread?.history?.hasAfter && lastOrder ? Math.max(0, (thread.history.total ?? 0) - lastOrder) : 0,
+  };
+  const order = useRef({ unloaded, last: lastOrder ?? 0, total: thread?.history?.total ?? 0 });
+  order.current = { unloaded, last: lastOrder ?? 0, total: thread?.history?.total ?? 0 };
+  /** How far the view is from the first and from the last loaded row: the held space is not there
+   * to read, it only sizes the scrollbar. Negative is past the row, inside the held space. */
+  const toLoaded = (view: HTMLElement) => ({ start: view.scrollTop - gaps.current.before,
+    end: view.scrollHeight - view.clientHeight - view.scrollTop - gaps.current.after });
+  // A jump: the item that was at the top of the view, and the row to put there once it is loaded.
+  const seekTarget = useRef<number | null>(null);
+  const pin = useRef<{ id: string; top: number; ratio?: number } | null>(null);
+  const seekTimer = useRef(0);
+  useEffect(() => () => { window.clearTimeout(seekTimer.current); seekTimer.current = 0; }, [thread?.id]);
+  /** The item order at the top of the view when it rests in held space far from the loaded rows, else null. */
+  const seekOrder = () => {
+    const view = viewportRef.current;
+    const { unloaded: count, last, total } = order.current;
+    return view ? orderAt(view, gaps.current, count, last, total) : null;
+  };
+  /** Load the history under the view once it rests in held space far from the loaded rows. */
+  const scheduleSeek = () => {
+    window.clearTimeout(seekTimer.current);
+    seekTimer.current = 0;
+    const view = viewportRef.current;
+    // A page that failed is asked for again with the retry button, not each time the view rests.
+    if (!history || !view || history.error || seekOrder() === null) return;
+    // The thumb put at the very end is the newest message, in view at the bottom as on opening. It
+    // is taken now: a page on its way changes the height of what lies below the view.
+    const atEnd = view.scrollHeight - view.clientHeight - view.scrollTop <= 1;
+    seekTimer.current = window.setTimeout(() => {
+      seekTimer.current = 0;
+      const target = seekOrder();
+      if (target === null) return;
+      rest();
+      // The reader may go on dragging while the page is on its way: one that arrives for a place
+      // they have left is dropped, and the place they are at now is asked for when they rest.
+      const stillAtTarget = () => atEnd ? view.scrollHeight - view.clientHeight - view.scrollTop <= 1
+        : seekOrder() === target;
+      if (atEnd) { void history.seek("end", { stillAtTarget }); return; }
+      stickToBottomRef.current = false; history.follow(false);
+      void history.seek(target, { stillAtTarget, beforeApply: () => { seekTarget.current = target; } });
+    }, SEEK_DELAY);
+  };
   useLayoutEffect(() => { stickToBottomRef.current = true; rest(); }, [thread?.id]);
   // Reading position of the turn just sent: the question is placed once, then the view stays put
   // while the reply grows. `turnSpace` pads a short turn so the question can sit near the top.
@@ -373,6 +428,24 @@ export function Conversation({
     if (folded && last.type !== "work-group") rows[rows.length - 1] = { ...last, end: true } as TimelineRow;
   }
   workIds.current.runs = runIds.known;
+  // The window changed under a view that rests far out in held space, say a jump was overtaken by
+  // the newest page or dropped because the reader moved on: the history there is asked for again
+  // without waiting for the reader to move. A page replaced by a newer one leaves `busy` to that
+  // one; one that failed leaves an error, and `scheduleSeek` waits for the retry.
+  useEffect(() => { if (!history?.busy && !seekTimer.current) scheduleSeek(); }, [thread?.items, history?.busy, history?.error]);
+  // A jump has arrived: the item that was at the top of the view goes back there, and stays where
+  // the thumb is now (the page shown is the one before the jump) while the rows around it are
+  // measured: a long message before it does not push it, nor the thumb, further down.
+  if (seekTarget.current !== null && thread) {
+    const target = thread.items.find(item => item.order !== undefined && item.order >= seekTarget.current!)
+      ?? thread.items.findLast(item => item.order !== undefined);
+    const row = target && rows.find(row => row.id === target.id
+      || ((row.type === "work-group" || row.type === "tool-run") && row.items.some(item => item.id === target.id)));
+    const view = viewportRef.current;
+    pin.current = row ? { id: row.id, top: 0,
+      ratio: view ? view.scrollTop / Math.max(1, view.scrollHeight - view.clientHeight) : undefined } : null;
+    seekTarget.current = null;
+  }
   const [reader, setReader] = useState<{ item: TimelineItem; field: string; offset: number; text: string; next: number; total: number } | null>(null);
   const [readerError, setReaderError] = useState("");
   const [readerLoading, setReaderLoading] = useState(false);
@@ -483,10 +556,13 @@ export function Conversation({
       stickToBottomRef.current = distanceFromBottom <= 1 && !thread?.history?.hasAfter;
       history?.follow(stickToBottomRef.current);
     }
-    if (history?.busy || history?.error) return;
+    scheduleSeek();
+    // Far out in held space the history there is loaded by a jump, not by paging at the window.
+    if (history?.busy || history?.error || seekOrder() !== null) return;
     const prefetchDistance = Math.max(240, viewport.clientHeight / 2);
-    if (travel.current !== "down" && thread?.history?.hasBefore && reaches("before", viewport.scrollTop, prefetchDistance)) void turnPage("before");
-    else if (travel.current !== "up" && thread?.history?.hasAfter && reaches("after", distanceFromBottom, prefetchDistance)) void turnPage("after");
+    const edge = toLoaded(viewport);
+    if (travel.current !== "down" && thread?.history?.hasBefore && reaches("before", edge.start, prefetchDistance)) void turnPage("before");
+    else if (travel.current !== "up" && thread?.history?.hasAfter && reaches("after", edge.end, prefetchDistance)) void turnPage("after");
   };
 
   /** The reader asks to go `delta` pixels (negative is up) with the wheel or a key. It counts where
@@ -499,9 +575,10 @@ export function Conversation({
     if (delta < 0) { stickToBottomRef.current = false; history?.follow(false); }
     // Scrolling down against the end is the reader asking to follow the output.
     else if (!thread?.history?.hasAfter && toEnd <= 1) { placedTop.current = null; stickToBottomRef.current = true; history?.follow(true); }
-    if (history?.busy || history?.error) return;
-    if (delta < 0 && heading("before") && thread?.history?.hasBefore && reaches("before", view.scrollTop, 160)) void turnPage("before");
-    if (delta > 0 && heading("after") && thread?.history?.hasAfter && reaches("after", toEnd, 160)) void turnPage("after");
+    if (history?.busy || history?.error || seekOrder() !== null) return;
+    const edge = toLoaded(view);
+    if (delta < 0 && heading("before") && thread?.history?.hasBefore && reaches("before", edge.start, 160)) void turnPage("before");
+    if (delta > 0 && heading("after") && thread?.history?.hasAfter && reaches("after", edge.end, 160)) void turnPage("after");
   };
 
   // The rows as last rendered, for a page that arrives later than the render that asked for it.
@@ -554,8 +631,7 @@ export function Conversation({
       const kept = new Set(next.items.map(item => item.id));
       if (inView().every(items => items.some(item => kept.has(item.id)))) return true;
       const viewport = viewportRef.current;
-      const toEdge = !viewport ? Infinity : direction === "before" ? viewport.scrollTop
-        : viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+      const toEdge = !viewport ? Infinity : toLoaded(viewport)[direction === "before" ? "start" : "end"];
       // At the edge, give or take the tick that is no turn.
       if (!unasked && toEdge <= TURN_DISTANCE && heading(direction)) return true;
       declined.current = asked;
@@ -572,7 +648,8 @@ export function Conversation({
     if (history?.busy || history?.error) return;
     const frame = requestAnimationFrame(() => {
       const viewport = viewportRef.current;
-      if (!thread || !history || !viewport || viewport.scrollHeight > viewport.clientHeight + 2) return;
+      if (!thread || !history || !viewport
+        || viewport.scrollHeight - gaps.current.before - gaps.current.after > viewport.clientHeight + 2) return;
       const retain = !stickToBottomRef.current && travel.current === "up" ? "start" : "end";
       const { hasBefore, hasAfter } = thread.history ?? {};
       const direction = retain === "start" ? (hasBefore ? "before" : hasAfter ? "after" : null)
@@ -666,6 +743,7 @@ export function Conversation({
         {thread?.items.length ? (
           <>
             <VirtualTimeline rows={rows} viewport={viewportRef} follow={stickToBottomRef} bottomInset={bottomInset} threadId={thread.id} render={renderRow} onScroll={trackScrollPosition}
+              hidden={unloaded} items={thread.items.length} gaps={gaps} pin={pin}
               footer={<>{showActivity && <div className="turn-activity" role="status"><LoaderCircle className="spin" size={14} /><span>{tr("conversation.working")}</span></div>}
                 <SubtaskList subtasks={subtasks} onOpen={onOpenThread} />
                 {/* Who is doing the work shows while the run is live too, next to its subtasks. */}
@@ -685,6 +763,8 @@ export function Conversation({
 
       <div className="conversation-bottom" ref={bottomRef}>
       {(thread?.history?.hasAfter || ((history?.unread || (history && !history.following)) && belowFold)) && <button className="history-latest" aria-label={tr("conversation.jump_to_latest")} title={history?.unread ? tr("conversation.new_messages_jump_to_latest") : tr("conversation.jump_to_latest")} data-unread={history?.unread || undefined} onClick={() => {
+        window.clearTimeout(seekTimer.current);
+        seekTimer.current = 0;
         placedTop.current = null;
         rest();
         void history?.load("latest", { beforeApply: () => { stickToBottomRef.current = true; } });

@@ -782,7 +782,9 @@ export interface CleoClient {
   loadThread(threadId: string, activate?: boolean): Promise<Thread>;
   /** What the conversation's task has consumed. Read apart from the thread: it sums the whole event log. */
   loadTaskUsage(threadId: string): Promise<TaskUsage>;
-  loadTimeline(threadId: string, direction?: "latest" | "before" | "after", cursor?: string): Promise<TimelinePage>;
+  /** An `around` page holds the item at order `position` whatever its size, up to `lead` items
+   * before it and as many after it as the page has room for. */
+  loadTimeline(threadId: string, direction?: "latest" | "before" | "after" | "around", cursor?: string, position?: number, lead?: number): Promise<TimelinePage>;
   readTimelineContent(threadId: string, itemId: string, field: string, offset: number): Promise<TimelineContent>;
   getPendingQuestions(threadId: string): Promise<QuestionRequest[]>;
   resolveQuestion(threadId: string, questionId: string, answers: Record<string, string[]>): Promise<void>;

@@ -105,8 +105,9 @@ export class IpcCleoClient implements CleoClient {
     return this.bridge.request("load_task_usage", { thread_id: threadId });
   }
 
-  loadTimeline(threadId: string, direction = "latest" as "latest" | "before" | "after", cursor?: string): Promise<TimelinePage> {
-    return this.bridge.request("load_timeline", { thread_id: threadId, direction, cursor });
+  loadTimeline(threadId: string, direction = "latest" as "latest" | "before" | "after" | "around", cursor?: string, position?: number, lead?: number): Promise<TimelinePage> {
+    return this.bridge.request("load_timeline", { thread_id: threadId, direction, cursor,
+      ...(position !== undefined ? { position } : {}), ...(lead !== undefined ? { lead } : {}) });
   }
 
   readTimelineContent(threadId: string, itemId: string, field: string, offset: number): Promise<TimelineContent> {

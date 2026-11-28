@@ -299,7 +299,7 @@ export class MockCleoClient implements CleoClient {
     return this.loadThread(threadId);
   }
 
-  async loadTimeline(threadId: string, direction: "latest" | "before" | "after" = "latest", cursor?: string): Promise<TimelinePage> {
+  async loadTimeline(threadId: string, direction: "latest" | "before" | "after" | "around" = "latest", cursor?: string, position?: number, lead = 0): Promise<TimelinePage> {
     await delay(30);
     this.syncWorkflowSessions();
     const stored = this.histories.get(threadId) ?? snapshot.threads.find(t => t.id === threadId)?.items ?? [];
@@ -308,11 +308,15 @@ export class MockCleoClient implements CleoClient {
       // A workflow run is read as it is now, whoever is following it.
       const original = stale.type === "workflow" ? { ...stale, run: this.workflows.run(stale.run.id) ?? stale.run } : stale;
       if (original.type === "message" && original.role === "user") turn = original.id;
-      return { ...original, turnId: original.turnId ?? turn, cursor: String(index), order: index };
+      // Orders count from 1, as in cleo/desktop/timeline.py.
+      return { ...original, turnId: original.turnId ?? turn, cursor: String(index), order: index + 1 };
     });
     const finalTurns = new Set(all.filter(item => item.type === "message" && item.role === "assistant" && item.content.trim()).map(item => item.turnId));
-    const pivot = cursor === undefined ? all.length : Number(cursor);
+    // A position is an order: the page before it ends, and the page after it starts, at index
+    // position - 1. An around page starts `lead` items before the item at that order.
+    const pivot = position !== undefined ? Math.min(all.length, Math.max(direction === "after" ? -1 : 0, position - 1)) : cursor === undefined ? all.length : Number(cursor);
     const start = direction === "latest" ? Math.max(0, all.length - 80)
+      : direction === "around" ? Math.max(0, Math.min(pivot, all.length - 1) - lead)
       : direction === "before" ? Math.max(0, pivot - 80) : pivot + 1;
     const end = direction === "before" ? pivot : Math.min(all.length, start + 80);
     return { items: clone(all.slice(start, end).map(item => ({ ...item, turnHasAnswer: finalTurns.has(item.turnId) }))),
@@ -470,7 +474,7 @@ export class MockCleoClient implements CleoClient {
         storedThread.title = (workflowNeeds(prompt) || shown).slice(0, 26);
         storedThread.summary = (workflowNeeds(prompt) || shown).slice(0, 64);
       }
-      const user: TimelineItem = { id: turnId, turnId, cursor: String(items.length), order: items.length, type: "message", role: "user", content: shown, time: "",
+      const user: TimelineItem = { id: turnId, turnId, cursor: String(items.length), order: items.length + 1, type: "message", role: "user", content: shown, time: "",
         ...(attachments.length ? { attachments: attachments.map(({ base64: _bytes, ...chip }) => chip) } : {}) };
       items.push(user);
       yield { type: "turn-started", item: user };
@@ -495,7 +499,7 @@ export class MockCleoClient implements CleoClient {
           event.item = { ...event.item, turnId };
           const at = items.findIndex(i => i.id === event.item.id);
           event.item.cursor = String(at >= 0 ? at : items.length);
-          event.item.order = at >= 0 ? at : items.length;
+          event.item.order = (at >= 0 ? at : items.length) + 1;
           if (at >= 0) items[at] = clone(event.item); else items.push(clone(event.item));
         } else if (event.type === "error") {
           storedThread.status = "attention";
