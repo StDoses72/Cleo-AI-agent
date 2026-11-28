@@ -51,6 +51,8 @@ export interface WorkflowNodeFields {
   permission: WorkflowPermission;
   /** Runs one copy per item of the list the node before it returned, up to this many; `null` runs once. */
   each: number | null;
+  /** Inside a loop: starts a new session every round, instead of going on in the session it has. */
+  fresh: boolean;
 }
 
 export interface WorkflowNode extends WorkflowNodeFields {
@@ -100,7 +102,7 @@ export interface WorkflowDefinition {
 
 export type WorkflowNodeStatus = "pending" | "running" | "done" | "failed" | "cancelled";
 
-/** One agent session a run started. A node inside a loop has one per round, a node that runs
+/** One piece of a node's work in a run: a node inside a loop has one per round, a node that runs
  * per item one per item, and a retried node one per attempt. */
 export interface WorkflowSession {
   id: string;
@@ -119,7 +121,8 @@ export interface WorkflowSession {
   /** The decision of a node that judges a loop. */
   verdict?: "pass" | "revise";
   error?: string;
-  /** The conversation that holds this session's own timeline, where it can be opened in full. */
+  /** The conversation that holds its timeline, where it can be opened in full. The rounds of a
+   * node that goes on in one session share it. */
   threadId?: string;
 }
 
@@ -137,7 +140,8 @@ export interface WorkflowRun {
   status: WorkflowRunStatus;
   /** Every agent session the run started, oldest first. */
   sessions: WorkflowSession[];
-  /** The round each loop is in, by the id of its edge back; absent before the loop is entered. */
+  /** The round each loop is in, by the id of its edge back; absent before the loop is entered.
+   * A loop taken up again after its rounds ran out goes on counting. */
   rounds: Record<string, number>;
   startedAt: number;
   finishedAt?: number;

@@ -3,21 +3,36 @@
 from cleo.workflows.engine import NodeTask
 
 
-def node_prompt(task: NodeTask) -> str:
-    """Purpose: The one message a node's session is given.
+def node_prompt(task: NodeTask, *, continued: bool = False) -> str:
+    """Purpose: The one message a node's session is given for a round.
 
-    Output: Its responsibility, the task, its item or round when it has one, what the nodes
-    before it produced, and how to hand back a verdict or a list when an edge depends on it.
+    Input: The task, and whether the session is the one the node's earlier rounds ran in.
+    Output: A new session reads everything: the node's responsibility, the task, its item, its
+    round, what it handed back the round before and what the nodes before it produced. A
+    session that goes on already holds the rest and reads only its round and what the round
+    produced. Either ends with how to hand back a verdict or a list when an edge depends on it.
     """
-    parts = [task.node.instructions.strip(), f"Task:\n{task.task}"]
-    if task.item:
+    parts = [] if continued else [task.node.instructions.strip(), f"Task:\n{task.task}"]
+    if task.item and not continued:
         parts.append(f"The one item assigned to you:\n{task.item}")
-    if task.round and task.round > 1:
-        parts.append(f"This is round {task.round}. Address what the review below asks for.")
-    for role, text in task.inputs:
+    if task.round:
+        parts.append(_round(task))
+    if task.previous and not continued:
+        parts.append(f"What you handed back last round:\n{task.previous}")
+    for role, text in (task.news if continued else task.inputs):
         parts.append(f"From {role}:\n{text}")
     if task.judge:
         parts.append("Call submit_workflow_verdict with your pass or revise decision and feedback.")
     if task.lists:
         parts.append("Call submit_workflow_items with the ordered work items for the next step.")
     return "\n\n".join(part for part in parts if part)
+
+
+def _round(task: NodeTask) -> str:
+    line = f"This is round {task.round} of {task.rounds}."
+    if task.judge and task.round == task.rounds:
+        return (f"{line} It is the last round. If the work still does not pass, sum up what "
+                "remains and recommend what to accept as it is and what to give up.")
+    if task.sent_back:
+        return f"{line} Address what the review below asks for."
+    return line

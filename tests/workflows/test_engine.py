@@ -13,11 +13,18 @@ class Script:
     def __init__(self, **replies) -> None:
         self.replies = replies
         self.seen: list[tuple[str, int | None, str | None, tuple]] = []
+        self.tasks: list = []
         self.active = 0
         self.most = 0
 
+    def of(self, node_id: str) -> list:
+        return [task for task in self.tasks if task.node.id == node_id]
+
     async def __call__(self, task) -> Handoff:
         self.seen.append((task.node.id, task.round, task.item, task.inputs))
+        self.tasks.append(task)
+        # As the desktop's runner does: the session the node goes on in, or a new one.
+        task.session["threadId"] = task.resume or f"thread-{len(self.tasks)}"
         self.active += 1
         self.most = max(self.most, self.active)
         try:
@@ -210,3 +217,83 @@ def test_each_judge_submits_verdict_and_items_for_each_copy() -> None:
     assert run["status"] == "completed"
     assert [t[1] for t in script.seen if t[0] == "review"] == [1, 1, 2, 2]
     assert [t[2] for t in script.seen if t[0] == "worker"] == ["A", "B"]
+
+
+def test_a_node_of_a_loop_knows_its_round_and_goes_on_in_its_session() -> None:
+    script = Script(judge=[Handoff("fix it", verdict="revise"), Handoff("fine", verdict="pass")])
+    definition = graph([agent("plan"), agent("judge"), agent("do")],
+                       ["start>plan", "plan>judge", "judge>do", "do>end", "judge>plan*3"])
+    run, _ = carry(run_of(definition), script)
+    plans, judges, (do,) = script.of("plan"), script.of("judge"), script.of("do")
+    assert [(t.round, t.rounds) for t in plans + judges] == [(1, 3), (2, 3)] * 2
+    assert (do.round, do.rounds, do.resume, do.previous) == (None, None, None, None)
+    first, again = plans
+    assert (first.resume, first.previous, first.sent_back, first.news) == (None, None, False, ())
+    # Back at the node: its own last output, the session it ran in, and only what is new.
+    assert (again.previous, again.sent_back) == ("plan done", True)
+    assert again.resume == first.session["threadId"] == again.session["threadId"]
+    assert again.inputs == again.news == (("judge", "fix it"),)
+    judged = judges[1]
+    assert (judged.previous, judged.resume) == ("fix it", judges[0].session["threadId"])
+    assert judged.inputs == judged.news == (("plan", "plan done"),) and not judged.sent_back
+    assert [s["threadId"] for s in run["sessions"]].count(first.session["threadId"]) == 2
+
+
+def test_a_new_session_each_round_a_retry_and_a_copy_per_item_start_anew() -> None:
+    links = ["start>plan", "plan>judge", "judge>end", "judge>plan*3"]
+    script = Script(judge=[Handoff("fix it", verdict="revise"), NodeFailed("limit"),
+                           Handoff("fine", verdict="pass")])
+    carry(run_of(graph([agent("plan", fresh=True), agent("judge")], links)), script)
+    again = script.of("plan")[1]
+    assert (again.resume, again.previous, again.round) == (None, "plan done", 2)
+    first, failed, retried = script.of("judge")
+    assert failed.resume == first.session["threadId"], "its second round goes on"
+    assert (retried.resume, retried.previous, retried.round) == (None, "fix it", 2)
+
+    # A node that may edit is not tried again by itself; the user's retry starts anew too.
+    script = Script(judge=Handoff("fix it", verdict="revise"),
+                    plan=["first plan", NodeFailed("limit"), "second plan"])
+    run, _ = carry(run_of(graph([agent("plan", access="write"), agent("judge")], links)), script)
+    assert run["status"] == "failed" and script.of("plan")[1].resume is not None
+    carry(run, script)
+    taken_up = script.of("plan")[2]
+    assert (taken_up.resume, taken_up.previous, taken_up.round) == (None, "first plan", 2)
+
+    each = graph([agent("list"), agent("review", each=2)],
+                 ["start>list", "list>review", "review>list*2", "review>end"])
+    script = Script(list=Handoff("items", items=("a", "b")),
+                    review=lambda task: Handoff(f"{task.item} {task.round}", verdict="revise"
+                                                if task.round == 1 else "pass"))
+    carry(run_of(each), script)
+    copies = script.of("review")[2:]
+    assert [(t.item, t.previous, t.resume) for t in copies] == [("a", "a 1", None),
+                                                                ("b", "b 1", None)]
+
+
+def test_a_loop_taken_up_after_its_rounds_ran_out_goes_on_counting() -> None:
+    definition = graph([agent("plan"), agent("judge")],
+                       ["start>plan", "plan>judge", "judge>end", "judge>plan*2"])
+    script = Script(judge=Handoff("no", verdict="revise"))
+    run, _ = carry(run_of(definition), script)
+    assert run["status"] == "failed" and "2 rounds" in run["error"]
+    carry(run, script)
+    assert run["status"] == "failed" and "4 rounds" in run["error"] and run["rounds"] == {"e3": 4}
+    assert [(t.round, t.rounds) for t in script.of("judge")] == [(1, 2), (2, 2), (3, 4), (4, 4)]
+    assert [s["round"] for s in run["sessions"] if s["nodeId"] == "judge"] == [1, 2, 3, 4]
+    third = script.of("plan")[2]
+    assert (third.previous, third.sent_back) == ("plan done", True)
+    assert third.resume == script.of("plan")[1].session["threadId"]
+
+
+def test_a_judge_is_handed_what_its_loop_was_given() -> None:
+    script = Script(judge=[Handoff("no", verdict="revise"), Handoff("yes", verdict="pass")])
+    definition = graph([agent("criteria"), agent("fix"), agent("judge")],
+                       ["start>criteria", "criteria>fix", "fix>judge", "judge>end", "judge>fix*2"])
+    run, _ = carry(run_of(definition), script)
+    assert run["status"] == "completed"
+    first, second = script.of("judge")
+    assert first.inputs == second.inputs == (("criteria", "criteria done"), ("fix", "fix done"))
+    assert second.news == (("fix", "fix done"),), "the criteria did not change"
+    fixed = script.of("fix")[1]
+    assert fixed.inputs == (("criteria", "criteria done"), ("judge", "no"))
+    assert fixed.news == (("judge", "no"),)

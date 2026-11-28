@@ -6,7 +6,7 @@ import type { WorkflowDefinition, WorkflowEdge, WorkflowHarness, WorkflowNode, W
 import { PermissionSelector } from "../PermissionSelector";
 import { WorkflowCanvas, type CanvasFrame, type CanvasSelection, type NodePreset } from "./WorkflowCanvas";
 import { PERMISSIONS, issueText, permissionLabel } from "./workflow-labels";
-import { MAX_ITEMS, MAX_ROUNDS, fieldsOf, removeEdge, removeNode, withRuntime, workflowIssues, type WorkflowIssue } from "./workflow-model";
+import { MAX_ITEMS, MAX_ROUNDS, fieldsOf, inLoop, removeEdge, removeNode, withRuntime, workflowIssues, type WorkflowIssue } from "./workflow-model";
 
 interface WorkflowEditorProps {
   definition: WorkflowDefinition;
@@ -119,7 +119,7 @@ export function WorkflowEditor({ definition, onChange, harnesses, roles, saved, 
     else if (issue.code === "name_missing") document.querySelector<HTMLInputElement>(".wf-name-input")?.focus();
   };
   const nodeCard = node ? (
-    <NodeCard node={node} harnesses={harnesses} busy={drafting.has(node.id)}
+    <NodeCard node={node} harnesses={harnesses} busy={drafting.has(node.id)} looped={inLoop(definition, node.id)}
       issues={issues.filter((issue) => issue.nodeId === node.id)}
       onChange={editNode} onRedraft={(intent) => draftNode(node.id, intent)}
       onKeep={() => void onSaveRole(fieldsOf(node)).catch((reason: unknown) => onNotify(reason instanceof Error ? reason.message : String(reason), "error"))}
@@ -227,11 +227,13 @@ export function WorkflowEditor({ definition, onChange, harnesses, roles, saved, 
 
 /** Purpose: Everything one node is set to, most used first: its name, what it is responsible for,
  * and where it runs. What is changed less often sits behind one disclosure. */
-function NodeCard({ node, harnesses, busy, issues, onChange, onRedraft, onKeep, onRemove, onClose }: {
+function NodeCard({ node, harnesses, busy, looped, issues, onChange, onRedraft, onKeep, onRemove, onClose }: {
   node: WorkflowNode;
   harnesses: readonly WorkflowHarness[];
   /** Cleo is writing this node's definition. */
   busy: boolean;
+  /** The node is inside a loop, so it runs more than one round. */
+  looped: boolean;
   issues: WorkflowIssue[];
   onChange: (node: WorkflowNode, field: string) => void;
   onRedraft: (intent: string) => void;
@@ -325,6 +327,11 @@ function NodeCard({ node, harnesses, busy, issues, onChange, onRedraft, onKeep, 
               data-testid="each-limit" onChange={(event) => onChange({ ...node, each: Number(event.target.value) }, "each-limit")} />
           ) : null}
         </Toggle>
+        {looped && node.each === null ? (
+          // A copy per item starts anew every round as it is.
+          <Toggle label={tr("workflows.fresh_rounds")} checked={node.fresh} testId="fresh-rounds"
+            onChange={(checked) => onChange({ ...node, fresh: checked }, "fresh")} />
+        ) : null}
       </details>
     </div>
   );

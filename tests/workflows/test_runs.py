@@ -15,6 +15,7 @@ from cleo.harnesses.capabilities import Capability
 from cleo.sessions.store import SessionStore
 from cleo.workflows.engine import NodeFailed
 from cleo.workflows.models import Node
+from cleo.workflows.receipts import VERDICT_TOOL, _submit, current_receipt
 from tests.workflows.test_workflows import agent, graph
 
 KINDS = {"codex": "codex_sdk", "claude": "claude_sdk", "opencode": "acp"}
@@ -28,8 +29,12 @@ class Harnesses:
         self.replies = replies
         self.options: dict[str, dict] = {}
         self.prompts: dict[str, str] = {}
+        # Every message a session was given, in order.
+        self.said: dict[str, list[str]] = {}
         self.closed: list[str] = []
         self.asked: list[str] = []
+        self.restored: list[str] = []
+        self.restorable = True
         self.count = 0
 
     async def create_session(self, provider, *, project_path, model, project):
@@ -38,6 +43,12 @@ class Harnesses:
         self.store.create_session(session_id=session_id, space="productivity", project=project,
                                   provider=provider, owner_type="user", cwd=project_path)
         self.options[session_id] = {"model": model}
+        return SimpleNamespace(id=session_id)
+
+    async def restore_session(self, session_id):
+        if not self.restorable:
+            raise RuntimeError("no rollout found")
+        self.restored.append(session_id)
         return SimpleNamespace(id=session_id)
 
     def session_provider_type(self, session_id):
@@ -54,12 +65,17 @@ class Harnesses:
 
     async def prompt(self, session_id, prompt, on_event=None):
         self.prompts[session_id] = prompt
+        self.said.setdefault(session_id, []).append(prompt)
         role = self.store.load_manifest(session_id)["title"].split(" · ")[0]
         reply = self.replies.get(role, f"{role} done")
         if isinstance(reply, list):
             reply = reply.pop(0) if len(reply) > 1 else reply[0]
         if isinstance(reply, Exception):
             return SimpleNamespace(status="failed", response="", error=str(reply))
+        if isinstance(reply, dict):
+            # A judge hands its verdict to the receipt of this attempt, as the MCP tool does.
+            _submit(current_receipt.get(), VERDICT_TOOL, reply)
+            reply = ""
         return SimpleNamespace(status="completed", response=reply, error=None)
 
     async def cancel(self, _session_id):
@@ -162,6 +178,62 @@ def test_a_failed_run_is_taken_up_again_in_the_same_card(desk) -> None:
     assert desk.harnesses.count == 6, "only the node that failed ran again"
     with pytest.raises(ValueError):
         turn(desk, "/workflow retry")
+
+
+LOOP = ["start>plan", "plan>judge", "judge>plan*3", "judge>end"]
+VERDICTS = [{"verdict": "revise", "feedback": "fix it"}, {"verdict": "pass", "feedback": "fine"}]
+
+
+def children(desk) -> list[str]:
+    return sorted(row["title"] for row in desk.store.list_sessions() if row["id"] != "talk")
+
+
+def test_a_node_in_a_loop_goes_on_in_one_session_round_after_round(desk) -> None:
+    save(desk, graph([agent("plan"), agent("judge")], LOOP))
+    desk.harnesses.replies["judge"] = list(VERDICTS)
+    turn(desk, "/workflow wf plan the export")
+
+    run = card(desk)
+    assert (run["status"], run["result"], run["rounds"]) == ("completed", "fine", {"e2": 2})
+    # A record per round, as the run panel shows them, in two sessions.
+    assert [(s["threadId"], s["round"], s.get("verdict")) for s in run["sessions"]] == [
+        ("node-1", 1, None), ("node-2", 1, "revise"), ("node-1", 2, None), ("node-2", 2, "pass")]
+    assert desk.harnesses.count == 2 and desk.harnesses.restored == ["node-1", "node-2"]
+    assert children(desk) == ["judge", "plan"], "one conversation per node, named for the node"
+    assert desk.store.load_manifest("node-1")["workflow_session"]["sessionId"] == \
+        run["sessions"][2]["id"], "the conversation points at the round it is in"
+    # The second round is one more message: the round and what it produced.
+    first, second = desk.harnesses.said["node-1"]
+    assert first.startswith("plan instructions\n\nTask:\nplan the export\n\nThis is round 1 of 3.")
+    assert second == ("This is round 2 of 3. Address what the review below asks for."
+                      "\n\nFrom judge:\nfix it")
+    assert desk.harnesses.said["node-2"][1] == "\n\n".join([
+        "This is round 2 of 3.", "From plan:\nplan done",
+        "Call submit_workflow_verdict with your pass or revise decision and feedback."])
+    # Each round is held to the node's limits again, and closed.
+    assert desk.harnesses.options["node-1"]["sandbox"] == "read-only"
+    assert desk.harnesses.closed == ["node-1", "node-2", "node-1", "node-2"]
+
+
+def test_a_session_that_cannot_be_restored_or_is_not_kept_starts_anew_with_its_last_output(desk):
+    save(desk, graph([agent("plan"), agent("judge")], LOOP))
+    desk.harnesses.replies["judge"] = list(VERDICTS)
+    desk.harnesses.restorable = False
+    turn(desk, "/workflow wf plan the export")
+    assert card(desk)["status"] == "completed" and desk.harnesses.count == 4
+    assert children(desk) == ["judge", "judge · 第 2 轮", "plan", "plan · 第 2 轮"]
+    again = desk.harnesses.said["node-3"][0]
+    assert again.startswith("plan instructions\n\nTask:\nplan the export\n\nThis is round 2 of 3.")
+    assert "What you handed back last round:\nplan done\n\nFrom judge:\nfix it" in again
+
+    # A node set to a new session each round never asks for the old one.
+    desk.harnesses.restorable = True
+    save(desk, graph([agent("plan", fresh=True), agent("judge", fresh=True)], LOOP))
+    desk.harnesses.replies["judge"] = list(VERDICTS)
+    turn(desk, "/workflow wf plan it again")
+    assert desk.harnesses.count == 8 and desk.harnesses.restored == []
+    assert "What you handed back last round:\nfix it" in desk.harnesses.said["node-8"][0]
+    assert desk.store.load_manifest("node-5")["title"] == "plan · 第 1 轮"
 
 
 def test_writable_workflow_shares_the_workspace_with_ordinary_turns(desk, tmp_path):

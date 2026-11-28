@@ -21,11 +21,14 @@ NODE_BLOCK = re.compile(r"```cleo-node\s*\n(.*?)\n```", re.S)
 NODE_WIDTH, NODE_HEIGHT, TERMINAL_WIDTH, TERMINAL_HEIGHT = 208, 64, 64, 30
 
 GUIDE = f"""The user owns the graph from "start" (their task) to "end" (their deliverable).
-A node sees the original task and the outputs of its immediate predecessors. Give it an input
-and an output. Write its instructions in three short lines:
+A node sees the original task and the outputs of its immediate predecessors. A loop's judge
+also sees what the loop's first node was given. Give a node an input and an output. Write its
+instructions in three short lines:
 1. What to do with the input.
 2. What to hand back so the next step can act, such as a file location and a test result.
-3. Its scope and permissions. Use read access by default and write access for steps that edit.
+3. Its scope and permissions. Use read access by default. Give write access to a step that edits
+   or that has to run code to do its work: a read-only node cannot create files, temporary ones
+   included.
 
 Choose the simplest graph that can deliver the result. One node is often enough. Split off a
 step when it needs an independent judgment, different permissions, or work that can run in
@@ -39,10 +42,18 @@ Choose edges to match the work:
 - Use "each" when every item from one predecessor can be processed independently under the same
   criteria. Set its limit from 2 to {MAX_ITEMS}. The predecessor submits an ordered list via MCP.
 
-Give a judge a few observable checks. For pass, ask for the evidence that each check was met.
-For revise, ask which check failed or still lacks evidence, what was observed, and what needs
-to change or be verified on the next round. The judge submits its verdict and feedback via MCP.
-Ordinary handoffs can be plain text."""
+Write the two roles of a review loop so that it converges:
+- The judge passes or revises on the task's acceptance criteria only. What it finds beyond them
+  goes in a separate list of suggestions and is never a reason to revise.
+- The judge reports every failure it can find in one pass. It does not stop at the first.
+- For each failure the judge names the class of problem behind it and asks for the class to be
+  fixed. The node sent back fixes the class and adds a test that covers the class.
+- The judge says of each conclusion whether it ran something and observed it, or derived it.
+- For pass, the judge gives the evidence for each criterion.
+When the acceptance criteria are measurable, put a node before the loop that settles them: it
+hands back the criteria and writes the tests that check them. The judge is given that handoff
+every round and judges against it alone.
+The judge submits its verdict and feedback via MCP. Ordinary handoffs can be plain text."""
 
 
 EXAMPLE = {
@@ -52,18 +63,22 @@ EXAMPLE = {
         {
             "key": "fix", "role": "Fixer", "access": "write",
             "instructions": (
-                "Fix the loss of edits made while a save is pending.\n"
-                "Hand back the changed files and steps to repeat the edit.\n"
+                "Fix the loss of edits made while a save is pending. When sent back, fix the "
+                "whole class of problem the reviewer names and add a test that covers it.\n"
+                "Hand back the changed files, the tests added and steps to repeat the edit.\n"
                 "Keep changes within the editor save flow."
             ),
         },
         {
-            "key": "verify", "role": "Reviewer", "access": "read",
+            # It runs the editor, so it cannot be held to reading.
+            "key": "verify", "role": "Reviewer", "access": "write",
             "instructions": (
                 "Save A and type B before it finishes. Check that B stays editable and that "
-                "saving again keeps B after reopening.\n"
-                "Report what name you observed at each check and give your verdict.\n"
-                "Verify the behavior in the editor and send corrections to the fixer."
+                "saving again keeps B after reopening. Pass or revise on these checks only.\n"
+                "List every failure you find in one pass. For each, name the class of problem "
+                "to fix and say whether you ran it or derived it. Put anything outside the "
+                "checks under suggestions.\n"
+                "Run the editor to verify. Do not edit source files."
             ),
         },
     ],
@@ -78,12 +93,17 @@ def workflow_request(needs: str, harnesses: list[str]) -> str:
     """The message that asks the conversation's agent for a workflow."""
     return "\n\n".join([
         "Design a Cleo workflow for the user's request. Use the conversation and, when helpful, "
-        "read the project. Identify the deliverable and how the user can tell it is complete. "
-        "If you can infer a useful outcome, draft it now. For example, 'review my PRs' is enough "
-        "to draft a review that returns findings. Choose sensible defaults for missing details "
-        "and briefly mention any assumption that affects the design. Ask one short "
-        "question only if the request is so vague that even with context you cannot infer "
-        "a useful outcome. In that case, wait for the answer before drafting.",
+        "read the project. Identify the deliverable and how the user can tell it is complete.",
+        "Ask before drafting when the request leaves its scope open: which cases must hold, how "
+        "exact the result must be, or what may be changed. A workflow with a judge always needs "
+        "these from the user: when the request does not state them in terms that can be "
+        "checked, do not draft. Put the open points in one short message and stop; the answer "
+        "comes in the user's next message. Do not assume scope, and do not leave it to a node "
+        "to decide. Ask too when the request is so vague that even with context you cannot "
+        "infer a useful outcome.",
+        "Otherwise draft now. For example, 'review my PRs' is enough to draft a review that "
+        "returns findings. Choose sensible defaults for other missing details and briefly "
+        "mention any that affects the design.",
         GUIDE,
         ('A node may name a "harness" from this list when the user asks for a particular one; '
          f"otherwise leave it out and the node follows the conversation: {', '.join(harnesses)}."),

@@ -2,6 +2,7 @@
 
 The scripted agent answers every prompt with ``ACP reply: <prompt>``, so a node's reply shows
 what the node was told, and a ``/create-workflow`` reply carries the example block of the request.
+A node marked as a judge hands its verdict back through the tools of its own MCP server.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from typing import Any
 
 from .support.backend import Backend
 from .support.home import CleoHome
+from .support.views import read_jsonl
 
 
 def _node(key: str, role: str) -> dict[str, Any]:
@@ -144,3 +146,47 @@ def test_judge_returns_a_receipt_over_the_harness_stdio_connection(backend, cleo
     assert card["run"]["status"] == "completed"
     assert card["run"]["sessions"][-1]["verdict"] == "pass"
     assert "Reviewed via the node's MCP server." in card["run"]["result"]
+
+
+def test_a_loop_goes_round_again_in_the_sessions_its_nodes_have(cleo_home: CleoHome) -> None:
+    definition = _workflow()
+    definition["nodes"][1]["instructions"] = "Review the plan. [[workflow-revise-once]]"
+    definition["edges"].append({"id": "back", "from": "do", "to": "plan",
+                                "loop": {"maxRounds": 2, "onExhausted": "stop"}})
+    # Sessions that can be told apart, as a real agent's are, so a closed one can be loaded.
+    backend = Backend(cleo_home, extra_env={"CHAR_ACP_UNIQUE_SESSIONS": "1"}).start()
+    try:
+        backend.call("save_workflow", definition=definition)
+        task = _task(backend, cleo_home)
+        backend.stream_turn(task["id"], "/workflow wf-two-steps inspect the export").finish()
+        card, = _items(backend.call("load_thread", thread_id=task["id"]), "workflow")
+        run = card["run"]
+        assert (run["status"], run["rounds"]) == ("completed", {"back": 2})
+        plan, judge, again, judged = run["sessions"]
+        assert [(s["role"], s["round"], s.get("verdict")) for s in run["sessions"]] == [
+            ("Planner", 1, None), ("Executor", 1, "revise"),
+            ("Planner", 2, None), ("Executor", 2, "pass")]
+        # The second round went on in the session of the first: one conversation per node.
+        assert (again["threadId"], judged["threadId"]) == (plan["threadId"], judge["threadId"])
+        nodes = [item for item in backend.call("load_workspace")["threads"]
+                 if item.get("parentId") == task["id"]]
+        assert sorted(item["title"] for item in nodes) == ["Executor", "Planner"]
+        opened = backend.call("load_thread", thread_id=plan["threadId"])
+        said = [item["content"] for item in _items(opened, "message") if item["role"] == "user"]
+        assert said[0].startswith("You are the Planner.") and "This is round 1 of 2." in said[0]
+        assert said[1].startswith("This is round 2 of 2. Address what the review below asks for.")
+        assert "Cover the empty export." in said[1] and "Task:" not in said[1].split("From ")[0]
+    finally:
+        backend.kill()
+    # Each session was closed after its round and loaded again for the next, with the tools
+    # of that round: the second verdict reached a receipt of its own.
+    requests = read_jsonl(cleo_home.acp_log)
+    loaded = [entry["session_id"] for entry in requests if entry["method"] == "session/load"]
+    created = [entry for entry in requests if entry["method"] == "session/new"]
+    assert len(loaded) == 2 and len(set(loaded)) == 2
+    receipts = [args[args.index("--workflow-receipt") + 1] for entry in requests
+                if entry["method"] in {"session/new", "session/load"}
+                for args in (server.get("args", []) for server in entry["mcp_servers"])
+                if "--workflow-receipt" in args]
+    assert len(receipts) == len(set(receipts)) == 2, "one receipt per round of the judge"
+    assert created, "the first round opened new sessions"

@@ -1,4 +1,4 @@
-import { END, START, autoLayout, forwardEdges, loopBody, loopEdges } from "../components/workflows/workflow-model";
+import { END, START, autoLayout, forwardEdges, loopBody, loopEdges, roundLimit } from "../components/workflows/workflow-model";
 import type { ReasoningEffort, TimelineItem } from "../types";
 import type {
   WorkflowClient,
@@ -47,8 +47,8 @@ const OPUS: Runtime = { harness: "claude", model: "claude-opus-5", effort: "high
 const SONNET: Runtime = { harness: "claude", model: "claude-sonnet-demo", effort: null, speed: null };
 
 function node(id: string, role: string, runtime: Runtime, instructions: string,
-  options: Partial<Pick<WorkflowNode, "access" | "workspace" | "delegation" | "permission" | "each">> = {}): WorkflowNode {
-  return { id, role, ...runtime, instructions, access: "read", workspace: "shared", delegation: "default", permission: "review", each: null, x: 0, y: 0, ...options };
+  options: Partial<Pick<WorkflowNode, "access" | "workspace" | "delegation" | "permission" | "each" | "fresh">> = {}): WorkflowNode {
+  return { id, role, ...runtime, instructions, access: "read", workspace: "shared", delegation: "default", permission: "review", each: null, fresh: false, x: 0, y: 0, ...options };
 }
 
 const edge = (id: string, from: string, to: string, loop?: WorkflowEdge["loop"]): WorkflowEdge => ({ id, from, to, ...(loop ? { loop } : {}) });
@@ -188,6 +188,8 @@ interface Progress {
   done: Set<string>;
   outputs: Map<string, Handoff>;
   rounds: Map<string, number>;
+  /** Loops that ran out of rounds without a pass, by the id of their edge back. */
+  exhausted: Set<string>;
   /** A replayed run keeps its own clock, so its durations add up in the past. */
   clock: number;
 }
@@ -195,7 +197,7 @@ interface Progress {
 export class MockWorkflowClient implements WorkflowClient {
   private workflows = clone(seedWorkflows);
   private roles: WorkflowRole[] = [{ id: "role-security", fields: {
-    role: "安全审查", ...OPUS, access: "read", workspace: "shared", delegation: "off", permission: "review", each: null,
+    role: "安全审查", ...OPUS, access: "read", workspace: "shared", delegation: "off", permission: "review", each: null, fresh: false,
     instructions: "做什么：只看安全，包括输入校验、路径与权限、敏感信息是否外泄。\n交回：按严重程度排列的问题清单，没有问题时明确说没有。\n不做：不评价风格，不修改代码。",
   } }];
   private readonly runs = new Map<string, WorkflowRun>();
@@ -216,8 +218,11 @@ export class MockWorkflowClient implements WorkflowClient {
   /** Runs that were under way when the app quit: they stop in the session they reach after this many. */
   private readonly quitAfter = new Map<string, number>();
   private readonly replayed = new Set<string>();
-  /** What each session was handed when it started: the outputs it builds on, by who produced them. */
-  private readonly given = new Map<string, { from: string; text: string }[]>();
+  /** What each session was handed when it started: the outputs it builds on, by who produced
+   * them. `fresh` marks what its round produced, which a session that goes on has not seen. */
+  private readonly given = new Map<string, { from: string; text: string; fresh: boolean }[]>();
+  /** What a node handed back the round before, for a session that starts anew in a later round. */
+  private readonly earlier = new Map<string, string>();
 
   async library(): Promise<WorkflowLibrary> {
     await delay(180);
@@ -365,20 +370,38 @@ export class MockWorkflowClient implements WorkflowClient {
     return run ? clone(run) : null;
   }
 
-  /** Purpose: One session of a run as a conversation of its own: what the node was handed, what
-   * it did, and what it handed back. This is what opening a node in full shows. */
+  /** Purpose: The conversation a session of a run belongs to: what the node was handed, what it
+   * did, and what it handed back, round after round when the node goes on in one session. This
+   * is what opening a node in full shows. */
   sessionConversation(run: WorkflowRun, session: WorkflowSession): { title: string; items: TimelineItem[] } {
+    const node = run.definition.nodes.find((item) => item.id === session.nodeId);
+    const turns = run.sessions.filter((other) => other.threadId === session.threadId);
+    const first = turns[0] ?? session;
+    // A node that was tried again has one session per attempt.
+    const attempts = run.sessions.filter((other) => other.nodeId === first.nodeId && other.round === first.round && other.item === first.item);
+    const attempt = attempts.findIndex((other) => other.id === first.id);
+    // A session that holds one round is named for it; one that goes on through the rounds is not.
+    const alone = first.round && (node?.fresh || first.item || first.round > 1);
+    const title = [first.role, alone ? `第 ${first.round} 轮` : "", first.item ? excerpt(first.item, 12) : "",
+      attempt > 0 ? `重试${attempt > 1 ? ` ${attempt}` : ""}` : ""].filter(Boolean).join(" · ");
+    return { title, items: turns.flatMap((turn, index) => this.turnItems(run, turn, index > 0)) };
+  }
+
+  /** One round in a session: the message it was given, what it did, and its reply. */
+  private turnItems(run: WorkflowRun, session: WorkflowSession, continued: boolean): TimelineItem[] {
     const node = run.definition.nodes.find((item) => item.id === session.nodeId);
     const at = (time: number) => new Date(time).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
     const started = session.startedAt ?? run.startedAt;
-    const handed = this.given.get(session.id) ?? [];
+    const handed = (this.given.get(session.id) ?? []).filter((input) => !continued || input.fresh);
+    const loop = loopEdges(run.definition).find((back) => loopBody(run.definition, back).includes(session.nodeId));
+    const last = this.earlier.get(session.id);
     // Read as Markdown, like any message: bullets become list items, other lines paragraphs.
     const prose = (text: string) => text.replace(/^· /gm, "- ").replace(/\n(?!- |\d+\. |\n)/g, "\n\n");
     const brief = [
-      node?.instructions ?? "",
-      `任务：${run.task}`,
-      ...(session.item ? [`分配给你的这一项：${session.item}`] : []),
-      ...(session.round && session.round > 1 ? [`这是第 ${session.round} 轮。`] : []),
+      ...(continued ? [] : [node?.instructions ?? "", `任务：${run.task}`]),
+      ...(session.item && !continued ? [`分配给你的这一项：${session.item}`] : []),
+      ...(session.round && loop ? [`这是第 ${session.round} 轮，共 ${roundLimit(session.round, loop.loop!.maxRounds)} 轮。`] : []),
+      ...(last && !continued ? ["**你上一轮交回的产出**", prose(last)] : []),
       ...handed.flatMap((input) => [`**${input.from}交来的产出**`, prose(input.text)]),
     ].filter(Boolean).join("\n\n");
     const work = /执行|实现|修复|开发|implement|fix|build|execut/i.test(session.role)
@@ -394,12 +417,7 @@ export class MockWorkflowClient implements WorkflowClient {
       { id: id("reply"), type: "message", role: "assistant", content: prose(session.output ?? ""), time: at(started + (session.elapsedMs ?? 0)) });
     else if (session.status === "failed") items.push({ id: id("failed"), type: "notice", tone: "warning", title: "没有完成", detail: session.error ?? "" });
     else if (session.status === "cancelled") items.push({ id: id("stopped"), type: "notice", tone: "info", title: "已取消", detail: "" });
-    // A node that was tried again has one session per attempt.
-    const attempts = run.sessions.filter((other) => other.nodeId === session.nodeId && other.round === session.round && other.item === session.item);
-    const attempt = attempts.findIndex((other) => other.id === session.id);
-    const title = [session.role, session.round ? `第 ${session.round} 轮` : "", session.item ? excerpt(session.item, 12) : "",
-      attempt > 0 ? `重试${attempt > 1 ? ` ${attempt}` : ""}` : ""].filter(Boolean).join(" · ");
-    return { title, items };
+    return items;
   }
 
   async *watch(runId: string): AsyncGenerator<WorkflowRun> {
@@ -443,13 +461,13 @@ export class MockWorkflowClient implements WorkflowClient {
   private restart(runId: string) {
     const run = this.runs.get(runId)!;
     const progress = this.progress.get(runId)!;
-    // A loop that ran out of rounds starts counting again.
-    for (const back of loopEdges(run.definition)) {
-      if (!progress.done.has(back.from) && (progress.rounds.get(back.id) ?? 0) >= back.loop!.maxRounds) {
-        progress.rounds.delete(back.id);
-        delete run.rounds[back.id];
-      }
+    // A loop that ran out of rounds is given as many again, and goes on counting.
+    for (const id of progress.exhausted) {
+      const round = (progress.rounds.get(id) ?? 0) + 1;
+      progress.rounds.set(id, round);
+      run.rounds[id] = round;
     }
+    progress.exhausted.clear();
     run.status = "running";
     run.error = undefined;
     run.finishedAt = undefined;
@@ -464,7 +482,7 @@ export class MockWorkflowClient implements WorkflowClient {
       definition: clone(definition), task, projectId, status: "running", sessions: [], rounds: {}, startedAt,
     };
     this.runs.set(run.id, run);
-    this.progress.set(run.id, { done: new Set(), outputs: new Map(), rounds: new Map(), clock: startedAt });
+    this.progress.set(run.id, { done: new Set(), outputs: new Map(), rounds: new Map(), exhausted: new Set(), clock: startedAt });
     return run;
   }
 
@@ -506,7 +524,7 @@ export class MockWorkflowClient implements WorkflowClient {
       if (back && progress.outputs.get(settled.id)?.verdict !== "pass") {
         const round = progress.rounds.get(back.id) ?? 1;
         const body = loopBody(definition, back);
-        if (round < back.loop!.maxRounds) {
+        if (round < roundLimit(round, back.loop!.maxRounds)) {
           progress.rounds.set(back.id, round + 1);
           run.rounds[back.id] = round + 1;
           for (const id of body) progress.done.delete(id);
@@ -514,8 +532,9 @@ export class MockWorkflowClient implements WorkflowClient {
         } else if (back.loop!.onExhausted === "stop") {
           // Nothing after the loop may start: the work was never passed.
           for (const id of body) progress.done.delete(id);
+          progress.exhausted.add(back.id);
           const judge = definition.nodes.find((item) => item.id === back.from)?.role ?? "";
-          failure ??= new Error(`${judge}在 ${back.loop!.maxRounds} 轮后仍未通过，需要你决定怎样继续。`);
+          failure ??= new Error(`${judge}在 ${round} 轮后仍未通过，需要你决定怎样继续。`);
         }
       }
     }
@@ -566,13 +585,13 @@ export class MockWorkflowClient implements WorkflowClient {
   private async runSession(run: WorkflowRun, progress: Progress, current: WorkflowNode,
     options: { round?: number; item?: string; judge: boolean; listForNext: boolean }): Promise<Handoff> {
     for (let attempt = 0; ; attempt += 1) {
-      try { return await this.runAttempt(run, progress, current, options); }
+      try { return await this.runAttempt(run, progress, current, { ...options, retried: attempt > 0 }); }
       catch (error) { if (error instanceof Stopped || error instanceof Paused || attempt >= RETRIES) throw error; }
     }
   }
 
   private async runAttempt(run: WorkflowRun, progress: Progress, current: WorkflowNode,
-    options: { round?: number; item?: string; judge: boolean; listForNext: boolean }): Promise<Handoff> {
+    options: { round?: number; item?: string; judge: boolean; listForNext: boolean; retried: boolean }): Promise<Handoff> {
     // A run seeded as under way has replayed what is behind it: from here it goes on in real
     // time, and what was replayed moves so that it ends now.
     const live = this.live.get(run.id);
@@ -591,14 +610,27 @@ export class MockWorkflowClient implements WorkflowClient {
       access: current.access, workspace: current.workspace, status: "running",
       round: options.round, item: options.item, startedAt: now(),
     };
-    record.threadId = `node-${record.id}`;
-    // A node reads what the nodes before it produced; one a loop came back to also reads the verdict.
+    // Round after round a node goes on in the session it has, unless it is set to start a new one;
+    // a copy per item and a retry always start anew.
+    const later = (options.round ?? 1) > 1;
+    const kept = later && !current.fresh && !options.item && !options.retried
+      ? run.sessions.findLast((other) => other.nodeId === current.id && other.status === "done") : undefined;
+    record.threadId = kept?.threadId ?? `node-${record.id}`;
+    const last = progress.outputs.get(current.id)?.text;
+    if (later && last && !options.item) this.earlier.set(record.id, last);
+    // A node reads what the nodes before it produced; one a loop came back to also reads the
+    // verdict, and a judge what its loop was given.
     const role = (id: string) => run.definition.nodes.find((item) => item.id === id)?.role ?? "";
-    const back = loopEdges(run.definition).find((link) => link.to === current.id && (options.round ?? 1) > 1);
-    this.given.set(record.id, [
-      ...forwardEdges(run.definition).filter((link) => link.to === current.id && link.from !== START).map((link) => link.from),
-      ...(back ? [back.from] : []),
-    ].flatMap((id) => { const text = progress.outputs.get(id)?.text; return text ? [{ from: role(id), text }] : []; }));
+    const before = forwardEdges(run.definition).filter((link) => link.to === current.id && link.from !== START).map((link) => link.from);
+    const loop = loopEdges(run.definition).find((link) => loopBody(run.definition, link).includes(current.id));
+    const body = loop ? loopBody(run.definition, loop) : [];
+    const entered = loop && options.judge ? forwardEdges(run.definition)
+      .filter((link) => link.to === loop.to && link.from !== START && !body.includes(link.from) && !before.includes(link.from)).map((link) => link.from) : [];
+    const back = loopEdges(run.definition).find((link) => link.to === current.id && later);
+    this.given.set(record.id, [...entered, ...before, ...(back ? [back.from] : [])].flatMap((id) => {
+      const text = progress.outputs.get(id)?.text;
+      return text ? [{ from: role(id), text, fresh: body.includes(id) }] : [];
+    }));
     run.sessions.push(record);
     this.changed(run.id);
     const seed = hash(`${current.id}:${options.round ?? 0}:${options.item ?? ""}`);
