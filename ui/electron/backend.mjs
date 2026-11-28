@@ -167,7 +167,6 @@ export class BackendBridge {
       ["config/harnesses.json", "config/harnesses.json"],
       ["memory/MEMORY_POLICY.md", "memory/MEMORY_POLICY.md"],
       ["AGENTS.md", "AGENTS.md"],
-      ["PERSONA.md", "PERSONA.md"],
     ];
     for (const [source, destination] of defaults) {
       const target = join(paths.cleoHome, destination);

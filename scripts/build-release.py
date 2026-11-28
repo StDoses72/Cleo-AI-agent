@@ -299,7 +299,6 @@ def build(*, locked_dependencies: bool = False, online: bool = False) -> None:
             ("cleo/config/templates/harnesses.example.json", "config/harnesses.json"),
             ("memory/MEMORY_POLICY.md", "memory/MEMORY_POLICY.md"),
             ("AGENTS.md", "AGENTS.md"),
-            ("PERSONA.md", "PERSONA.md"),
         ):
             shutil.copy2(ROOT / source, defaults / destination)
         if (ROOT / "skills").exists():
