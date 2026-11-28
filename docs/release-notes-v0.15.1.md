@@ -10,6 +10,10 @@ By default, each step in a review loop resumes its own conversation on the next 
 
 Reviewers receive the original criteria that entered the loop. Steps see the current round and the round limit, and continuing a loop after its limit keeps the round numbers in sequence.
 
+## Workflow drafting from source
+
+The source installation now uses Codex Python SDK and CLI 0.172.0 for workflow drafting. This fixes a model selection error when running `/create-workflow` with `gpt-6.2-astra` through the repository’s virtual environment.
+
 ## Installers
 
 - [Windows x64 installer](https://github.com/StDoses72/Cleo-AI-agent/releases/download/v0.15.1/Cleo-windows-x64-setup.exe)
