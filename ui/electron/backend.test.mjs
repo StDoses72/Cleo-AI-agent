@@ -66,7 +66,6 @@ test("desktop home receives user-editable AGENTS guidance without overwriting it
       "utf8",
     );
     await writeFile(join(defaultsRoot, "AGENTS.md"), "# Default Guidance\n", "utf8");
-    await writeFile(join(defaultsRoot, "PERSONA.md"), "# Persona\n", "utf8");
 
     const bridge = new BackendBridge({ app: {}, here: "" });
     bridge.prepareHome({ cleoHome, defaultsRoot });

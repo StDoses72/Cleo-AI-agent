@@ -1,13 +1,25 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { heldSpace as holdFor, itemShare, pivotSpace, ROW_ESTIMATE, type TimelineGaps } from "../timeline-geometry";
 
 interface Row { id: string }
 
-export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomInset = 0, threadId, render, onScroll, footer }: {
+export type { TimelineGaps };
+
+export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomInset = 0, threadId, render, onScroll, footer,
+  hidden = { before: 0, after: 0 }, items = rows.length, gaps, pin }: {
   rows: T[]; viewport: RefObject<HTMLDivElement | null>; follow: RefObject<boolean>;
   bottomInset?: number;
   footer?: ReactNode;
   /** `onScroll` reports the reader moving the view, by how many pixels (negative is up). */
   threadId: string; render: (row: T) => ReactNode; onScroll: (delta: number) => void;
+  /** Counts of unloaded items used to size the spacers. */
+  hidden?: { before: number; after: number };
+  /** How many items the rows stand for: a folded turn is one row for many items. */
+  items?: number;
+  /** Filled in on every render with where the rows and the held space are. */
+  gaps?: RefObject<TimelineGaps>;
+  /** Pin the row at its viewport offset and optional scrollbar fraction. */
+  pin?: RefObject<{ id: string; top: number; ratio?: number } | null>;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const heights = useRef(new Map<string, number>());
@@ -22,16 +34,36 @@ export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomI
   const onScrollRef = useRef(onScroll);
   onScrollRef.current = onScroll;
   const [, refresh] = useState(0);
+  // The height an item that is not loaded stands for, fixed while the window stays the same: the
+  // held space does not change under the reader as rows are measured.
+  const perItem = useRef({ key: "", value: ROW_ESTIMATE });
   // Native scrolling can move the viewport before its scroll event reaches React.
   const unobservedScroll = (top: number) => observedScrollTop.current !== null
     && Math.abs(top - observedScrollTop.current) > 1;
+  // The space held before and after the rows, as last rendered.
+  const heldSpace = useRef({ before: 0, after: 0 });
+  // Preserve the anchor’s scrollbar fraction as its neighboring rows are measured.
+  const pivot = useRef<{ id: string; top: number; ratio: number } | null>(null);
+  // The layout the page shows, as committed: which window, where its rows are, what is held.
+  const laidOut = useRef<{ key: string; index: Map<string, number>; offsets: number[]; before: number; after: number } | null>(null);
+  const afterGap = useRef<HTMLDivElement>(null);
+  const beforeGap = useRef<HTMLDivElement>(null);
   const visibleRows = useCallback(() => {
     if (!viewport.current) return [];
     const { top, bottom } = viewport.current.getBoundingClientRect();
     const seen: { id: string; top: number }[] = [];
+    const mounted: { id: string; top: number; bottom: number }[] = [];
     for (const [id, element] of nodes.current) {
       const rect = element.getBoundingClientRect();
+      mounted.push({ id, top: rect.top - top, bottom: rect.bottom - top });
       if (rect.bottom > top + 1 && rect.top < bottom) seen.push({ id, top: rect.top - top });
+    }
+    if (!seen.length && mounted.length) {
+      // When the viewport is inside a spacer, anchor to its nearest loaded row.
+      mounted.sort((a, b) => a.top - b.top);
+      const [first, last] = [mounted[0], mounted.at(-1)!];
+      if (heldSpace.current.before && first.top >= bottom - top) seen.push({ id: first.id, top: first.top });
+      else if (heldSpace.current.after && last.bottom <= 0) seen.push({ id: last.id, top: last.top });
     }
     return seen.sort((a, b) => a.top - b.top);
   }, [viewport]);
@@ -78,7 +110,7 @@ export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomI
         if (entry.target === viewport.current) { changed = true; continue; }
         const id = (entry.target as HTMLElement).dataset.rowId!;
         const height = entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height;
-        if (Math.abs((heights.current.get(id) ?? 120) - height) > 0.5) {
+        if (Math.abs((heights.current.get(id) ?? ROW_ESTIMATE) - height) > 0.5) {
           heights.current.set(id, height); changed = true;
         }
       }
@@ -91,17 +123,24 @@ export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomI
 
   if (previousThread.current !== threadId) {
     heights.current.clear(); anchor.current = []; follow.current = true;
-    observedScrollTop.current = null;
+    observedScrollTop.current = null; pivot.current = null; laidOut.current = null;
     previousThread.current = threadId;
   }
   const activeIds = new Set(rows.map(row => row.id));
   for (const id of heights.current.keys()) if (!activeIds.has(id)) heights.current.delete(id);
   const offsets = [0];
-  for (const row of rows) offsets.push(offsets.at(-1)! + (heights.current.get(row.id) ?? 120));
+  for (const row of rows) offsets.push(offsets.at(-1)! + (heights.current.get(row.id) ?? ROW_ESTIMATE));
+  // Taken again when the window changes, and once its first rows have been measured.
+  const windowKey = [threadId, rows[0]?.id, rows.at(-1)?.id, items, heights.current.size > 0].join("\n");
+  if (perItem.current.key !== windowKey) perItem.current = { key: windowKey, value: itemShare(offsets.at(-1)!, items) };
+  // As long as one height per item, also when a long conversation hits the browser's limit.
+  const even = holdFor(hidden, items, perItem.current.value);
+  heldSpace.current = { before: even.before, after: even.after };
   const view = viewport.current;
   const height = Math.max(1, (view?.clientHeight ?? 700) - bottomInset);
-  const containerTop = view && container.current
-    ? container.current.getBoundingClientRect().top - view.getBoundingClientRect().top + view.scrollTop : 0;
+  // Where the held space before the rows starts in the page, below the timeline's own padding.
+  const start = beforeGap.current ?? container.current;
+  const containerTop = view && start ? start.getBoundingClientRect().top - view.getBoundingClientRect().top + view.scrollTop : 0;
   // Read before this render changes the page: a position nobody has seen yet is the reader's
   // scrolling. One that differs only after the change is the page moving, and is no input.
   const renderTop = view?.scrollTop ?? 0;
@@ -110,7 +149,35 @@ export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomI
   // sees them right now. Taken before the change, the layout pass undoes exactly what it moved.
   if (moved) anchor.current = visibleRows();
   else if (!follow.current && !anchor.current.length) anchor.current = visibleRows();
-  let scrollTop = Math.max(0, renderTop - containerTop);
+  // A row asked for is where the reading position is from now on.
+  const pinned = pin?.current && activeIds.has(pin.current.id) ? pin.current : null;
+  if (pinned) { anchor.current = [{ id: pinned.id, top: pinned.top }]; pin!.current = null; }
+  // The page as committed: how far it scrolls, and what lies below the rows and their held space
+  // (read off the page: rows rendered there may not be measured yet).
+  const shown = laidOut.current;
+  const range = view ? Math.max(1, view.scrollHeight - view.clientHeight) : 1;
+  const below = view && afterGap.current ? Math.max(0, view.scrollHeight - (afterGap.current.getBoundingClientRect().bottom
+    - view.getBoundingClientRect().top + view.scrollTop)) : 0;
+  const loadedKey = [rows[0]?.id, rows.at(-1)?.id, items].join("\n");
+  if (!hidden.before || !hidden.after) pivot.current = null;
+  else if (pinned?.ratio !== undefined) pivot.current = { id: pinned.id, top: pinned.top, ratio: pinned.ratio };
+  else if (view && shown && (shown.key !== loadedKey || (pivot.current && !activeIds.has(pivot.current.id)))) {
+    // Carry the visible anchor into the new window at its previous scrollbar fraction.
+    const at = anchor.current.find(entry => activeIds.has(entry.id) && shown.index.has(entry.id));
+    pivot.current = at ? { id: at.id, top: at.top,
+      ratio: (containerTop + shown.before + shown.offsets[shown.index.get(at.id)!] - at.top) / range }
+      : pivot.current && activeIds.has(pivot.current.id) ? pivot.current : null;
+  }
+  const pivotIndex = pivot.current ? rows.findIndex(row => row.id === pivot.current!.id) : -1;
+  // The page is as long whichever way the held space is divided.
+  const divided = pivotIndex >= 0 && view ? pivotSpace(even, hidden, pivot.current!.ratio,
+    Math.max(1, containerTop + even.before + even.after + offsets.at(-1)! + below - view.clientHeight),
+    containerTop + offsets[pivotIndex] - pivot.current!.top) : null;
+  const { before: gapBefore, after: gapAfter } = divided ?? even;
+  heldSpace.current = { before: gapBefore, after: gapAfter };
+  if (gaps) gaps.current = { top: containerTop, before: gapBefore, rows: offsets.at(-1)!, after: gapAfter };
+  // From here on in the coordinates of the rows: the held space before them is left out.
+  let scrollTop = renderTop - containerTop - gapBefore;
   // Paging can drop the rows at the top of the view; the next one down that is still loaded holds.
   const held = anchor.current.find(entry => activeIds.has(entry.id));
   const anchorIndex = held ? rows.findIndex(row => row.id === held.id) : -1;
@@ -124,12 +191,29 @@ export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomI
   end = Math.min(rows.length, end + 4);
 
   useLayoutEffect(() => {
+    laidOut.current = { key: loadedKey, index: new Map(rows.map((row, index) => [row.id, index])), offsets, before: gapBefore, after: gapAfter };
+    // Measure newly mounted rows before paint so tall messages cannot displace a seek target for one frame.
+    let unmeasured = false;
+    for (const [id, node] of nodes.current) {
+      const measured = node.getBoundingClientRect().height;
+      if (Math.abs((heights.current.get(id) ?? ROW_ESTIMATE) - measured) > 0.5) { heights.current.set(id, measured); unmeasured = true; }
+    }
     const element = viewport.current;
+    // The footer can resize in the same commit as the rows.
+    const belowNow = element && afterGap.current ? Math.max(0, element.scrollHeight - (afterGap.current.getBoundingClientRect().bottom
+      - element.getBoundingClientRect().top + element.scrollTop)) : below;
+    if (unmeasured || (divided && Math.abs(belowNow - below) > 0.5)) refresh(value => value + 1);
     if (!element) return;
     const delta = moved ? renderTop - observedScrollTop.current! : 0;
     const node = held && nodes.current.get(held.id);
     // A reader who has just moved is where they put themselves, also away from the pinned end.
-    if (follow.current && !moved) { element.scrollTop = element.scrollHeight; anchor.current = []; }
+    // Following, the view is at the end of the page, or at the end of the loaded rows when history
+    // after them is not loaded (a running conversation the reader left further back).
+    if (follow.current && !moved) {
+      const end = afterGap.current && gapAfter ? afterGap.current.getBoundingClientRect().top - element.getBoundingClientRect().top
+        + element.scrollTop - (element.clientHeight - bottomInset) : element.scrollHeight;
+      element.scrollTop = end; anchor.current = [];
+    }
     else if (held && node) {
       const place = () => node.getBoundingClientRect().top - element.getBoundingClientRect().top;
       element.scrollTop += place() - held.top;
@@ -147,10 +231,12 @@ export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomI
 
   return <div className="timeline virtual-timeline" ref={container} data-testid="timeline"
     data-mounted-count={end - first} data-row-count={rows.length}>
+    <div aria-hidden="true" className="virtual-timeline-gap" data-gap="before" ref={beforeGap} style={{ height: gapBefore }} />
     <div aria-hidden="true" style={{ height: offsets[first] }} />
     {rows.slice(first, end).map(row => <MeasuredRow key={row.id} row={row} render={render}
       nodes={nodes.current} observer={observer.current} />)}
     <div aria-hidden="true" style={{ height: offsets.at(-1)! - offsets[end] }} />
+    <div aria-hidden="true" className="virtual-timeline-gap" data-gap="after" ref={afterGap} style={{ height: gapAfter }} />
     {footer}
   </div>;
 }

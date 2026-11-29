@@ -2,6 +2,7 @@ import { t as tr } from "../electron/i18n.mjs";
 import { useEffect, useRef, useState } from "react";
 import { cleoClient } from "./services/cleoClient";
 import { mergeTimelinePage } from "./timeline-cache";
+import { SEEK_LEAD } from "./timeline-geometry";
 import type { Thread } from "./types";
 
 type Direction = "latest" | "before" | "after";
@@ -17,6 +18,10 @@ interface LoadOptions {
   /** Asked when the page has arrived, with the window it would leave: false drops the page. The
    * reader has gone on scrolling while it was on its way. */
   accept?: (next: Thread) => boolean;
+  /** Seek to the one-based item order and replace the current window. */
+  position?: number;
+  /** Whether the viewport still wants this seek, including when the request fails. */
+  stillAtTarget?: () => boolean;
 }
 
 export function useTimelineHistory(thread: Thread | null, update: (id: string, fn: (t: Thread) => Thread) => void) {
@@ -49,19 +54,26 @@ export function useTimelineHistory(thread: Thread | null, update: (id: string, f
   }, [thread?.id]);
 
   const request = async (direction: Direction, options: LoadOptions = {}) => {
-    const { beforeApply, preserveUnpersisted = false, keepPosition = false, retain, accept } = options;
+    const { beforeApply, preserveUnpersisted = false, keepPosition = false, retain, accept, position, stillAtTarget } = options;
     const { thread: current } = latest.current;
-    if (!current || (inFlight.current && direction !== "latest")) return;
+    // The newest page and a jump replace whatever page is on its way; an edge page waits for it.
+    if (!current || (inFlight.current && direction !== "latest" && position === undefined)) return;
     if (inFlight.current) generation.current++;
     const token = generation.current;
     inFlight.current = true; failed.current = false; setBusy(direction); setError(null);
     retried.current = { direction, options };
+    const currentRequest = () => token === generation.current && latest.current.thread?.id === current.id;
     try {
       const cursor = direction === "before" ? current.history?.before : current.history?.after;
-      const page = await cleoClient.loadTimeline(current.id, cursor ? direction : "latest", cursor);
-      if (token !== generation.current || latest.current.thread?.id !== current.id) return;
-      const merge = (saved: Thread) => mergeTimelinePage(saved, page, direction, current, preserveUnpersisted,
-        { retain, keepEarlier: keepPosition });
+      const page = position !== undefined
+        ? await cleoClient.loadTimeline(current.id, "around", undefined, position, SEEK_LEAD)
+        : await cleoClient.loadTimeline(current.id, cursor ? direction : "latest", cursor);
+      if (!currentRequest()) return;
+      if (stillAtTarget && !stillAtTarget()) return false;
+      // Keep live items when the seek reaches the newest page.
+      const merge = (saved: Thread) => position !== undefined
+        ? mergeTimelinePage(saved, page, "latest", page.hasAfter ? undefined : current, !page.hasAfter, { retain: "start" })
+        : mergeTimelinePage(saved, page, direction, current, preserveUnpersisted, { retain, keepEarlier: keepPosition });
       const shown = latest.current.thread;
       const merged = accept && shown ? merge(shown) : null;
       if (merged && !accept!(merged)) return false;
@@ -71,7 +83,10 @@ export function useTimelineHistory(thread: Thread | null, update: (id: string, f
       if (direction === "latest" && !keepPosition) { follow.current = true; setFollowing(true); setUnread(false); }
       return true;
     } catch (failure) {
-      if (token === generation.current) { failed.current = true; setError(failure instanceof Error ? failure.message : tr("usetimelinehistory.could_not_load_history")); }
+      if (currentRequest() && (!stillAtTarget || stillAtTarget())) {
+        failed.current = true;
+        setError(failure instanceof Error ? failure.message : tr("usetimelinehistory.could_not_load_history"));
+      }
     } finally {
       if (token === generation.current) { inFlight.current = false; setBusy(null); }
     }
@@ -87,8 +102,15 @@ export function useTimelineHistory(thread: Thread | null, update: (id: string, f
     return request(direction, options);
   };
 
+  /** Replace the window with a page around the target order, or the latest page for "end". */
+  const seek = (position: number | "end", options: Omit<LoadOptions, "position"> = {}) => {
+    if (failed.current) return Promise.resolve(undefined);
+    return position === "end" ? request("latest", options)
+      : request("after", { ...options, position: Math.max(1, Math.floor(position)) });
+  };
+
   return {
-    busy, error, unread, following, followRef: follow, load,
+    busy, error, unread, following, followRef: follow, load, seek,
     isActive: (id: string) => latest.current.thread?.id === id,
     retry: () => request(retried.current.direction, retried.current.options),
     follow: (value: boolean) => { follow.current = value; setFollowing(value); if (value) setUnread(false); },

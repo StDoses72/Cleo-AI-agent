@@ -351,7 +351,8 @@ class DesktopService:
         return await asyncio.to_thread(task_usage, self.store, thread_id)
 
     async def load_timeline(self, *, thread_id: str, cursor: str | None = None,
-                            direction: str = "latest", limit: int = 80) -> dict:
+                            direction: str = "latest", limit: int = 80,
+                            position: int | None = None, lead: int = 0) -> dict:
         manifest = self.store.load_manifest(thread_id)
         if not self._runs.is_running(thread_id):
             from cleo.desktop.steering import recover_steers
@@ -360,7 +361,8 @@ class DesktopService:
                 self.store, manifest, is_active=lambda: self._runs.is_running(thread_id),
             )
         page = await asyncio.to_thread(TimelineIndex(self.store, manifest).page,
-                                       cursor=cursor, direction=direction, limit=limit)
+                                       cursor=cursor, direction=direction, limit=limit,
+                                       position=position, lead=lead)
         timings, timing_error = await self._timing_summaries(
             session_id=thread_id, kind="reply",
             turn_ids=list({item.get("turnId") for item in page["items"] if item.get("turnId")}),

@@ -100,8 +100,9 @@ try {
   const says = (pattern) => page.waitForFunction((source) => new RegExp(source).test(document.querySelector('[data-testid="conversation"]')?.innerText ?? ""), pattern.source);
   await panel.locator('[data-testid="workflow-node"]', { hasText: "规划者" }).dblclick();
   await page.getByTestId("subtask-parent").waitFor();
-  assert.equal(await crumb.innerText(), "规划者 · 第 2 轮");
-  await says(/反驳者交来的产出[\s\S]*结论：需要修改/);
+  // The second round goes on in the session of the first: one conversation, named for the node.
+  assert.equal(await crumb.innerText(), "规划者");
+  await says(/方案（第 1 版）[\s\S]*这是第 2 轮，共 3 轮[\s\S]*反驳者交来的产出[\s\S]*结论：需要修改/);
   await page.locator(".turn-activity").waitFor();
   assert.equal(await page.getByTestId("composer-input").count(), 0);
   assert.equal(await panel.locator('[data-testid="workflow-session"][data-viewing]').count(), 1, "The graph stays beside the session and marks it");
@@ -189,6 +190,15 @@ try {
   assert.match(await detail.locator('[data-field="instructions"]').inputValue(), /找出方案里会失败的地方/);
   assert.equal(await detail.locator('[data-field="harness"]').inputValue(), "codex");
   await page.screenshot({ path: join(output, "node-card.png") });
+  // A node inside a loop goes on in its session round after round, unless it is set to start anew.
+  await detail.locator(".wf-card-more summary").click();
+  assert.equal(await detail.getByTestId("fresh-rounds").isChecked(), false);
+  await detail.getByTestId("fresh-rounds").check();
+  assert.equal(await page.getByTestId("workflow-save").isDisabled(), false);
+  await detail.getByTestId("fresh-rounds").uncheck();
+  await node("执行者").click();
+  await detail.locator(".wf-card-more summary").click();
+  assert.equal(await detail.getByTestId("fresh-rounds").count(), 0, "Outside a loop there are no rounds");
   await page.getByTestId("workflow-back").click();
 
   // Building by hand. A blank node asks what it should do, and Cleo writes its definition.

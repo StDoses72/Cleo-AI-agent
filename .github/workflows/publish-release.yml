@@ -238,6 +238,27 @@ jobs:
           if release['draft']:
               subprocess.run(['gh', 'release', 'edit', tag, '--draft=false', f'--latest={str(not prerelease).lower()}'], check=True)
           PY
+      - name: Sync verified locks to the default branch
+        if: ${{ !inputs.prerelease }}
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch origin "$DEFAULT_BRANCH"
+          git switch --detach FETCH_HEAD
+          locks=(requirements.txt ui/package-lock.json ui/runtime/package-lock.json)
+          if ! git diff --quiet "$RELEASE_TAG" HEAD -- pyproject.toml ui/package.json ui/runtime/package.json "${locks[@]}"; then
+            echo "The default branch has newer dependency files. Keeping those versions."
+            exit 0
+          fi
+          for file in "${locks[@]}"; do
+            cp "$RUNNER_TEMP/dependency-locks/$file" "$file"
+          done
+          git add -- "${locks[@]}"
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Sync dependency locks from $RELEASE_TAG"
+            git push origin "HEAD:refs/heads/$DEFAULT_BRANCH"
+          fi
       - name: Remove temporary release files
         if: always()
         run: |

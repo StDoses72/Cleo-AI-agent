@@ -276,44 +276,75 @@ class TimelineIndex:
             raise ValueError(tr("timeline.history_changed_jump_to_latest_to_reload"))
         return position
 
-    def page(self, *, cursor=None, direction="latest", limit=PAGE_SIZE, rebuild=True):
+    def page(self, *, cursor=None, direction="latest", limit=PAGE_SIZE, rebuild=True, position=None,
+             lead=0):
         """Purpose: One page of logical items, newest first by default.
 
         Input: cursor, direction and size; ``rebuild=False`` is for callers that list many
         conversations: when the index of a large log would need a full rebuild they get its
         current rows and ``stale: True`` instead, so the cost stays bounded whatever the history
-        size. New events are still appended either way. Output: items with stable cursors and the totals to page further.
+        size. New events are still appended either way. ``position`` stands in for the cursor of
+        a ``before`` or ``after`` page: the item order to page from, for a reader who drags the
+        scrollbar to a part of the history that is not loaded. An ``around`` page takes the item
+        at order ``position`` whatever its size, then up to ``lead`` items before it and as many
+        after it as the page's size allows: the reader who dropped the thumb there sees that item.
+        Output: items with stable cursors and the totals to page further.
         """
-        if direction not in {"latest", "before", "after"} or type(limit) is not int:
+        if direction not in {"latest", "before", "after", "around"} or type(limit) is not int:
             raise ValueError(tr("timeline.invalid_history_pagination_parameters"))
-        if not 1 <= limit <= 100 or (direction != "latest" and not isinstance(cursor, str)):
+        if position is not None and (
+            direction == "latest" or type(position) is not int or position < 0
+        ):
+            raise ValueError(tr("timeline.invalid_history_pagination_parameters"))
+        if type(lead) is not int or not 0 <= lead < limit:
+            raise ValueError(tr("timeline.invalid_history_pagination_parameters"))
+        if not 1 <= limit <= 100 or (
+            direction != "latest" and position is None and not isinstance(cursor, str)
+        ) or (direction == "around" and position is None):
             raise ValueError(tr("timeline.invalid_history_pagination_parameters"))
         with closing(self._connect()) as db, db:
             meta = self._sync(db, rebuild=rebuild)
-            pivot = (
-                meta["total"] + 1
-                if direction == "latest"
-                else self._position(cursor, meta["epoch"])
-            )
-            operator, order = (">", "ASC") if direction == "after" else ("<", "DESC")
-            rows = db.execute(
+            if direction == "latest":
+                pivot = meta["total"] + 1
+            elif direction == "around":
+                pivot = max(1, min(position, meta["total"]))
+            elif position is not None:
+                pivot = min(position, meta["total"] + 1)
+            else:
+                pivot = self._position(cursor, meta["epoch"])
+            query = (
                 "SELECT position,preview,answered FROM items JOIN turns ON turns.id=items.turn_id "
-                f"WHERE position{operator}? "
-                f"ORDER BY position {order} LIMIT ?",
-                (pivot, limit),
+                "WHERE position{}? ORDER BY position {} LIMIT ?"
             )
-            selected = []
             size = 0
-            for row in rows:
-                length = len(row["preview"].encode())
-                if selected and size + length > PAGE_BYTES:
-                    break
-                item = json.loads(row["preview"])
-                item["turnHasAnswer"] = bool(row["answered"])
-                selected.append((row["position"], item))
-                size += length
-            if direction != "after":
-                selected.reverse()
+
+            def take(rows, into):
+                """Rows in order while the page has room; the first row of a page always fits."""
+                nonlocal size
+                for row in rows:
+                    length = len(row["preview"].encode())
+                    if size and size + length > PAGE_BYTES:
+                        return
+                    item = json.loads(row["preview"])
+                    item["turnHasAnswer"] = bool(row["answered"])
+                    into.append((row["position"], item))
+                    size += length
+
+            if direction == "around":
+                # The item asked for first, then the lead to scroll back into, then what follows.
+                selected, earlier = [], []
+                take(db.execute(query.format("=", "ASC"), (pivot, 1)), selected)
+                if lead:
+                    take(db.execute(query.format("<", "DESC"), (pivot, lead)), earlier)
+                remaining = limit - len(selected) - len(earlier)
+                take(db.execute(query.format(">", "ASC"), (pivot, remaining)), selected)
+                selected = earlier[::-1] + selected
+            else:
+                operator, order = (">", "ASC") if direction == "after" else ("<", "DESC")
+                selected = []
+                take(db.execute(query.format(operator, order), (pivot, limit)), selected)
+                if direction != "after":
+                    selected.reverse()
             first = selected[0][0] if selected else (pivot if direction == "after" else 1)
             last = (
                 selected[-1][0] if selected else (pivot if direction == "before" else meta["total"])

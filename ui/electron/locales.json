@@ -6959,6 +6959,10 @@
     "zh-CN": "可以派子任务",
     "en": "May delegate subtasks"
   },
+  "workflows.fresh_rounds": {
+    "zh-CN": "每轮新开会话",
+    "en": "New session each round"
+  },
   "workflows.show_graph": {
     "zh-CN": "查看流程图",
     "en": "Show the graph"

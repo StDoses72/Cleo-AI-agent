@@ -12,6 +12,11 @@ run unchanged. Behaviour is selected by markers in the user's request:
 - ``[[slow]]``     streams one chunk and waits until the client cancels
 - ``[[delay]]``    waits ~1.5 s, then answers normally
 - ``[[refuse]]``   ends the turn with ``stopReason: refusal``
+- ``[[workflow-review]]``  a workflow judge: submits a passing verdict through the node's tools
+- ``[[workflow-revise-once]]``  a workflow judge: sends the work back in round 1, passes after
+
+When ``CHAR_ACP_UNIQUE_SESSIONS`` is set, session ids are random instead of counted per process,
+as a real agent's are: a session that was closed can then be found again and loaded.
 
 When ``CHAR_ACP_LOG`` is set, every session and prompt request is appended to that file as
 JSON lines, so tests can pin exactly what Cleo hands to a harness.
@@ -28,6 +33,8 @@ import asyncio
 import itertools
 import json
 import os
+import re
+import secrets
 from typing import Any
 
 from acp import (
@@ -123,7 +130,9 @@ class ScriptedAgent:
     async def new_session(self, cwd: str, mcp_servers: Any = None,
                           **_kwargs: Any) -> NewSessionResponse:
         _log({"method": "session/new", "cwd": cwd, "mcp_servers": _servers(mcp_servers)})
-        session_id = f"acp-session-{next(self._ids)}"
+        session_id = (f"acp-session-{secrets.token_hex(6)}"
+                      if os.environ.get("CHAR_ACP_UNIQUE_SESSIONS")
+                      else f"acp-session-{next(self._ids)}")
         self._mcp[session_id] = _servers(mcp_servers)
         return NewSessionResponse(session_id=session_id,
                                   config_options=self._config())
@@ -158,16 +167,23 @@ class ScriptedAgent:
               "text": "".join(getattr(block, "text", "") or "" for block in prompt)})
         cancelled = self._cancelled[session_id] = asyncio.Event()
         await self._send(session_id, update_agent_thought_text("Thinking about the request."))
-        if "[[workflow-review]]" in request and "Call submit_workflow_verdict" in request:
+        # A judge's message ends by asking for the verdict; other nodes only quote that line.
+        judging = request.rstrip().splitlines()[-1].startswith("Call submit_workflow_verdict")
+        # The round this message is for comes first; earlier rounds are quoted further down.
+        round_ = re.search(r"This is round (\d+) of", request)
+        revise = judging and "[[workflow-revise-once]]" in request and round_ is not None
+        if judging and ("[[workflow-review]]" in request or revise):
             from fastmcp import Client
             from fastmcp.client.transports import StdioTransport
 
             server = next(s for s in self._mcp[session_id] if s["name"] == "cleo_memory")
             transport = StdioTransport(command=server["command"], args=server["args"],
                                        keep_alive=False)
+            verdict = ({"verdict": "revise", "feedback": "Cover the empty export."}
+                       if revise and round_.group(1) == "1" else
+                       {"verdict": "pass", "feedback": "Reviewed via the node's MCP server."})
             async with Client(transport) as client:
-                await client.call_tool("submit_workflow_verdict", {
-                    "verdict": "pass", "feedback": "Reviewed via the node's MCP server."})
+                await client.call_tool("submit_workflow_verdict", verdict)
         if "[[plan]]" in request:
             await self._send(session_id, update_plan([
                 plan_entry("Inspect the workspace", status="completed"),
