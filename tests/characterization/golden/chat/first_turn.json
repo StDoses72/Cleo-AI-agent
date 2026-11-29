@@ -236,7 +236,8 @@
               "response_metadata": {
                 "finish_reason": "stop",
                 "model_name": "fake-chat",
-                "model_provider": "openai"
+                "model_provider": "openai",
+                "normalized_finish_reason": "stop"
               },
               "tool_calls": [],
               "type": "ai",
