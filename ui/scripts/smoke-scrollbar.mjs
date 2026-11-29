@@ -1,9 +1,4 @@
-// The conversation scrollbar stands for the whole history, not for the loaded window of pages:
-// scrolling through page loads never throws the thumb back, and dragging it far away loads the
-// history there and leaves the thumb where it was dropped. Run for a conversation that fits the
-// browser's height limit (10000 items) and for one past it (200000 items, held at a smaller
-// height per item), and for a short one (400 items) where the messages just before the one the
-// thumb is dropped on are long and render many lines high.
+// Exercise wheel paging and scrollbar seeks in long conversations and around tall messages.
 import assert from "node:assert/strict";
 import { _electron as electron } from "playwright";
 import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -41,11 +36,7 @@ async function scenario(count, mode = "history") {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await application.context().addInitScript(({ snapshot, count }) => {
-      // As cleo/desktop/timeline.py: items carry their order from 1, a page holds at most 80 items
-      // and as many bytes as fit its budget (the first item always fits), and an around page takes
-      // the item asked for, then up to `lead` items before it, then those after it. Items are made
-      // as they are asked for; the index of a long one weighs a third of the page's budget.
-      // A tall one renders as many paragraphs, some two thousand pixels high.
+      // Mirror indexed paging, including its byte budget, without materializing the full history.
       window.heavy = new Set(); window.tall = new Set();
       const content = i => window.tall.has(i) ? [`History item ${i}`, ...Array.from({ length: 60 }, (_, line) =>
         `Line ${line + 1} of the long message ${i}, written out so that it takes the width of the view.`)].join("\n\n") : `History item ${i}`;
@@ -115,8 +106,7 @@ async function scenario(count, mode = "history") {
     const inspector = page.getByTestId("inspector");
     if (await inspector.count()) await inspector.getByRole("button", { name: "关闭检查器", exact: true }).click();
     const viewport = page.locator(".conversation-viewport");
-    // Nothing on its way and the view still for ten frames: rows just mounted are measured and the
-    // view has stopped moving with them.
+    // Allow row measurement and scroll anchoring to settle.
     const settle = () => page.evaluate(async () => {
       const view = document.querySelector(".conversation-viewport");
       let still = 0, last = view.scrollTop;
@@ -136,9 +126,7 @@ async function scenario(count, mode = "history") {
       return { size: view.clientHeight / view.scrollHeight, at: view.scrollTop / Math.max(1, view.scrollHeight - view.clientHeight),
         top: top ? Number(top.dataset.rowId.slice(2)) : null, scrollHeight: view.scrollHeight };
     });
-    /** Every frame while `act` runs: the thumb, where it is drawn (`px`, its top in pixels along the
-     * track: the track is the view's height, the thumb as long as the view's share of the page), the
-     * message at the top of the view, the window. */
+    /** Capture the thumb and visible row positions on each animation frame. */
     const traced = async act => {
       await settle();
       await page.evaluate(() => {
@@ -163,15 +151,7 @@ async function scenario(count, mode = "history") {
       await settle();
       return page.evaluate(() => { cancelAnimationFrame(window.traceFrame); return window.frames; });
     };
-    /** Wheel `way` (-1 up, 1 down) until `done`, checking every frame that the thumb and the
-     * messages in view only ever go that way, give or take what does not show: the thumb may not go
-     * back half a pixel in a frame, nor ever be a whole pixel behind the furthest it has been on the
-     * run. Past the height limit (200000 items) an item that is not loaded is held lower than a
-     * loaded row, so a page that arrives above the view grows what is above it and puts the thumb
-     * back a fraction of a pixel, less than the wheel moves it forward through that page: what it
-     * is behind does not add up from page to page.
-     * Output: how many windows the view went through, the most the thumb went back in a frame, its
-     * furthest from the furthest point reached, and all it went back together, in pixels. */
+    /** Wheel until the target is reached, tracking backwards movement across page loads. */
     const wheel = async (way, done, label) => {
       const frames = await traced(async () => {
         for (let step = 0; step < 1500 && !await done(); step++) { await viewport.hover(); await page.mouse.wheel(0, 200 * way); await page.waitForTimeout(16); }
@@ -186,12 +166,7 @@ async function scenario(count, mode = "history") {
         drawdown = Math.max(drawdown, furthest - way * now.px);
         assert(against < 0.5, `${label}: the thumb went back ${against.toFixed(3)}px in a frame, from ${then.at.toFixed(5)} to ${now.at.toFixed(5)} (window ${then.first}…${then.last} → ${now.first}…${now.last})`);
         assert(furthest - way * now.px < 1, `${label}: the thumb is ${(furthest - way * now.px).toFixed(3)}px behind the furthest it got, at ${now.at.toFixed(5)} (window ${then.first}…${then.last} → ${now.first}…${now.last})`);
-        // The messages move with the wheel: a message in view in both frames may not move against
-        // it by more than a pixel. That pixel is a row cut by the top of the view that is measured
-        // a pixel shorter once mounted: the view holds that row's top, and what is under it moves
-        // up by what it lost (with rows of fractional height and a scroll position on whole
-        // pixels). Which message counts as the top one can flip on a fraction of a pixel at its
-        // edge, so that is only checked across frames that share no message.
+        // Compare shared rows across frames, allowing for fractional row heights.
         const shared = Object.keys(now.rows).filter(id => id in then.rows);
         if (shared.length) {
           const against = Math.max(...shared.map(id => way * (now.rows[id] - then.rows[id])));
@@ -236,8 +211,7 @@ async function scenario(count, mode = "history") {
     const wheeled = await bar();
     assert(wheeled.at < opened.at && wheeled.at > 0.9, `After wheeling through a few pages the thumb is at ${wheeled.at.toFixed(3)}`);
 
-    // 3. The thumb dragged to the middle: one request loads the history there, no walking there
-    // page by page and no edge page after it, and the thumb stays where it was dropped.
+    // One seek should place the requested message at the top of the viewport.
     await clearRequests();
     await drop(0.5);
     const dragged = await requests();
@@ -248,8 +222,7 @@ async function scenario(count, mode = "history") {
     assert.equal(middle.top, dragged[0].position - 1, `The drag asked for m-${dragged[0].position - 1} and shows m-${middle.top}`);
     assert(await page.getByText(`History item ${middle.top}`, { exact: true }).isVisible());
 
-    // 3b. The thumb moved on while the jump is on its way: that page is dropped when it arrives, the
-    // place it was moved to is asked for once, and the view ends there.
+    // Move the thumb again before the first seek completes.
     await clearRequests();
     await page.evaluate(() => { window.holdJump = true; window.releaseJump = null; });
     await viewport.evaluate(view => { view.scrollTop = (view.scrollHeight - view.clientHeight) * 0.3; });
@@ -267,9 +240,7 @@ async function scenario(count, mode = "history") {
     assert(overtaken.length === 2 && overtaken.every(request => request.position !== undefined), `Moving on sent ${JSON.stringify(overtaken)}`);
     near(movedOn, 0.7, "Moved on");
 
-    // 3c. The ten messages before the one the thumb is dropped on are long, more than a page holds
-    // with it: one request still brings that message, it is at the top of the view, and the thumb
-    // stays where it was dropped, before and after the page arrives.
+    // Large preceding messages must leave room for the target in the page budget.
     await clearRequests();
     await page.evaluate(() => { window.longLead = true; });
     const droppedAt = await viewport.evaluate(view => { view.scrollTop = (view.scrollHeight - view.clientHeight) * 0.45; return view.scrollTop / (view.scrollHeight - view.clientHeight); });
@@ -340,11 +311,7 @@ async function scenario(count, mode = "history") {
     assert(errors.length === 0, errors.join("\n"));
     return { opened, wheeled: { ...wheeled, ...wheelUp }, middle, movedOn, longLead, up: { ...up, ...upWheel }, down: { ...down, ...downWheel }, retried };
 
-    /** The thumb dropped at the middle of 400 items, where the messages just before the one it
-     * lands on render many lines high: one request brings that message, it is at the top of the
-     * view once those messages are measured, and the thumb is where it was dropped in every frame
-     * from the drop until the view is still. Then the wheel pages from there on both sides, the
-     * thumb and the messages following it. */
+    /** Check the landing frame and subsequent wheel paging around tall messages. */
     async function tall() {
       const opened = await bar();
       assert(opened.at > 0.99, `The view opened at the newest message, but the thumb is at ${opened.at.toFixed(3)}`);

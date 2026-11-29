@@ -346,8 +346,7 @@ export function Conversation({
       const target = seekOrder();
       if (target === null) return;
       rest();
-      // The reader may go on dragging while the page is on its way: one that arrives for a place
-      // they have left is dropped, and the place they are at now is asked for when they rest.
+      // Only apply a seek while the reader is still at its target.
       const stillAtTarget = () => atEnd ? view.scrollHeight - view.clientHeight - view.scrollTop <= 1
         : seekOrder() === target;
       if (atEnd) { void history.seek("end", { stillAtTarget }); return; }
@@ -428,14 +427,9 @@ export function Conversation({
     if (folded && last.type !== "work-group") rows[rows.length - 1] = { ...last, end: true } as TimelineRow;
   }
   workIds.current.runs = runIds.known;
-  // The window changed under a view that rests far out in held space, say a jump was overtaken by
-  // the newest page or dropped because the reader moved on: the history there is asked for again
-  // without waiting for the reader to move. A page replaced by a newer one leaves `busy` to that
-  // one; one that failed leaves an error, and `scheduleSeek` waits for the retry.
+  // Recheck the viewport after a seek or page update, including when the reader has stopped scrolling.
   useEffect(() => { if (!history?.busy && !seekTimer.current) scheduleSeek(); }, [thread?.items, history?.busy, history?.error]);
-  // A jump has arrived: the item that was at the top of the view goes back there, and stays where
-  // the thumb is now (the page shown is the one before the jump) while the rows around it are
-  // measured: a long message before it does not push it, nor the thumb, further down.
+  // Pin the target row before the new page is measured.
   if (seekTarget.current !== null && thread) {
     const target = thread.items.find(item => item.order !== undefined && item.order >= seekTarget.current!)
       ?? thread.items.findLast(item => item.order !== undefined);

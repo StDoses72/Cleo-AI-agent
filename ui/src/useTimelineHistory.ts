@@ -18,8 +18,7 @@ interface LoadOptions {
   /** Asked when the page has arrived, with the window it would leave: false drops the page. The
    * reader has gone on scrolling while it was on its way. */
   accept?: (next: Thread) => boolean;
-  /** Load the page that holds the item at this order instead of the one next to the window, and
-   * make it the window: the reader dragged the scrollbar to history that is not loaded. */
+  /** Seek to the one-based item order and replace the current window. */
   position?: number;
   /** Whether the viewport still wants this seek, including when the request fails. */
   stillAtTarget?: () => boolean;
@@ -63,15 +62,15 @@ export function useTimelineHistory(thread: Thread | null, update: (id: string, f
     const token = generation.current;
     inFlight.current = true; failed.current = false; setBusy(direction); setError(null);
     retried.current = { direction, options };
+    const currentRequest = () => token === generation.current && latest.current.thread?.id === current.id;
     try {
       const cursor = direction === "before" ? current.history?.before : current.history?.after;
       const page = position !== undefined
         ? await cleoClient.loadTimeline(current.id, "around", undefined, position, SEEK_LEAD)
         : await cleoClient.loadTimeline(current.id, cursor ? direction : "latest", cursor);
-      if (token !== generation.current || latest.current.thread?.id !== current.id) return;
+      if (!currentRequest()) return;
       if (stillAtTarget && !stillAtTarget()) return false;
-      // A jump is merged like the newest page without what was loaded before it: the page is the
-      // window. Only a page that reaches the end keeps the live items that are not saved yet.
+      // Keep live items when the seek reaches the newest page.
       const merge = (saved: Thread) => position !== undefined
         ? mergeTimelinePage(saved, page, "latest", page.hasAfter ? undefined : current, !page.hasAfter, { retain: "start" })
         : mergeTimelinePage(saved, page, direction, current, preserveUnpersisted, { retain, keepEarlier: keepPosition });
@@ -84,7 +83,10 @@ export function useTimelineHistory(thread: Thread | null, update: (id: string, f
       if (direction === "latest" && !keepPosition) { follow.current = true; setFollowing(true); setUnread(false); }
       return true;
     } catch (failure) {
-      if (token === generation.current && latest.current.thread?.id === current.id && (!stillAtTarget || stillAtTarget())) { failed.current = true; setError(failure instanceof Error ? failure.message : tr("usetimelinehistory.could_not_load_history")); }
+      if (currentRequest() && (!stillAtTarget || stillAtTarget())) {
+        failed.current = true;
+        setError(failure instanceof Error ? failure.message : tr("usetimelinehistory.could_not_load_history"));
+      }
     } finally {
       if (token === generation.current) { inFlight.current = false; setBusy(null); }
     }
@@ -100,12 +102,7 @@ export function useTimelineHistory(thread: Thread | null, update: (id: string, f
     return request(direction, options);
   };
 
-  /** Purpose: Replace the window with the page that holds item order `position` (from 1), with
-   * `SEEK_LEAD` items before it as far as the page's size allows, or with the newest page for
-   * "end". Output: as `load`, undefined when nothing was asked for.
-   * Unlike an edge page it is asked for while another page is on its way, and replaces it: that one
-   * is dropped without an error. After a page failed it is not asked for until `retry`, so a view
-   * resting where the history cannot be loaded does not ask again and again. */
+  /** Replace the window with a page around the target order, or the latest page for "end". */
   const seek = (position: number | "end", options: Omit<LoadOptions, "position"> = {}) => {
     if (failed.current) return Promise.resolve(undefined);
     return position === "end" ? request("latest", options)

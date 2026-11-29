@@ -12,16 +12,13 @@ export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomI
   footer?: ReactNode;
   /** `onScroll` reports the reader moving the view, by how many pixels (negative is up). */
   threadId: string; render: (row: T) => ReactNode; onScroll: (delta: number) => void;
-  /** How many items of the history lie before and after the loaded ones. The page holds space for
-   * them, so the scrollbar stands for the whole conversation, not for the loaded window. */
+  /** Counts of unloaded items used to size the spacers. */
   hidden?: { before: number; after: number };
   /** How many items the rows stand for: a folded turn is one row for many items. */
   items?: number;
   /** Filled in on every render with where the rows and the held space are. */
   gaps?: RefObject<TimelineGaps>;
-  /** A row to hold at `top` pixels from the top of the view on the next render, once. With `ratio`
-   * its top stays at that share of the scroll range (the thumb where it was dropped) while the
-   * rows around it are measured: the held space is divided to put it there. */
+  /** Pin the row at its viewport offset and optional scrollbar fraction. */
   pin?: RefObject<{ id: string; top: number; ratio?: number } | null>;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -45,9 +42,7 @@ export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomI
     && Math.abs(top - observedScrollTop.current) > 1;
   // The space held before and after the rows, as last rendered.
   const heldSpace = useRef({ before: 0, after: 0 });
-  // The row that keeps its place on the scrollbar as the rows are measured and the window changes:
-  // the point `top` pixels below its top stays at `ratio` of the scroll range (see `pivotSpace`).
-  // That point is the top of the view as it was when the pivot was taken.
+  // Preserve the anchor’s scrollbar fraction as its neighboring rows are measured.
   const pivot = useRef<{ id: string; top: number; ratio: number } | null>(null);
   // The layout the page shows, as committed: which window, where its rows are, what is held.
   const laidOut = useRef<{ key: string; index: Map<string, number>; offsets: number[]; before: number; after: number } | null>(null);
@@ -64,9 +59,7 @@ export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomI
       if (rect.bottom > top + 1 && rect.top < bottom) seen.push({ id, top: rect.top - top });
     }
     if (!seen.length && mounted.length) {
-      // A view in the space held for history that is not loaded keeps its distance to the nearest
-      // loaded row: a page that arrives there fills the space between, and the estimate of the
-      // space further out may change without moving the view.
+      // When the viewport is inside a spacer, anchor to its nearest loaded row.
       mounted.sort((a, b) => a.top - b.top);
       const [first, last] = [mounted[0], mounted.at(-1)!];
       if (heldSpace.current.before && first.top >= bottom - top) seen.push({ id: first.id, top: first.top });
@@ -169,8 +162,7 @@ export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomI
   if (!hidden.before || !hidden.after) pivot.current = null;
   else if (pinned?.ratio !== undefined) pivot.current = { id: pinned.id, top: pinned.top, ratio: pinned.ratio };
   else if (view && shown && (shown.key !== loadedKey || (pivot.current && !activeIds.has(pivot.current.id)))) {
-    // The window changed: the thumb stays where it is, with the row the reader is at, wherever the
-    // rows that came and went put the held space and however long the page is now.
+    // Carry the visible anchor into the new window at its previous scrollbar fraction.
     const at = anchor.current.find(entry => activeIds.has(entry.id) && shown.index.has(entry.id));
     pivot.current = at ? { id: at.id, top: at.top,
       ratio: (containerTop + shown.before + shown.offsets[shown.index.get(at.id)!] - at.top) / range }
@@ -200,18 +192,14 @@ export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomI
 
   useLayoutEffect(() => {
     laidOut.current = { key: loadedKey, index: new Map(rows.map((row, index) => [row.id, index])), offsets, before: gapBefore, after: gapAfter };
-    // Rows just mounted are measured before the page is painted, not when the ResizeObserver gets
-    // to them: laid out at the estimate a long one would show the page at the wrong height for a
-    // frame, with the held space divided for rows it does not have (the thumb off where a jump
-    // dropped it). The render this asks for runs before the paint.
+    // Measure newly mounted rows before paint so tall messages cannot displace a seek target for one frame.
     let unmeasured = false;
     for (const [id, node] of nodes.current) {
       const measured = node.getBoundingClientRect().height;
       if (Math.abs((heights.current.get(id) ?? ROW_ESTIMATE) - measured) > 0.5) { heights.current.set(id, measured); unmeasured = true; }
     }
     const element = viewport.current;
-    // What is below the rows can change in the same commit (the loading indicator goes with the
-    // page it was for): a divided held space is worked out for it again, before the paint.
+    // The footer can resize in the same commit as the rows.
     const belowNow = element && afterGap.current ? Math.max(0, element.scrollHeight - (afterGap.current.getBoundingClientRect().bottom
       - element.getBoundingClientRect().top + element.scrollTop)) : below;
     if (unmeasured || (divided && Math.abs(belowNow - below) > 0.5)) refresh(value => value + 1);
