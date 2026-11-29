@@ -9,7 +9,7 @@ after(() => server.close());
 const model = await server.ssrLoadModule("/src/components/workflows/workflow-model.ts");
 const {
   END, NODE_HEIGHT, NODE_WIDTH, START, TERMINAL_HEIGHT,
-  addNode, agentBound, autoLayout, connect, duplicateWorkflow, fieldsOf, layers, loopBody, newNode, newWorkflow, removeNode, withRuntime, workflowIssues,
+  addNode, agentBound, autoLayout, connect, duplicateWorkflow, fieldsOf, inLoop, layers, loopBody, newNode, newWorkflow, removeNode, roundLimit, withRuntime, workflowIssues,
 } = model;
 
 const harnesses = [
@@ -103,6 +103,16 @@ test("a node keeps its permission preset where the harness offers it", () => {
   assert.equal(withRuntime(node, harnesses, { harness: "acp" }).permission, "review", "a harness with its own permissions leaves the node's alone");
 });
 
+test("a loop taken up after its rounds ran out goes on counting", () => {
+  assert.deepEqual([1, 2, 3].map((round) => roundLimit(round, 3)), [3, 3, 3]);
+  assert.deepEqual([3, 4, 5, 6, 7].map((round) => roundLimit(round, 2)), [4, 4, 6, 6, 8], "as many rounds again each time");
+  assert.equal(roundLimit(1, 1), 1);
+  const definition = graph([agent("plan"), agent("judge"), agent("do")], ["start>plan", "plan>judge", "judge>plan", "judge>do", "do>end"]);
+  const by = (role) => definition.nodes.find((node) => node.role === role).id;
+  assert.deepEqual(["plan", "judge", "do"].map((role) => inLoop(definition, by(role))), [true, true, false]);
+  assert.equal(newNode(0, 0).fresh, false, "a node goes on in its session unless it is set otherwise");
+});
+
 test("a node that returns a verdict or a list needs a harness that receives tools", () => {
   const bare = { harness: "bare", model: "d" };
   const loop = graph([agent("plan"), agent("judge", bare)], ["start>plan", "plan>judge", "judge>plan", "judge>end"]);
@@ -130,7 +140,7 @@ test("choosing where a node runs keeps what still applies and drops what does no
 test("a node kept for reuse is its definition, without its place or identity", () => {
   const node = { ...newNode(40, 80, { role: "reviewer", instructions: "review", harness: "codex", model: "deep", access: "write", each: 3 }), drafted: true };
   const kept = fieldsOf(node);
-  assert.deepEqual(Object.keys(kept).sort(), ["access", "delegation", "each", "effort", "harness", "instructions", "model", "permission", "role", "speed", "workspace"]);
+  assert.deepEqual(Object.keys(kept).sort(), ["access", "delegation", "each", "effort", "fresh", "harness", "instructions", "model", "permission", "role", "speed", "workspace"]);
   const reused = newNode(0, 0, kept);
   assert.notEqual(reused.id, node.id);
   assert.deepEqual(fieldsOf(reused), kept);

@@ -51,7 +51,8 @@ def test_example_shown_to_the_author_builds_a_runnable_review_loop() -> None:
     example = read_workflow(workflow_request("Fix the editor", ["codex"]))
     assert workflow_issues(example, HARNESSES, inherited="codex") == []
     fixer, reviewer = example.nodes
-    assert (fixer.access, reviewer.access) == ("write", "read")
+    # The reviewer runs the editor to verify, which a node held to reading cannot do.
+    assert (fixer.access, reviewer.access) == ("write", "write")
     back = next(edge for edge in example.edges if edge.loop)
     assert (back.from_, back.to) == (reviewer.id, fixer.id)
     assert all(len(node.instructions.splitlines()) == 3 for node in example.nodes)
@@ -66,6 +67,10 @@ def test_the_requests_say_what_a_workflow_is_and_where_a_node_sits() -> None:
     asked = node_request("check the plan for gaps", definition, "blank")
     assert "receives from: Planner" in asked and "hands on to: Tester" in asked
     assert "check the plan for gaps" in asked
+    # Both are told how the two roles of a loop are written; only a whole workflow can ask back.
+    for text in (request, asked):
+        assert "every failure" in text and "class of problem" in text
+    assert "Do not assume scope" in request and "Do not assume scope" not in asked
 
 
 def test_a_node_an_agent_wrote_is_its_three_fields() -> None:

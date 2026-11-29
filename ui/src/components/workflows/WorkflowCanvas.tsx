@@ -12,7 +12,7 @@ import type {
 import { harnessName, refusalText } from "./workflow-labels";
 import {
   END, GRID, NODE_HEIGHT, NODE_WIDTH, START, TERMINAL_HEIGHT, TERMINAL_WIDTH,
-  addNode, autoLayout, connect, fieldsOf, newNode, removeEdge, removeNode, snap,
+  addNode, autoLayout, connect, fieldsOf, newNode, removeEdge, removeNode, roundLimit, snap,
 } from "./workflow-model";
 
 export type CanvasSelection = { kind: "node" | "edge"; id: string } | null;
@@ -493,7 +493,7 @@ export function WorkflowCanvas({ definition, harnesses, selection, onSelect, onC
           return (
             <div key={edge.id} className={`wf-loop-label ${selection?.kind === "edge" && selection.id === edge.id ? "selected" : ""}`}
               data-edge-id={edge.id} title={tr("workflows.loop_label", { p0: edge.loop!.maxRounds })} style={{ left: label.x, top: label.y }}>
-              <Repeat size={11} />{round ? `${round}/${edge.loop!.maxRounds}` : `≤${edge.loop!.maxRounds}`}
+              <Repeat size={11} />{round ? `${round}/${roundLimit(round, edge.loop!.maxRounds)}` : `≤${edge.loop!.maxRounds}`}
             </div>
           );
         })}

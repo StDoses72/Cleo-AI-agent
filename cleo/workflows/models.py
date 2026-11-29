@@ -39,6 +39,8 @@ class NodeFields(Schema):
     permission: Literal["ask", "review", "full"] = "review"
     # One copy per item of the list the node before it returned, up to this many; None runs once.
     each: int | None = None
+    # Inside a loop: a new session every round, instead of going on in the session it has.
+    fresh: bool = False
 
 
 class Node(NodeFields):

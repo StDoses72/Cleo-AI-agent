@@ -2,9 +2,10 @@
 
 ``/workflow <id> <task>`` starts a saved workflow; ``/workflow retry`` takes the conversation's
 last run up again from the nodes that did not finish. The run holds the conversation's run slot
-until it ends or is stopped. Each node's work is a session of its own under the conversation,
-and every change of the run is written to the conversation's events, so the timeline shows the
-same run after a reload, in another window, or after the app comes back.
+until it ends or is stopped. Each node's work is a session of its own under the conversation; a
+node inside a loop goes on in that session round after round unless it is set to start a new one
+each round. Every change of the run is written to the conversation's events, so the timeline
+shows the same run after a reload, in another window, or after the app comes back.
 """
 
 from __future__ import annotations
@@ -318,29 +319,53 @@ class WorkflowRuns:
             raise ValueError(result.error or result.status)
         return read_node(result.response or "")
 
+    async def _restore(self, run: dict[str, Any], task: NodeTask) -> Any | None:
+        """Output: The session of the node's round before, open again, or None when it cannot
+        be opened. It keeps the worktree it worked in."""
+        try:
+            session = await self._service._adapter().restore_session(task.resume)
+        except Exception:  # noqa: BLE001  Whatever keeps it shut, the node starts a new session.
+            return None
+        branch = next((entry["branch"] for entry in reversed(run["sessions"])
+                       if entry.get("threadId") == task.resume and entry.get("branch")), None)
+        if branch:
+            task.session["branch"] = branch
+        return session
+
     async def _run_node(self, manifest: dict[str, Any], emit: Emit, run: dict[str, Any],
                         task: NodeTask) -> str:
-        """One session of a node: opened under the conversation, held to the node's limits,
-        given the node's one message, and closed whatever happens."""
+        """One round of a node: a session under the conversation, held to the node's limits,
+        given the node's one message, and closed whatever happens. A node that goes on through
+        its rounds has the session of its round before restored and is told only what is new;
+        when that session cannot be restored, a new one is told everything."""
         service, node, record = self._service, task.node, task.session
         adapter = service._adapter()
         parent = manifest.get("runtime_options") or {}
         own = node.harness is not None
         provider = node.harness if own else str(manifest["provider"])
         model = node.model if own else parent.get("model")
-        cwd = str(manifest.get("cwd") or ".")
-        if node.access == "write" and node.workspace == "worktree":
-            cwd, record["branch"] = await asyncio.to_thread(add_worktree, cwd, record["id"])
-        session = await adapter.create_session(provider, project_path=cwd, model=model,
-                                               project=manifest["project"])
+        session = await self._restore(run, task) if task.resume else None
+        continued = session is not None
+        if session is None:
+            cwd = str(manifest.get("cwd") or ".")
+            if node.access == "write" and node.workspace == "worktree":
+                cwd, record["branch"] = await asyncio.to_thread(add_worktree, cwd, record["id"])
+            session = await adapter.create_session(provider, project_path=cwd, model=model,
+                                                   project=manifest["project"])
         result = None
         try:
-            title = " · ".join(part for part in (
-                node.role, tr("workflows.round", p0=task.round) if task.round else "",
-                task.item or "") if part)
-            service.store.update_manifest(
-                session.id, parent_session_id=manifest["id"], title=title[:120],
-                workflow_session={"runId": run["id"], "nodeId": node.id, "sessionId": record["id"]})
+            mark = {"runId": run["id"], "nodeId": node.id, "sessionId": record["id"]}
+            if continued:
+                service.store.update_manifest(session.id, workflow_session=mark)
+            else:
+                # A session that holds one round is named for it; one that goes on through
+                # the rounds is named for the node alone.
+                alone = task.round and (node.fresh or task.item or task.round > 1)
+                title = " · ".join(part for part in (
+                    node.role, tr("workflows.round", p0=task.round) if alone else "",
+                    task.item or "") if part)
+                service.store.update_manifest(session.id, parent_session_id=manifest["id"],
+                                              title=title[:120], workflow_session=mark)
             record.update(threadId=session.id, executor=" · ".join(filter(None, (provider, model))))
             if task.changed:
                 await task.changed()
@@ -379,7 +404,8 @@ class WorkflowRuns:
 
             service._productivity_sessions[session.id] = session
             async with watch_worker_approvals(service.store, session.id, forward_approval):
-                result = await adapter.prompt(session.id, node_prompt(task), on_event=on_event)
+                result = await adapter.prompt(
+                    session.id, node_prompt(task, continued=continued), on_event=on_event)
         except asyncio.CancelledError:
             try:
                 await asyncio.shield(adapter.cancel(session.id))

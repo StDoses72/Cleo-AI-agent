@@ -12,13 +12,14 @@ run that failed or was left by a quit goes on from there.
 from __future__ import annotations
 
 import asyncio
+import math
 import secrets
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from cleo.workflows.models import END, START, Definition, Node
+from cleo.workflows.models import END, START, Definition, Edge, Node
 from cleo.workflows.validation import loop_body
 
 # A node that fails is tried again this many times before the run gives up on it.
@@ -49,12 +50,24 @@ class NodeTask:
     task: str
     # The session's record in the run; the runner may add ``threadId`` and ``executor`` to it.
     session: dict[str, Any]
-    # What the nodes before it produced, as (role, text), and on a later round the verdict.
+    # What the nodes before it produced, as (role, text). A node a judge sent the work back to
+    # also has the verdict; a judge also has what its loop's first node was given.
     inputs: tuple[tuple[str, str], ...] = ()
+    # The round its loop is in and the round the loop may run to; None outside a loop.
     round: int | None = None
+    rounds: int | None = None
     item: str | None = None
     judge: bool = False
     lists: bool = False
+    # The judge's verdict is among the inputs: this node is where the work was sent back to.
+    sent_back: bool = False
+    # What this node itself handed back the round before.
+    previous: str | None = None
+    # The conversation of its round before, to go on in; None starts a new one. The runner
+    # starts a new one too when that conversation cannot be restored.
+    resume: str | None = None
+    # The inputs that conversation has not seen: what this round produced before the node.
+    news: tuple[tuple[str, str], ...] = ()
     changed: Callable[[], Awaitable[None]] | None = field(default=None, compare=False)
 
 
@@ -64,6 +77,16 @@ Changed = Callable[[dict[str, Any]], Awaitable[None]]
 
 def now_ms() -> int:
     return int(time.time() * 1000)
+
+
+def round_limit(round_: int, max_rounds: int) -> int:
+    """Purpose: The round a loop may run to. Rounds are counted through a run: a loop that ran
+    out and is taken up again goes on counting and may run as many rounds again.
+
+    Input: The round the loop is in and its round limit. Output: The last round of the batch
+    that round belongs to, as ``roundLimit`` in ``workflow-model.ts`` computes it.
+    """
+    return math.ceil(max(round_, 1) / max_rounds) * max_rounds
 
 
 def new_run(definition: Definition, task: str, *, workflow_id: str | None,
@@ -123,8 +146,10 @@ async def execute(run: dict[str, Any], runner: Runner, changed: Changed) -> dict
         progress["done"] = sorted(done)
         await changed(run)
 
+    # A loop that ran out of rounds is given as many again, and goes on counting.
     for edge_id in progress.pop("exhausted", []):
-        run["rounds"].pop(edge_id, None)
+        if edge_id in run["rounds"]:
+            run["rounds"][edge_id] += 1
     run.update(status="running")
     for key in ("error", "finishedAt", "result"):
         run.pop(key, None)
@@ -136,19 +161,35 @@ async def execute(run: dict[str, Any], runner: Runner, changed: Changed) -> dict
     def finished(node_id: str) -> bool:
         return node_id == START or node_id in done
 
-    async def session(node: Node, *, round_: int | None, item: str | None, judge: bool,
-                      lists: bool, index: int = 0) -> Handoff:
+    async def session(node: Node, *, loop: Edge | None, item: str | None, judge: bool,
+                      lists: bool, previous: str | None, index: int = 0) -> Handoff:
         # A successful item and its receipt are checkpointed together, including the
         # interval before its siblings (or the scheduler) finish.
         receipts = partial.setdefault(node.id, {})
         if saved := receipts.get(str(index)):
             return Handoff(**{**saved, "items": tuple(saved["items"])})
+        round_ = run["rounds"][loop.id] if loop else None
+        body = bodies[loop.id] if loop else []
         back = next((edge for edge in loops if edge.to == node.id
                      and outputs.get(edge.from_, {}).get("verdict") == "revise"), None)
-        given = [*(source for source in sources(node.id) if source != START),
-                 *([back.from_] if back else [])]
+        before = [source for source in sources(node.id) if source != START]
+        # A judge is handed what its loop was given, so it can hold the work to it every round.
+        entered = [source for source in sources(loop.to) if source != START
+                   and source not in body and source not in before] if judge and loop else []
+        given = [*entered, *before, *([back.from_] if back else [])]
         inputs = tuple((nodes[source].role, outputs[source]["text"])
                        for source in given if source in outputs)
+        # What a conversation that goes on has not seen: the work of this round.
+        news = tuple((nodes[source].role, outputs[source]["text"]) for source in given
+                     if source in outputs and source in body)
+        # One conversation through the rounds, unless the node asks for a new one each round.
+        # A copy per item starts anew, and so does whatever follows a failure, the user's
+        # retry included: a session that failed is not trusted to go on.
+        mine = [entry for entry in run["sessions"] if entry["nodeId"] == node.id]
+        earlier = next((entry.get("threadId") for entry in reversed(mine)
+                        if entry["status"] == "done"), None)
+        resume = earlier if (round_ and round_ > 1 and not node.fresh and item is None
+                             and mine and mine[-1]["status"] != "failed") else None
         for attempt in range(RETRIES + 1):
             record: dict[str, Any] = {
                 "id": secrets.token_hex(8), "nodeId": node.id, "role": node.role, "executor": "",
@@ -162,7 +203,11 @@ async def execute(run: dict[str, Any], runner: Runner, changed: Changed) -> dict
                 try:
                     handoff = await runner(NodeTask(
                         node=node, task=run["task"], session=record, inputs=inputs,
-                        round=round_, item=item, judge=judge, lists=lists, changed=note))
+                        round=round_,
+                        rounds=round_limit(round_, loop.loop.max_rounds) if loop else None,
+                        item=item, judge=judge, lists=lists, sent_back=back is not None,
+                        previous=previous, resume=None if attempt else resume, news=news,
+                        changed=note))
                     if judge and handoff.verdict not in {"pass", "revise"}:
                         raise NodeFailed(f"{node.role} did not return a verdict.")
                     if lists and not handoff.items:
@@ -190,14 +235,16 @@ async def execute(run: dict[str, Any], runner: Runner, changed: Changed) -> dict
 
     async def run_node(node: Node) -> None:
         loop = next((edge for edge in loops if node.id in bodies[edge.id]), None)
-        round_ = None
         if loop is not None:
-            round_ = run["rounds"].setdefault(loop.id, 1)
+            run["rounds"].setdefault(loop.id, 1)
         judge = any(edge.from_ == node.id for edge in loops)
         lists = any(edge.from_ == node.id and nodes[edge.to].each is not None
                     for edge in forward if edge.to in nodes)
+        # What it handed back the round before: an unfinished node has no output of this round.
+        last = outputs.get(node.id) or {}
         if node.each is None:
-            handoff = await session(node, round_=round_, item=None, judge=judge, lists=lists)
+            handoff = await session(node, loop=loop, item=None, judge=judge, lists=lists,
+                                    previous=last.get("text"))
             outputs[node.id] = {"text": handoff.text, "verdict": handoff.verdict,
                                 "items": list(handoff.items)}
             return
@@ -207,7 +254,8 @@ async def execute(run: dict[str, Any], runner: Runner, changed: Changed) -> dict
         if not items:
             raise NodeFailed(f"{node.role}: the node before it returned no list.")
         results = await asyncio.gather(
-            *(session(node, round_=round_, item=item, judge=judge, lists=lists, index=index)
+            *(session(node, loop=loop, item=item, judge=judge, lists=lists,
+                      previous=(last.get("parts") or {}).get(item), index=index)
               for index, item in enumerate(items)),
             return_exceptions=True)
         for result in results:
@@ -219,6 +267,8 @@ async def execute(run: dict[str, Any], runner: Runner, changed: Changed) -> dict
             "verdict": ("pass" if all(r.verdict == "pass" for r in results) else "revise")
             if judge else None,
             "items": [entry for result in results for entry in result.items],
+            # By item, so that the copy for the same item reads its own next round.
+            "parts": {item: result.text for item, result in zip(items, results, strict=True)},
         }
 
     running: dict[str, asyncio.Task[None]] = {}
@@ -247,7 +297,7 @@ async def execute(run: dict[str, Any], runner: Runner, changed: Changed) -> dict
                 if back is None or outputs[node_id].get("verdict") == "pass":
                     continue
                 round_ = run["rounds"].get(back.id, 1)
-                if round_ < back.loop.max_rounds:
+                if round_ < round_limit(round_, back.loop.max_rounds):
                     run["rounds"][back.id] = round_ + 1
                     done.difference_update(bodies[back.id])
                 elif back.loop.on_exhausted == "stop":
@@ -255,7 +305,7 @@ async def execute(run: dict[str, Any], runner: Runner, changed: Changed) -> dict
                     # Nothing after the loop may start: the work was never passed.
                     done.difference_update(bodies[back.id])
                     failure = failure or (
-                        f"{nodes[node_id].role}: not passed after {back.loop.max_rounds} rounds.")
+                        f"{nodes[node_id].role}: not passed after {round_} rounds.")
             await note()
     except asyncio.CancelledError:
         for task in running.values():

@@ -51,7 +51,7 @@ export function newId() {
 export const snap = (value: number) => Math.round(value / GRID) * GRID;
 
 export const blankFields: WorkflowNodeFields = { role: "", instructions: "", harness: null, model: null, effort: null, speed: null,
-  access: "read", workspace: "shared", delegation: "default", permission: "review", each: null };
+  access: "read", workspace: "shared", delegation: "default", permission: "review", each: null, fresh: false };
 
 export function newNode(x: number, y: number, fields: Partial<WorkflowNodeFields> = {}): WorkflowNode {
   return { id: newId(), ...blankFields, ...fields, x: snap(x), y: snap(y) };
@@ -122,6 +122,18 @@ export function loopBody(definition: WorkflowDefinition, edge: WorkflowEdge): st
   const after = reachable(next, edge.to);
   if (!after.has(edge.from)) return [];
   return definition.nodes.filter((node) => after.has(node.id) && reachable(next, node.id).has(edge.from)).map((node) => node.id);
+}
+
+/** Whether a node is part of a stretch that repeats. */
+export function inLoop(definition: WorkflowDefinition, nodeId: string) {
+  return loopEdges(definition).some((edge) => loopBody(definition, edge).includes(nodeId));
+}
+
+/** Purpose: The round a loop may run to. Rounds are counted through a run: a loop that ran out and
+ * is taken up again goes on counting and may run as many rounds again. The same as `round_limit`
+ * in `cleo/workflows/engine.py`. */
+export function roundLimit(round: number, maxRounds: number) {
+  return Math.ceil(Math.max(round, 1) / maxRounds) * maxRounds;
 }
 
 export type ConnectRefusal = "same" | "exists" | "direction" | "second_loop";
