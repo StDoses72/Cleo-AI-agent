@@ -97,6 +97,12 @@ async function retiredRuntime(f, version) {
   return runtime;
 }
 
+/** What the storage page shows for a directory: its id and the instance the user confirms. */
+async function seen(path) {
+  const info = await nativeFs.lstat(path);
+  return { id: `online-runtime:${basename(path)}`, instance: `${info.ino}:${Math.round(info.birthtimeMs || 0)}` };
+}
+
 async function healthyOnlineRuntime(f) {
   const build = await f.addBuild("official", "0.10.3", { plan: "latest" });
   const runtime = await f.addOnlineRuntime(await planKey(build.resources), "0.10.3");
@@ -149,9 +155,9 @@ test("current, a registered fallback and an unregistered older install: only pro
   assert.deepEqual(removedPaths.filter(path => path.startsWith(f.online)), []);
   for (const path of [options.currentBaseResources, fallbackRuntime, legacy]) assert.equal(await exists(path), true);
   // Confirming the fallback's runtime does nothing; confirming the unknown one reclaims it.
-  await reclaimStorage({ ...options, fs }, { confirmed: [`online-runtime:${basename(fallbackRuntime)}`] });
+  await reclaimStorage({ ...options, fs }, { confirmed: [await seen(fallbackRuntime)] });
   assert.equal(await exists(fallbackRuntime), true);
-  await reclaimStorage({ ...options, fs }, { confirmed: [`online-runtime:${basename(legacy)}`] });
+  await reclaimStorage({ ...options, fs }, { confirmed: [await seen(legacy)] });
   assert.equal(await exists(legacy), false);
 });
 
@@ -955,16 +961,16 @@ test("a runtime of unknown ownership is reclaimed only after the user confirms i
   // Without the health gate, or while a switch is in flight, there is nothing to confirm.
   entry = (await f.inventory({ ...options, pruneOnlineRuntimes: false })).entries.find(e => e.id === id);
   assert.equal(entry.confirmable, undefined);
-  await reclaimStorage({ ...options, pruneOnlineRuntimes: false }, { confirmed: [id] });
+  await reclaimStorage({ ...options, pruneOnlineRuntimes: false }, { confirmed: [await seen(unknown)] });
   await f.store.update({ transaction: { id: "pending", to: "next" } });
-  await reclaimStorage(options, { confirmed: [id] });
+  await reclaimStorage(options, { confirmed: [await seen(unknown)] });
   assert.equal(await exists(unknown), true);
   await f.store.update({ transaction: null });
 
   // A running process still makes the confirmed deletion fail, and the confirmation is kept for the retry.
   let running = true;
   const busy = { ...options, runtimeInUse: async () => running };
-  const failed = await reclaimStorage(busy, { confirmed: [id] });
+  const failed = await reclaimStorage(busy, { confirmed: [await seen(unknown)] });
   assert.deepEqual(failed.failed.map(item => item.id), [id]);
   assert.equal(await exists(unknown), true);
   entry = failed.inventory.entries.find(e => e.id === id);
@@ -979,7 +985,7 @@ test("a runtime of unknown ownership is reclaimed only after the user confirms i
 test("confirming a runtime someone uses does not reclaim it", async t => {
   const f = await fixture(t);
   const options = await healthyOnlineRuntime(f);
-  const result = await reclaimStorage(options, { confirmed: [`online-runtime:${basename(options.currentBaseResources)}`] });
+  const result = await reclaimStorage(options, { confirmed: [await seen(options.currentBaseResources)] });
   assert.equal(result.removed.length, 0);
   assert.equal(await exists(options.currentBaseResources), true);
   // An older runtime without proof is not retired by its version; one the registry retires shows why.
@@ -1089,7 +1095,7 @@ test("a confirmation covers the instance the user saw: a runtime rebuilt under t
   const removedPaths = [];
   const fs = { ...nativeFs, rm: async (path, flags) => { removedPaths.push(path); return nativeFs.rm(path, flags); } };
   // Confirmed, but the first deletion fails on a running process.
-  const failed = await reclaimStorage({ ...options, fs, runtimeInUse: async () => true }, { confirmed: [id] });
+  const failed = await reclaimStorage({ ...options, fs, runtimeInUse: async () => true }, { confirmed: [await seen(unknown)] });
   assert.equal(failed.failed.length, 1);
   assert.equal((await f.store.read()).storageConfirmed.length, 1);
   // Something else removes it; a full default pass sees it gone and retires the confirmation.
@@ -1110,7 +1116,7 @@ test("a rebuilt instance does not inherit a confirmation even when no pass saw t
   const options = await healthyOnlineRuntime(f);
   const unknown = await f.addOnlineRuntime(hex(64), "9.9.9");
   const id = `online-runtime:${basename(unknown)}`;
-  await reclaimStorage({ ...options, runtimeInUse: async () => true }, { confirmed: [id] });
+  await reclaimStorage({ ...options, runtimeInUse: async () => true }, { confirmed: [await seen(unknown)] });
   await nativeFs.rm(unknown, { recursive: true });
   await new Promise(resolve => setTimeout(resolve, 20));
   await f.addOnlineRuntime(basename(unknown), "9.9.9");
@@ -1175,4 +1181,98 @@ test("deletion waits for no one: a live cleanup lock keeps the runtime, a stale 
   const taken = await reclaimStorage(options);
   assert.equal(taken.removed.length, 1);
   assert.equal(await exists(lock), false);
+});
+
+test("a directory replaced after the scan but before the journal is neither deleted now nor after a restart", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const unknown = await f.addOnlineRuntime(hex(64), "9.9.9");
+  const confirmation = await seen(unknown);
+  const removedPaths = [];
+  const fs = { ...nativeFs, rm: async (path, flags) => { removedPaths.push(path); return nativeFs.rm(path, flags); } };
+  // The store is the real one; the replacement happens right when the deletion journal is about to be written.
+  let replaced = false;
+  const store = Object.create(f.store);
+  store.update = async patch => {
+    if (!replaced && "storageConfirmed" in patch) {
+      replaced = true;
+      await nativeFs.rm(unknown, { recursive: true });
+      await new Promise(resolve => setTimeout(resolve, 20));
+      await f.addOnlineRuntime(basename(unknown), "9.9.9");
+    }
+    return f.store.update(patch);
+  };
+  const result = await reclaimStorage({ ...options, store, fs }, { confirmed: [confirmation] });
+  assert.equal(replaced, true);
+  assert.deepEqual(removedPaths, []);
+  assert.match(result.failed[0].error, /已被替换|归属已变化/);
+  // Only what the user confirmed was journaled, and the next start does not act on it.
+  assert.notEqual((await seen(unknown)).instance, confirmation.instance);
+  assert.ok(((await f.store.read()).storageConfirmed || []).every(item => item.instance === confirmation.instance));
+  const restarted = await reclaimStorage({ ...options, store: new ProgramStore(f.store.root, f.dataHome), fs });
+  assert.deepEqual(removedPaths, []);
+  const entry = restarted.inventory.entries.find(e => e.path === unknown);
+  assert.deepEqual([entry.ownership, entry.action], ["unknown", "keep"]);
+  assert.deepEqual((await f.store.read()).storageConfirmed, []);
+});
+
+test("a cleanup lock is released only by its holder, and a live holder is never taken over however old", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const lock = join(f.online, ".cleanup.lock");
+  const first = await retiredRuntime(f, "0.10.1");
+  // While this pass holds the lock, another cleaner takes it over (as after a crash) with its own token.
+  await reclaimStorage({ ...options, runtimeInUse: async () => {
+    await writeFile(lock, JSON.stringify({ pid: process.pid, token: "someone-else", at: new Date().toISOString() }));
+    return false;
+  } });
+  assert.equal(await exists(first), false);
+  assert.equal(JSON.parse(await nativeFs.readFile(lock, "utf8")).token, "someone-else", "our release left their lock alone");
+  // That holder is alive and its lock is an hour old: still not taken over.
+  const old = new Date(Date.now() - 60 * 60 * 1000);
+  await nativeFs.utimes(lock, old, old);
+  const second = await retiredRuntime(f, "0.10.0");
+  const busy = await reclaimStorage(options);
+  assert.match(busy.failed[0].error, /另一项清理/);
+  assert.equal(await exists(join(second, "ready.json")), true);
+});
+
+test("an old data copy replaced after the user confirmed the cleanup is kept by the identity check alone", async t => {
+  const f = await fixture(t);
+  const id = "apply-77777777-7777-7777-7777-777777777777";
+  const copy = join(f.store.root, "backups", id);
+  const make = async () => {
+    await mkdir(join(copy, "data"), { recursive: true });
+    await writeFile(join(copy, "snapshot.json"), JSON.stringify({ entries: ["data"], createdAt: "2026-01-01T00:00:00.000Z" }));
+  };
+  await make();
+  const listed = (await f.inventory()).entries.find(e => e.id === `backup:${id}`);
+  // Replaced after the user saw it: a manual pass over what the user saw must not delete the new one.
+  await nativeFs.rm(copy, { recursive: true });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await make();
+  const result = await reclaimStorage({ dataHome: f.dataHome, store: f.store }, { manual: true, copies: [{ id: listed.id, instance: listed.instance }] });
+  assert.equal(result.removed.includes(listed.id), false);
+  assert.equal(await exists(join(copy, "snapshot.json")), true);
+  // The copy the user did see is deleted.
+  const now = (await f.inventory()).entries.find(e => e.id === `backup:${id}`);
+  await reclaimStorage({ dataHome: f.dataHome, store: f.store }, { manual: true, copies: [{ id: now.id, instance: now.instance }] });
+  assert.equal(await exists(copy), false);
+});
+
+test("where the filesystem reports no creation time, a confirmation lasts only for the pass it was given in", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const unknown = await f.addOnlineRuntime(hex(64), "9.9.9");
+  // A filesystem without birth times: inode numbers alone cannot tell a rebuilt directory apart.
+  const fs = { ...nativeFs, lstat: async (...args) => Object.assign(await nativeFs.lstat(...args), { birthtimeMs: 0 }) };
+  const info = await nativeFs.lstat(unknown);
+  const confirmation = { id: `online-runtime:${basename(unknown)}`, instance: `${info.ino}:0` };
+  const failed = await reclaimStorage({ ...options, fs, runtimeInUse: async () => true }, { confirmed: [confirmation] });
+  assert.equal(failed.failed.length, 1);
+  assert.deepEqual((await f.store.read()).storageConfirmed, [], "not journaled for later passes");
+  await reclaimStorage({ ...options, fs });
+  assert.equal(await exists(join(unknown, "ready.json")), true, "a retry needs the user to confirm again");
+  await reclaimStorage({ ...options, fs }, { confirmed: [confirmation] });
+  assert.equal(await exists(unknown), false);
 });

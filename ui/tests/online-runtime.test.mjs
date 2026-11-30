@@ -475,3 +475,35 @@ test("an installation waits while storage cleanup holds the root's lock, and goe
   await writeFile(join(online, CLEANUP_LOCK), JSON.stringify({ pid: 2 ** 22 + 12345, at: new Date().toISOString() }));
   await awaitCleanup(online);
 });
+
+test("a ready target is handed out only after a cleanup holding the lock is done and the target is still there", async t => {
+  const { root, resources } = await fixture(t);
+  const plan = readRuntimePlan(resources);
+  const online = join(root, "online");
+  const target = join(online, plan.key);
+  await readyRuntime(target, plan.key);
+  await writeFile(join(online, CLEANUP_LOCK), JSON.stringify({ pid: process.pid, token: "cleaner", at: new Date().toISOString() }));
+  // The cleanup removes exactly this target while the installer waits.
+  const lines = [];
+  let settled = false;
+  const pending = installRuntime({ resources, root: online, log: text => lines.push(text) }).finally(() => { settled = true; });
+  pending.catch(() => {});
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal(settled, false, "a ready hit waits for the live cleanup");
+  assert.ok((await readdir(online)).some(name => name.startsWith(".install-")), "and shows cleanup it is there");
+  await rm(target, { recursive: true });
+  await rm(join(online, CLEANUP_LOCK));
+  // It must not report the removed directory as ready; it installs again (which the fixture cannot download).
+  await assert.rejects(pending);
+  assert.ok(lines.includes("The prepared runtime was removed meanwhile; installing it again…\n"));
+  assert.equal(existsSync(target), false);
+
+  // With the target intact after the cleanup, the ready target is returned.
+  await readyRuntime(target, plan.key);
+  await writeFile(join(online, CLEANUP_LOCK), JSON.stringify({ pid: process.pid, token: "cleaner", at: new Date().toISOString() }));
+  const again = installRuntime({ resources, root: online });
+  await new Promise(resolve => setTimeout(resolve, 300));
+  await rm(join(online, CLEANUP_LOCK));
+  assert.equal(await again, target);
+  assert.deepEqual((await readdir(online)).filter(name => name.startsWith(".install-")), []);
+});

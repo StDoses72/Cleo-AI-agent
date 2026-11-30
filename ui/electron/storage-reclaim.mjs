@@ -243,9 +243,13 @@ async function bundleVersion(fs, resources, target) {
 /** Input: a directory. Output: an identity of this instance (inode and creation time), or null when it is gone.
  * A directory rebuilt under the same name is a different instance; other read errors propagate. */
 async function instanceOf(fs, path) {
-  try { const info = await fs.lstat(path); return `${info.ino}:${Math.round(info.birthtimeMs)}`; }
+  try { const info = await fs.lstat(path); return `${info.ino}:${Math.round(info.birthtimeMs || 0)}`; }
   catch (error) { if (["ENOENT", "ENOTDIR"].includes(error.code)) return null; throw error; }
 }
+
+/** Without a creation time an inode number alone may be reused by a rebuilt directory: such a confirmation
+ * is good for the pass the user asked for, never journaled for a later one. */
+const reliableInstance = instance => typeof instance === "string" && !instance.endsWith(":0");
 
 /** Input: registry state. Output: the user's journaled confirmations, each bound to the instance it confirmed. */
 function confirmationRecords(state) {
@@ -525,11 +529,14 @@ export async function storageInventory({
   // storageCleanupPending is a deletion journal, written by automatic passes too, and never a confirmation.
   // A confirmation is bound to the instance the user saw: a directory rebuilt under the same name needs a new one.
   const journaled = confirmationRecords(state);
-  const isConfirmed = async entry => {
+  // Output: the identity the user confirmed when it is still the one on disk, otherwise null. The identity read
+  // here is only compared, never recorded as consent.
+  const confirmedInstance = async entry => {
     const instance = await instanceOf(fs, entry.path);
-    if (!instance) return false;
-    return confirmed.some(item => item === entry.id || (item?.id === entry.id && item.instance === instance))
+    if (!instance) return null;
+    const asked = confirmed.some(item => item?.id === entry.id && item.instance === instance)
       || journaled.some(item => item.id === entry.id && item.path === entry.path && item.instance === instance);
+    return asked ? instance : null;
   };
   for (const { completed, ...entry } of onlineRuntimes) {
     // Under the health gates, in the current runtime's root, a complete runtime nobody uses is retired only
@@ -544,7 +551,8 @@ export async function storageInventory({
           { p0: entry.evidence.map(item => item.detail).join("; ") }) });
       } else {
         Object.assign(entry, { confirmable: true, instance: await instanceOf(fs, entry.path) });
-        if (await isConfirmed(entry)) Object.assign(entry, { action: "reclaim", reason: tr("storage_reclaim.ownership_unknown_reclaimed_on_your_confirmation") });
+        const consent = await confirmedInstance(entry);
+        if (consent) Object.assign(entry, { action: "reclaim", confirmedInstance: consent, reason: tr("storage_reclaim.ownership_unknown_reclaimed_on_your_confirmation") });
       }
     }
     await push(entry);
@@ -630,8 +638,10 @@ export async function storageInventory({
     const path = join(backupsRoot, id);
     const info = await probe(fs, path);
     if (!info?.isDirectory() || info.isSymbolicLink()) continue;
-    const entry = { id: `backup:${id}`, kind: "backup", path };
-    entry.policy = queuedCopies.has(entry.id) || await isConfirmed(entry) ? "automatic" : "manual";
+    const entry = { id: `backup:${id}`, kind: "backup", path, instance: await instanceOf(fs, path) };
+    const consent = await confirmedInstance(entry);
+    if (consent) entry.confirmedInstance = consent;
+    entry.policy = queuedCopies.has(entry.id) || consent ? "automatic" : "manual";
     if (!BACKUP.test(id)) Object.assign(entry, { action: "keep", reason: tr("storage_reclaim.unknown_backup_directory_retaining_it_conservatively") });
     else if (inFlight.has(id)) Object.assign(entry, { action: "keep", reason: tr("storage_reclaim.a_version_switch_is_in_progress") });
     else Object.assign(entry, { action: "reclaim", reason: await completeSnapshot(fs, path)
@@ -668,23 +678,33 @@ export async function storageInventory({
  * A lock left by a process that no longer runs, or older than half an hour, is taken over; a live one refuses. */
 async function takeCleanupLock(fs, root) {
   const path = join(root, CLEANUP_LOCK);
+  const token = `${process.pid}:${Date.now()}:${Math.random().toString(16).slice(2)}`;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      await fs.writeFile(path, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: "wx" });
-      return path;
+      await fs.writeFile(path, JSON.stringify({ pid: process.pid, token, at: new Date().toISOString() }), { flag: "wx" });
+      return { path, token };
     } catch (error) {
       if (error.code !== "EEXIST" || attempt) throw error.code === "EEXIST" ? new Error("另一项清理正在进行，稍后重试。") : error;
       let holder = null;
       try { holder = JSON.parse(await fs.readFile(path, "utf8")); } catch { /* being written */ }
       const age = Date.now() - (await fs.stat(path)).mtimeMs;
-      let alive = false;
+      let alive = !holder;
       try { if (Number.isInteger(holder?.pid)) { process.kill(holder.pid, 0); alive = true; } }
       catch (probeError) { alive = probeError.code === "EPERM"; }
-      if ((holder ? alive : true) && age < 30 * 60 * 1000) throw new Error("另一项清理正在进行，稍后重试。");
+      // A live holder keeps its lock however long it takes; only a dead holder's lock, or one never finished
+      // being written for half an hour, is taken over.
+      if (alive && (holder || age < 30 * 60 * 1000)) throw new Error("另一项清理正在进行，稍后重试。");
       await fs.unlink(path).catch(() => {});
     }
   }
   throw new Error("另一项清理正在进行，稍后重试。");
+}
+
+/** Remove the lock only while it is still ours: a holder that lost it must not release someone else's. */
+async function releaseCleanupLock(fs, { path, token }) {
+  try {
+    if (JSON.parse(await fs.readFile(path, "utf8"))?.token === token) await fs.unlink(path);
+  } catch { /* already gone or replaced */ }
 }
 
 /** Purpose: Remove reclaimable entries with deletion intent journaled first so Windows locks and crashes retry later.
@@ -692,13 +712,18 @@ async function takeCleanupLock(fs, root) {
  * runtimes of unknown ownership the user chose to reclaim; each is rechecked against every gate before deletion.
  * Output: removed/failed ids and bytes.
  */
-export async function reclaimStorage(options, { manual = false, confirmed = [] } = {}) {
+export async function reclaimStorage(options, { manual = false, confirmed = [], copies } = {}) {
   const { store, fs = filesystem() } = options;
   const inUse = options.runtimeInUse || runtimeInUse;
   return store.exclusive(async () => {
     const inventory = await storageInventory({ measure: manual ? "all" : "reclaim", ...options, confirmed, fs });
     const state0 = await store.read();
-    const targets = inventory.entries.filter(entry => entry.action === "reclaim" && (manual || entry.policy === "automatic"));
+    // `copies`: the old data copies the user saw in the storage page when confirming a manual pass, with their
+    // instances. A copy not among them, or replaced since, is not part of that confirmation.
+    const seenCopy = entry => !Array.isArray(copies)
+      || copies.some(item => item?.id === entry.id && item.instance && item.instance === entry.instance);
+    const targets = inventory.entries.filter(entry => entry.action === "reclaim" && (manual || entry.policy === "automatic")
+      && !(entry.kind === "backup" && entry.policy === "manual" && !seenCopy(entry)));
     const previous = inventory.pending.filter(id => !targets.some(entry => entry.id === id));
     if (!targets.length) {
       // A full scan that found nothing to do still retires confirmations whose instance is gone or replaced.
@@ -709,13 +734,14 @@ export async function reclaimStorage(options, { manual = false, confirmed = [] }
     }
     // Entries that exist only because the user confirmed them (a manual pass over old data copies, or a
     // runtime of unknown ownership confirmed in the storage page) keep that confirmation until they are gone.
-    const confirmedNow = [];
+    // Journal exactly what the user confirmed: the identity they saw and the scan matched, never one read now.
+    const expected = new Map();
     for (const entry of targets) {
-      if ((entry.kind === "backup" && (manual || entry.policy === "automatic")) || (entry.kind === "online-runtime" && entry.confirmable)) {
-        const instance = await instanceOf(fs, entry.path);
-        if (instance) confirmedNow.push({ id: entry.id, path: entry.path, instance });
-      }
+      const instance = entry.confirmedInstance ?? (entry.kind === "backup" && entry.policy === "manual" ? entry.instance : null);
+      if (instance) expected.set(entry.id, instance);
     }
+    const confirmedNow = targets.filter(entry => expected.has(entry.id) && reliableInstance(expected.get(entry.id)))
+      .map(entry => ({ id: entry.id, path: entry.path, instance: expected.get(entry.id) }));
     const confirmations = [...await liveConfirmations(fs, confirmationRecords(state0)), ...confirmedNow]
       .filter((item, index, all) => all.findIndex(other => other.id === item.id && other.instance === item.instance) === index);
     await store.update({ storageCleanupPending: targets.map(entry => entry.id), storageConfirmed: confirmations });
@@ -773,8 +799,12 @@ export async function reclaimStorage(options, { manual = false, confirmed = [] }
               }
             }
           }
+          // Under the lock, at the exact path: the instance the user confirmed must still be the one there.
+          if (expected.has(entry.id) && await instanceOf(fs, entry.path) !== expected.get(entry.id)) {
+            throw new Error("条目已被替换，已保留；如需删除请重新确认。");
+          }
           await fs.rm(entry.path, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
-        } finally { if (lock) await fs.unlink(lock).catch(() => {}); }
+        } finally { if (lock) await releaseCleanupLock(fs, lock); }
         removed.push(entry.id);
         estimatedBytes += entry.bytes;
       } catch (error) {

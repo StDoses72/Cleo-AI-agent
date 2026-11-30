@@ -257,7 +257,8 @@ export async function awaitCleanup(root, { signal, log = () => {}, maxAge = 30 *
     if (Number.isInteger(holder?.pid)) {
       try { process.kill(holder.pid, 0); } catch (error) { alive = error.code === "EPERM"; }
     }
-    if (!alive || age > maxAge) return;
+    // A live holder is waited for however long it takes; a lock never finished being written expires.
+    if (!alive || (!holder && age > maxAge)) return;
     if (!announced) { log("Waiting for storage cleanup to finish…\n"); announced = true; }
     await delay(poll, undefined, { signal });
   }
@@ -386,11 +387,21 @@ export async function installRuntime({ resources, root = defaultRuntimeRoot(), s
   root = resolve(root);
   const destination = join(root, plan.key);
   if (ready(destination, plan.key)) {
-    timings.reused = { runtime: plan.key };
-    report("runtime-ready");
-    report("done");
-    finish();
-    return destination;
+    // A ready target is coordinated like an installation (#141): show a scratch directory to cleanup, wait out a
+    // cleanup already holding the root's lock, and only then confirm the target is still there and complete.
+    let marker = null;
+    try { marker = await mkdtemp(join(root, ".install-")); } catch { /* a read-only root cannot be cleaned either */ }
+    try {
+      await awaitCleanup(root, { signal, log });
+      if (ready(destination, plan.key)) {
+        timings.reused = { runtime: plan.key };
+        report("runtime-ready");
+        report("done");
+        finish();
+        return destination;
+      }
+      log("The prepared runtime was removed meanwhile; installing it again…\n");
+    } finally { if (marker) await rm(marker, { recursive: true, force: true }); }
   }
   for (const [name, hash] of Object.entries(plan.files)) {
     if (!/^[\w.-]+$/.test(name) || digest(await readFile(join(resources, "runtime", name))) !== hash)

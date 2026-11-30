@@ -476,9 +476,11 @@ app.whenReady().then(async () => {
   ipcMain.handle("cleo:update:download", () => programUpdates.download());
   ipcMain.handle("cleo:update:install", () => programUpdates.install());
   ipcMain.handle("cleo:storage:inventory", () => storage(() => storageInventory(storageOptions())));
-  ipcMain.handle("cleo:storage:reclaim", () => {
+  ipcMain.handle("cleo:storage:reclaim", (_event, copies) => {
     if (backend.pending.size) throw new Error(tr("main.wait_for_the_current_task_to_finish_or_stop_it_before_reclaiming_storage"));
-    return storage(() => reclaimStorage(storageOptions(), { manual: true }));
+    // Old data copies are reclaimed only as the user saw them listed when confirming (#166, #141).
+    const seen = Array.isArray(copies) ? copies.filter(item => typeof item?.id === "string" && typeof item?.instance === "string") : [];
+    return storage(() => reclaimStorage(storageOptions(), { manual: true, copies: seen }));
   });
   // One runtime of unknown ownership, after the user confirmed it in the storage page (#141).
   ipcMain.handle("cleo:storage:reclaim-entry", (_event, id, instance) => {

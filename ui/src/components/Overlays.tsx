@@ -427,7 +427,7 @@ interface SettingsModalProps {
   onDownloadUpdate: () => void;
   onInstallUpdate: () => void;
   onStorageInventory?: () => Promise<StorageInventory>;
-  onReclaimStorage?: () => Promise<StorageReclaimResult>;
+  onReclaimStorage?: (copies?: { id: string; instance: string }[]) => Promise<StorageReclaimResult>;
   onReclaimStorageEntry?: (id: string, instance?: string | null) => Promise<StorageReclaimResult>;
   /** Why cleanup cannot start right now (a running task); null when it can. */
   storageBlocked?: string | null;
@@ -698,7 +698,7 @@ function StorageEntryBasis({ entry }: { entry: StorageEntry }) {
 function StorageSettings({ active, onInventory, onReclaim, onReclaimEntry, blocked, onRevealPath }: {
   active: boolean;
   onInventory: () => Promise<StorageInventory>;
-  onReclaim?: () => Promise<StorageReclaimResult>;
+  onReclaim?: (copies?: { id: string; instance: string }[]) => Promise<StorageReclaimResult>;
   onReclaimEntry?: (id: string, instance?: string | null) => Promise<StorageReclaimResult>;
   blocked: string | null;
   onRevealPath: (path: string) => void;
@@ -723,7 +723,10 @@ function StorageSettings({ active, onInventory, onReclaim, onReclaimEntry, block
     if (!confirmed) return;
     setBusy("reclaim"); setError(""); setNotice("");
     try {
-      const result = await current.current.onReclaim();
+      // The confirmation covers the old data copies listed here, as they are now.
+      const copies = inventory.entries.filter(entry => entry.kind === "backup" && entry.action === "reclaim" && entry.instance)
+        .map(entry => ({ id: entry.id, instance: entry.instance! }));
+      const result = await current.current.onReclaim(copies);
       setInventory(result.inventory);
       setNotice(cleanupNotice(result));
     } catch (cause) { setError(cause instanceof Error ? cause.message : tr("overlays.cleanup_failed_try_again")); }
