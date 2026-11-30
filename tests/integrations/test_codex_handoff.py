@@ -15,7 +15,11 @@ from openai_codex.errors import JsonRpcError, TransportClosedError
 
 from cleo.harnesses import AgentAdapter
 from cleo.harnesses.control import SessionOptions
-from cleo.harnesses.provider import NativeSessionBusyError, SubmissionUncertainError
+from cleo.harnesses.provider import (
+    NativeSessionBusyError,
+    SubmissionUncertainError,
+    TurnRejectedError,
+)
 from cleo.integrations.harnesses.codex import CodexProvider, writer_busy
 
 WRITER_HELD = JsonRpcError(-32600, "thread thread-1 already has an active writer")
@@ -163,28 +167,52 @@ def test_each_cleo_message_carries_its_id_to_codex(approval_mode):
 
 @pytest.mark.parametrize("saved,submitted", [
     ([native_turn("n1", "do it", "", status="inProgress", client_id="turn-abc")], True),
-    ([native_turn("n0", "older", "ok")], False),
+    # Not saved yet is not "not delivered": the app-server that took it may still save it.
+    ([native_turn("n0", "older", "ok")], None),
     (None, None),
 ])
-def test_a_lost_acknowledgement_is_checked_against_the_saved_history(saved, submitted):
+def test_a_lost_acknowledgement_is_checked_against_the_saved_history(saved, submitted,
+                                                                     monkeypatch):
     async def exercise():
         calls = []
         provider = CodexProvider("model")
         _runtime(provider, TurnClient(calls, lose_answer=True))
-
-        async def read_native_turns(_thread_id):
-            if saved is None:
+        reads = []
+        monkeypatch.setattr("cleo.integrations.harness_migration.check_resume_migration",
+                            lambda *_args: None)
+        if saved is None:
+            def broken(*_args, **_kwargs):
                 raise OSError("history unreadable")
-            return tuple(saved)
-
-        provider.read_native_turns = read_native_turns
+            monkeypatch.setattr(CodexProvider, "_client", staticmethod(broken))
+        else:
+            # The broken connection is not asked; a new client reads the saved history.
+            monkeypatch.setattr(CodexProvider, "_client", staticmethod(
+                lambda *_a, **_k: ReadOnlyClient(reads, saved)))
         provider.tag_next_turn("thread-1", "turn-abc")
         with pytest.raises(SubmissionUncertainError) as raised:
             await provider.prompt("thread-1", "do it")
         assert raised.value.submitted is submitted
         assert raised.value.native_turn_id == ("n1" if submitted else None)
+        assert reads == ([] if saved is None else [("read", "thread-1", True), "close"])
         # turn/start went out once; nothing was resent while checking.
         assert [call[0] for call in calls if isinstance(call, tuple)] == ["turn/start"]
+
+    asyncio.run(exercise())
+
+
+def test_a_refused_turn_is_reported_as_not_started():
+    async def exercise():
+        provider = CodexProvider("model")
+
+        class Refusing(TurnClient):
+            async def turn_start(self, thread_id, prompt, *, params):
+                self.calls.append(("turn/start", thread_id))
+                raise JsonRpcError(-32602, "invalid input")
+
+        _runtime(provider, Refusing([]))
+        provider.tag_next_turn("thread-1", "turn-abc")
+        with pytest.raises(TurnRejectedError):
+            await provider.prompt("thread-1", "do it")
 
     asyncio.run(exercise())
 
@@ -200,3 +228,101 @@ def test_saved_native_turns_read_like_live_ones():
     assert record["prompt"] == "list files" and record["client_id"] == "turn-x"
     assert record["response"] == "two files"
     assert [event.type for event in record["events"]] == ["tool_call", "tool_result"]
+
+
+def test_input_added_during_a_native_turn_is_kept_in_order():
+    provider = CodexProvider("model")
+    turn = native_turn("t1", "start", "done", tools=("ls",))
+    turn["items"].insert(2, {"type": "userMessage", "id": "t1-u2", "clientId": "other",
+                             "content": [{"type": "text", "text": "also check tests"}]})
+    record = provider.native_turn_events(turn)
+    assert record["prompt"] == "start"
+    assert [(entry["kind"], entry["id"]) for entry in record["entries"]] == [
+        ("event", "t1-ls"), ("event", "t1-ls"), ("input", "t1-u2")]
+    assert record["entries"][2]["text"] == "also check tests"
+
+
+class OpeningClient:
+    """Counts app-servers and thread opens; resume and start use whichever path applies."""
+
+    def __init__(self, log, approval_mode):
+        self.log = log
+        log.append(("spawn", approval_mode))
+        self._client = SimpleNamespace(
+            request=AsyncMock(return_value=SimpleNamespace(requirements=None)),
+            thread_resume=self.raw_open, thread_start=self.raw_open)
+
+    async def __aenter__(self):
+        return self
+
+    async def _ensure_initialized(self):
+        pass
+
+    async def close(self):
+        self.log.append(("close",))
+
+    async def raw_open(self, *args):
+        thread_id, params = (args if len(args) == 2 else ("new", args[0]))
+        self.log.append(("open", params.get("approvalPolicy")))
+        return SimpleNamespace(thread=SimpleNamespace(id=thread_id))
+
+    async def thread_resume(self, native_id, **options):
+        self.log.append(("open", options.get("approval_mode")))
+        return SimpleNamespace(id=native_id)
+
+    async def thread_start(self, **options):
+        self.log.append(("open", options.get("approval_mode")))
+        return SimpleNamespace(id="new")
+
+
+def test_a_saved_approval_mode_opens_the_session_once(tmp_path):
+    """A task saved with "you approve" used to resume with the default mode and then reconnect
+    (a second app-server and a second wait for Cleo's MCP servers)."""
+    from cleo.integrations.harnesses.memory import MemoryMcp
+
+    async def exercise():
+        log = []
+        memory = MemoryMcp(tmp_path / "memory", None,
+                           computer_config_path=tmp_path / "computer-use.json")
+        provider = CodexProvider("model", memory_mcp=memory)
+        provider._client_with_approvals = lambda _broker, approval_mode=None, **_: OpeningClient(
+            log, approval_mode)
+        adapter = AgentAdapter(tmp_path)
+        adapter.register(provider)
+        created = await adapter.create_session("codex", options=SessionOptions(
+            approval_mode="user", sandbox="workspace-write"))
+        await adapter.update_session_options(created.id, approval_mode="user",
+                                             sandbox="workspace-write")
+        assert [entry[0] for entry in log] == ["spawn", "open"]
+        await adapter.close(created.id)
+        log.clear()
+        resumed = AgentAdapter(tmp_path, session_store=adapter._store)
+        resumed.register(provider)
+        await resumed.resume_session("codex", created.native_session_id)
+        assert log == [("spawn", "user"), ("open", "on-request")]
+        assert resumed.session_options(created.id).approval_mode == "user"
+
+    asyncio.run(exercise())
+
+
+def test_a_close_that_fails_keeps_the_session_for_another_try():
+    async def exercise():
+        provider = CodexProvider("model")
+
+        class Stubborn(TurnClient):
+            attempts = 0
+
+            async def close(self):
+                Stubborn.attempts += 1
+                if Stubborn.attempts == 1:
+                    raise OSError("still shutting down")
+
+        runtime = _runtime(provider, Stubborn([]))
+        provider._app_server_alive = lambda _runtime: True
+        with pytest.raises(OSError):
+            await provider.close("thread-1")
+        assert provider._sessions["thread-1"] is runtime
+        await provider.close("thread-1")
+        assert "thread-1" not in provider._sessions
+
+    asyncio.run(exercise())

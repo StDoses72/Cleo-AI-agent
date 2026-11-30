@@ -50,6 +50,7 @@ from cleo.harnesses.provider import (
     ProviderSession,
     ProviderTurn,
     SubmissionUncertainError,
+    TurnRejectedError,
 )
 from cleo.harnesses.rewind import locate_turn
 from cleo.i18n import tr
@@ -173,12 +174,47 @@ class CodexProvider:
         # Models a turn already read the catalog for, so a model it lacks is not read again.
         self._tier_reads: set[str] = set()
 
+    def _launch(self, model: str | None, launch_options: SessionOptions | None) -> SessionOptions:
+        """Purpose: The options a session opens with: the saved or requested ones where given.
+
+        Input: model and the options the caller will apply (``launch_options``). Output: the
+        options to launch with. Opening with them spares the reconnect a later approval change
+        would need (a second app-server and a second wait for Cleo's MCP servers, #183).
+        """
+        launch = launch_options or SessionOptions()
+        approval = (launch.approval_mode if launch.approval_mode in CODEX_APPROVAL_MODES
+                    else self._approval_mode)
+        sandbox = self._sandbox.value
+        if launch.sandbox:
+            try:
+                sandbox = Sandbox(launch.sandbox).value
+            except ValueError:
+                pass
+        return SessionOptions(model=model or launch.model or self._default_model,
+                              approval_mode=approval, sandbox=sandbox)
+
+    def _launch_client(self, approvals, options: SessionOptions, **kwargs) -> AsyncCodex:
+        if options.approval_mode != self._approval_mode:
+            kwargs["approval_mode"] = options.approval_mode
+        return self._client_with_approvals(approvals, **kwargs)
+
+    async def _open_thread(self, client, operation, project_path, options, thread_id=None):
+        if options.approval_mode == "user":
+            return await self._manual_thread(client, operation, project_path, options, thread_id)
+        method = getattr(client, operation)
+        return await method(
+            *([thread_id] if thread_id else []),
+            approval_mode=self._sdk_approval_mode(options.approval_mode),
+            cwd=project_path, model=options.model, sandbox=Sandbox(options.sandbox),
+        )
+
     async def create_session(
         self,
         project_path: str,
         model: str | None = None,
         *,
         context=None,
+        launch_options: SessionOptions | None = None,
     ) -> ProviderSession:
         """创建 AsyncCodex client 并启动新 thread。
 
@@ -193,25 +229,12 @@ class CodexProvider:
             client 并向上抛出异常。
         """
         approvals = CodexApprovalBroker(self.name)
-        client = (
-            self._client_with_approvals(approvals, context=context)
-            if context
-            else self._client_with_approvals(approvals)
-        )
+        options = self._launch(model, launch_options)
+        client = self._launch_client(approvals, options,
+                                     **({"context": context} if context else {}))
         await client.__aenter__()
         try:
-            options = SessionOptions(
-                model=model or self._default_model,
-                approval_mode=self._approval_mode,
-                sandbox=self._sandbox.value,
-            )
-            if options.approval_mode == "user":
-                thread = await self._manual_thread(client, "thread_start", project_path, options)
-            else:
-                thread = await client.thread_start(
-                    approval_mode=self._sdk_approval_mode(self._approval_mode),
-                    cwd=project_path, model=options.model, sandbox=self._sandbox,
-                )
+            thread = await self._open_thread(client, "thread_start", project_path, options)
         except BaseException:
             await client.close()
             raise
@@ -238,6 +261,7 @@ class CodexProvider:
         *,
         context=None,
         _legacy: bool = False,
+        launch_options: SessionOptions | None = None,
     ) -> ProviderSession:
         """创建 client 并通过 ``thread_resume`` 恢复既有 thread。
 
@@ -255,26 +279,16 @@ class CodexProvider:
 
         check_resume_migration("codex", native_session_id)
         approvals = CodexApprovalBroker(self.name)
-        client = self._client_with_approvals(
-            approvals, **({"context": context} if context else {}),
+        options = self._launch(model, launch_options)
+        client = self._launch_client(
+            approvals, options, **({"context": context} if context else {}),
             **({"legacy": True} if _legacy else {}),
         )
         await client.__aenter__()
         try:
-            options = SessionOptions(
-                model=model or self._default_model,
-                approval_mode=self._approval_mode,
-                sandbox=self._sandbox.value,
+            thread = await self._open_thread(
+                client, "thread_resume", project_path, options, native_session_id,
             )
-            if options.approval_mode == "user":
-                thread = await self._manual_thread(
-                    client, "thread_resume", project_path, options, native_session_id,
-                )
-            else:
-                thread = await client.thread_resume(
-                    native_session_id, approval_mode=self._sdk_approval_mode(self._approval_mode),
-                    cwd=project_path, model=options.model, sandbox=self._sandbox,
-                )
         except JsonRpcError as error:
             await client.close()
             if (
@@ -341,6 +355,9 @@ class CodexProvider:
                 client_id, runtime.next_client_message_id = runtime.next_client_message_id, None
                 try:
                     turn = await self._start_turn(runtime, prompt, client_id)
+                except JsonRpcError as refused:
+                    # The app-server answered with an error: no turn was started.
+                    raise TurnRejectedError(str(refused)) from refused
                 except (TransportClosedError, OSError, TimeoutError) as lost:
                     # The request may have reached the app-server before the connection broke.
                     raise await self._uncertain_submission(runtime, client_id, lost) from lost
@@ -779,26 +796,33 @@ class CodexProvider:
         """Purpose: What one saved native turn holds, in the shape a live turn reports it.
 
         Input: a turn from ``read_native_turns``. Output: ``None`` while the turn still runs;
-        otherwise its ``id``, ``status``, the user's ``prompt``, its ``client_id`` (Cleo's id
-        when Cleo sent it), the final ``response`` and ``events`` (one ``AgentEvent`` per item,
-        as ``item/completed`` would have reported it).
+        otherwise its ``id``, ``status``, ``error``, the first user message (``prompt`` and its
+        ``client_id``, Cleo's id when Cleo sent it), the final ``response``, and ``entries`` in
+        native order: ``{"kind": "input", "id", "text", "client_id"}`` for each later user
+        message (input added while the turn ran) and ``{"kind": "event", "id", "event"}`` for
+        each other item, as ``item/completed`` would have reported it. ``events`` lists the
+        events alone.
         """
         status = self._turn_status(turn.get("status"))
         if status == "running":
             return None
-        prompt, client_id, response = "", None, None
-        events: list[AgentEvent] = []
-        for item in turn.get("items") or ():
+        prompt, client_id, response = None, None, None
+        entries: list[dict[str, Any]] = []
+        for number, item in enumerate(turn.get("items") or ()):
             if not isinstance(item, dict):
                 continue
             kind = item.get("type")
+            item_id = str(item.get("id") or number)
             if kind == "userMessage":
-                if not prompt:
-                    prompt = "\n".join(
-                        str(part.get("text") or "") for part in item.get("content") or ()
-                        if isinstance(part, dict) and part.get("type") == "text"
-                    )
-                    client_id = item.get("clientId")
+                text = "\n".join(
+                    str(part.get("text") or "") for part in item.get("content") or ()
+                    if isinstance(part, dict) and part.get("type") == "text"
+                )
+                if prompt is None:
+                    prompt, client_id = text, item.get("clientId")
+                else:
+                    entries.append({"kind": "input", "id": item_id, "text": text,
+                                    "client_id": item.get("clientId")})
                 continue
             if kind == "agentMessage" and item.get("phase") in {None, "final_answer"}:
                 response = str(item.get("text") or "") or response
@@ -807,18 +831,19 @@ class CodexProvider:
             if kind in _TOOL_ITEM_TYPES:
                 started = self._event_from_notification("item/started", data)
                 if started is not None:
-                    events.append(started)
+                    entries.append({"kind": "event", "id": item_id, "event": started})
             event = self._event_from_notification("item/completed", data)
             if event is not None and kind == "reasoning" and not event.text:
                 summary = item.get("summary") or item.get("content") or ()
                 text = "\n".join(str(part) for part in summary if part)
                 event = event.model_copy(update={"text": text or None})
             if event is not None:
-                events.append(event)
+                entries.append({"kind": "event", "id": item_id, "event": event})
         error = turn.get("error")
         return {
-            "id": str(turn.get("id") or ""), "status": status, "prompt": prompt,
-            "client_id": client_id, "response": response, "events": tuple(events),
+            "id": str(turn.get("id") or ""), "status": status, "prompt": prompt or "",
+            "client_id": client_id, "response": response, "entries": tuple(entries),
+            "events": tuple(entry["event"] for entry in entries if entry["kind"] == "event"),
             "error": str(error.get("message") or "") or None if isinstance(error, dict) else None,
         }
 
@@ -834,29 +859,34 @@ class CodexProvider:
     async def _uncertain_submission(
         self, runtime: _CodexRuntime, client_id: str | None, lost: BaseException,
     ) -> SubmissionUncertainError:
-        """Purpose: After ``turn/start`` lost its answer, check whether the message went in.
+        """Purpose: After ``turn/start`` lost its answer, look for the message in saved history.
 
         Input: the runtime, the id the message was sent with and the transport error. Output: the
-        error to raise; ``submitted`` is True when the saved history holds the message, False
-        when it does not, None when that could not be read. Nothing is resent here (#210).
+        error to raise: ``submitted`` True when the saved history already holds the message,
+        otherwise None. Absence is not proof: the app-server that took the request may not have
+        saved it yet. Only a read made after Cleo holds the session's writer again (a new
+        app-server, so the old one has let go) settles it; see ``AgentAdapter.sync_native_history``.
+        The broken connection is not used for this read. Nothing is resent here (#210).
         """
-        found: bool | None = None
         native_turn = None
         if client_id:
             try:
-                for turn in await self.read_native_turns(runtime.thread.id):
+                async with self._client() as client:
+                    response = await client._client.thread_read(
+                        runtime.thread.id, include_turns=True)
+                for turn in response.thread.turns:
+                    data = turn.model_dump(mode="json", by_alias=True, exclude_none=True)
                     if any(isinstance(item, dict) and item.get("type") == "userMessage"
                            and item.get("clientId") == client_id
-                           for item in turn.get("items") or ()):
-                        native_turn = str(turn.get("id") or "") or None
+                           for item in data.get("items") or ()):
+                        native_turn = str(data.get("id") or "") or None
                         break
-                found = native_turn is not None
             except Exception:
-                found = None
+                native_turn = None
+        found = native_turn is not None
         message = (tr("codex.message_reached_codex_reply_lost") if found
-                   else tr("codex.message_not_sent_connection_lost") if found is False
                    else tr("codex.message_delivery_unknown"))
-        return SubmissionUncertainError(f"{message} ({lost})", submitted=found,
+        return SubmissionUncertainError(f"{message} ({lost})", submitted=True if found else None,
                                         native_turn_id=native_turn)
 
     async def account_status(self) -> HarnessAccount:
@@ -1084,14 +1114,29 @@ class CodexProvider:
         参数:
             session_id: 目标 session id; 不存在则静默返回。
         """
-        runtime = self._sessions.pop(session_id, None)
+        runtime = self._sessions.get(session_id)
         if runtime is None:
             return
         await runtime.approvals.questions.cancel_all()
         await runtime.approvals.cancel_pending()
         if runtime.active_turn is not None:
             await runtime.active_turn.interrupt()
-        await runtime.client.close()
+        # Forget the session only once its app-server is closed: until then that process may
+        # still hold the native writer, and a failed close must stay retryable (#210).
+        try:
+            await runtime.client.close()
+        except Exception:
+            if self._app_server_alive(runtime):
+                raise
+        if self._sessions.get(session_id) is runtime:
+            self._sessions.pop(session_id, None)
+
+    @staticmethod
+    def _app_server_alive(runtime: _CodexRuntime) -> bool:
+        """Purpose: Whether the session's app-server process (and so its writer) still runs."""
+        sync = getattr(getattr(runtime.client, "_client", None), "_sync", None)
+        process = getattr(sync, "_proc", None)
+        return process is not None and process.poll() is None
 
     async def _start_turn(
         self,

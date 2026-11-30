@@ -129,6 +129,8 @@ class TimingRecorder:
         }
         self.spans, self.dirty = {}, set()
         self.phase_id = None
+        # ms between the user's click and this attempt's start, when the window reported it.
+        self.lead_ms = None
         self.stopped = asyncio.Event()
         self.writer = asyncio.Lock()
         self.elapsed = None
@@ -159,10 +161,12 @@ class TimingRecorder:
         """
         marks = self.summary.get("marks") or {}
         if name not in marks:
+            value = round(max(0, (self.clock() - self.started) * 1000), 1)
             # A new dict: a snapshot being saved in a worker thread may hold the old one.
-            self.summary["marks"] = {
-                **marks, name: round(max(0, (self.clock() - self.started) * 1000), 1),
-            }
+            self.summary["marks"] = {**marks, name: value}
+            if self.lead_ms is not None:
+                self.summary["fromClick"] = {**(self.summary.get("fromClick") or {}),
+                                             name: round(self.lead_ms + value, 1)}
 
     def phase(self, label, *, previous_status="completed"):
         self.end(self.phase_id, previous_status)

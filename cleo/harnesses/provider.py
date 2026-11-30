@@ -17,11 +17,15 @@ class NativeSessionBusyError(RuntimeError):
     """
 
 
+class TurnRejectedError(RuntimeError):
+    """The harness answered the turn request with an error: nothing ran, resending is safe."""
+
+
 class SubmissionUncertainError(RuntimeError):
     """A turn request may or may not have reached the harness.
 
-    ``submitted`` is True when the native history shows the message, None when it could not
-    be checked. A caller must not resend the message on its own (#210).
+    ``submitted`` is True when the native history shows the message, None while that is not
+    known. A caller must not resend the message on its own (#210).
     """
 
     def __init__(self, message: str, *, submitted: bool | None = None,

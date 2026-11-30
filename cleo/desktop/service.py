@@ -66,6 +66,7 @@ from cleo.desktop.workflow_runs import WorkflowRuns
 from cleo.desktop.workflows import WorkflowLibrary
 from cleo.harnesses.capabilities import Capability, capabilities_of
 from cleo.harnesses.control import HarnessModel, SessionOptions
+from cleo.harnesses.provider import SubmissionUncertainError, TurnRejectedError
 from cleo.i18n import tr
 from cleo.integrations.git import (
     create_git_checkpoint,
@@ -99,6 +100,33 @@ MAX_CHAT_ATTACHMENT_COUNT = 20
 # A single-writer harness session (Codex) idle this long after its last turn is released, so
 # another client can resume it; leaving the Cleo window releases it at once (#210).
 IDLE_RELEASE_SECONDS = 300
+
+
+def client_send_timing(timing: Any) -> dict[str, Any] | None:
+    """Purpose: Check the window's timing of a send and add when the backend received it.
+
+    Input: ``{"clickedAt", "requestedAt": epoch ms, "stages": {name: ms}}`` or None. Output:
+    ``clickToRequestMs``, ``transitMs`` (window to backend, including IPC), ``leadMs`` (click to
+    backend) and the stages, or None when absent or malformed. Both clocks are this machine's.
+    """
+    import time
+
+    if not isinstance(timing, dict):
+        return None
+    clicked, requested = timing.get("clickedAt"), timing.get("requestedAt")
+    if not all(isinstance(value, (int, float)) and not isinstance(value, bool)
+               for value in (clicked, requested)) or requested < clicked:
+        return None
+    received = time.time() * 1000
+    stages = timing.get("stages") if isinstance(timing.get("stages"), dict) else {}
+    return {
+        "clickToRequestMs": round(requested - clicked, 1),
+        "transitMs": round(max(0.0, received - requested), 1),
+        "leadMs": round(max(0.0, received - clicked), 1),
+        "stages": {str(name)[:40]: round(float(value), 1) for name, value in
+                   list(stages.items())[:8] if isinstance(value, (int, float))
+                   and not isinstance(value, bool) and 0 <= value < 3_600_000},
+    }
 
 CHAT_COMMANDS = (
     "/help",
@@ -1169,13 +1197,22 @@ class DesktopService:
                     provider_settings,
                 )
                 self.settings.productivity.providers[provider_name] = provider_settings
+            # The session opens with the options applied right after, so a harness that fixes
+            # them at launch (Claude's effort, Codex's approval tools) is not opened twice.
+            launch = {
+                **({"effort": effort} if effort is not None else {}),
+                **({"sandbox": str(permissions["access"])} if permissions
+                   and permissions.get("access") else {}),
+                **({"approval_mode": str(permissions["approval"])} if permissions
+                   and permissions.get("approval") else {}),
+            }
             session = await adapter.create_session(
                 provider_name,
                 project_path=project_path,
                 model=selected_model,
                 project=project or path_name(project_path, "general"),
-                **({"options": SessionOptions(model=selected_model, effort=effort)}
-                   if effort is not None else {}),
+                **({"options": SessionOptions(model=selected_model, **launch)}
+                   if launch else {}),
             )
             await self._adopt_productivity_session(
                 session, effort=effort, service_tier=service_tier,
@@ -1203,18 +1240,25 @@ class DesktopService:
         attachments: list[dict[str, Any]] | None,
         emit: Emit,
         run_id: str | None = None,
+        timing: dict[str, Any] | None = None,
     ) -> None:
         """Purpose: Run one turn against the configuration snapshot it started with.
 
-        Input: Thread, prompt, attachments, event sink and optional run id.
-        Output: None; events are emitted. Reloads during the turn apply to the next one.
+        Input: Thread, prompt, attachments, event sink, optional run id and the client's
+        ``timing`` of this send (#183): ``clickedAt`` and ``requestedAt`` (epoch ms, when the
+        user pressed send and when the request left the window) and ``stages`` (ms the window
+        spent first, such as creating the task). Output: None; events are emitted. Reloads
+        during the turn apply to the next one.
         """
+        client_timing = client_send_timing(timing)
         if self._config is None:
             return await self._stream_turn(thread_id=thread_id, prompt=prompt,
-                                           attachments=attachments, emit=emit, run_id=run_id)
+                                           attachments=attachments, emit=emit, run_id=run_id,
+                                           client_timing=client_timing)
         with self._config.bind_run():
             return await self._stream_turn(thread_id=thread_id, prompt=prompt,
-                                           attachments=attachments, emit=emit, run_id=run_id)
+                                           attachments=attachments, emit=emit, run_id=run_id,
+                                           client_timing=client_timing)
 
     async def _stream_turn(
         self,
@@ -1224,6 +1268,7 @@ class DesktopService:
         attachments: list[dict[str, Any]] | None,
         emit: Emit,
         run_id: str | None = None,
+        client_timing: dict[str, Any] | None = None,
     ) -> None:
         if run_id is not None and (not isinstance(run_id, str) or not run_id or len(run_id) > 128):
             raise ValueError(tr("service.invalid_run_id"))
@@ -1310,6 +1355,7 @@ class DesktopService:
                 system = self._agent_system(manifest)
                 async with timed_reply(
                     self.settings.MEMORY_DIR, manifest, emit, run_event,
+                    client=client_timing,
                 ) as timed_event:
                     from cleo.routing.models import RoutingSettings, load_policy
                     from cleo.runtime.task_tracking import begin_task_turn
@@ -1352,6 +1398,7 @@ class DesktopService:
                 task_prompt = prompt
                 display_prompt = None
                 attachments = []
+                client_timing = None
             await steering.close()
             if terminal and terminal["type"] == "done":
                 if authoring:
@@ -2315,12 +2362,21 @@ class DesktopService:
             # An unknown harness name: neither history sync nor the acceptance mark applies.
             capabilities = frozenset()
         if not reused and Capability.HISTORY_SYNC in capabilities:
-            # Turns another client ran while Cleo did not hold the session go before this one
-            # (#210). While Cleo holds it, nobody else can write to it.
+            # Turns another client ran while Cleo did not hold the session go before this one,
+            # and a message whose delivery was unknown is settled (#210). While Cleo holds the
+            # session nobody else can write to it. Without this read the new turn would be
+            # logged ahead of turns it follows, so the send stops here, before submitting.
+            pending = self.store.load_manifest(manifest["id"]).get("unconfirmed_turn") or {}
             try:
-                await self._adapter().sync_native_history(str(manifest["provider"]), manifest["id"])
+                synced = await self._adapter().sync_native_history(
+                    str(manifest["provider"]), manifest["id"], authoritative=True)
             except Exception as exc:
-                self._debug(f"Native history sync failed for {manifest['id']}: {exc}")
+                raise RuntimeError(tr("service.could_not_read_native_history", p0=exc)) from exc
+            if (synced["unconfirmed"] == "delivered"
+                    and " ".join(str(pending.get("prompt") or "").split())
+                    == " ".join((display_prompt or prompt).split())):
+                # The same message was delivered after all; its reply is now in the task.
+                raise ValueError(tr("service.message_already_delivered"))
         turn_title = " ".join((display_prompt or prompt).split())[:80]
         checkpoint = None
         previous_checkpoint = manifest.get("undo_checkpoint")
@@ -2369,6 +2425,11 @@ class DesktopService:
         async def on_event(event: Any) -> None:
             from cleo.harnesses.events import capture_context_usage
 
+            if not state.get("delivery") and event.type not in {"turn_started", "status",
+                                                                "usage"}:
+                # The harness answered for this message: it was received (#183, #210).
+                state["delivery"] = "received"
+                await emit({"type": "delivery", "status": "received"})
             if event.type == "runtime_turn_started":
                 mark("accepted")
                 steering = self._runs.steering_for(manifest["id"])
@@ -2428,6 +2489,22 @@ class DesktopService:
                 **({"steer_ids": steer_ids} if steer_ids else {}),
                 **({"attachments": attachment_items} if attachment_items else {}),
             )
+        except TurnRejectedError:
+            # The harness refused the turn: nothing ran, the message may be sent again.
+            await emit({"type": "delivery", "status": "not-received"})
+            raise
+        except SubmissionUncertainError as exc:
+            if not state.get("delivery"):
+                await emit({"type": "delivery",
+                            "status": "received" if exc.submitted else "unknown"})
+            # The connection is broken: the next send resumes the session afresh, and that
+            # resume settles whether this message arrived (#210).
+            self._productivity_sessions.pop(manifest["id"], None)
+            try:
+                await self._adapter().close(manifest["id"])
+            except Exception as close_error:
+                self._debug(f"Closing a broken harness session failed: {close_error}")
+            raise
         finally:
             from cleo.runtime.timing import phase
 
@@ -3238,24 +3315,33 @@ class DesktopService:
                 or Capability.HISTORY_SYNC not in self._session_capabilities(manifest)):
             return {"imported": 0}
         try:
-            imported = await self._adapter().sync_native_history(
+            result = await self._adapter().sync_native_history(
                 str(manifest["provider"]), thread_id,
             )
         except Exception as exc:
             self._debug(f"Native history sync failed for {thread_id}: {exc}")
             return {"imported": 0, "error": str(exc)}
-        return {"imported": imported}
+        # ``imported`` counts every turn the conversation gained or completed.
+        return {"imported": result["imported"] + result["completed"],
+                "unconfirmed": result["unconfirmed"]}
 
-    async def release_idle_sessions(self) -> dict[str, list[str]]:
+    async def release_idle_sessions(self) -> dict[str, list]:
         """Purpose: Let go of single-writer harness sessions nobody is using here (#210).
 
-        Called when the Cleo window loses focus. Output: the tasks released. A session that is
+        Called when the Cleo window loses focus. Output: the tasks ``released`` and those whose
+        close ``failed`` (with the error; they stay open and are tried again). A session that is
         running, saving, switching, opening or waiting on an answer is kept; a released one is
         resumed by the next send, with its saved options, history and native id unchanged.
         """
-        released = [thread_id for thread_id in list(self._productivity_sessions)
-                    if await self._release_if_idle(thread_id)]
-        return {"released": released}
+        released, failed = [], []
+        for thread_id in list(self._productivity_sessions):
+            try:
+                if await self._release_if_idle(thread_id):
+                    released.append(thread_id)
+            except Exception as exc:
+                # The session stays open and is offered again on the next release.
+                failed.append({"threadId": thread_id, "error": str(exc)})
+        return {"released": released, "failed": failed}
 
     def _schedule_release(self, thread_id: str) -> None:
         """Purpose: Release the task's single-writer session after it stays idle a while."""
@@ -3272,7 +3358,10 @@ class DesktopService:
             await asyncio.sleep(IDLE_RELEASE_SECONDS)
             if self._release_timers.get(thread_id) is task:
                 self._release_timers.pop(thread_id, None)
-            await self._release_if_idle(thread_id)
+            try:
+                await self._release_if_idle(thread_id)
+            except Exception as exc:
+                self._debug(f"Releasing the harness session of {thread_id} failed: {exc}")
 
         task = asyncio.create_task(later())
         self._release_timers[thread_id] = task
@@ -3301,11 +3390,10 @@ class DesktopService:
                     return False
             except (KeyError, ValueError):
                 pass
+            # Forget the session only once it is closed: a failed close leaves it here, still
+            # holding the writer, for the next release to try again.
+            await adapter.close(thread_id)
             self._productivity_sessions.pop(thread_id, None)
-            try:
-                await adapter.close(thread_id)
-            except Exception as exc:
-                self._debug(f"Releasing the harness session of {thread_id} failed: {exc}")
         return True
 
     def _warm_harnesses(self) -> None:

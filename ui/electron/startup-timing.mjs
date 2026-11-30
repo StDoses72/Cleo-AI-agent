@@ -98,3 +98,25 @@ export class StartupTimeline {
     }
   }
 }
+
+/**
+ * Purpose: The loading screen's "restart backend and retry" (#183, #162).
+ * Input: the launch timeline, the backend bridge and the runtime chosen so far (for a packaged
+ * app, the one the launch check is still examining). Output: the launch state. While the runtime
+ * check is still running the backend starts now with that runtime instead of waiting for the
+ * check (which goes on and can still switch runtimes); otherwise the backend process restarts,
+ * and the window's next request starts it again. After the composer was shown it does nothing.
+ */
+export async function retryStartup({ startup, backend, runtime = null }) {
+  if (startup.marks.inputReady) return startup.state();
+  startup.retried();
+  if (backend.preparing) {
+    if (runtime) backend.runtime = runtime;
+    backend.preparing = null;
+    startup.mark("runtimeChecked");
+    backend.start();
+  } else {
+    await backend.restart();
+  }
+  return startup.state();
+}

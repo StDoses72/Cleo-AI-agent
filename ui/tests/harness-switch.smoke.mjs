@@ -133,7 +133,8 @@ try {
   await page.evaluate(() => window.harnessFixture.resolve());
   await page.waitForFunction(() => document.querySelector('[data-testid="runtime-selector"]')?.textContent.includes("claude · Claude Opus 5"));
   await page.waitForFunction(() => Boolean(window.harnessFixture.finishTurn));
-  assert.equal(await pending.count(), 0);
+  // The pending mark clears in the render after the handoff; the stream may start first.
+  await pending.waitFor({ state: "detached" });
   assert.equal(await input.inputValue(), "");
   let state = await fixture();
   assert.equal(state.calls, 2);
