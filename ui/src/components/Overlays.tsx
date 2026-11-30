@@ -52,6 +52,7 @@ import type {
   RuntimeProfile,
   RuntimeUpdate,
   UpdateState,
+  StorageEntry,
   StorageEntryKind,
   StorageInventory,
   StorageReclaimResult,
@@ -426,7 +427,8 @@ interface SettingsModalProps {
   onDownloadUpdate: () => void;
   onInstallUpdate: () => void;
   onStorageInventory?: () => Promise<StorageInventory>;
-  onReclaimStorage?: () => Promise<StorageReclaimResult>;
+  onReclaimStorage?: (copies?: { id: string; instance: string }[]) => Promise<StorageReclaimResult>;
+  onReclaimStorageEntry?: (id: string, instance?: string | null) => Promise<StorageReclaimResult>;
   /** Why cleanup cannot start right now (a running task); null when it can. */
   storageBlocked?: string | null;
   onRevealPath: (path: string) => void;
@@ -482,6 +484,7 @@ export function SettingsModal({
   onInstallUpdate,
   onStorageInventory,
   onReclaimStorage,
+  onReclaimStorageEntry,
   storageBlocked = null,
   onRevealPath,
   onCopyConfigTemplate,
@@ -589,7 +592,7 @@ export function SettingsModal({
             />
           ) : (
             <div className="settings-page">
-              {onStorageInventory ? <StorageSettings active={open} onInventory={onStorageInventory} onReclaim={onReclaimStorage}
+              {onStorageInventory ? <StorageSettings active={open} onInventory={onStorageInventory} onReclaim={onReclaimStorage} onReclaimEntry={onReclaimStorageEntry}
                 blocked={storageBlocked} onRevealPath={onRevealPath} />
                 // The explanation is the row's description: as a control it could not wrap and ran over the title.
                 : <div className="settings-row"><div><strong>{tr("overlays.storage_usage")}</strong>
@@ -668,11 +671,38 @@ const storageKindLabels: Record<StorageEntryKind, string> = {
 };
 const storageKindOrder = Object.keys(storageKindLabels) as StorageEntryKind[];
 
+/** Deleted sizes are scanned file sizes, not measured disk space; the measured change is added when known (#141). */
+function cleanupNotice(result: StorageReclaimResult) {
+  const disk = typeof result.diskFreedBytes === "number" ? tr("overlays.disk_gained_value", { p0: formatStorage(result.diskFreedBytes) }) : "";
+  const retry = result.failed.length ? tr("overlays.value_items_pending_retry", { p0: result.failed.length }) : "";
+  return tr("overlays.deleted_about_value", { p0: formatStorage(result.estimatedBytes ?? result.freedBytes), p1: disk + retry });
+}
+
+const ownershipLabels = {
+  get "in-use"() { return tr("overlays.ownership_in_use"); }, get retired() { return tr("overlays.ownership_retired"); },
+  get unknown() { return tr("overlays.ownership_unknown"); },
+};
+
+/** Purpose: Say why an entry stays or goes; an online runtime also names its status and the programs or observations behind it. */
+function StorageEntryBasis({ entry }: { entry: StorageEntry }) {
+  if (entry.kind !== "online-runtime" || !entry.ownership) return <span className="storage-reason">{entry.reason}</span>;
+  const basis = entry.ownership === "in-use" ? (entry.owners ?? []).map(owner => owner.label) : (entry.evidence ?? []).map(item => item.detail);
+  // Unknown ownership may still carry facts about registered users: they are shown as such, not as retirement.
+  const summary = entry.ownership !== "unknown" ? entry.reason
+    : entry.evidence?.length ? tr("overlays.registered_users_retired") : tr("overlays.no_program_found_that_uses_it");
+  return <span className="storage-reason" data-ownership={entry.ownership}>
+    <b>{ownershipLabels[entry.ownership]}</b>{" · "}{summary}
+    {basis.length ? <span className="storage-basis">{basis.map(line => <span key={line}>{line}</span>)}</span> : null}
+    {entry.elsewhere ? <span className="storage-where">{tr("overlays.in_another_runtime_folder_reclaim_it_from_a_cleo_that_runs_from_there")}</span> : null}
+  </span>;
+}
+
 /** Purpose: Show how much Cleo occupies, what can be reclaimed and why the rest stays; cleanup only on request. */
-function StorageSettings({ active, onInventory, onReclaim, blocked, onRevealPath }: {
+function StorageSettings({ active, onInventory, onReclaim, onReclaimEntry, blocked, onRevealPath }: {
   active: boolean;
   onInventory: () => Promise<StorageInventory>;
-  onReclaim?: () => Promise<StorageReclaimResult>;
+  onReclaim?: (copies?: { id: string; instance: string }[]) => Promise<StorageReclaimResult>;
+  onReclaimEntry?: (id: string, instance?: string | null) => Promise<StorageReclaimResult>;
   blocked: string | null;
   onRevealPath: (path: string) => void;
 }) {
@@ -680,8 +710,8 @@ function StorageSettings({ active, onInventory, onReclaim, blocked, onRevealPath
   const [busy, setBusy] = useState<"inventory" | "reclaim" | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const current = useRef({ onInventory, onReclaim });
-  current.current = { onInventory, onReclaim };
+  const current = useRef({ onInventory, onReclaim, onReclaimEntry });
+  current.current = { onInventory, onReclaim, onReclaimEntry };
   const load = async () => {
     if (busy) return;
     setBusy("inventory"); setError("");
@@ -692,15 +722,29 @@ function StorageSettings({ active, onInventory, onReclaim, blocked, onRevealPath
   useEffect(() => { if (active && !inventory && !busy) void load(); }, [active]);
   const reclaim = async () => {
     if (busy || !inventory || !current.current.onReclaim) return;
-    const confirmed = window.confirm(tr("overlays.delete_approximately_value_of_reclaimable_data_dependency_snapshots_left_by_deleted_p", { p0: formatStorage(inventory.reclaimableBytes) }));
+    const confirmed = window.confirm(tr("overlays.delete_about_value_unused_snapshots_runtimes_installers_caches_and_old_data_copies", { p0: formatStorage(inventory.reclaimableBytes) }));
     if (!confirmed) return;
     setBusy("reclaim"); setError(""); setNotice("");
     try {
-      const result = await current.current.onReclaim();
+      // The confirmation covers the old data copies listed here, as they are now.
+      const copies = inventory.entries.filter(entry => entry.kind === "backup" && entry.action === "reclaim" && entry.instance)
+        .map(entry => ({ id: entry.id, instance: entry.instance! }));
+      const result = await current.current.onReclaim(copies);
       setInventory(result.inventory);
-      setNotice(result.failed.length
-        ? tr("overlays.freed_value_value_items_were_in_use_and_could_not_be_deleted_they_will_be_retried_on_", { p0: formatStorage(result.freedBytes), p1: result.failed.length })
-        : tr("overlays.freed_value", { p0: formatStorage(result.freedBytes) }));
+      setNotice(cleanupNotice(result));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : tr("overlays.cleanup_failed_try_again")); }
+    finally { setBusy(null); }
+  };
+  const reclaimEntry = async (entry: StorageEntry) => {
+    if (busy || !current.current.onReclaimEntry) return;
+    if (!window.confirm(tr("overlays.reclaim_this_runtime_value_no_program_was_found_using_it_value", { p0: formatStorage(entry.bytes), p1: entry.path }))) return;
+    setBusy("reclaim"); setError(""); setNotice("");
+    try {
+      const result = await current.current.onReclaimEntry(entry.id, entry.instance);
+      setInventory(result.inventory);
+      const failed = result.failed.find(item => item.id === entry.id);
+      if (failed) setError(failed.error);
+      else setNotice(cleanupNotice(result));
     } catch (cause) { setError(cause instanceof Error ? cause.message : tr("overlays.cleanup_failed_try_again")); }
     finally { setBusy(null); }
   };
@@ -719,7 +763,7 @@ function StorageSettings({ active, onInventory, onReclaim, blocked, onRevealPath
     .filter(entry => entry.kind !== "user-data")
     .sort((a, b) => Number(b.action === "reclaim") - Number(a.action === "reclaim") || b.bytes - a.bytes) : [], [inventory]);
   const description = !inventory ? (busy === "inventory" ? tr("overlays.calculating_storage_used_by_cleo_owned_files") : undefined)
-    : tr("overlays.total_value_reclaimable_valuevalue", { p0: formatStorage(inventory.totalBytes), p1: formatStorage(inventory.reclaimableBytes), p2: inventory.pending.length ? tr("overlays.value_items_could_not_be_deleted_last_time_and_will_be_retried_automatically", { p0: inventory.pending.length }) : "" });
+    : tr("overlays.total_value_reclaimable_about_valuevalue", { p0: formatStorage(inventory.totalBytes), p1: formatStorage(inventory.reclaimableBytes), p2: inventory.pending.length ? tr("overlays.value_items_could_not_be_deleted_last_time_and_will_be_retried_automatically", { p0: inventory.pending.length }) : "" });
   return (
     <section className="storage-settings" aria-label={tr("overlays.storage_usage")}>
       <SettingsRow title={tr("overlays.storage_usage")} description={description}>
@@ -734,7 +778,7 @@ function StorageSettings({ active, onInventory, onReclaim, blocked, onRevealPath
       {blocked && inventory && inventory.reclaimableBytes > 0 && <p className="settings-scope">{blocked}</p>}
       {error && <p className="settings-error" role="alert">{error}</p>}
       {notice && <p className="settings-scope" role="status">{notice}</p>}
-      {inventory && inventory.lastCleanup && !notice && <p className="settings-scope">{tr("overlays.last_cleanup")}{new Date(inventory.lastCleanup.at).toLocaleString(getLanguage())} {tr("overlays.freed")}{formatStorage(inventory.lastCleanup.freedBytes)}{inventory.lastCleanup.failed ? tr("overlays.value_items_awaiting_retry", { p0: inventory.lastCleanup.failed }) : ""}</p>}
+      {inventory && inventory.lastCleanup && !notice && <p className="settings-scope">{tr("overlays.last_cleanup")}{new Date(inventory.lastCleanup.at).toLocaleString(getLanguage())} {tr("overlays.deleted_about")}{formatStorage(inventory.lastCleanup.estimatedBytes ?? inventory.lastCleanup.freedBytes)}{inventory.lastCleanup.failed ? tr("overlays.value_items_awaiting_retry", { p0: inventory.lastCleanup.failed }) : ""}</p>}
       {inventory && (
         <details className="settings-advanced storage-details">
           <summary>{tr("overlays.storage_breakdown")}</summary>
@@ -746,7 +790,11 @@ function StorageSettings({ active, onInventory, onReclaim, blocked, onRevealPath
             {listed.map(entry => (
               <li key={entry.id} className={entry.action}>
                 <strong>{entry.action === "reclaim" ? tr("overlays.reclaimable") : tr("overlays.retained")} · {storageKindLabels[entry.kind]}{entry.version ? ` ${entry.version}` : ""} · {formatStorage(entry.bytes)}</strong>
+                <StorageEntryBasis entry={entry} />
                 <button type="button" onClick={() => onRevealPath(entry.path)}><code>{entry.path}</code></button>
+                {entry.confirmable && entry.action === "keep" && onReclaimEntry
+                  ? <button type="button" className="storage-entry-reclaim" disabled={Boolean(busy) || Boolean(blocked)}
+                    onClick={() => void reclaimEntry(entry)}>{tr("overlays.reclaim")}</button> : null}
               </li>
             ))}
           </ul>
@@ -762,6 +810,41 @@ function formatBytes(value: number) {
   return `${(value / (1024 * 1024)).toFixed(value >= 1024 * 1024 * 100 ? 0 : 1)} MB`;
 }
 
+/** The stage of an installation after its download, so 100% is never the last thing the window says (#190). */
+function installDescription(state: UpdateState) {
+  const detail = state.installDetail ?? {};
+  const counted = detail.total ? ` ${detail.done ?? 0}/${detail.total}` : "";
+  const sized = detail.totalBytes ? ` ${formatBytes(detail.bytes ?? 0)} / ${formatBytes(detail.totalBytes)}` : "";
+  switch (state.installStage) {
+    case "restarting": return tr("overlays.starting_the_new_version");
+    case "downloading": return tr("overlays.downloading_value_value", { p0: formatBytes(state.downloadedBytes), p1: formatBytes(state.totalBytes) });
+    case "verifying": return tr("overlays.verifying_the_update");
+    case "extracting": return tr("overlays.extracting_the_update");
+    case "runtime": switch (detail.stage) {
+      case "python-download": return tr("overlays.downloading_python_value", { p0: sized });
+      case "node-download": return tr("overlays.downloading_node_js_value", { p0: sized });
+      case "runtime-reuse": return tr("overlays.reusing_unchanged_runtime_parts");
+      case "python-packages": return tr("overlays.installing_python_packages_value", { p0: counted });
+      case "cleo-package": return tr("overlays.installing_cleo");
+      case "browser-components": return tr("overlays.installing_browser_components");
+      case "backend-validation": return tr("overlays.validating_the_backend");
+      case "runtime-ready": case "done": return tr("overlays.runtime_ready");
+      default: return tr("overlays.checking_the_runtime");
+    }
+    default: return tr("overlays.preparing_the_update");
+  }
+}
+
+/** Input: update state while installing. Output: completed fraction (0..100), or null when only the stage is known. */
+function installPercent(state: UpdateState) {
+  const detail = state.installDetail ?? {};
+  if (state.installStage === "downloading" && state.totalBytes) return Math.min(100, Math.round(state.downloadedBytes / state.totalBytes * 100));
+  if (state.installStage !== "runtime") return null;
+  if (detail.totalBytes) return Math.min(100, Math.round((detail.bytes ?? 0) / detail.totalBytes * 100));
+  if (detail.total) return Math.min(100, Math.round((detail.done ?? 0) / detail.total * 100));
+  return null;
+}
+
 function updateDescription(state: UpdateState) {
   if (state.phase === "ready" && state.installBlocked) return state.installBlocked;
   if (state.phase === "ready" && state.error) return state.error;
@@ -774,7 +857,7 @@ function updateDescription(state: UpdateState) {
     case "available": return `${state.selectedTag ? tr("overlays.selected") : tr("overlays.update_available")} ${state.latestVersion}${state.selectedPrerelease ? tr("overlays.pre_release") : ""}`;
     case "downloading": return tr("overlays.downloading_value_value", { p0: formatBytes(state.downloadedBytes), p1: formatBytes(state.totalBytes) });
     case "ready": return tr("overlays.cleo_value_is_ready_click_to_restart_and_install", { p0: state.latestVersion });
-    case "installing": return state.installStage === "restarting" ? tr("overlays.starting_the_new_version") : tr("overlays.verifying_and_extracting_the_update");
+    case "installing": return installDescription(state);
     case "updated": return tr("overlays.cleo_value_updated_successfully", { p0: state.currentVersion });
     case "install-failed": return state.error || tr("overlays.installation_did_not_complete_check_for_updates_again");
     case "error": return state.error || tr("overlays.could_not_check_for_or_download_updates");
@@ -854,6 +937,11 @@ function UpdateSettingsPage({
           <p role={checkError || ["error", "install-failed"].includes(state.phase) ? "alert" : "status"}>{checkError || updateDescription(state)}</p></div>
       </div>
       {state.phase === "downloading" ? <div className="update-progress" aria-label={tr("overlays.update_download_progress_value", { p0: percent })}><i style={{ width: `${percent}%` }} /></div> : null}
+      {state.phase === "installing" ? (() => {
+        const stepPercent = installPercent(state);
+        return <div className={`update-progress${stepPercent === null ? " indeterminate" : ""}`} aria-label={installDescription(state)}>
+          <i style={stepPercent === null ? undefined : { width: `${stepPercent}%` }} /></div>;
+      })() : null}
       {action && <div className="update-actions">
         <button type="button" disabled={busy || (state.phase === "ready" && Boolean(state.installBlocked))} onClick={action.run}>{action.label}</button>
       </div>}

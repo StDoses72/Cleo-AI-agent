@@ -33,7 +33,7 @@ import { DependencyUpdater } from "./dependencies.mjs";
 import { acquireSingleInstance } from "./install-state.mjs";
 
 import { SetupManager } from "./setup-manager.mjs";
-import { CONTROL_DIRECTORY, readJson } from "./program-store.mjs";
+import { CONTROL_DIRECTORY, readJson, updateTimings } from "./program-store.mjs";
 import { createStorageQueue, defaultLauncherPaths, reclaimStorage, storageInventory } from "./storage-reclaim.mjs";
 import { defaultRuntimeRoot } from "./online-runtime.mjs";
 
@@ -113,6 +113,8 @@ app.on("cleo:healthy", (transactionId) => {
   }).catch(error => console.error("Storage cleanup:", error.message));
   void versions.store.read().then(state => {
     if (!transactionId || state.transaction || state.lastApplication?.id !== transactionId) return;
+    const timings = updateTimings(state);
+    if (timings) console.log(`Update timings: ${JSON.stringify(timings)}`);
     const build = state.builds.find(item => item.id === state.active);
     if (build?.kind === "official" && state.lastApplication.to === state.active) {
       updater.setState({ phase: "updated", latestVersion: build.version, installStage: null, error: null });
@@ -474,9 +476,18 @@ app.whenReady().then(async () => {
   ipcMain.handle("cleo:update:download", () => programUpdates.download());
   ipcMain.handle("cleo:update:install", () => programUpdates.install());
   ipcMain.handle("cleo:storage:inventory", () => storage(() => storageInventory(storageOptions())));
-  ipcMain.handle("cleo:storage:reclaim", () => {
+  ipcMain.handle("cleo:storage:reclaim", (_event, copies) => {
     if (backend.pending.size) throw new Error(tr("main.wait_for_the_current_task_to_finish_or_stop_it_before_reclaiming_storage"));
-    return storage(() => reclaimStorage(storageOptions(), { manual: true }));
+    // Old data copies are reclaimed only as the user saw them listed when confirming (#166, #141).
+    const seen = Array.isArray(copies) ? copies.filter(item => typeof item?.id === "string" && typeof item?.instance === "string") : [];
+    return storage(() => reclaimStorage(storageOptions(), { manual: true, copies: seen }));
+  });
+  // One runtime of unknown ownership, after the user confirmed it in the storage page (#141).
+  ipcMain.handle("cleo:storage:reclaim-entry", (_event, id, instance) => {
+    if (typeof id !== "string" || !id.startsWith("online-runtime:") || typeof instance !== "string") throw new Error("Invalid storage entry.");
+    if (backend.pending.size) throw new Error(tr("main.wait_for_the_current_task_to_finish_or_stop_it_before_reclaiming_storage"));
+    // The confirmation covers the directory instance the user saw, not whatever later takes its name.
+    return storage(() => reclaimStorage(storageOptions(), { confirmed: [{ id, instance }] }));
   });
   // The version and recovery chooser, opened from inside the app; a selection restarts into that program.
   ipcMain.handle("cleo:program:recovery", (event) => {

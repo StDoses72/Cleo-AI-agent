@@ -33,7 +33,8 @@ interface Window {
     downloadUpdate(): Promise<import("./types").UpdateState>;
     installUpdate(): Promise<boolean>;
     storageInventory?(): Promise<import("./types").StorageInventory>;
-    reclaimStorage?(): Promise<import("./types").StorageReclaimResult>;
+    reclaimStorage?(copies?: { id: string; instance: string }[]): Promise<import("./types").StorageReclaimResult>;
+    reclaimStorageEntry?(id: string, instance?: string | null): Promise<import("./types").StorageReclaimResult>;
     onUpdateState(listener: (state: import("./types").UpdateState) => void): () => void;
   };
 }

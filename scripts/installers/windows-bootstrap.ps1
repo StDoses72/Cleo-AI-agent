@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Stage, [string]$SourceDirectory, [string]$Progress, [string]$Cancel, [string]$Log)
+param([Parameter(Mandatory=$true)][string]$Stage, [string]$SourceDirectory, [string]$Progress, [string]$Cancel, [string]$Log, [string]$Location)
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
 # The installer watches this process and reads the exit marker if it can no longer open it.
@@ -130,7 +130,7 @@ try {
     }
     if ($process.ExitCode -ne 0) { Append-Log $errors; throw 'Cannot extract the program package.' }
     Assert-Active
-    $names = 'ELECTRON_RUN_AS_NODE', 'CLEO_INSTALL_PROGRESS', 'CLEO_INSTALL_CANCEL'
+    $names = 'ELECTRON_RUN_AS_NODE', 'CLEO_INSTALL_PROGRESS', 'CLEO_INSTALL_CANCEL', 'CLEO_INSTALL_LOCATION'
     $previous = @{}
     foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVariable($name) }
     try {
@@ -138,6 +138,8 @@ try {
         # online-runtime.mjs continues the same progress file and removes its own staging on cancellation.
         $env:CLEO_INSTALL_PROGRESS = $Progress
         $env:CLEO_INSTALL_CANCEL = $Cancel
+        # Where Setup will publish the program: the prepared runtime stays protected until it is there (#141).
+        if ($Location) { $env:CLEO_INSTALL_LOCATION = $Location }
         $script = Join-Path $Stage 'resources/online-runtime.mjs'
         $output = Join-Path $PSScriptRoot 'runtime.log'
         $errors = Join-Path $PSScriptRoot 'runtime-error.log'

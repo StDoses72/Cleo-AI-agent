@@ -5,6 +5,9 @@ import { mkdtemp, mkdir, readFile, readdir, rm, symlink, utimes, writeFile } fro
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { ProgramStore, exists, readJson, writeJson } from "../electron/program-store.mjs";
+// Switching no longer copies data (#166). Snapshots come from programs up to v0.15.1, whose copy
+// routine is the one v0.12.2 shipped.
+import { EvolutionStore as LegacyStore } from "./fixtures/registry-writer-v0.12.2.mjs";
 
 const backupId = (index) => `apply-${String(index).padStart(8, "0")}-0000-0000-0000-000000000000`;
 
@@ -24,80 +27,80 @@ async function fixture(t, sameHome = false) {
   await store.update({ baseline: "baseline", active: "baseline",
     builds: [{ id: "baseline", kind: "official", executable: "Cleo/app.exe" }] });
   const parent = join(store.root, "backups");
+  const legacy = new LegacyStore(store.root, data);
   async function seed(index) {
     const id = backupId(index);
-    await store.backup(id);
+    await legacy.backup(id);
     const path = join(parent, id, "snapshot.json");
     await writeJson(path, { ...await readJson(path), createdAt: `2026-01-${String(index).padStart(2, "0")}T00:00:00.000Z` });
     return id;
   }
-  return { root, data, store, parent, seed };
+  return { root, data, store, parent, seed, legacy };
 }
 
+const queued = ids => ({ backupCleanupPending: ids.map(backupId) });
+
 for (const sameHome of [false, true]) {
-  test(`healthy startup trims accumulated snapshots to three (shared home: ${sameHome})`, async (t) => {
+  test(`a healthy startup keeps every snapshot the user has not confirmed (shared home: ${sameHome})`, async (t) => {
     const { data, store, parent, seed } = await fixture(t, sameHome);
     for (let index = 1; index <= 6; index++) await seed(index);
-    // Directory access/copy times must not change which snapshots are newest.
-    await utimes(join(parent, backupId(1)), new Date("2030-01-01"), new Date("2030-01-01"));
     await store.update({ lastApplication: { backup: backupId(6) } });
 
     await store.exclusive(() => store.healthy());
+    await store.exclusive(() => store.healthy());
 
-    assert.deepEqual((await readdir(parent)).sort(), [4, 5, 6].map(backupId));
+    // #166: nothing is added to a deletion queue on the user's behalf.
+    assert.deepEqual((await readdir(parent)).sort(), [1, 2, 3, 4, 5, 6].map(backupId));
+    assert.deepEqual((await store.read()).backupCleanupPending ?? [], []);
     assert.equal(await readFile(join(data, "data/conversation.json"), "utf8"), "current user data");
-    assert.equal((await store.read()).lastApplication.backup, backupId(6));
+  });
+
+  test(`a deletion an earlier program queued is finished on a healthy startup (shared home: ${sameHome})`, async (t) => {
+    const { store, parent, seed } = await fixture(t, sameHome);
+    for (let index = 1; index <= 6; index++) await seed(index);
+    await store.update(queued([1, 2]));
+    await store.exclusive(() => store.healthy());
+    assert.deepEqual((await readdir(parent)).sort(), [3, 4, 5, 6].map(backupId));
+    assert.deepEqual((await store.read()).backupCleanupPending, []);
   });
 }
 
-test("activation journals its new backup before pruning and protects the last application", async (t) => {
+test("activation neither copies data nor trims snapshots, and neither does the healthy startup", async (t) => {
   const { store, parent, seed } = await fixture(t);
   for (let index = 1; index <= 5; index++) await seed(index);
   await store.update({ lastApplication: { backup: backupId(1) } });
   const tx = await store.stage("baseline");
-
   await store.exclusive(() => store.activate());
-
-  const state = await store.read();
-  assert.equal(state.transaction.backup, `apply-${tx.id}`);
-  assert.deepEqual((await readdir(parent)).sort(), [backupId(1), backupId(5), `apply-${tx.id}`].sort());
-  assert.equal(await readFile(join(parent, state.transaction.backup, "data/conversation.json"), "utf8"), "current user data");
+  assert.equal((await store.read()).transaction.backup, null);
+  await store.exclusive(() => store.healthy(tx.id));
+  assert.deepEqual((await readdir(parent)).sort(), [1, 2, 3, 4, 5].map(backupId));
 });
 
-test("repeated applications retain the last three snapshots without changing live data", async (t) => {
-  const { store, data, parent } = await fixture(t);
-  const backup = store.backup.bind(store);
-  const applied = [];
-  t.mock.method(store, "backup", async (id) => {
-    await backup(id);
-    const path = join(parent, id, "snapshot.json");
-    await writeJson(path, { ...await readJson(path), createdAt: `2026-01-0${applied.length + 1}T00:00:00.000Z` });
-    return id;
-  });
+test("repeated switches add no snapshots and keep live data", async (t) => {
+  const { store, data, parent, seed } = await fixture(t);
+  for (let index = 1; index <= 4; index++) await seed(index);
   for (let index = 1; index <= 6; index++) {
     const tx = await store.stage("baseline");
     await store.activate();
-    applied.push(`apply-${tx.id}`);
     await store.healthy(tx.id);
-    assert.deepEqual((await readdir(parent)).sort(), applied.slice(-3).sort());
+    assert.deepEqual((await readdir(parent)).sort(), [1, 2, 3, 4].map(backupId));
   }
   assert.equal(await readFile(join(data, "data/conversation.json"), "utf8"), "current user data");
 });
 
-test("a failed new backup does not remove the previous complete snapshots", async (t) => {
-  const { store, parent, seed } = await fixture(t);
+test("an earlier program that still copies before a switch applies its own three-snapshot rule; this one adds nothing", async (t) => {
+  const { store, parent, seed, legacy } = await fixture(t);
   for (let index = 1; index <= 3; index++) await seed(index);
-  const failed = t.mock.method(store, "backup", async (id) => {
-    await mkdir(join(parent, id));
-    await writeFile(join(parent, id, "partial.txt"), "unfinished");
-    throw new Error("copy failed");
-  });
-  const tx = await store.stage("baseline");
-  await assert.rejects(store.activate(), /copy failed/);
-  assert.deepEqual((await readdir(parent)).sort(), [...[1, 2, 3].map(backupId), `apply-${tx.id}`].sort());
-  failed.mock.restore();
-  await store.activate();
-  assert.deepEqual((await readdir(parent)).sort(), [backupId(2), backupId(3), `apply-${tx.id}`].sort());
+  const tx = await legacy.stage("baseline");
+  await legacy.activate();
+  await legacy.healthy(tx.id);
+  const state = await store.read();
+  assert.equal(state.lastApplication.backup, `apply-${tx.id}`);
+  const left = (await readdir(parent)).sort();
+  assert.equal(left.length, 3);
+  assert.ok(left.includes(`apply-${tx.id}`));
+  await store.healthy();
+  assert.deepEqual((await readdir(parent)).sort(), left);
 });
 
 test("ordinary startup without any backups needs no cleanup directory", async (t) => {
@@ -106,17 +109,10 @@ test("ordinary startup without any backups needs no cleanup directory", async (t
   assert.equal(await exists(parent), false);
 });
 
-test("a missing historical reference does not consume a retained snapshot slot", async (t) => {
-  const { store, parent, seed } = await fixture(t);
-  for (let index = 1; index <= 5; index++) await seed(index);
-  await store.update({ lastApplication: { backup: backupId(9) } });
-  await store.healthy();
-  assert.deepEqual((await readdir(parent)).sort(), [3, 4, 5].map(backupId));
-});
-
-test("unavailable live-data paths suspend cleanup without preventing startup", async (t) => {
+test("unavailable live-data paths suspend a queued deletion without preventing startup", async (t) => {
   const { store, data, parent, seed } = await fixture(t);
   for (let index = 1; index <= 5; index++) await seed(index);
+  await store.update(queued([1, 2]));
   const realpath = fs.realpath;
   let deny = true;
   t.mock.method(fs, "realpath", async (path, ...options) => {
@@ -131,22 +127,19 @@ test("unavailable live-data paths suspend cleanup without preventing startup", a
   assert.deepEqual((await readdir(parent)).sort(), [3, 4, 5].map(backupId));
 });
 
-test("a completed but not yet journaled transaction backup counts toward the three kept", async (t) => {
+test("a queued snapshot that a journal names again is not removed", async (t) => {
   const { store, parent, seed } = await fixture(t);
   for (let index = 1; index <= 5; index++) await seed(index);
-  await store.update({ transaction: { id: backupId(2).slice(6), backup: null, phase: "staged" },
+  await store.update({ ...queued([1, 2, 3]), transaction: { id: backupId(2).slice(6), backup: null, phase: "staged" },
     lastApplication: { backup: backupId(1) } });
-
   await store.exclusive(() => store.pruneBackups());
-
-  assert.deepEqual((await readdir(parent)).sort(), [1, 2, 5].map(backupId));
+  assert.deepEqual((await readdir(parent)).sort(), [1, 2, 4, 5].map(backupId));
 });
 
-test("unconfirmed startup does not prune snapshots", async (t) => {
+test("an unconfirmed startup does not finish queued deletions", async (t) => {
   const { store, parent, seed } = await fixture(t);
   for (let index = 1; index <= 5; index++) await seed(index);
-  await store.update({ transaction: { id: "starting", backup: backupId(5), phase: "starting" } });
-
+  await store.update({ ...queued([1, 2]), transaction: { id: "starting", backup: backupId(5), phase: "starting" } });
   await store.healthy("other-transaction");
   await store.healthy();
   assert.equal((await readdir(parent)).length, 5);
@@ -157,11 +150,11 @@ test("unconfirmed startup does not prune snapshots", async (t) => {
 test("partial deletion is retried after reopening even when its completion marker is gone", async (t) => {
   const { data, store, parent, seed } = await fixture(t);
   for (let index = 1; index <= 5; index++) await seed(index);
+  await store.update(queued([1]));
   const blocked = join(parent, backupId(1));
   let deny = true;
   t.mock.method(fs, "rm", async (path, options) => {
     if (resolve(path) === blocked && deny) {
-      assert.ok((await store.read()).backupCleanupPending.includes(backupId(1)));
       await rm(join(blocked, "snapshot.json"), { force: true });
       throw Object.assign(new Error("temporarily locked"), { code: "EBUSY" });
     }
@@ -174,26 +167,23 @@ test("partial deletion is retried after reopening even when its completion marke
   deny = false;
   const reopened = new ProgramStore(store.root, data);
   await reopened.pruneBackups();
-  assert.deepEqual((await readdir(parent)).sort(), [3, 4, 5].map(backupId));
+  assert.deepEqual((await readdir(parent)).sort(), [2, 3, 4, 5].map(backupId));
   assert.deepEqual((await reopened.read()).backupCleanupPending, []);
 });
 
-test("incomplete, malformed, and unrelated backup folders are left alone", async (t) => {
+test("unrelated names in the queue, and snapshots nobody queued, are left alone", async (t) => {
   const { store, parent, seed } = await fixture(t);
   for (let index = 1; index <= 5; index++) await seed(index);
-  const incomplete = backupId(10), malformed = backupId(11);
+  const incomplete = backupId(10);
   await mkdir(join(parent, incomplete));
   await writeFile(join(parent, incomplete, "partial.txt"), "unfinished");
-  await mkdir(join(parent, malformed));
-  await writeFile(join(parent, malformed, "snapshot.json"), "{broken");
-  await store.backup("manual-copy");
+  await new LegacyStore(store.root, store.dataHome).backup("manual-copy");
   await store.update({ backupCleanupPending: ["../home", "manual-copy", backupId(5)] });
 
   await store.pruneBackups();
 
-  assert.deepEqual((await readdir(parent)).sort(), [...[3, 4, 5].map(backupId), incomplete, malformed, "manual-copy"].sort());
+  assert.deepEqual((await readdir(parent)).sort(), [...[1, 2, 3, 4].map(backupId), incomplete, "manual-copy"].sort());
   assert.equal(await readFile(join(parent, incomplete, "partial.txt"), "utf8"), "unfinished");
-  assert.equal(await readFile(join(parent, malformed, "snapshot.json"), "utf8"), "{broken");
   assert.ok(await exists(join(parent, "manual-copy/snapshot.json")));
 });
 
@@ -204,7 +194,7 @@ test("a linked backup cannot delete external files", async (t) => {
   await mkdir(outside);
   await writeFile(join(outside, "important.txt"), "keep");
   await symlink(outside, join(parent, backupId(9)), process.platform === "win32" ? "junction" : "dir");
-  await store.update({ backupCleanupPending: [backupId(9)] });
+  await store.update(queued([9]));
 
   await store.pruneBackups();
 
@@ -222,6 +212,7 @@ test("a relocated backups parent is not traversed", async (t) => {
     });
   }
   await symlink(outside, parent, process.platform === "win32" ? "junction" : "dir");
+  await store.update(queued([1, 2]));
 
   await store.pruneBackups();
 
@@ -233,6 +224,7 @@ test("cleanup cannot remove a backup that is now the live data home", async (t) 
   for (let index = 1; index <= 5; index++) await seed(index);
   const live = join(parent, backupId(1));
   const redirected = new ProgramStore(store.root, live);
+  await redirected.update(queued([1]));
 
   await redirected.pruneBackups();
 

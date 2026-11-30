@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 import test from "node:test";
-import { findInstalledRuntime, INSTALL_STAGES, installProgress, installRuntime, parseRuntimeRegistry,
-  pipProgress, readRuntimePlan, readRuntimeRegistry, RUNTIME_REGISTRY, watchCancellation } from "../electron/online-runtime.mjs";
+import { awaitCleanup, CLEANUP_LOCK, findInstalledRuntime, INSTALL_STAGES, installProgress, installRuntime, lockDelta, parseRuntimeRegistry,
+  pipProgress, readRuntimePlan, readRuntimeRegistry, reusableRuntimes, RUNTIME_REGISTRY, runtimeLayers,
+  watchCancellation } from "../electron/online-runtime.mjs";
 import { desktopPlatform } from "../electron/platform.mjs";
 
 const hash = data => createHash("sha256").update(data).digest("hex");
@@ -126,11 +128,16 @@ test("installer progress replaces its file atomically and prints one line per st
     const { workerData, parentPort } = require("node:worker_threads");
     let partial = 0, reads = 0;
     parentPort.on("message", () => parentPort.postMessage({ partial, reads }));
-    setInterval(() => {
+    const poll = () => {
       let text;
       try { text = readFileSync(workerData, "utf8"); } catch { return; }
       try { JSON.parse(text); reads++; } catch { partial++; }
-    }, 1);`, { eval: true, workerData: path });
+    };
+    poll();
+    parentPort.postMessage("polling");
+    setInterval(poll, 1);`, { eval: true, workerData: path });
+  // Write only once the reader polls; otherwise a slow worker start sees none of the replacements.
+  await new Promise(resolve => reader.once("message", resolve));
   for (let done = 0; done < 100; done++) report("python-packages", { done, total: 100 });
   const result = await new Promise(resolve => { reader.once("message", resolve); reader.postMessage("result"); });
   await reader.terminate();
@@ -280,4 +287,239 @@ test("the packaged entry point reports stages and honours the cancel file", asyn
   await assert.rejects(promisify(execFile)(process.execPath, [entry], { env: { ...env, CLEO_INSTALL_CANCEL: join(root, "cancel") } }),
     error => error.code === 1 && /Installation cancelled/.test(error.stderr));
   assert.deepEqual((await readdir(runtimes)).filter(name => name.startsWith(".install-")), []);
+});
+
+/** Purpose: A completed runtime whose "python" is a script that journals every call (POSIX only). */
+async function scriptedRuntime(root, key, { layers = null, requirements = null, version = "0.6.0", fail = "",
+  installed = [{ name: "anyio" }, { name: "httpx" }, { name: "pip" }, { name: "cleo_ai_agent" }] } = {}) {
+  const directory = join(root, key);
+  const calls = join(root, `${key}.calls`);
+  await mkdir(join(directory, "python", "bin"), { recursive: true });
+  await mkdir(join(directory, "python", "lib"), { recursive: true });
+  await writeFile(join(directory, "python", "lib", "site.txt"), "third-party packages");
+  await writeFile(join(directory, "python", "bin", "python3"), `#!/bin/sh
+echo "$*" >> "${join(root, "calls.log")}"
+case "$*" in *${fail || "never-matches"}*) exit 3;; esac
+case "$*" in *"list --format=json"*) printf '%s' '${JSON.stringify(installed)}';; esac
+exit 0
+`, { mode: 0o755 });
+  await mkdir(join(directory, "browser", "node_modules", "agent-browser"), { recursive: true });
+  await writeFile(join(directory, "browser", "node"), "node", { mode: 0o755 });
+  await writeFile(join(directory, "ready.json"), JSON.stringify({ key, version, ...(layers ? { layers, requirements: hash(requirements) } : {}) }));
+  if (requirements !== null) await writeFile(join(directory, "requirements.txt"), requirements);
+  return { directory, calls };
+}
+
+const LOCK = "anyio==4.12.0 \\\n    --hash=sha256:aaa\nhttpx==0.28.1 \\\n    --hash=sha256:bbb\n";
+
+async function layeredFixture(t, lock = LOCK) {
+  const { root, resources, plan } = await fixture(t);
+  await writeFile(join(resources, "runtime", "requirements.txt"), lock);
+  plan.files["requirements.txt"] = hash(lock);
+  plan.node = { ...plan.node, sha256: hash("node archive") };
+  await writeFile(join(resources, "runtime-plan.json"), JSON.stringify(plan));
+  await mkdir(join(resources, "defaults"));
+  await writeFile(join(resources, "installer-check.py"), "");
+  return { root, resources, plan, online: join(root, "online") };
+}
+
+test("an unchanged interpreter, lock and browser tools are copied; only Cleo is installed", { skip: process.platform === "win32" }, async t => {
+  const { resources, online } = await layeredFixture(t);
+  const plan = readRuntimePlan(resources);
+  const source = await scriptedRuntime(online, hash("older plan"), { layers: runtimeLayers(plan), requirements: LOCK });
+  const timings = {};
+  const { events, progress } = recorder();
+  // The fixture's download URLs do not resolve: any download would fail the test.
+  const directory = await installRuntime({ resources, root: online, progress, timings });
+  assert.equal(directory, join(online, plan.key));
+  const calls = (await readFile(join(online, "calls.log"), "utf8")).trim().split("\n");
+  assert.equal(calls.length, 4);
+  // The copy is checked against the whole lock before Cleo is installed into it.
+  assert.match(calls[0], /install .*--require-hashes .*--no-deps --dry-run -r .*requirements\.txt$/);
+  assert.match(calls[1], /pip --disable-pip-version-check list --format=json$/);
+  assert.match(calls[2], /-m pip --disable-pip-version-check install .*--no-deps --force-reinstall .*cleo\.whl$/);
+  assert.match(calls[3], /-I -B .*installer-check\.py$/);
+  assert.equal(await readFile(join(directory, "python", "lib", "site.txt"), "utf8"), "third-party packages");
+  assert.ok((await readdir(join(directory, "browser", "node_modules"))).includes("agent-browser"));
+  const ready = JSON.parse(await readFile(join(directory, "ready.json"), "utf8"));
+  assert.deepEqual(ready.layers, runtimeLayers(plan));
+  assert.deepEqual(ready.reused, { python: basename(source.directory), node: basename(source.directory) });
+  assert.equal(await readFile(join(directory, "requirements.txt"), "utf8"), LOCK);
+  assert.ok(events.some(event => event.stage === "runtime-reuse"));
+  assert.ok(events.some(event => event.stage === "cleo-package"));
+  assert.ok(!events.some(event => /download|browser-components/.test(event.stage)));
+  assert.equal(timings.reused.python, basename(source.directory));
+  assert.ok(Number.isFinite(timings.totalMs) && Number.isFinite(timings.stages["backend-validation"]));
+  // The source runtime is untouched.
+  assert.equal(JSON.parse(await readFile(join(source.directory, "ready.json"), "utf8")).key, basename(source.directory));
+});
+
+test("a changed lock replaces only the changed packages in a copied interpreter", { skip: process.platform === "win32" }, async t => {
+  const newer = "anyio==4.12.0 \\\n    --hash=sha256:aaa\nhttpx==0.29.0 \\\n    --hash=sha256:ccc\nidna==3.11 \\\n    --hash=sha256:ddd\n";
+  const { resources, online } = await layeredFixture(t, newer);
+  const plan = readRuntimePlan(resources);
+  const older = { ...plan, files: { ...plan.files, "requirements.txt": hash(LOCK) } };
+  const extra = LOCK + "sniffio==1.3.1 \\\n    --hash=sha256:eee\n";
+  await scriptedRuntime(online, hash("older"), { layers: runtimeLayers(older), requirements: LOCK,
+    installed: [{ name: "anyio" }, { name: "httpx" }, { name: "idna" }, { name: "pip" }] });
+  // Another same-interpreter runtime that would need more work is not chosen.
+  await scriptedRuntime(online, hash("oldest"), { layers: runtimeLayers({ ...plan, files: { ...plan.files, "requirements.txt": hash(extra) } }), requirements: extra });
+  const timings = {};
+  const directory = await installRuntime({ resources, root: online, timings });
+  const calls = (await readFile(join(online, "calls.log"), "utf8")).trim().split("\n");
+  assert.match(calls[0], /pip --disable-pip-version-check uninstall --break-system-packages -y httpx$/);
+  assert.match(calls[1], /install --break-system-packages --require-hashes --only-binary=:all: .*--no-deps -r .*changed-requirements\.txt$/);
+  assert.match(calls[2], /pip --disable-pip-version-check check$/);
+  assert.match(calls[3], /--no-deps --dry-run -r /);
+  assert.match(calls[5], /--no-deps --force-reinstall .*cleo\.whl$/);
+  assert.deepEqual([timings.reused.python, timings.reused.replacedPackages, timings.reused.reusedPackages], [hash("older"), 2, 1]);
+  assert.deepEqual(lockDelta(LOCK, newer).changed, ["httpx", "idna"]);
+});
+
+test("a runtime from before layers is a source only when a program's plan proves what it holds", { skip: process.platform === "win32" }, async t => {
+  const { root, resources, online } = await layeredFixture(t);
+  const plan = readRuntimePlan(resources);
+  // An earlier version's program, registered as launched with its runtime.
+  const program = join(root, "older-app");
+  await mkdir(join(program, "runtime"), { recursive: true });
+  await writeFile(join(program, "runtime", "requirements.txt"), LOCK);
+  const olderPlan = JSON.stringify({ ...JSON.parse(await readFile(join(resources, "runtime-plan.json"), "utf8")), version: "0.5.0" });
+  await writeFile(join(program, "runtime-plan.json"), olderPlan);
+  const legacy = await scriptedRuntime(online, hash(olderPlan));
+  const unproven = await scriptedRuntime(online, hash("no program describes this"));
+  await writeFile(join(online, RUNTIME_REGISTRY), JSON.stringify({ schema: 1, installations: {
+    [program]: { key: hash(olderPlan), version: "0.5.0" }, [join(root, "gone")]: { key: basename(unproven.directory) } } }));
+  const found = reusableRuntimes(online, plan.key, runtimeLayers(plan), { requirements: LOCK });
+  assert.equal(found.packages.key, hash(olderPlan));
+  assert.equal(found.node.key, hash(olderPlan));
+  // A lock that no longer matches its plan proves nothing.
+  await writeFile(join(program, "runtime", "requirements.txt"), LOCK + "\n");
+  assert.deepEqual(reusableRuntimes(online, plan.key, runtimeLayers(plan)), { packages: null, python: null, node: null });
+  // Neither does a runtime directory that links elsewhere.
+  await writeFile(join(program, "runtime", "requirements.txt"), LOCK);
+  const elsewhere = join(root, "elsewhere");
+  await rename(legacy.directory, elsewhere);
+  await symlink(elsewhere, legacy.directory);
+  assert.equal(reusableRuntimes(online, plan.key, runtimeLayers(plan)).packages, null);
+});
+
+test("a failed reuse falls back to a full installation and never publishes the copy", { skip: process.platform === "win32" }, async t => {
+  const newer = "anyio==4.13.0 \\\n    --hash=sha256:fff\n";
+  const { resources, online } = await layeredFixture(t, newer);
+  const plan = readRuntimePlan(resources);
+  await scriptedRuntime(online, hash("older"), { layers: runtimeLayers({ ...plan, files: { ...plan.files, "requirements.txt": hash(LOCK) } }),
+    requirements: LOCK, fail: "uninstall" });
+  const lines = [];
+  // The full installation then needs a download, which the fixture's URL cannot provide.
+  await assert.rejects(installRuntime({ resources, root: online, log: text => lines.push(text) }));
+  assert.ok(lines.some(line => line.startsWith("Reusing Python failed")));
+  assert.ok(lines.some(line => line.startsWith("Downloading python")));
+  assert.equal(existsSync(join(online, plan.key)), false);
+  assert.deepEqual((await readdir(online)).filter(name => name.startsWith(".install-")), []);
+});
+
+test("a universal lock pinning one name under several markers is compared entry by entry", () => {
+  const both = (mac, win) => `pkg==${mac} ; sys_platform == 'darwin' \\\n    --hash=sha256:m${mac}\npkg==${win} ; sys_platform == 'win32' \\\n    --hash=sha256:w${win}\n`;
+  // Only the macOS pin moves: the name is replaced, with all of its target entries for pip to choose from.
+  let delta = lockDelta(both(1, 1), both(2, 1));
+  assert.deepEqual([delta.changed, delta.uninstall, delta.reused], [["pkg"], ["pkg"], 0]);
+  assert.match(delta.requirements, /pkg==2 ; sys_platform == 'darwin'/);
+  assert.match(delta.requirements, /pkg==1 ; sys_platform == 'win32'/);
+  // Only the Windows pin moves: still replaced, so the macOS entry is reinstalled rather than lost.
+  delta = lockDelta(both(1, 1), both(1, 2));
+  assert.deepEqual(delta.changed, ["pkg"]);
+  assert.equal(lockDelta(both(1, 1), both(1, 1)).changed.length, 0);
+  // Anything the parser cannot pin down makes the locks incomparable.
+  for (const odd of ["-e git+https://example.test/x\n", "loose>=1 \\\n    --hash=sha256:aa\n", "nohash==1\n", "--index-url https://x\n"]) {
+    assert.equal(lockDelta(both(1, 1), both(1, 1) + odd), null, odd);
+  }
+});
+
+test("a copied environment that does not match the lock is replaced by a full installation", { skip: process.platform === "win32" }, async t => {
+  const { resources, online } = await layeredFixture(t);
+  const plan = readRuntimePlan(resources);
+  // Same layers, but the copy holds a package the lock does not.
+  await scriptedRuntime(online, hash("drifted"), { layers: runtimeLayers(plan), requirements: LOCK,
+    installed: [{ name: "anyio" }, { name: "httpx" }, { name: "pip" }, { name: "leftover" }] });
+  const lines = [];
+  await assert.rejects(installRuntime({ resources, root: online, log: text => lines.push(text) }));
+  assert.ok(lines.some(line => /Reusing Python failed \(packages outside the lock remain: leftover\)/.test(line)));
+  assert.ok(lines.some(line => line.startsWith("Downloading python")));
+  assert.equal(existsSync(join(online, plan.key)), false);
+});
+
+test("incomparable locks are never a reuse source for the interpreter", { skip: process.platform === "win32" }, async t => {
+  const odd = LOCK + "-e git+https://example.test/x\n";
+  const { resources, online } = await layeredFixture(t, odd);
+  const plan = readRuntimePlan(resources);
+  await scriptedRuntime(online, hash("older"), { layers: runtimeLayers({ ...plan, files: { ...plan.files, "requirements.txt": hash(LOCK) } }), requirements: LOCK });
+  assert.equal(reusableRuntimes(online, plan.key, runtimeLayers(plan), { requirements: odd }).python, null);
+});
+
+test("an installation waits while storage cleanup holds the root's lock, and goes on once it is released", { skip: process.platform === "win32" }, async t => {
+  const { resources, online } = await layeredFixture(t);
+  const plan = readRuntimePlan(resources);
+  await scriptedRuntime(online, hash("older plan"), { layers: runtimeLayers(plan), requirements: LOCK });
+  await writeFile(join(online, CLEANUP_LOCK), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+  const lines = [];
+  let done = false;
+  const installing = installRuntime({ resources, root: online, log: text => lines.push(text) }).finally(() => { done = true; });
+  await new Promise(resolve => setTimeout(resolve, 600));
+  assert.equal(done, false);
+  assert.ok(lines.includes("Waiting for storage cleanup to finish…\n"));
+  // Its scratch directory is visible while it waits, which is what makes cleanup back off.
+  assert.ok((await readdir(online)).some(name => name.startsWith(".install-")));
+  await rm(join(online, CLEANUP_LOCK));
+  assert.equal(await installing, join(online, plan.key));
+  // A lock whose holder is gone does not stop an installation.
+  await writeFile(join(online, CLEANUP_LOCK), JSON.stringify({ pid: 2 ** 22 + 12345, at: new Date().toISOString() }));
+  await awaitCleanup(online);
+});
+
+test("a ready target is handed out only after a cleanup holding the lock is done and the target is still there", async t => {
+  const { root, resources } = await fixture(t);
+  const plan = readRuntimePlan(resources);
+  const online = join(root, "online");
+  const target = join(online, plan.key);
+  await readyRuntime(target, plan.key);
+  await writeFile(join(online, CLEANUP_LOCK), JSON.stringify({ pid: process.pid, token: "cleaner", at: new Date().toISOString() }));
+  // The cleanup removes exactly this target while the installer waits.
+  const lines = [];
+  let settled = false;
+  const pending = installRuntime({ resources, root: online, log: text => lines.push(text) }).finally(() => { settled = true; });
+  pending.catch(() => {});
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal(settled, false, "a ready hit waits for the live cleanup");
+  assert.ok((await readdir(online)).some(name => name.startsWith(".install-")), "and shows cleanup it is there");
+  await rm(target, { recursive: true });
+  await rm(join(online, CLEANUP_LOCK));
+  // It must not report the removed directory as ready; it installs again (which the fixture cannot download).
+  await assert.rejects(pending);
+  assert.ok(lines.includes("The prepared runtime was removed meanwhile; installing it again…\n"));
+  assert.equal(existsSync(target), false);
+
+  // With the target intact after the cleanup, the ready target is returned.
+  await readyRuntime(target, plan.key);
+  await writeFile(join(online, CLEANUP_LOCK), JSON.stringify({ pid: process.pid, token: "cleaner", at: new Date().toISOString() }));
+  const again = installRuntime({ resources, root: online });
+  await new Promise(resolve => setTimeout(resolve, 300));
+  await rm(join(online, CLEANUP_LOCK));
+  assert.equal(await again, target);
+  assert.deepEqual((await readdir(online)).filter(name => name.startsWith(".install-")), []);
+});
+
+test("a ready target is not handed out when the installer cannot mark itself for cleanup to see", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async t => {
+  const { root, resources } = await fixture(t);
+  const plan = readRuntimePlan(resources);
+  const online = join(root, "online");
+  await readyRuntime(join(online, plan.key), plan.key);
+  // The target stays readable; only creating the .install-* marker fails.
+  const { events, progress } = recorder();
+  await chmod(online, 0o555);
+  try {
+    await assert.rejects(installRuntime({ resources, root: online, progress }),
+      error => error.retryable === true && error.code === "EACCES" && /无法保护已准备的运行环境（EACCES）/.test(error.message));
+  } finally { await chmod(online, 0o755); }
+  assert.ok(!events.some(event => event.stage === "runtime-ready" || event.stage === "done"));
+  assert.equal(await installRuntime({ resources, root: online }), join(online, plan.key));
 });

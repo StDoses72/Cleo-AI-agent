@@ -30,7 +30,9 @@ export interface UpdateState {
   operationBusy?: boolean;
   blocksTasks?: boolean;
   installBlocked?: string | null;
-  installStage?: "preparing" | "restarting" | null;
+  /** What installing is doing after the download (#190); `runtime` carries the installer's own stage in `installDetail`. */
+  installStage?: "preparing" | "downloading" | "verifying" | "extracting" | "runtime" | "restarting" | null;
+  installDetail?: { stage?: string; done?: number | null; total?: number | null; bytes?: number | null; totalBytes?: number | null } | null;
   dependencies?: { phase: string; error: string | null };
 }
 
@@ -55,6 +57,12 @@ export interface StorageEntry {
   owners?: { label: string; evidence: string }[];
   /** Observations behind a retirement, for example a registered installation that moved on. */
   evidence?: { kind: string; detail: string }[];
+  /** Online runtimes of unknown ownership that the user may reclaim after confirming (#141). */
+  confirmable?: boolean;
+  /** In another runtime root than the current program's: reclaimable only from a Cleo that runs from that root. */
+  elsewhere?: boolean;
+  /** Which directory instance the user is looking at; a confirmation applies to that instance only. */
+  instance?: string | null;
 }
 
 export interface StorageInventory {
@@ -67,13 +75,16 @@ export interface StorageInventory {
   automaticBytes: number;
   /** Entry ids whose last deletion failed (for example a Windows file lock); retried on the next cleanup. */
   pending: string[];
-  lastCleanup: { at: number; removed: number; failed: number; freedBytes: number; manual: boolean } | null;
+  /** `freedBytes`/`estimatedBytes`: scanned file sizes of what was deleted; `diskFreedBytes`: measured free-space change, when known. */
+  lastCleanup: { at: number; removed: number; failed: number; freedBytes: number; estimatedBytes?: number; diskFreedBytes?: number | null; manual: boolean } | null;
 }
 
 export interface StorageReclaimResult {
   removed: string[];
   failed: { id: string; error: string }[];
   freedBytes: number;
+  estimatedBytes?: number;
+  diskFreedBytes?: number | null;
   inventory: StorageInventory;
 }
 

@@ -52,28 +52,37 @@ export class ReleaseDownloads {
     return join(this.root, manifest.platform, manifest.version, manifest.sha256, manifest.archive);
   }
 
-  async get(manifest, { url, onProgress = () => {} }) {
+  /** Input: manifest and source. `onStage` hears "verifying" and "downloading" as the archive moves between them.
+   * Output: path of the verified archive. */
+  async get(manifest, { url, onProgress = () => {}, onStage = () => {} }) {
     if (this.closed) throw new Error("Release downloads are closed.");
     manifest = { ...manifest };
     const path = this.pathFor(manifest);
     const key = process.platform === "win32" ? path.toLowerCase() : path;
     let entry = inFlight.get(key);
     if (!entry || entry.controller.signal.aborted) {
-      entry = { controller: new AbortController(), subscribers: new Set(), downloaded: 0 };
+      entry = { controller: new AbortController(), subscribers: new Set(), downloaded: 0, stage: null };
       inFlight.set(key, entry);
       const report = (bytes) => {
         entry.downloaded = bytes;
         for (const subscriber of entry.subscribers) subscriber.onProgress(bytes, manifest.bytes);
       };
-      entry.promise = Promise.resolve().then(() => this.obtain(manifest, path, url, report, entry.controller.signal))
+      const announce = (stage) => {
+        entry.stage = stage;
+        for (const subscriber of entry.subscribers) {
+          try { subscriber.onStage(stage); } catch { /* Stages are informational. */ }
+        }
+      };
+      entry.promise = Promise.resolve().then(() => this.obtain(manifest, path, url, report, entry.controller.signal, announce))
         .finally(() => { if (inFlight.get(key) === entry) inFlight.delete(key); });
     }
     let cancel;
     const cancelled = new Promise((_, reject) => { cancel = reject; });
-    const request = { entry, onProgress, cancel };
+    const request = { entry, onProgress, onStage, cancel };
     this.requests.add(request);
     entry.subscribers.add(request);
     try {
+      if (entry.stage) onStage(entry.stage);
       onProgress(entry.downloaded, manifest.bytes);
       return await Promise.race([entry.promise, cancelled]);
     } finally {
@@ -95,7 +104,8 @@ export class ReleaseDownloads {
     await Promise.allSettled(stopped.map(entry => entry.promise));
   }
 
-  async obtain(manifest, path, url, report, signal) {
+  async obtain(manifest, path, url, report, signal, announce = () => {}) {
+    announce("verifying");
     if (await verified(path, manifest, signal)) { report(manifest.bytes); return path; }
     await mkdir(dirname(path), { recursive: true });
     const temporary = `${path}.${randomUUID()}.partial`;
@@ -115,7 +125,9 @@ export class ReleaseDownloads {
       signal.throwIfAborted();
       const file = await open(temporary, "wx", 0o600);
       await file.close();
+      announce("downloading");
       await this.downloadArchive(url, temporary, manifest.bytes, report, signal);
+      announce("verifying");
       if (!await verified(temporary, manifest, signal)) {
         throw new InvalidDownload("The downloaded update failed its SHA-256 verification.");
       }

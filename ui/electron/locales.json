@@ -2748,8 +2748,8 @@
     "en": "Retained programs"
   },
   "overlays.data_backups": {
-    "zh-CN": "数据备份",
-    "en": "Data backups"
+    "zh-CN": "切换前数据副本",
+    "en": "Pre-switch data copies"
   },
   "overlays.user_data": {
     "zh-CN": "用户数据",
@@ -2763,18 +2763,6 @@
     "zh-CN": "无法计算存储占用。",
     "en": "Could not calculate storage usage."
   },
-  "overlays.delete_approximately_value_of_reclaimable_data_dependency_snapshots_left_by_deleted_p": {
-    "zh-CN": "将删除约 {p0} 可回收内容：已删除程序遗留的依赖快照、没有程序使用的运行环境、过期安装包和可重建的下载缓存。",
-    "en": "Delete approximately {p0} of reclaimable data: dependency snapshots left by deleted programs, unused runtimes, outdated installers, and rebuildable download caches."
-  },
-  "overlays.freed_value_value_items_were_in_use_and_could_not_be_deleted_they_will_be_retried_on_": {
-    "zh-CN": "已释放 {p0}；{p1} 项待重试",
-    "en": "Freed {p0}; {p1} pending retry"
-  },
-  "overlays.freed_value": {
-    "zh-CN": "已释放 {p0}。",
-    "en": "Freed {p0}."
-  },
   "overlays.cleanup_failed_try_again": {
     "zh-CN": "清理失败，请重试。",
     "en": "Cleanup failed. Try again."
@@ -2786,10 +2774,6 @@
   "overlays.measures_dependency_snapshots_runtimes_installers_backups_and_user_data": {
     "zh-CN": "统计依赖快照、运行环境、安装包、备份与用户数据的占用。",
     "en": "Measures dependency snapshots, runtimes, installers, backups, and user data."
-  },
-  "overlays.total_value_reclaimable_valuevalue": {
-    "zh-CN": "共 {p0}，其中 {p1} 可回收{p2}。",
-    "en": "Total: {p0}; reclaimable: {p1}{p2}."
   },
   "overlays.value_items_could_not_be_deleted_last_time_and_will_be_retried_automatically": {
     "zh-CN": "；{p0} 项待重试",
@@ -2822,10 +2806,6 @@
   "overlays.last_cleanup": {
     "zh-CN": "上次清理：",
     "en": "Last cleanup:"
-  },
-  "overlays.freed": {
-    "zh-CN": " · 释放 ",
-    "en": " · Freed "
   },
   "overlays.value_items_awaiting_retry": {
     "zh-CN": " · {p0} 项待重试",
@@ -2922,10 +2902,6 @@
   "overlays.starting_the_new_version": {
     "zh-CN": "正在启动新版本…",
     "en": "Starting the new version…"
-  },
-  "overlays.verifying_and_extracting_the_update": {
-    "zh-CN": "正在校验并解压更新…",
-    "en": "Verifying and extracting the update…"
   },
   "overlays.cleo_value_updated_successfully": {
     "zh-CN": "Cleo {p0} 更新成功。",
@@ -4842,18 +4818,6 @@
   "storage_reclaim.unregistered_program_directory_handled_by_startup_checks": {
     "zh-CN": "未登记的程序目录，由启动检查处理",
     "en": "Unregistered program directory; handled by startup checks"
-  },
-  "storage_reclaim.exceeds_retention_count_awaiting_deletion_retry": {
-    "zh-CN": "超出保留份数，等待重试删除",
-    "en": "Exceeds retention count; awaiting deletion retry"
-  },
-  "storage_reclaim.data_backup_required_for_recovery": {
-    "zh-CN": "恢复所需的数据备份",
-    "en": "Data backup required for recovery"
-  },
-  "storage_reclaim.retained_data_backup_up_to_three": {
-    "zh-CN": "保留的数据备份（最多三份）",
-    "en": "Retained data backup (up to three)"
   },
   "storage_reclaim.unknown_backup_directory_retaining_it_conservatively": {
     "zh-CN": "未知备份目录，保持保守",
@@ -7030,5 +6994,145 @@
   "workflows.permission": {
     "zh-CN": "权限",
     "en": "Permissions"
+  },
+  "storage_reclaim.the_backups_directory_is_a_link_and_will_not_be_cleaned": {
+    "zh-CN": "backups 目录是链接，不清理",
+    "en": "The backups directory is a link and will not be cleaned"
+  },
+  "storage_reclaim.a_version_switch_is_in_progress": {
+    "zh-CN": "版本切换进行中",
+    "en": "A version switch is in progress"
+  },
+  "storage_reclaim.data_copy_from_an_earlier_switch_not_needed_for_rollback": {
+    "zh-CN": "旧版切换前留下的数据副本，回退不需要",
+    "en": "Data copy from an earlier switch; rollback does not need it"
+  },
+  "storage_reclaim.incomplete_data_copy_from_an_earlier_switch": {
+    "zh-CN": "未完成的旧数据副本",
+    "en": "Incomplete data copy from an earlier switch"
+  },
+  "overlays.delete_about_value_unused_snapshots_runtimes_installers_caches_and_old_data_copies": {
+    "zh-CN": "将删除约 {p0}：已删除程序遗留的依赖快照、无人使用的运行环境、过期安装包、可重建的下载缓存，以及旧版切换前的数据副本。",
+    "en": "Delete about {p0}: dependency snapshots left by deleted programs, unused runtimes, outdated installers, rebuildable download caches, and data copies from earlier switches."
+  },
+  "overlays.preparing_the_update": {
+    "zh-CN": "正在准备更新…",
+    "en": "Preparing the update…"
+  },
+  "overlays.verifying_the_update": {
+    "zh-CN": "正在校验更新…",
+    "en": "Verifying the update…"
+  },
+  "overlays.extracting_the_update": {
+    "zh-CN": "正在解压更新…",
+    "en": "Extracting the update…"
+  },
+  "overlays.checking_the_runtime": {
+    "zh-CN": "正在检查运行环境…",
+    "en": "Checking the runtime…"
+  },
+  "overlays.reusing_unchanged_runtime_parts": {
+    "zh-CN": "正在复用未变的运行环境…",
+    "en": "Reusing unchanged runtime parts…"
+  },
+  "overlays.downloading_python_value": {
+    "zh-CN": "正在下载 Python{p0}…",
+    "en": "Downloading Python{p0}…"
+  },
+  "overlays.downloading_node_js_value": {
+    "zh-CN": "正在下载 Node.js{p0}…",
+    "en": "Downloading Node.js{p0}…"
+  },
+  "overlays.installing_python_packages_value": {
+    "zh-CN": "正在安装 Python 依赖{p0}…",
+    "en": "Installing Python packages{p0}…"
+  },
+  "overlays.installing_cleo": {
+    "zh-CN": "正在安装 Cleo…",
+    "en": "Installing Cleo…"
+  },
+  "overlays.installing_browser_components": {
+    "zh-CN": "正在安装浏览器组件…",
+    "en": "Installing browser components…"
+  },
+  "overlays.validating_the_backend": {
+    "zh-CN": "正在验证后端…",
+    "en": "Validating the backend…"
+  },
+  "overlays.runtime_ready": {
+    "zh-CN": "运行环境已就绪",
+    "en": "Runtime ready"
+  },
+  "storage_reclaim.ownership_unknown_reclaimed_on_your_confirmation": {
+    "zh-CN": "归属未知，按你的确认回收",
+    "en": "Ownership unknown; reclaimed on your confirmation"
+  },
+  "overlays.ownership_in_use": {
+    "zh-CN": "在用",
+    "en": "In use"
+  },
+  "overlays.ownership_retired": {
+    "zh-CN": "已退役",
+    "en": "Retired"
+  },
+  "overlays.ownership_unknown": {
+    "zh-CN": "归属未知",
+    "en": "Ownership unknown"
+  },
+  "overlays.no_program_found_that_uses_it": {
+    "zh-CN": "未找到使用它的程序",
+    "en": "No program found that uses it"
+  },
+  "overlays.reclaim": {
+    "zh-CN": "回收",
+    "en": "Reclaim"
+  },
+  "overlays.reclaim_this_runtime_value_no_program_was_found_using_it_value": {
+    "zh-CN": "回收这套运行环境（{p0}）？未找到使用它的程序；若仍有程序依赖它，该程序需要重新安装。\n{p1}",
+    "en": "Reclaim this runtime ({p0})? No program was found using it; a program that still needs it will have to reinstall.\n{p1}"
+  },
+  "overlays.deleted_about_value": {
+    "zh-CN": "已删除约 {p0}（按文件大小估算）{p1}。",
+    "en": "Deleted about {p0} (by file size){p1}."
+  },
+  "overlays.disk_gained_value": {
+    "zh-CN": "，磁盘可用空间增加 {p0}",
+    "en": "; free disk space grew by {p0}"
+  },
+  "overlays.value_items_pending_retry": {
+    "zh-CN": "；{p0} 项待重试",
+    "en": "; {p0} pending retry"
+  },
+  "overlays.deleted_about": {
+    "zh-CN": " · 删除约 ",
+    "en": " · Deleted about "
+  },
+  "overlays.total_value_reclaimable_about_valuevalue": {
+    "zh-CN": "共 {p0}，其中约 {p1} 可回收（按文件大小估算）{p2}。",
+    "en": "Total: {p0}; about {p1} reclaimable (by file size){p2}."
+  },
+  "storage_reclaim.cleo_at_value_upgraded_not_yet_started": {
+    "zh-CN": "{p0} 的 Cleo（已原位升级，尚未启动）",
+    "en": "Cleo at {p0} (upgraded in place, not started yet)"
+  },
+  "online_runtime.could_not_protect_the_prepared_runtime_value_try_again": {
+    "zh-CN": "无法保护已准备的运行环境（{p0}），请重试。",
+    "en": "Could not protect the prepared runtime ({p0}). Try again."
+  },
+  "storage_reclaim.cleo_value_being_installed_at_value": {
+    "zh-CN": "正在安装到 {p1} 的 Cleo {p0}",
+    "en": "Cleo {p0} being installed at {p1}"
+  },
+  "storage_reclaim.registered_users_retired_value_unregistered_installs_may_still_use_it": {
+    "zh-CN": "已登记的使用者已退役（{p0}）；未登记的旧安装可能仍在使用",
+    "en": "Registered users have retired ({p0}); unregistered older installs may still use it"
+  },
+  "overlays.registered_users_retired": {
+    "zh-CN": "已登记的使用者已退役",
+    "en": "Registered users have retired"
+  },
+  "overlays.in_another_runtime_folder_reclaim_it_from_a_cleo_that_runs_from_there": {
+    "zh-CN": "位于另一个运行环境目录，需在从该目录运行的 Cleo 中回收",
+    "en": "In another runtime folder; reclaim it from a Cleo that runs from there"
   }
 }

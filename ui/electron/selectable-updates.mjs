@@ -7,6 +7,7 @@ import { DesktopUpdater, compareVersions, validateManifest } from "./updater.mjs
 import { ProgramUpdates } from "./program-updates.mjs";
 import { installRuntime } from "./online-runtime.mjs";
 import { BUILDS_DIRECTORY, exists, ownedPath } from "./program-store.mjs";
+import { preparationClock } from "./program-versions.mjs";
 import { alphaTagPattern, versionForReleaseTag } from "./release-channel.mjs";
 
 const repository = "StDoses72/Cleo-AI-agent";
@@ -107,14 +108,17 @@ export class SelectableUpdater extends DesktopUpdater {
 }
 
 /** Register a verified package using the existing build record, then let the unchanged controller activate it. */
-export async function prepareSelectedRelease(manager, updater, tag, { onProgress } = {}) {
+export async function prepareSelectedRelease(manager, updater, tag, { onProgress, onStage, measured } = {}) {
+  const clock = preparationClock({ store: manager.store, log: text => manager.log(text), onStage, measured, tag });
   return manager.operation("downloading", async signal => {
+    const runtime = clock.runtime(signal);
+    clock.stage("preparing");
     const release = updater.checkedRelease;
     const manifest = updater.manifest;
     if (!release || release.tag !== tag || !manifest || manifest.version !== versionForReleaseTag(tag))
       throw new Error(tr("selectable_updates.the_selected_version_changed_download_and_verify_again"));
     await manager.ensureBaseline();
-    const archive = await manager.downloads.get(manifest, { url: release.archiveUrl, onProgress });
+    const archive = await manager.downloads.get(manifest, { url: release.archiveUrl, onProgress, onStage: name => clock.stage(name) });
     signal.throwIfAborted();
     const state = await manager.store.read();
     for (const build of state.builds) {
@@ -122,23 +126,25 @@ export async function prepareSelectedRelease(manager, updater, tag, { onProgress
       const directory = ownedPath(manager.store.root, BUILDS_DIRECTORY, build.id);
       if (!await exists(ownedPath(directory, build.executable))) continue;
       await manager.store.build(build.id);
-      await installRuntime({ resources: join(directory, manager.target.bundle, manager.target.resources),
-        root: join(manager.store.dataHome, "runtimes/online"), signal, log: text => manager.log(text) });
+      clock.timings.program = "retained";
+      await installRuntime({ ...runtime, resources: join(directory, manager.target.bundle, manager.target.resources) });
       await manager.store.update({ downloadedOfficial: build.id });
+      await clock.journal(build.id);
       return build.id;
     }
     const id = `official-${randomUUID()}`;
     const directory = ownedPath(manager.store.root, BUILDS_DIRECTORY, id);
     try {
+      clock.stage("extracting");
+      clock.timings.program = "extracted";
       await manager.extractArchive(archive, directory, { signal });
-      await installRuntime({ resources: join(directory, manager.target.bundle, manager.target.resources),
-        root: join(manager.store.dataHome, "runtimes/online"), signal,
-        log: text => manager.log(text) });
+      await installRuntime({ ...runtime, resources: join(directory, manager.target.bundle, manager.target.resources) });
       signal.throwIfAborted();
       const record = { id, kind: "official", version: manifest.version, baseTag: tag, sha256: manifest.sha256,
         executable: `${manager.target.bundle}/${manager.target.executable}`, createdAt: new Date().toISOString() };
       if (!await exists(ownedPath(directory, record.executable))) throw new Error(tr("selectable_updates.the_selected_package_has_an_incorrect_directory_structure"));
       await manager.store.update({ downloadedOfficial: id, builds: [...state.builds, record] });
+      await clock.journal(id);
       return id;
     } catch (error) {
       const filesystem = process.versions.electron ? createRequire(import.meta.url)("original-fs").promises : { rm };

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -17,7 +18,10 @@ def desktop(tmp_path: Path):
     local = tmp_path / "local" / "Cleo"
     roaming = tmp_path / "roaming" / "Cleo"
     install = tmp_path / "local" / "Programs" / "Cleo"
+    plan = '{"schema": 1, "version": "0.4.1"}'
+    key = hashlib.sha256(plan.encode("utf-8")).hexdigest()
     files = {
+        install / "resources" / "runtime-plan.json": plan,
         install / "install.json": json.dumps({"app": "Cleo", "version": "0.4.1"}),
         install / "Cleo.exe": "installed program",
         roaming / "evolution" / "builds" / "old" / "Cleo" / "Cleo.exe": "old program",
@@ -26,7 +30,11 @@ def desktop(tmp_path: Path):
         roaming / "evolution" / "source" / "draft.py": "uncommitted user work",
         roaming / "evolution" / "source-history-old" / "saved.py": "saved user work",
         roaming / "config" / "cleo.json": "legacy settings",
-        local / "runtimes" / "old" / "python.exe": "managed runtime",
+        # The runtime this installation's plan digests to: provably this installation's.
+        local / "runtimes" / "online" / key / "python" / "python.exe": "managed runtime",
+        # The launch registry says this installation started with it; without it nothing is provable.
+        local / "runtimes" / "online" / "installations.json": json.dumps({"schema": 1, "installations": {
+            str(install / "resources"): {"key": key}}}),
         local / "config" / "cleo.json": "current settings",
         local / "data" / "sessions.json": "latest conversation",
         local / "memory" / "MEMORY.md": "personal memory",
@@ -38,6 +46,11 @@ def desktop(tmp_path: Path):
         path.write_text(content, encoding="utf-8")
     env = {**os.environ, "APPDATA": str(roaming.parent), "LOCALAPPDATA": str(local.parent)}
     return install, roaming, local, files, env
+
+
+def owned_runtime(files: dict) -> Path:
+    """The runtime the fixture installation's plan names, located from the fixture's own file table."""
+    return next(path for path in files if path.name == "python.exe" and "online" in path.parts).parent.parent
 
 
 def uninstall(install: Path, env: dict[str, str], *options: str):
@@ -58,10 +71,12 @@ def test_uninstall_cleans_programs_and_respects_user_data(desktop, purge: bool) 
     result = uninstall(install, env, *(["-PurgeData"] if purge else []))
     assert result.returncode == 0, result.stdout + result.stderr
     removed = [install, roaming / "evolution" / "builds",
-               roaming / "evolution" / "downloads", roaming / "evolution" / "state.json",
-               local / "runtimes"]
+               roaming / "evolution" / "downloads", roaming / "evolution" / "state.json"]
     if purge:
-        removed.extend([roaming, local])
+        removed.extend([local / "runtimes", roaming, local])
+    else:
+        # Shared online runtimes stay (#141): nothing proves every installation using them is gone.
+        assert owned_runtime(files).is_dir()
     for path in removed:
         assert not path.exists(), f"Uninstall left {path}"
     for path, content in files.items():
@@ -137,12 +152,13 @@ def test_uninstall_rejects_linked_program_storage_before_deleting_anything(deskt
 
 @pytest.mark.parametrize("managed", ["evolution", "runtime"])
 def test_uninstall_stops_retained_program_processes_only(desktop, managed: str) -> None:
-    install, roaming, local, _, env = desktop
+    """A retained program is stopped; a process running from a shared online runtime is not (#141)."""
+    install, roaming, local, files, env = desktop
     node = shutil.which("node")
     if not node:
         pytest.skip("Node is needed for the standalone test process")
     executable = (roaming / "evolution" / "builds" / "old" / "Cleo" / "Cleo.exe"
-                  if managed == "evolution" else local / "runtimes" / "old" / "python.exe")
+                  if managed == "evolution" else owned_runtime(files) / "python" / "python.exe")
     shutil.copyfile(node, executable)
     processes = []
     try:
@@ -158,7 +174,10 @@ def test_uninstall_stops_retained_program_processes_only(desktop, managed: str) 
         assert result.returncode == 0, (
             result.stdout + result.stderr + f"\nManaged process exit: {processes[0].poll()}"
         )
-        assert processes[0].poll() is not None, "Retained program was not stopped"
+        if managed == "evolution":
+            assert processes[0].poll() is not None, "Retained program was not stopped"
+        else:
+            assert processes[0].poll() is None, "A process from a shared runtime was stopped"
         assert processes[1].poll() is None, "An unrelated process was stopped"
     finally:
         for process in processes:
@@ -167,3 +186,35 @@ def test_uninstall_stops_retained_program_processes_only(desktop, managed: str) 
             process.wait(timeout=10)
             process.stdout.close()
             process.stderr.close()
+
+
+def test_uninstall_keeps_every_shared_runtime_and_removes_only_its_own_snapshots(desktop) -> None:
+    """Purpose: Without -PurgeData, online runtimes stay whatever the registry, pending records or installers say,
+    because unregistered older installations may share them (#141); the removed programs' snapshots go.
+    """
+    install, roaming, local, files, env = desktop
+    alpha = roaming.parent / "Cleo Alpha" / "evolution" / "builds" / "official-a" / "Cleo" / "resources"
+    alpha.mkdir(parents=True)
+    online = local / "runtimes" / "online"
+    other = online / hashlib.sha256(b"another installation").hexdigest()
+    (other / "python").mkdir(parents=True)
+    (online / ".install-abc").mkdir()
+    alpha_namespace = hashlib.sha256(str(alpha).encode("utf-8")).hexdigest()[:24]
+    own_namespace = hashlib.sha256(str(install / "resources").encode("utf-8")).hexdigest()[:24]
+    for namespace in (alpha_namespace, own_namespace):
+        (local / "runtimes" / namespace).mkdir(parents=True)
+    result = uninstall(install, env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert owned_runtime(files).is_dir() and other.is_dir() and (online / ".install-abc").is_dir()
+    assert (online / "installations.json").exists()
+    assert (local / "runtimes" / alpha_namespace).is_dir()
+    assert not (local / "runtimes" / own_namespace).exists()
+    assert not install.exists()
+    assert "Preserved shared Cleo runtimes" in result.stdout
+
+
+def test_uninstall_purge_still_removes_every_runtime(desktop) -> None:
+    install, _, local, _, env = desktop
+    result = uninstall(install, env, "-PurgeData")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (local / "runtimes").exists()

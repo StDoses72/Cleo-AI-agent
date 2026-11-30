@@ -48,20 +48,24 @@ export class ProgramUpdates {
       const state = this.updater.getState();
       if (state.phase !== "ready" || !this.updater.manifest) throw new Error(tr("program_updates.download_and_verify_the_update_first"));
       const version = this.updater.manifest.version;
-      this.updater.setState({ phase: "installing", installStage: "preparing", error: null });
+      this.updater.setState({ phase: "installing", installStage: "preparing", installDetail: null, error: null });
       try {
         await this.versions.assertOfficialSwitchAllowed();
+        const listed = Date.now();
         const releases = await this.versions.releases();
         const release = releases.find(item => versionForReleaseTag(item.tag) === version);
         if (!release) throw new Error(tr("program_updates.the_downloaded_release_was_not_found_check_for_updates_again"));
         const id = await this.versions.downloadRelease(release.tag, {
           onProgress: (downloadedBytes, totalBytes) => this.updater.setState({ downloadedBytes, totalBytes }),
+          // After the download reaches 100% the window still says what is happening (#190).
+          onStage: (installStage, installDetail) => this.updater.setState({ installStage, installDetail: installDetail || null }),
+          measured: { "release-list": Date.now() - listed },
         });
-        this.updater.setState({ installStage: "restarting" });
+        this.updater.setState({ installStage: "restarting", installDetail: null });
         await this.apply(id);
         return true;
       } catch (error) {
-        this.updater.setState({ phase: "ready", installStage: null, error: error.message });
+        this.updater.setState({ phase: "ready", installStage: null, installDetail: null, error: error.message });
         throw error;
       }
     }).finally(() => { this.installation = null; });

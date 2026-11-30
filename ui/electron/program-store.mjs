@@ -5,7 +5,7 @@ import * as nativeFs from "node:fs/promises";
 import fs from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { createRequire } from "node:module";
-import { cp, mkdir, readFile, lstat, readdir, open, rm } from "node:fs/promises";
+import { mkdir, readFile, lstat, open, rm } from "node:fs/promises";
 import { join, resolve, relative, isAbsolute, dirname } from "node:path";
 import { isAlphaVersion } from "./release-channel.mjs";
 
@@ -31,6 +31,8 @@ async function withJsonFile(path, action) {
 }
 
 export const DATA_ENTRIES = ["config", "data", "memory", "skills", "PERSONA.md", "AGENTS.md"];
+/** Everything in the data home that program cleanup must never reach. */
+const LIVE_ENTRIES = [...DATA_ENTRIES, "models", "setup", "workspace", "workspaces", "runtimes"];
 /** The control directory inside the profile. Its name is an on-disk format shared with every retained program. */
 export const CONTROL_DIRECTORY = "evolution";
 /** Where the control directory keeps programs: `<control root>/builds/<build id>/<bundle>/<executable>`. */
@@ -84,18 +86,23 @@ export async function exists(path) {
   catch (error) { if (error.code === "ENOENT") return false; throw error; }
 }
 
-/** Purpose: Keep backups within owned data. Input: tree. Output: rejects links before copying. */
-export async function rejectLinks(path) {
-  const info = await lstat(path);
-  if (info.isSymbolicLink()) throw new Error(tr("evolution_store.cannot_back_up_a_link_remove_or_migrate_it_first_value", { p0: path }));
-  if (info.isDirectory()) for (const entry of await readdir(path)) await rejectLinks(join(path, entry));
-}
-
 /** Purpose: Identify build inputs and downloads. Input: file. Output: SHA-256 hex digest. */
 export async function fileHash(path) {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(path)) hash.update(chunk);
   return hash.digest("hex");
+}
+
+/** Purpose: One line per update for diagnosis (#190). Input: registry state. Output: milliseconds per phase,
+ * or null when the last application has no timestamps (an earlier program completed it).
+ */
+export function updateTimings(state) {
+  const tx = state?.lastApplication;
+  const at = value => (typeof value === "string" ? Date.parse(value) : NaN);
+  if (!tx || !Number.isFinite(at(tx.activatedAt)) || !Number.isFinite(at(tx.healthyAt))) return null;
+  const preparation = state.lastPreparation?.buildId === tx.to ? state.lastPreparation : null;
+  return { to: tx.to, preparation, handoverMs: at(tx.activatedAt) - at(tx.createdAt),
+    startupMs: at(tx.healthyAt) - at(tx.activatedAt), switchMs: at(tx.healthyAt) - at(tx.createdAt) };
 }
 
 /** Purpose: Persist retained programs and recoverable activation transactions in the control directory. */
@@ -143,27 +150,11 @@ export class ProgramStore {
     return { ...build, directory, executable };
   }
 
-  /** Input: backup id. Output: complete consistent data copy, after all writers have stopped. */
-  async backup(id) {
-    if (!/^[a-zA-Z0-9-]+$/.test(id)) throw new Error("Invalid backup id.");
-    const destination = ownedPath(this.root, "backups", id);
-    if (await exists(destination)) throw new Error(tr("evolution_store.a_recovery_point_already_exists_and_will_not_be_overwritten"));
-    await mkdir(destination, { recursive: true });
-    const entries = [];
-    for (const name of DATA_ENTRIES) {
-      const source = join(this.dataHome, name);
-      if (!await exists(source)) continue;
-      await rejectLinks(source);
-      await cp(source, join(destination, name), { recursive: true, errorOnExist: true, force: false });
-      entries.push(name);
-    }
-    await writeJson(join(destination, "snapshot.json"), { entries, createdAt: new Date().toISOString() });
-    return id;
-  }
-
-  /** Keep three complete activation snapshots, including any still referenced by recovery.
-   * Call after journaling a backup or a healthy startup, while mutations are serialized.
-   * Partial deletions remain journaled for a later retry; unrelated data is never collected.
+  /** Finish deleting `apply-*` snapshots whose deletion was already decided: by an earlier program's
+   * three-snapshot rule (`backupCleanupPending`, written by programs up to v0.15.1) after a partial failure.
+   * This program never adds a snapshot to that queue (#166): old copies go only when the user confirms them
+   * in the storage page. Call after a healthy startup, while mutations are serialized. Ids a journal still
+   * names, links, relocated parents and anything overlapping live data are never removed.
    */
   async pruneBackups() {
     const state = await this.read();
@@ -212,27 +203,9 @@ export class ProgramStore {
       }
       return directory;
     };
-    const complete = [];
-    for (const id of folders.filter(id => managed.test(id))) {
-      try {
-        const directory = await backupPath(id);
-        const marker = join(directory, "snapshot.json");
-        const info = await filesystem.lstat(marker);
-        if (!info.isFile() || info.isSymbolicLink()) continue;
-        const snapshot = await readJson(marker);
-        if (typeof snapshot?.createdAt !== "string" || !Number.isFinite(Date.parse(snapshot.createdAt))
-            || !Array.isArray(snapshot.entries) || !snapshot.entries.every(name => DATA_ENTRIES.includes(name))) continue;
-        const entries = await Promise.all(snapshot.entries.map(name => filesystem.lstat(join(directory, name))));
-        if (entries.some(entry => entry.isSymbolicLink())) continue;
-        complete.push({ id, createdAt: Date.parse(snapshot.createdAt) });
-      } catch { /* An unreadable, incomplete or unsafe snapshot is not a cleanup candidate. */ }
-    }
-    complete.sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
-    const keep = new Set(complete.filter(item => protectedIds.has(item.id)).map(item => item.id));
-    for (const { id } of complete) if (keep.size < 3) keep.add(id);
     const previous = Array.isArray(state.backupCleanupPending) ? state.backupCleanupPending : [];
-    const pending = [...new Set([...previous, ...complete.map(item => item.id)])]
-      .filter(id => typeof id === "string" && managed.test(id) && !keep.has(id) && !protectedIds.has(id));
+    const pending = [...new Set(previous)]
+      .filter(id => typeof id === "string" && managed.test(id) && !protectedIds.has(id));
     if (!pending.length && !previous.length) return [];
     // Persist intent before removing anything: a partial rm may remove snapshot.json first.
     await this.update({ backupCleanupPending: pending });
@@ -288,10 +261,11 @@ export class ProgramStore {
       try {
         const parent = ownedPath(this.root, BUILDS_DIRECTORY);
         const directory = ownedPath(parent, id);
-        const dataRelation = relative(directory, this.dataHome);
-        const directoryRelation = relative(this.dataHome, directory);
-        if ((!dataRelation.startsWith("..") && !isAbsolute(dataRelation)) ||
-            (!directoryRelation.startsWith("..") && !isAbsolute(directoryRelation))) {
+        // macOS keeps the control directory inside the data home, so being below it is not a reason to refuse;
+        // containing the data home, or overlapping a live data entry, is.
+        const inside = (child, parent) => { const path = relative(parent, child); return path === "" || (!path.startsWith("..") && !isAbsolute(path)); };
+        if (inside(this.dataHome, directory) || LIVE_ENTRIES.map(name => join(this.dataHome, name))
+          .some(path => inside(path, directory) || inside(directory, path))) {
           throw new Error("Refusing to clean a user-data path.");
         }
         // Do not traverse a relocated builds directory or an externally linked bundle.
@@ -331,24 +305,15 @@ export class ProgramStore {
     return transaction;
   }
 
-  /** Input: none. Output: switches only after a complete backup; restart can resume safely. */
+  /** Input: none. Output: the selected program, journaled as starting; restart can resume safely.
+   * No user data is copied (#166): every program reads the same data and a rollback never restores it.
+   * A `backup` an earlier controller journaled is kept as it is, so that program still finds its record.
+   */
   async activate() {
     const state = await this.read();
     const tx = state.transaction;
     if (!tx) throw new Error(tr("evolution_recovery.there_are_no_changes_to_apply"));
     await this.build(tx.to);
-    if (!tx.backup) {
-      const backup = `apply-${tx.id}`;
-      // A crash during backup leaves an incomplete, unreferenced copy. Never treat it as usable.
-      const complete = await readJson(join(this.root, "backups", backup, "snapshot.json"));
-      if (!complete && await exists(join(this.root, "backups", backup))) {
-        await rm(ownedPath(this.root, "backups", backup), { recursive: true, force: true });
-      }
-      if (!complete) await this.backup(backup);
-      tx.backup = backup;
-      await this.update({ transaction: tx });
-    }
-    await this.pruneBackups();
     // Ignore legacy restore requests: switching programs must never replace current user data.
     delete tx.restore;
     const patch = {};
@@ -365,7 +330,9 @@ export class ProgramStore {
     }
     // Prepare while the old app is stopped and the controller holds the instance lock.
     // Older protocol-2 targets can complete this journal without knowing selection fields.
-    await this.update({ ...patch, active: tx.to, transaction: { ...tx, phase: "starting" }, lastRestartError: tx.restartError || null });
+    // activatedAt..healthyAt is the target's startup; createdAt..activatedAt covers the handover (#190).
+    await this.update({ ...patch, active: tx.to, transaction: { ...tx, phase: "starting", activatedAt: new Date().toISOString() },
+      lastRestartError: tx.restartError || null });
     return this.build(tx.to);
   }
 
@@ -397,7 +364,7 @@ export class ProgramStore {
     const state = await this.read();
     if (transactionId) {
       if (!state.transaction || state.transaction.id !== transactionId || state.transaction.phase !== "starting") return;
-      await this.update({ lastApplication: state.transaction, transaction: null });
+      await this.update({ lastApplication: { ...state.transaction, healthyAt: new Date().toISOString() }, transaction: null });
     } else if (state.transaction) return;
     if (state.pendingImport?.to === state.active) await this.update({ pendingImport: null });
     await this.pruneBuilds();
