@@ -1,6 +1,6 @@
 # 0023. 在线运行环境按层复用：复制未变的部分，只安装变化的包与 Cleo wheel
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-11-30
 
 ## Context

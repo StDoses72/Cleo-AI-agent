@@ -1,6 +1,6 @@
 # 0022. 版本切换不再复制用户数据；旧快照由用户确认后清理
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-11-30
 
 ## Context
