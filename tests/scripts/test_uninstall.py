@@ -305,3 +305,17 @@ def test_uninstall_keeps_the_runtime_another_installation_was_upgraded_to(deskto
     assert result.returncode == 0, result.stdout + result.stderr
     assert (online / shared).is_dir(), "the other installation's next start needs it"
     assert (online / old).is_dir()
+
+
+def test_uninstall_keeps_a_runtime_another_installer_handed_out_but_has_not_published(desktop) -> None:
+    """Purpose: An installer elsewhere prepared this same runtime and has not published its program yet (#141)."""
+    install, _, local, files, env = desktop
+    pending = local / "runtimes" / "online" / "pending"
+    pending.mkdir(parents=True)
+    from datetime import datetime, timezone
+    (pending / "a.json").write_text(json.dumps({"schema": 1, "location": str(install.parent / "Custom" / "resources"),
+        "key": owned_runtime_path(files).name, "createdAt": datetime.now(timezone.utc).isoformat()}), encoding="utf-8")
+    result = uninstall(install, env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert owned_runtime_path(files).is_dir()
+    assert not install.exists()

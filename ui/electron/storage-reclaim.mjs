@@ -7,14 +7,12 @@ import { desktopPlatform, installationRoot } from "./platform.mjs";
 import { compareVersions } from "./updater.mjs";
 import { BUILDS_DIRECTORY, readJson } from "./program-store.mjs";
 import { runtimeInUse } from "./install-state.mjs";
-import { CLEANUP_LOCK, parseRuntimeRegistry, RUNTIME_REGISTRY } from "./online-runtime.mjs";
+import { CLEANUP_LOCK, parsePendingInstall, parseRuntimeRegistry, PENDING_INSTALL_MS, PENDING_INSTALLS, RUNTIME_REGISTRY } from "./online-runtime.mjs";
 
 /** Rebuildable package caches below this total are kept for faster reinstalls; above it they are reclaimed automatically. */
 export const PACKAGE_CACHE_LIMIT = 512 * 1024 * 1024;
 /** An installer scratch directory untouched for this long belongs to a crashed installation. */
 export const STALE_INSTALL_MS = 24 * 60 * 60 * 1000;
-/** How long an installer's pending registration protects a runtime before its program must be published there. */
-export const PENDING_INSTALL_MS = 24 * 60 * 60 * 1000;
 
 const NAMESPACE = /^[a-f0-9]{24}$/;
 const SNAPSHOT = /^[a-f0-9]{32}$/;
@@ -383,16 +381,22 @@ export async function storageInventory({
   const retirementEvidence = new Map();
   for (const root of onlineRootSet) {
     if (await linkedDirectory(fs, root)) continue;
+    // Pending installations (#141): an installer handed this runtime to a program it has not published or started
+    // there yet. Each is its own file beside the registry; while fresh, it is an owner whatever the registry says.
+    for (const name of await listDirectory(fs, join(root, PENDING_INSTALLS))) {
+      if (!name.endsWith(".json")) continue;
+      let intent = null;
+      try { intent = parsePendingInstall(await fs.readFile(join(root, PENDING_INSTALLS, name), "utf8")); } catch { /* unreadable */ }
+      if (intent && now - Date.parse(intent.createdAt) < PENDING_INSTALL_MS) {
+        claim(intent.key, tr("storage_reclaim.cleo_value_being_installed_at_value", { p0: intent.version || "", p1: intent.location }), "installation-pending");
+      }
+    }
     let registry;
     try { registry = parseRuntimeRegistry(await fs.readFile(join(root, RUNTIME_REGISTRY), "utf8")); }
     catch { continue; }
     const evidence = (key, kind, detail) => retirementEvidence.set(key, [...(retirementEvidence.get(key) || []), { kind, detail }]);
     for (const [installation, entry] of Object.entries(registry.installations)) {
       const exists = (await probe(fs, installation))?.isDirectory();
-      // An installer prepared this runtime for a program it has not published (or not started) yet.
-      const pending = entry.pending === true && Number.isFinite(Date.parse(entry.updatedAt))
-        && now - Date.parse(entry.updatedAt) < PENDING_INSTALL_MS;
-      if (pending) claim(entry.key, tr("storage_reclaim.cleo_value_being_installed_at_value", { p0: entry.version || "", p1: installation }), "installation-pending");
       // Runtimes this location already left (journaled at the launch that switched away).
       for (const item of entry.history || []) {
         evidence(item.key, exists ? "installation-upgraded" : "installation-removed", exists
@@ -400,14 +404,14 @@ export async function storageInventory({
           : tr("storage_reclaim.installation_no_longer_exists_value", { p0: installation }));
       }
       if (!exists) {
-        if (!pending) evidence(entry.key, "installation-removed", tr("storage_reclaim.installation_no_longer_exists_value", { p0: installation }));
+        evidence(entry.key, "installation-removed", tr("storage_reclaim.installation_no_longer_exists_value", { p0: installation }));
         continue;
       }
       const planned = await planKey(installation, fs);
       if (planned === null || planned === entry.key) {
         claim(entry.key, tr("storage_reclaim.cleo_value_launched_from_value", { p0: entry.version || "", p1: installation }), "launch-registry");
       } else {
-        if (!pending) evidence(entry.key, "installation-upgraded", tr("storage_reclaim.installation_now_uses_another_runtime_value", { p0: installation }));
+        evidence(entry.key, "installation-upgraded", tr("storage_reclaim.installation_now_uses_another_runtime_value", { p0: installation }));
         // Upgraded in place but not started since: its next (possibly offline) start needs the runtime it now plans.
         claim(planned, tr("storage_reclaim.cleo_at_value_upgraded_not_yet_started", { p0: installation }), "installation-plan");
       }
@@ -475,7 +479,7 @@ export async function storageInventory({
   for (const root of onlineRootSet) {
     for (const name of await listDirectory(fs, root)) {
       // The launch registry (and its in-flight temporary) is bookkeeping, not storage to classify.
-      if (name === RUNTIME_REGISTRY || name.startsWith(`${RUNTIME_REGISTRY}.`) || name === CLEANUP_LOCK) continue;
+      if (name === RUNTIME_REGISTRY || name.startsWith(`${RUNTIME_REGISTRY}.`) || name === CLEANUP_LOCK || name === PENDING_INSTALLS) continue;
       const path = join(root, name);
       const info = await probe(fs, path);
       if (!info) continue;

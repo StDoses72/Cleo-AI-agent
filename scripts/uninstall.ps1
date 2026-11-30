@@ -87,8 +87,7 @@ if ($PurgeData) {
             if ($removing) {
                 $ownedKeys += $keys
                 $namespaces += Get-NamespaceKey $property.Name
-            } elseif ((Test-Path -LiteralPath $location -PathType Container) -or $property.Value.pending -eq $true) {
-                # Also a program another installer prepared this runtime for and has not published yet.
+            } elseif (Test-Path -LiteralPath $location -PathType Container) {
                 # Both what it launched with and what its files plan now (an in-place upgrade not started yet).
                 $otherKeys += [string]$property.Value.key
                 $planned = Get-PlanKey $location
@@ -97,6 +96,21 @@ if ($PurgeData) {
         }
     } else {
         $ownedKeys = @()
+    }
+    # Runtimes an installer handed to a program it has not published or started yet (online\pending\*.json),
+    # whatever the location; they expire after a day. Unreadable ones keep everything, as no registry does.
+    $pendingRoot = Join-Path $onlineRoot "pending"
+    if (Test-Path -LiteralPath $pendingRoot -PathType Container) {
+        foreach ($file in Get-ChildItem -LiteralPath $pendingRoot -Filter "*.json" -File -Force) {
+            try {
+                $intent = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+                $created = [DateTime]::Parse([string]$intent.createdAt, [Globalization.CultureInfo]::InvariantCulture,
+                    [Globalization.DateTimeStyles]::RoundtripKind)
+                if (([DateTime]::UtcNow - $created.ToUniversalTime()).TotalHours -lt 24 -and [string]$intent.key -match '^[a-f0-9]{64}$') {
+                    $otherKeys += [string]$intent.key
+                }
+            } catch { $ownedKeys = @() }
+        }
     }
     # Retained programs of the other channel use the same root, registered or not.
     $siblingBuilds = Join-Path ([System.IO.Path]::GetFullPath((Join-Path $env:APPDATA "Cleo Alpha"))) "evolution\builds"
@@ -127,6 +141,8 @@ if ($PurgeData) {
     }
     # With nothing of anyone else's left and no installer at work, the shared root and its caches go as well.
     $bookkeeping = @("installations.json", "pip-cache", "npm-cache", "downloads")
+    if ($pendingRoot -and (Test-Path -LiteralPath $pendingRoot -PathType Container) -and
+        -not @(Get-ChildItem -LiteralPath $pendingRoot -Force).Count) { $bookkeeping += "pending" }
     $remaining = @(Get-ChildItem -LiteralPath $runtimesRoot -Force | Where-Object {
         $_.Name -ne "online" -and $runtimeRemovals -notcontains $_.FullName })
     if (Test-Path -LiteralPath $onlineRoot -PathType Container) {

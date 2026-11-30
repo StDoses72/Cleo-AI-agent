@@ -1,6 +1,6 @@
 import { t as tr } from "./i18n.mjs";
-import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -264,6 +264,54 @@ export async function awaitCleanup(root, { signal, log = () => {}, maxAge = 30 *
   }
 }
 
+/** Per-root directory of installers' pending installations: one file per installation, never shared (#141). */
+export const PENDING_INSTALLS = "pending";
+/** How long a pending installation protects its runtime before the program must have been published or started. */
+export const PENDING_INSTALL_MS = 24 * 60 * 60 * 1000;
+
+/** Purpose: Record that an installer handed runtime `plan.key` to a program it will publish at `location`.
+ * Kept apart from the launch registry, so neither a normal start at that location (which records the runtime
+ * it actually used) nor a registry writer of an earlier version (which drops fields it does not know) can
+ * erase it. One file per installation: concurrent installers never overwrite each other.
+ * Input: root, final resources path, plan. Output: the intent file path; throws when it cannot be written.
+ */
+export function recordPendingInstall(root, location, plan) {
+  const directory = join(root, PENDING_INSTALLS);
+  mkdirSync(directory, { recursive: true });
+  const path = join(directory, `${randomUUID()}.json`);
+  const temporary = `${path}.${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify({ schema: 1, location: resolve(location), key: plan.key,
+    version: plan.version ?? null, createdAt: new Date().toISOString() }) + "\n");
+  renameSync(temporary, path);
+  return path;
+}
+
+/** Input: a pending-install file's text. Output: `{ location, key, version, createdAt }` or null when malformed. */
+export function parsePendingInstall(text) {
+  try {
+    const data = JSON.parse(text);
+    if (data?.schema !== 1 || typeof data.location !== "string" || !data.location || !/^[a-f0-9]{64}$/.test(data.key || "")
+        || !Number.isFinite(Date.parse(data.createdAt))) return null;
+    return { location: data.location, key: data.key, version: typeof data.version === "string" ? data.version : null, createdAt: data.createdAt };
+  } catch { return null; }
+}
+
+/** Purpose: End pending installations a start has fulfilled (same location and runtime), and expired ones.
+ * Never throws: bookkeeping must not stop Cleo from starting. */
+export function settlePendingInstalls(root, location, key, now = Date.now()) {
+  try {
+    const directory = join(root, PENDING_INSTALLS);
+    for (const name of readdirSync(directory)) {
+      if (!name.endsWith(".json")) continue;
+      const path = join(directory, name);
+      const intent = parsePendingInstall(readFileSync(path, "utf8"));
+      if (!intent) continue;
+      const fulfilled = resolve(intent.location) === resolve(location) && intent.key === key;
+      if (fulfilled || now - Date.parse(intent.createdAt) > PENDING_INSTALL_MS) rmSync(path, { force: true });
+    }
+  } catch { /* nothing pending, or not writable */ }
+}
+
 /** The per-root journal of which program locations launched with which runtime (storage evidence, #141). */
 export const RUNTIME_REGISTRY = "installations.json";
 
@@ -285,9 +333,7 @@ export function parseRuntimeRegistry(text) {
       .map(item => ({ key: item.key, version: typeof item.version === "string" ? item.version : null,
         leftAt: typeof item.leftAt === "string" ? item.leftAt : null }));
     installations[path] = { key: entry.key, version: typeof entry.version === "string" ? entry.version : null,
-      updatedAt: typeof entry.updatedAt === "string" ? entry.updatedAt : null, history,
-      // Written by an installer before the program is published there; the program's first start rewrites it.
-      ...(entry.pending === true ? { pending: true } : {}) };
+      updatedAt: typeof entry.updatedAt === "string" ? entry.updatedAt : null, history };
   }
   return { schema: 1, installations };
 }
@@ -305,7 +351,7 @@ export function readRuntimeRegistry(root) {
  * directory is gone are dropped on the way. Never throws: a read-only root only loses the
  * evidence, it must not stop Cleo from starting.
  */
-export function recordRuntimeOwner(root, resources, plan, { pending = false } = {}) {
+export function recordRuntimeOwner(root, resources, plan) {
   try {
     const registry = readRuntimeRegistry(root);
     const present = key => existsSync(join(root, key));
@@ -323,8 +369,7 @@ export function recordRuntimeOwner(root, resources, plan, { pending = false } = 
         && !history.some(item => item.key === previous.key)) {
       history.unshift({ key: previous.key, version: previous.version ?? null, leftAt: now });
     }
-    installations[location] = { key: plan.key, version: plan.version ?? null, updatedAt: now, history,
-      ...(pending ? { pending: true } : {}) };
+    installations[location] = { key: plan.key, version: plan.version ?? null, updatedAt: now, history };
     const path = join(root, RUNTIME_REGISTRY);
     const temporary = `${path}.${process.pid}.tmp`;
     writeFileSync(temporary, JSON.stringify({ schema: 1, installations }, null, 2) + "\n");
@@ -343,6 +388,7 @@ export function findInstalledRuntime(resources, dataHome) {
     if (ready(directory, plan.key)) {
       // The launch itself is the evidence that this location still uses this runtime.
       recordRuntimeOwner(root, resources, plan);
+      settlePendingInstalls(root, resources, plan.key);
       return directory;
     }
   }
@@ -390,12 +436,13 @@ export async function installRuntime({ resources, root = defaultRuntimeRoot(), s
   root = resolve(root);
   const destination = join(root, plan.key);
   // The marker only lasts while this call runs; the program is published at `location` afterwards. Before the
-  // marker goes, the launch registry names that location as pending, so cleanup keeps the runtime until the
-  // program is there (and then by its plan), even if it is published later or first started offline (#141).
+  // marker goes, a pending-install record names that location and runtime, so cleanup keeps the runtime until a
+  // start there with this runtime ends it, even if it is published later or first started offline (#141).
   const claim = () => {
-    if (!recordRuntimeOwner(root, location, plan, { pending: true })) {
+    try { recordPendingInstall(root, location, plan); }
+    catch (error) {
       throw Object.assign(new Error(tr("online_runtime.could_not_protect_the_prepared_runtime_value_try_again",
-        { p0: "installations.json" })), { retryable: true });
+        { p0: error.code || PENDING_INSTALLS })), { code: error.code, retryable: true });
     }
   };
   if (ready(destination, plan.key)) {
