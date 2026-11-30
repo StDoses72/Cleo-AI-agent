@@ -298,10 +298,12 @@ export function trustedPendingDirectory(root, { create = false } = {}) {
   } catch { return null; }
 }
 
-/** Input: a program location and runtime key. Output: true when the program published there plans that runtime. */
-export function publishedWith(location, key) {
-  try { return digest(readFileSync(join(location, "runtime-plan.json"))) === key; }
-  catch { return false; }
+/** Input: a program location and runtime key. Output: "match" when the program published there plans that runtime,
+ * "absent" when no program is there, "other" when it plans another runtime, and "unknown" when it cannot be read
+ * now (permissions, I/O): only the first three are facts; "unknown" never ends a protection (#141). */
+export function publishedState(location, key) {
+  try { return digest(readFileSync(join(location, "runtime-plan.json"))) === key ? "match" : "other"; }
+  catch (error) { return ["ENOENT", "ENOTDIR"].includes(error.code) ? "absent" : "unknown"; }
 }
 
 /** Input: a pending-install file's text. Output: `{ location, key, version, createdAt }` or null when malformed. */
@@ -328,7 +330,9 @@ export function settlePendingInstalls(root, location, key, now = Date.now()) {
       const intent = parsePendingInstall(readFileSync(path, "utf8"));
       if (!intent) continue;
       const fulfilled = resolve(intent.location) === resolve(location) && intent.key === key;
-      const abandoned = now - Date.parse(intent.createdAt) > PENDING_INSTALL_MS && !publishedWith(intent.location, intent.key);
+      // Expired and provably not (or no longer) published as planned; an unreadable plan proves nothing.
+      const abandoned = now - Date.parse(intent.createdAt) > PENDING_INSTALL_MS
+        && ["absent", "other"].includes(publishedState(intent.location, intent.key));
       if (fulfilled || abandoned) rmSync(path, { force: true });
     }
   } catch { /* nothing pending, or not writable */ }

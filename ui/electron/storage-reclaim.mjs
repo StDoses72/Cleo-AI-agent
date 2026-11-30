@@ -117,6 +117,13 @@ async function linkedDirectory(fs, path) {
   return !info || !info.isDirectory() || info.isSymbolicLink();
 }
 
+/** Input: a program location and runtime key. Output: "match", "absent" (nothing there), "other" (plans another
+ * runtime) or "unknown" (cannot be read now); only the first three are facts about the program (#141). */
+async function planState(fs, location, key) {
+  try { return createHash("sha256").update(await fs.readFile(join(location, "runtime-plan.json"))).digest("hex") === key ? "match" : "other"; }
+  catch (error) { return ["ENOENT", "ENOTDIR"].includes(error.code) ? "absent" : "unknown"; }
+}
+
 /** Input: a runtimes root. Output: existing pyvenv homes of every snapshot under it (links skipped). */
 async function snapshotHomes(fs, runtimesRoot) {
   const homes = [];
@@ -400,7 +407,8 @@ export async function storageInventory({
           catch (error) { if (error.code !== "ENOENT") ownershipIncomplete = true; continue; }
           if (!intent) { ownershipIncomplete = true; continue; }
           const fresh = now - Date.parse(intent.createdAt) < PENDING_INSTALL_MS;
-          if (fresh || await planKey(intent.location, fs) === intent.key) {
+          // Fresh, published as planned, or not readable right now: the record keeps its runtime.
+          if (fresh || ["match", "unknown"].includes(await planState(fs, intent.location, intent.key))) {
             claim(intent.key, tr("storage_reclaim.cleo_value_being_installed_at_value", { p0: intent.version || "", p1: intent.location }), "installation-pending");
           }
         }

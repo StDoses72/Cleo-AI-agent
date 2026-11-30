@@ -1548,3 +1548,61 @@ test("a pending directory that is a link is neither written, settled through, no
   await reclaimStorage({ ...options, fs });
   assert.deepEqual(removedPaths, []);
 });
+
+/** Publish B at `final`, age the record past its day, and make the published plan unreadable. */
+async function publishedButUnreadable(t, f) {
+  const final = join(f.root, "Custom Cleo", "resources");
+  const handed = await handOver(f, final);
+  await mkdir(final, { recursive: true });
+  await copyFile(join(handed.staging, "runtime-plan.json"), join(final, "runtime-plan.json"));
+  await backdatePending(f, 25);
+  await nativeFs.chmod(join(final, "runtime-plan.json"), 0o000);
+  t.after(() => nativeFs.chmod(join(final, "runtime-plan.json"), 0o644).catch(() => {}));
+  return { ...handed, final, restore: () => nativeFs.chmod(join(final, "runtime-plan.json"), 0o644) };
+}
+
+test("hour 25: a published plan that cannot be read right now keeps the record and B", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const { b, final, restore } = await publishedButUnreadable(t, f);
+  const { removedPaths, fs } = await spyFs();
+  const entry = (await f.inventory({ ...options, fs })).entries.find(e => e.path === b);
+  assert.deepEqual([entry.ownership, entry.action], ["in-use", "keep"]);
+  await reclaimStorage({ ...options, fs });
+  assert.deepEqual(removedPaths, []);
+  assert.equal((await nativeFs.readdir(join(f.online, "pending"))).length, 1);
+  await restore();
+  assert.equal(findInstalledRuntime(final, f.dataHome), b, "the first offline start after recovery finds B");
+});
+
+test("hour 25: another program starting while the published plan is unreadable keeps the record, and later cleanup keeps B", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const { b, final, restore } = await publishedButUnreadable(t, f);
+  const other = await stagedPackage(f, "other");
+  await writeFile(join(other, "runtime", "cleo.whl"), "other wheel");
+  const planC = JSON.parse(await nativeFs.readFile(join(other, "runtime-plan.json"), "utf8"));
+  planC.files["cleo.whl"] = createHash("sha256").update("other wheel").digest("hex");
+  await writeFile(join(other, "runtime-plan.json"), JSON.stringify(planC));
+  const c = join(f.online, await planKey(other));
+  await readyAt(c, basename(c));
+  assert.equal(findInstalledRuntime(other, f.dataHome), c);
+  assert.equal((await nativeFs.readdir(join(f.online, "pending"))).length, 1, "an unreadable plan proves nothing");
+  await restore();
+  const { removedPaths, fs } = await spyFs();
+  await reclaimStorage({ ...options, fs });
+  assert.deepEqual(removedPaths, []);
+  assert.equal(findInstalledRuntime(final, f.dataHome), b);
+});
+
+test("an expired record whose location provably plans another runtime is settled", async t => {
+  const f = await fixture(t);
+  const final = join(f.root, "Custom Cleo", "resources");
+  const { staging } = await handOver(f, final);
+  await mkdir(final, { recursive: true });
+  await writeFile(join(final, "runtime-plan.json"), "a different plan");
+  await backdatePending(f, 25);
+  // Any start settles it: the location is readable and plans something else.
+  findInstalledRuntime(staging, f.dataHome);
+  assert.deepEqual(await nativeFs.readdir(join(f.online, "pending")), []);
+});
