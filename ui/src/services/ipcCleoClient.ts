@@ -221,6 +221,14 @@ export class IpcCleoClient implements CleoClient {
     return this.bridge.request("prepare_thread", { thread_id: threadId });
   }
 
+  syncNativeHistory(threadId: string): Promise<{ imported: number; error?: string }> {
+    return this.bridge.request("sync_native_history", { thread_id: threadId });
+  }
+
+  releaseIdleSessions(): Promise<{ released: string[] }> {
+    return this.bridge.request("release_idle_sessions", {});
+  }
+
   getTiming(timingId: string): Promise<import("../types").TimingDetails> {
     return this.bridge.request("get_timing", { timing_id: timingId });
   }

@@ -29,6 +29,11 @@ class Capability(StrEnum):
     # Keep what a turn produced when it is cut short, even with no client listening:
     # this harness's events are logged as they arrive, not only when the turn returns.
     LIVE_LOG = "live_log"
+    # The native store lets one process write a session at a time (Codex's writer lock).
+    # Cleo resumes such a session only to send, and lets go of it once idle (#210).
+    SINGLE_WRITER = "single_writer"
+    # Bring turns another client ran in the same native session into the Cleo task (#210).
+    HISTORY_SYNC = "history_sync"
 
 
 # Provider methods a capability requires; the test suite checks both directions.
@@ -41,6 +46,7 @@ REQUIRED_METHODS: dict[Capability, tuple[str, ...]] = {
     Capability.FORK: ("fork_session",),
     Capability.NATIVE_HISTORY: ("read_native_session",),
     Capability.COMPACT: ("compact_session",),
+    Capability.HISTORY_SYNC: ("read_native_turns", "native_turn_events"),
 }
 
 
@@ -49,7 +55,8 @@ PROVIDER_CAPABILITIES: dict[str, frozenset[Capability]] = {
     "codex_sdk": frozenset({
         Capability.REWIND, Capability.NATIVE_STEER, Capability.QUESTIONS,
         Capability.USER_APPROVALS, Capability.SERVICE_TIER, Capability.FORK,
-        Capability.NATIVE_HISTORY, Capability.COMPACT,
+        Capability.NATIVE_HISTORY, Capability.COMPACT, Capability.SINGLE_WRITER,
+        Capability.HISTORY_SYNC,
     }),
     "claude_sdk": frozenset({
         Capability.REWIND, Capability.QUESTIONS, Capability.USER_APPROVALS,

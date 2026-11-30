@@ -18,6 +18,12 @@ interface Window {
     files?<T = unknown>(op: "list" | "read" | "locate", params: Record<string, unknown>): Promise<T>;
     git?<T = unknown>(op: import("./types").SourceControlOp, params: Record<string, unknown>): Promise<T>;
     request<T = unknown>(method: string, params?: Record<string, unknown>, streamId?: string | null): Promise<T>;
+    /** Where this launch is (#183); "input-ready" records that the workspace can be used, "retry"
+     * restarts a backend that has not loaded the workspace. */
+    startup?(action?: "state" | "input-ready" | "retry"): Promise<{
+      stage: "runtime" | "backend" | "workspace" | "interface" | "ready"; stageMs: number;
+      elapsedMs: number; attempts: number; marks: Record<string, number>;
+    }>;
     onStreamEvent(listener: (payload: { streamId: string; event: unknown }) => void): () => void;
     pickAttachments(): Promise<import("./types").Attachment[]>;
     prepareAttachments(files: File[]): Promise<import("./types").Attachment[]>;

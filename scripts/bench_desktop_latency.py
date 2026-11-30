@@ -6,12 +6,19 @@ fresh home, and prints one JSON line of seconds:
   cold.*      spawn -> load_workspace result, -> get_runtime_catalog result (the first screen)
   new.*       create_thread; then two turns (first event, first answer, done)
   resume.*    a fresh backend on the same home: load_workspace, then a turn on the same task
-  prepared.*  (BENCH_PREPARE=1) another restart: prepare_thread, 10 s of "writing", then a turn
+  prepared.*  (BENCH_PREPARE=1) another restart: prepare_thread, BENCH_PREPARE_SECONDS (10) of
+              "writing", then a turn
+  <turn>.stages  the backend's own split of that send, in ms from when it took the request
+              (#183): sessionOpen (reused or resumed), sessionReady, handedOff (Cleo hands the
+              message to the harness), accepted (the harness acknowledged it; listed under
+              unavailable when the harness gives no such signal) and firstEvent
 
 Usage (from any directory; the backend runs from <backend_root> with this interpreter):
   python scripts/bench_desktop_latency.py <backend_root> <home> <workdir> <codex|claude> [model]
 
 Real harness turns are sent ("Reply with the single word OK."), so the harness must be signed in.
+BENCH_TRACE=scripts/bench_fake_harness.py replaces the harnesses with stand-ins of fixed timing,
+so two checkouts can be compared without sending anything.
 BENCH_TRACE=<wrapper.py> runs the backend through a wrapper script (e.g. one that logs timings to
 stderr) and BENCH_TRACE_LOG=<file> collects its stderr with markers between steps.
 """
@@ -120,8 +127,12 @@ def turn(backend, thread_id, label, prompt="Reply with the single word OK."):
     first = record["events"][0][0] - sent if record["events"] else None
     answer = next((now - sent for now, event in record["events"]
                    if "assistant" in json.dumps(event) and "OK" in json.dumps(event)), None)
+    timing = next((event["timing"] for _now, event in reversed(record["events"])
+                   if event.get("type") == "timing"), {})
+    stages = {"sessionOpen": timing.get("sessionOpen"), **(timing.get("marks") or {}),
+              "unavailable": timing.get("unavailable")}
     return {f"{label}.first_event": first, f"{label}.first_answer": answer,
-            f"{label}.done": record["at"] - sent}
+            f"{label}.done": record["at"] - sent, f"{label}.stages": stages}
 
 
 def main():
@@ -152,11 +163,11 @@ def main():
         backend = Backend()
         backend.request("load_workspace", timeout=300)
         backend.request("prepare_thread", {"thread_id": thread_id}, timeout=60)
-        time.sleep(10)
+        time.sleep(float(os.environ.get("BENCH_PREPARE_SECONDS", "10")))
         results.update(turn(backend, thread_id, "prepared.turn1"))
         backend.close()
-    print(json.dumps({key: round(value, 2) if value is not None else None
-                      for key, value in results.items()}))
+    print(json.dumps({key: round(value, 2) if isinstance(value, float) else value
+                      for key, value in results.items()}, ensure_ascii=False))
 
 
 main()

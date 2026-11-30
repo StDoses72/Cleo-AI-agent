@@ -621,6 +621,30 @@ export function useCleoWorkspace() {
         ? thread : { ...thread, items: [] }) });
     if (activeThread?.history?.total && !activeThread.items.length) void history.load("latest");
   }, [activeThreadId, runs]);
+  // A Codex task may have run turns in another Codex client meanwhile (#210). Its saved history
+  // is read, never resumed, when the task is opened and whenever Cleo comes back to the front.
+  useEffect(() => {
+    const thread = activeThread;
+    if (!thread || thread.space !== "productivity") return;
+    let active = true;
+    const sync = () => {
+      if (document.hidden || runLocks.current.has(thread.id)) return;
+      void cleoClient.syncNativeHistory(thread.id).then(result => {
+        if (!active || !result.imported || runLocks.current.has(thread.id)) return;
+        if (history.isActive(thread.id) && history.isFollowing(thread.id)) void history.load("latest", { keepPosition: true });
+        else history.notify(thread.id);
+      }).catch(() => {});
+    };
+    sync();
+    window.addEventListener("focus", sync);
+    return () => { active = false; window.removeEventListener("focus", sync); };
+  }, [activeThreadId]);
+  // Going to the back lets go of idle Codex sessions, so another Codex client can resume them.
+  useEffect(() => {
+    const release = () => { void cleoClient.releaseIdleSessions().catch(() => {}); };
+    window.addEventListener("blur", release);
+    return () => window.removeEventListener("blur", release);
+  }, []);
 
   const selectSpace = (space: WorkspaceSpace) => {
     clearLoadingError();
@@ -1112,6 +1136,15 @@ export function useCleoWorkspace() {
       window.clearInterval(subtaskPoll);
       // The final states of this turn's subtasks.
       if (delegating) refreshSubtasks();
+      if (failed && !accepted && runLocks.current.get(threadId) === token) {
+        // Nothing reached the harness (for example another client holds the session): the message
+        // leaves the conversation and goes back to the composer with its attachments, so sending
+        // again retries it once.
+        updateThread(threadId, current => ({ ...current, items: current.items.filter(item => item.id !== userItem.id) }));
+        if (fromDraft) updateDraft(sourceDraftKey, current => current.prompt.trim() ? current : ({
+          ...current, prompt, attachments: mergeAttachments(current.attachments, pendingAttachments),
+        }));
+      }
       if (runLocks.current.get(threadId) === token) {
         if (!failed) {
           updateThread(threadId, (current) =>

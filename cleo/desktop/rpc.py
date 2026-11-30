@@ -43,7 +43,7 @@ DESKTOP_METHODS: tuple[RpcMethod, ...] = (
               "restore_chat_backups", "reset_workspace"),
     # Threads.
     *_methods("renderer", "load_thread", "load_task_usage", "create_thread", "delete_thread",
-              "move_thread", "prepare_thread"),
+              "move_thread", "prepare_thread", "sync_native_history", "release_idle_sessions"),
     # Turns and runs.
     RpcMethod("stream_turn", "renderer", streaming=True),
     *_methods("renderer", "steer_run", "rewind_thread", "cancel_run", "resolve_approval",

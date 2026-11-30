@@ -20,6 +20,7 @@ import {
   withThumbnails,
 } from "./attachments.mjs";
 import { BackendBridge } from "./backend.mjs";
+import { StartupTimeline } from "./startup-timing.mjs";
 import { appUserModelId, configureReleaseChannel } from "./release-channel.mjs";
 import { openLocalHref } from "./local-files.mjs";
 import { createSourceControl } from "./source-control.mjs";
@@ -183,6 +184,8 @@ const allowedMethods = new Set([
   "read_timeline_content",
   "get_timing",
   "prepare_thread",
+  "sync_native_history",
+  "release_idle_sessions",
   "update_runtime",
   "switch_harness",
   "get_config_templates",
@@ -251,6 +254,9 @@ const backgroundMemory = createBackgroundMemoryScheduler({
   onError: error => console.error("Background memory:", error.message),
 });
 
+// Created once the app is ready, when its data path is final.
+let startup = null;
+
 function createWindow() {
   const window = new BrowserWindow({
     width: 1440,
@@ -277,6 +283,7 @@ function createWindow() {
     },
   });
 
+  startup?.mark("windowCreated");
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://") || url.startsWith("http://")) void shell.openExternal(url);
     return { action: "deny" };
@@ -297,6 +304,18 @@ function createWindow() {
 
 app.setAppUserModelId(appUserModelId(alphaChannel));
 app.whenReady().then(async () => {
+  startup = new StartupTimeline({ path: join(app.getPath("userData"), "startup-timings.jsonl"), version: app.getVersion() });
+  backend.onStarted = () => startup.mark("backendStarted");
+  backend.onReply = () => startup.mark("backendReady");
+  // The loading screen reads where the launch is and may restart a backend that does not answer.
+  ipcMain.handle("cleo:startup", async (_event, action) => {
+    if (action === "input-ready") startup.mark("inputReady");
+    else if (action === "retry" && !startup.marks.inputReady) {
+      startup.retried();
+      if (!backend.preparing) await backend.restart();
+    }
+    return startup.state();
+  });
   // The computer bridge must exist before the backend starts so tool processes can find it.
   // A failure here disables computer use only; Cleo itself must still start.
   await computer.start().catch(error => console.error("Computer use:", error.message));
@@ -403,7 +422,10 @@ app.whenReady().then(async () => {
     }
     // A deleted conversation leaves no browser pages, queued actions or site data behind.
     if (method === "delete_thread" && typeof params.thread_id === "string") void computer.forgetThread(params.thread_id).catch(() => {});
-    if (method === "load_workspace") backend.hotReload = result?.backend?.hotReload === true;
+    if (method === "load_workspace") {
+      backend.hotReload = result?.backend?.hotReload === true;
+      startup?.mark("workspaceLoaded");
+    }
     if (method === "set_ui_language" || method === "get_ui_language") {
       setLanguage(result);
       desktopTray.refreshLanguage();
@@ -511,6 +533,7 @@ app.whenReady().then(async () => {
     .catch(error => { updater.setState({ dependencies: { phase: "error", error: error.message } }); })
     .finally(() => {
       backend.preparing = null;
+      startup.mark("runtimeChecked");
       setup.python = pythonOf();
     });
   setup.python = pythonOf();

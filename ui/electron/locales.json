@@ -7134,5 +7134,29 @@
   "overlays.in_another_runtime_folder_reclaim_it_from_a_cleo_that_runs_from_there": {
     "zh-CN": "位于另一个运行环境目录，需在从该目录运行的 Cleo 中回收",
     "en": "In another runtime folder; reclaim it from a Cleo that runs from there"
+  },
+  "overlays.startup_runtime": {
+    "zh-CN": "正在检查运行环境",
+    "en": "Checking the runtime"
+  },
+  "overlays.startup_backend": {
+    "zh-CN": "正在启动后台服务",
+    "en": "Starting the backend"
+  },
+  "overlays.startup_workspace": {
+    "zh-CN": "正在读取工作区",
+    "en": "Reading the workspace"
+  },
+  "overlays.startup_interface": {
+    "zh-CN": "正在准备界面",
+    "en": "Preparing the window"
+  },
+  "overlays.startup_slow": {
+    "zh-CN": "等待已超过 {p0} 秒",
+    "en": "Waiting for over {p0} s"
+  },
+  "overlays.restart_and_retry": {
+    "zh-CN": "重启后台并重试",
+    "en": "Restart backend and retry"
   }
 }

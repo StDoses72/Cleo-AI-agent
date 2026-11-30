@@ -47,15 +47,22 @@
         "elapsedMs": "<number>",
         "id": "<hex:2>",
         "kind": "reply",
+        "marks": {
+          "firstEvent": "<number>",
+          "handedOff": "<number>",
+          "sessionReady": "<number>"
+        },
         "persistenceError": null,
         "phase": null,
         "project": "workspace",
         "sessionId": "<agent:1>",
+        "sessionOpen": "reused",
         "space": "productivity",
         "status": "completed",
         "turnId": "<turn:1>",
         "unavailable": [
-          "模型服务内部阶段"
+          "模型服务内部阶段",
+          "harness 接收确认"
         ],
         "updatedAt": "<time>"
       },
@@ -346,15 +353,22 @@
         "elapsedMs": "<number>",
         "id": "<hex:2>",
         "kind": "reply",
+        "marks": {
+          "firstEvent": "<number>",
+          "handedOff": "<number>",
+          "sessionReady": "<number>"
+        },
         "persistenceError": null,
         "phase": null,
         "project": "workspace",
         "sessionId": "<agent:1>",
+        "sessionOpen": "reused",
         "space": "productivity",
         "status": "completed",
         "turnId": "<turn:1>",
         "unavailable": [
-          "模型服务内部阶段"
+          "模型服务内部阶段",
+          "harness 接收确认"
         ],
         "updatedAt": "<time>"
       },
