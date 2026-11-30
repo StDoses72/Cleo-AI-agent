@@ -27,6 +27,7 @@
     "smoke:permissions": "node tests/runtime-permissions.smoke.mjs && node tests/draft-permissions.smoke.mjs",
     "smoke:projects": "node tests/project-workspaces.smoke.mjs && node tests/sidebar-folders.smoke.mjs",
     "smoke:steering": "node tests/steering.smoke.mjs",
+    "smoke:delivery": "node tests/send-delivery.smoke.mjs",
     "smoke:timing": "node tests/timing.smoke.mjs",
     "smoke:composer-slash": "node tests/composer-slash.smoke.mjs",
     "smoke:layout": "node scripts/smoke-layout.mjs",

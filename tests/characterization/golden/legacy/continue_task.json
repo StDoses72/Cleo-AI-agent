@@ -1,6 +1,7 @@
 {
   "event_types": [
     "turn-started",
+    "delivery",
     "upsert-item",
     "upsert-item",
     "runtime",

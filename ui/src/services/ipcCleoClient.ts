@@ -167,6 +167,7 @@ export class IpcCleoClient implements CleoClient {
     prompt: string,
     attachments: Attachment[] = [],
     runId?: string,
+    timing?: import("../types").SendTiming,
   ): AsyncGenerator<StreamEvent> {
     const streamId = `${threadId}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const events: StreamEvent[] = [];
@@ -182,7 +183,8 @@ export class IpcCleoClient implements CleoClient {
     void this.bridge
       .request(
         "stream_turn",
-        { thread_id: threadId, prompt, attachments, ...(runId ? { run_id: runId } : {}) },
+        { thread_id: threadId, prompt, attachments, ...(runId ? { run_id: runId } : {}),
+          ...(timing ? { timing } : {}) },
         streamId,
       )
       .catch((error: unknown) => {

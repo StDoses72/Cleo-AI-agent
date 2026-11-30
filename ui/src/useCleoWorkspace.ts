@@ -873,6 +873,9 @@ export function useCleoWorkspace() {
     if (!prompt || runLocks.current.has(lockKey)
       || harnessSwitchRef.current.has(targetThread?.id ?? activeThreadId ?? "")) return false;
     const token = deliveryId || crypto.randomUUID();
+    // The send's own timing starts at the click (#183); the backend adds its stages to it.
+    const clickedAt = Date.now();
+    const windowStages: Record<string, number> = {};
     runLocks.current.set(lockKey, token);
     setStartingKeys(keys => [...keys, lockKey]);
     // A commit, revert or push is changing this checkout: the agent must not start editing it now.
@@ -894,7 +897,11 @@ export function useCleoWorkspace() {
     let thread = targetThread ?? activeThread;
     const selection = selectionRef.current + (thread ? 0 : 1);
     try {
-      if (!thread) thread = await createThread();
+      if (!thread) {
+        const creating = Date.now();
+        thread = await createThread();
+        windowStages.createThreadMs = Date.now() - creating;
+      }
       if (!preserveDraft && history.isActive(thread.id)) {
         if (thread.history?.hasAfter && !await history.load("latest")) {
           throw new Error(tr("usecleoworkspace.could_not_load_the_latest_conversation_retry_sending"));
@@ -919,9 +926,11 @@ export function useCleoWorkspace() {
       harnessSwitchRef.current.add(threadId);
       setHarnessSwitches(current => ({ ...current, [threadId]: pendingSwitch.provider }));
       try {
+        const switching = Date.now();
         let runtime = await cleoClient.switchHarness(
           threadId, pendingSwitch.provider, pendingSwitch.model, pendingSwitch.effort ?? undefined,
         );
+        windowStages.switchHarnessMs = Date.now() - switching;
         updateThread(threadId, current => ({ ...current, runtime, skills: [] }));
         void refreshSkills(thread, pendingSwitch.provider);
         if (pendingSwitch.serviceTier && runtime.supportsFastMode) {
@@ -993,6 +1002,9 @@ export function useCleoWorkspace() {
     // Whether the backend took the message (it started a turn or sent anything back). A run that
     // fails before that delivered nothing, and callers keep what they sent (queued messages, notes).
     let accepted = false;
+    // The backend's word on whether the harness got the message; "not-received" overrides the
+    // events above (the task logs the message before the harness is asked).
+    let delivery: "received" | "not-received" | "unknown" | null = null;
     // Subtask routing creates and runs child sessions during this turn. While it delegates, the
     // task list is reloaded every few seconds so new subtasks and their states appear as they happen.
     let delegating = false;
@@ -1003,13 +1015,16 @@ export function useCleoWorkspace() {
     };
     const subtaskPoll = window.setInterval(() => { if (delegating && Date.now() - lastListRefresh > 4000) refreshSubtasks(); }, 4000);
     try {
-      for await (const event of cleoClient.streamTurn(threadId, prompt, pendingAttachments, token)) {
+      const timing = { clickedAt, requestedAt: Date.now(), stages: windowStages };
+      for await (const event of cleoClient.streamTurn(threadId, prompt, pendingAttachments, token, timing)) {
         if (runLocks.current.get(threadId) !== token) return true;
         // Only the turn itself acknowledges the message; runtime or usage updates can precede a
         // failure to start, and do not mean the message was delivered.
         if (event.type === "turn-started" || event.type === "upsert-item" || event.type === "done"
           || event.type === "approval-request" || event.type === "question-request") accepted = true;
-        if (event.type === "turn-started") {
+        if (event.type === "delivery") {
+          delivery = event.status;
+        } else if (event.type === "turn-started") {
           turnId = event.item.turnId ?? event.item.id;
           updateThread(threadId, current => ({ ...current, steerReady: true,
             items: current.items.map(item => item.id === userItem.id ? event.item : item) }));
@@ -1136,13 +1151,17 @@ export function useCleoWorkspace() {
       window.clearInterval(subtaskPoll);
       // The final states of this turn's subtasks.
       if (delegating) refreshSubtasks();
+      if (delivery === "not-received") accepted = false;
       if (failed && !accepted && runLocks.current.get(threadId) === token) {
-        // Nothing reached the harness (for example another client holds the session): the message
-        // leaves the conversation and goes back to the composer with its attachments, so sending
-        // again retries it once.
+        // Nothing reached the harness (another client holds the session, or the harness refused
+        // the turn): the message goes back to the composer with its attachments, ahead of anything
+        // typed meanwhile, so sending again retries it once. Queued messages return to the queue
+        // (sendQueuedMessages).
         updateThread(threadId, current => ({ ...current, items: current.items.filter(item => item.id !== userItem.id) }));
-        if (fromDraft) updateDraft(sourceDraftKey, current => current.prompt.trim() ? current : ({
-          ...current, prompt, attachments: mergeAttachments(current.attachments, pendingAttachments),
+        if (fromDraft) updateDraft(sourceDraftKey, current => ({
+          ...current,
+          prompt: current.prompt.trim() ? `${prompt}\n\n${current.prompt}` : prompt,
+          attachments: mergeAttachments(pendingAttachments, current.attachments),
         }));
       }
       if (runLocks.current.get(threadId) === token) {

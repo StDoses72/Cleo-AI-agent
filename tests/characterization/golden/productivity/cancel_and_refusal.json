@@ -18,6 +18,10 @@
       "type": "turn-started"
     },
     {
+      "status": "received",
+      "type": "delivery"
+    },
+    {
       "item": {
         "content": "Thinking about the request.",
         "cursor": "<cursor:2>",
@@ -192,6 +196,10 @@
         "type": "message"
       },
       "type": "turn-started"
+    },
+    {
+      "status": "received",
+      "type": "delivery"
     },
     {
       "item": {

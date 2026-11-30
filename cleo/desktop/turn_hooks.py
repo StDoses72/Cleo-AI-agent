@@ -99,6 +99,7 @@ class SkillExpander(TurnHook):
 @asynccontextmanager
 async def timed_reply(
     memory_dir: Path | str, manifest: dict[str, Any], emit: Emit, forward: Emit,
+    *, client: dict[str, Any] | None = None,
 ) -> AsyncIterator[Emit]:
     """Purpose: Record one agent run as a ``reply`` timing and observe its events.
 
@@ -115,6 +116,11 @@ async def timed_reply(
         memory_dir, session_id=manifest["id"], space=manifest["space"],
         project=manifest["project"], kind="reply", emit=timing_event,
     ) as timing:
+        if client is not None:
+            # What the window spent before the backend took the send; marks then also count
+            # from the click (``fromClick``, #183).
+            timing.summary["client"] = client
+            timing.lead_ms = client["leadMs"]
         timing.phase(tr("turn_hooks.prepare_context_and_task"))
         timing.summary["unavailable"] = [tr("turn_hooks.internal_model_service_stage")]
         observed: dict[str, Any] = {}

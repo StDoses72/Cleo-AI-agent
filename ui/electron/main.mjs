@@ -20,7 +20,7 @@ import {
   withThumbnails,
 } from "./attachments.mjs";
 import { BackendBridge } from "./backend.mjs";
-import { StartupTimeline } from "./startup-timing.mjs";
+import { StartupTimeline, retryStartup } from "./startup-timing.mjs";
 import { appUserModelId, configureReleaseChannel } from "./release-channel.mjs";
 import { openLocalHref } from "./local-files.mjs";
 import { createSourceControl } from "./source-control.mjs";
@@ -310,10 +310,7 @@ app.whenReady().then(async () => {
   // The loading screen reads where the launch is and may restart a backend that does not answer.
   ipcMain.handle("cleo:startup", async (_event, action) => {
     if (action === "input-ready") startup.mark("inputReady");
-    else if (action === "retry" && !startup.marks.inputReady) {
-      startup.retried();
-      if (!backend.preparing) await backend.restart();
-    }
+    else if (action === "retry") return retryStartup({ startup, backend, runtime: dependencies.runtime });
     return startup.state();
   });
   // The computer bridge must exist before the backend starts so tool processes can find it.
@@ -528,18 +525,30 @@ app.whenReady().then(async () => {
   // The runtime check runs while the window opens; backend requests wait for it, and the backend
   // starts as soon as it ends, so Python's imports overlap the renderer's load (#183).
   const pythonOf = () => process.env.CLEO_PYTHON || backend.runtimePaths().python || (process.platform === "win32" ? "python" : "python3");
-  backend.preparing = dependencies.prepare()
-    .then(runtime => { backend.runtime = runtime; })
+  // A runtime this installation already checked starts the backend at once; its check then runs
+  // alongside and, if it now fails, the backend restarts on the runtime the check falls back to.
+  const checked = dependencies.checkedRuntime();
+  const adopt = (runtime) => {
+    const previous = backend.runtime;
+    backend.runtime = runtime;
+    if (previous && runtime && backend.process
+        && (previous.python !== runtime.python || previous.codexBin !== runtime.codexBin)) void backend.restart();
+  };
+  if (checked) backend.runtime = checked;
+  const preparing = dependencies.prepare()
+    .then(adopt)
     .catch(error => { updater.setState({ dependencies: { phase: "error", error: error.message } }); })
     .finally(() => {
-      backend.preparing = null;
+      if (backend.preparing === preparing) backend.preparing = null;
       startup.mark("runtimeChecked");
       setup.python = pythonOf();
     });
+  backend.preparing = checked ? null : preparing;
+  if (checked) startup.mark("runtimeChecked");
   setup.python = pythonOf();
   desktopTray.start();
   createWindow();
-  void backend.preparing.then(() => {
+  void (backend.preparing ?? Promise.resolve()).then(() => {
     try { backend.start(); } catch (error) { console.error("Backend start:", error.message); }
   });
   backgroundMemory.start();

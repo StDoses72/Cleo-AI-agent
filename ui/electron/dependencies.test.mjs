@@ -70,3 +70,34 @@ test("automatic checks run at startup, repeat, and stop on shutdown", async (t) 
   updater.startAutomaticChecks();
   assert.equal(calls, 2);
 });
+
+test("a runtime checked by an earlier launch is used without waiting for the check (#183)", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cleo-dependency-checked-"));
+  const resources = join(root, "bundled");
+  const saved = process.env.CLEO_PYTHON;
+  delete process.env.CLEO_PYTHON;
+  try {
+    await mkdir(dirname(bundledPython(resources)), { recursive: true });
+    await writeFile(bundledPython(resources), "python");
+    const codex = join(root, "codex");
+    await writeFile(codex, "codex");
+    const updater = new DependencyUpdater({
+      app: { isPackaged: true, getVersion: () => "1.0.0" }, resourcesPath: resources, cleoHome: join(root, "home"),
+    });
+    assert.equal(updater.checkedRuntime(), null, "never checked: the launch waits for the check");
+    await mkdir(updater.root, { recursive: true });
+    const record = join(updater.root, "checked-runtime.json");
+    await writeFile(record, JSON.stringify({ current: null, python: bundledPython(resources), codexBin: codex }));
+    assert.deepEqual(
+      { python: updater.checkedRuntime()?.python, codexBin: updater.checkedRuntime()?.codexBin },
+      { python: bundledPython(resources), codexBin: codex },
+    );
+    await writeFile(record, JSON.stringify({ current: "b".repeat(32), python: bundledPython(resources), codexBin: codex }));
+    assert.equal(updater.checkedRuntime(), null, "another runtime is now selected");
+    await writeFile(record, JSON.stringify({ current: null, python: bundledPython(resources), codexBin: join(root, "gone") }));
+    assert.equal(updater.checkedRuntime(), null, "its Codex binary is gone");
+  } finally {
+    if (saved === undefined) delete process.env.CLEO_PYTHON; else process.env.CLEO_PYTHON = saved;
+    await rm(root, { recursive: true, force: true });
+  }
+});
