@@ -1,6 +1,6 @@
 import { t as tr } from "./i18n.mjs";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -276,14 +276,32 @@ export const PENDING_INSTALL_MS = 24 * 60 * 60 * 1000;
  * Input: root, final resources path, plan. Output: the intent file path; throws when it cannot be written.
  */
 export function recordPendingInstall(root, location, plan) {
-  const directory = join(root, PENDING_INSTALLS);
-  mkdirSync(directory, { recursive: true });
+  const directory = trustedPendingDirectory(root, { create: true });
+  if (!directory) throw Object.assign(new Error("The pending-install directory is not a real directory in the runtime root."), { code: "ELINK" });
   const path = join(directory, `${randomUUID()}.json`);
   const temporary = `${path}.${process.pid}.tmp`;
   writeFileSync(temporary, JSON.stringify({ schema: 1, location: resolve(location), key: plan.key,
     version: plan.version ?? null, createdAt: new Date().toISOString() }) + "\n");
   renameSync(temporary, path);
   return path;
+}
+
+/** Input: runtime root. Output: its pending-install directory when it is a real directory inside the root (not a link,
+ * not relocated), else null; with `create`, makes it first. Records are never read, written or removed elsewhere. */
+export function trustedPendingDirectory(root, { create = false } = {}) {
+  const directory = join(root, PENDING_INSTALLS);
+  try {
+    if (create) mkdirSync(directory, { recursive: true });
+    const info = lstatSync(directory);
+    if (!info.isDirectory() || info.isSymbolicLink()) return null;
+    return realpathSync(directory) === join(realpathSync(root), PENDING_INSTALLS) ? directory : null;
+  } catch { return null; }
+}
+
+/** Input: a program location and runtime key. Output: true when the program published there plans that runtime. */
+export function publishedWith(location, key) {
+  try { return digest(readFileSync(join(location, "runtime-plan.json"))) === key; }
+  catch { return false; }
 }
 
 /** Input: a pending-install file's text. Output: `{ location, key, version, createdAt }` or null when malformed. */
@@ -296,18 +314,22 @@ export function parsePendingInstall(text) {
   } catch { return null; }
 }
 
-/** Purpose: End pending installations a start has fulfilled (same location and runtime), and expired ones.
+/** Purpose: End pending installations a start has fulfilled (same location and runtime), and expired ones whose
+ * program was never published. Call only after the start's own registration was written: until then the record
+ * is that runtime's only protection. A program published as planned keeps its record however old, until it starts.
  * Never throws: bookkeeping must not stop Cleo from starting. */
 export function settlePendingInstalls(root, location, key, now = Date.now()) {
   try {
-    const directory = join(root, PENDING_INSTALLS);
+    const directory = trustedPendingDirectory(root);
+    if (!directory) return;
     for (const name of readdirSync(directory)) {
       if (!name.endsWith(".json")) continue;
       const path = join(directory, name);
       const intent = parsePendingInstall(readFileSync(path, "utf8"));
       if (!intent) continue;
       const fulfilled = resolve(intent.location) === resolve(location) && intent.key === key;
-      if (fulfilled || now - Date.parse(intent.createdAt) > PENDING_INSTALL_MS) rmSync(path, { force: true });
+      const abandoned = now - Date.parse(intent.createdAt) > PENDING_INSTALL_MS && !publishedWith(intent.location, intent.key);
+      if (fulfilled || abandoned) rmSync(path, { force: true });
     }
   } catch { /* nothing pending, or not writable */ }
 }
@@ -387,8 +409,8 @@ export function findInstalledRuntime(resources, dataHome) {
     const directory = join(root, plan.key);
     if (ready(directory, plan.key)) {
       // The launch itself is the evidence that this location still uses this runtime.
-      recordRuntimeOwner(root, resources, plan);
-      settlePendingInstalls(root, resources, plan.key);
+      // The pending record goes only once the ordinary registration that replaces it is on disk.
+      if (recordRuntimeOwner(root, resources, plan)) settlePendingInstalls(root, resources, plan.key);
       return directory;
     }
   }

@@ -379,16 +379,31 @@ export async function storageInventory({
   // another runtime or disappeared is evidence of retirement. A missing, unreadable or foreign
   // registry is no evidence either way.
   const retirementEvidence = new Map();
+  let ownershipIncomplete = false;
   for (const root of onlineRootSet) {
     if (await linkedDirectory(fs, root)) continue;
-    // Pending installations (#141): an installer handed this runtime to a program it has not published or started
-    // there yet. Each is its own file beside the registry; while fresh, it is an owner whatever the registry says.
-    for (const name of await listDirectory(fs, join(root, PENDING_INSTALLS))) {
-      if (!name.endsWith(".json")) continue;
-      let intent = null;
-      try { intent = parsePendingInstall(await fs.readFile(join(root, PENDING_INSTALLS, name), "utf8")); } catch { /* unreadable */ }
-      if (intent && now - Date.parse(intent.createdAt) < PENDING_INSTALL_MS) {
-        claim(intent.key, tr("storage_reclaim.cleo_value_being_installed_at_value", { p0: intent.version || "", p1: intent.location }), "installation-pending");
+    // Pending installations (#141): an installer handed this runtime to a program it will publish at a location.
+    // Fresh, or published there as planned (however long ago, until that program's start registers it), the
+    // record is an owner. Records are evidence: when any cannot be read, or their directory is not a real one
+    // here, nothing in this root is deleted automatically until they can.
+    const pendingDirectory = join(root, PENDING_INSTALLS);
+    const pendingInfo = await probe(fs, pendingDirectory);
+    if (pendingInfo) {
+      const real = await realLocation(fs, pendingDirectory);
+      if (!pendingInfo.isDirectory() || pendingInfo.isSymbolicLink() || real !== join(await realLocation(fs, root) || "", PENDING_INSTALLS)) {
+        ownershipIncomplete = true;
+      } else {
+        for (const name of await listDirectory(fs, pendingDirectory)) {
+          if (!name.endsWith(".json")) continue;
+          let intent = null;
+          try { intent = parsePendingInstall(await fs.readFile(join(pendingDirectory, name), "utf8")); }
+          catch (error) { if (error.code !== "ENOENT") ownershipIncomplete = true; continue; }
+          if (!intent) { ownershipIncomplete = true; continue; }
+          const fresh = now - Date.parse(intent.createdAt) < PENDING_INSTALL_MS;
+          if (fresh || await planKey(intent.location, fs) === intent.key) {
+            claim(intent.key, tr("storage_reclaim.cleo_value_being_installed_at_value", { p0: intent.version || "", p1: intent.location }), "installation-pending");
+          }
+        }
       }
     }
     let registry;
@@ -530,6 +545,7 @@ export async function storageInventory({
     catch { siblingSwitching = true; }
   }
   const pruneOnline = pruneOnlineRuntimes && currentOnline && !state.transaction && !installing && !downloadsBusy() && !siblingSwitching
+    && !ownershipIncomplete
     && currentResources && await planKey(currentResources, fs) === basename(currentOnline.path)
     && await runnable(join(currentOnline.path, "python", target.platform === "win32" ? "python.exe" : "bin/python3"))
     && await runnable(join(currentOnline.path, "browser", target.platform === "win32" ? "node.exe" : "node"));

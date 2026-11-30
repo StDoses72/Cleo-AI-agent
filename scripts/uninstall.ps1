@@ -100,13 +100,20 @@ if ($PurgeData) {
     # Runtimes an installer handed to a program it has not published or started yet (online\pending\*.json),
     # whatever the location; they expire after a day. Unreadable ones keep everything, as no registry does.
     $pendingRoot = Join-Path $onlineRoot "pending"
-    if (Test-Path -LiteralPath $pendingRoot -PathType Container) {
+    if ((Test-Path -LiteralPath $pendingRoot) -and
+        ((Get-Item -LiteralPath $pendingRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        # A linked record directory proves nothing: keep every online runtime.
+        $ownedKeys = @()
+    } elseif (Test-Path -LiteralPath $pendingRoot -PathType Container) {
         foreach ($file in Get-ChildItem -LiteralPath $pendingRoot -Filter "*.json" -File -Force) {
             try {
                 $intent = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
                 $created = [DateTime]::Parse([string]$intent.createdAt, [Globalization.CultureInfo]::InvariantCulture,
                     [Globalization.DateTimeStyles]::RoundtripKind)
-                if (([DateTime]::UtcNow - $created.ToUniversalTime()).TotalHours -lt 24 -and [string]$intent.key -match '^[a-f0-9]{64}$') {
+                $published = (Get-PlanKey ([string]$intent.location)) -eq [string]$intent.key
+                # Fresh, or published as planned and not started yet (however long ago).
+                if ((([DateTime]::UtcNow - $created.ToUniversalTime()).TotalHours -lt 24 -or $published) -and
+                    [string]$intent.key -match '^[a-f0-9]{64}$') {
                     $otherKeys += [string]$intent.key
                 }
             } catch { $ownedKeys = @() }

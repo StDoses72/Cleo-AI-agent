@@ -1439,3 +1439,112 @@ test("a retained 0.15.1 starting elsewhere before publication keeps B", async t 
   assert.ok(JSON.parse(await nativeFs.readFile(join(f.online, RUNTIME_REGISTRY), "utf8")).installations[other]);
   await cleanTwiceAndPublish(f, options, handed, final);
 });
+
+async function backdatePending(f, hours) {
+  for (const name of await nativeFs.readdir(join(f.online, "pending"))) {
+    const path = join(f.online, "pending", name);
+    const intent = JSON.parse(await nativeFs.readFile(path, "utf8"));
+    intent.createdAt = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+    await writeFile(path, JSON.stringify(intent));
+  }
+}
+
+async function spyFs() {
+  const removedPaths = [];
+  return { removedPaths, fs: { ...nativeFs, rm: async (path, flags) => { removedPaths.push(path); return nativeFs.rm(path, flags); } } };
+}
+
+test("a program published the same day and first opened the next day keeps B throughout", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const final = join(f.root, "Custom Cleo", "resources");
+  const { staging, b } = await handOver(f, final);
+  // Published right away, with the plan that names B; nobody opens it that day.
+  await mkdir(final, { recursive: true });
+  await copyFile(join(staging, "runtime-plan.json"), join(final, "runtime-plan.json"));
+  await backdatePending(f, 25);
+  // Meanwhile another program starts (settling records) and healthy startups clean up.
+  const other = await stagedPackage(f, "other");
+  await writeFile(join(other, "runtime", "cleo.whl"), "other wheel");
+  const planC = JSON.parse(await nativeFs.readFile(join(other, "runtime-plan.json"), "utf8"));
+  planC.files["cleo.whl"] = createHash("sha256").update("other wheel").digest("hex");
+  await writeFile(join(other, "runtime-plan.json"), JSON.stringify(planC));
+  const c = join(f.online, await planKey(other));
+  await readyAt(c, basename(c));
+  assert.equal(findInstalledRuntime(other, f.dataHome), c);
+  assert.equal((await nativeFs.readdir(join(f.online, "pending"))).length, 1, "a published record outlives its day");
+  const { removedPaths, fs } = await spyFs();
+  const entry = (await f.inventory({ ...options, fs })).entries.find(e => e.path === b);
+  assert.deepEqual([entry.ownership, entry.action], ["in-use", "keep"]);
+  await reclaimStorage({ ...options, fs });
+  await reclaimStorage({ ...options, fs, store: new ProgramStore(f.store.root, f.dataHome) });
+  assert.deepEqual(removedPaths, []);
+  // Hour 25: the first, offline, start.
+  assert.equal(findInstalledRuntime(final, f.dataHome), b);
+  assert.deepEqual(await nativeFs.readdir(join(f.online, "pending")), []);
+  await reclaimStorage({ ...options, fs });
+  assert.deepEqual(removedPaths, []);
+});
+
+test("a first start that cannot write its registration keeps the pending record", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const final = join(f.root, "Custom Cleo", "resources");
+  const { staging, b } = await handOver(f, final);
+  await mkdir(final, { recursive: true });
+  await copyFile(join(staging, "runtime-plan.json"), join(final, "runtime-plan.json"));
+  // installations.json cannot be replaced (the root refuses new files); the pending directory itself is writable.
+  await nativeFs.chmod(f.online, 0o555);
+  try { assert.equal(findInstalledRuntime(final, f.dataHome), b, "the start itself still works"); }
+  finally { await nativeFs.chmod(f.online, 0o755); }
+  assert.equal((await nativeFs.readdir(join(f.online, "pending"))).length, 1, "the record stays until a registration replaces it");
+  const { removedPaths, fs } = await spyFs();
+  await reclaimStorage({ ...options, fs });
+  assert.deepEqual(removedPaths, []);
+  assert.equal(findInstalledRuntime(final, f.dataHome), b);
+  assert.deepEqual(await nativeFs.readdir(join(f.online, "pending")), []);
+});
+
+test("a pending record that cannot be read pauses automatic deletion in its root until it can", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const final = join(f.root, "Custom Cleo", "resources");
+  const { staging, b } = await handOver(f, final);
+  const [name] = await nativeFs.readdir(join(f.online, "pending"));
+  const record = join(f.online, "pending", name);
+  await nativeFs.chmod(record, 0o000);
+  const { removedPaths, fs } = await spyFs();
+  try {
+    const result = await reclaimStorage({ ...options, fs });
+    assert.deepEqual(removedPaths, []);
+    assert.equal(result.inventory.entries.find(e => e.path === b).action, "keep");
+  } finally { await nativeFs.chmod(record, 0o644); }
+  // Readable again: the record owns B; published and started, B stays protected.
+  assert.equal((await f.inventory(options)).entries.find(e => e.path === b).ownership, "in-use");
+  await mkdir(final, { recursive: true });
+  await copyFile(join(staging, "runtime-plan.json"), join(final, "runtime-plan.json"));
+  assert.equal(findInstalledRuntime(final, f.dataHome), b);
+});
+
+test("a pending directory that is a link is neither written, settled through, nor trusted by cleanup", { skip: process.platform === "win32" }, async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const elsewhere = join(f.root, "elsewhere-pending");
+  await mkdir(elsewhere);
+  const staging = await stagedPackage(f, "staging");
+  const key = await planKey(staging);
+  const outsideRecord = join(elsewhere, "keep-me.json");
+  await writeFile(outsideRecord, JSON.stringify({ schema: 1, location: join(f.root, "x"), key, createdAt: "2020-01-01T00:00:00Z" }));
+  await symlink(elsewhere, join(f.online, "pending"));
+  await readyAt(join(f.online, key), key);
+  await writeFile(join(f.online, RUNTIME_REGISTRY), JSON.stringify({ schema: 1, installations: {
+    [join(f.root, "Gone", "resources")]: { key, version: "0.10.4", updatedAt: "2026-01-01T00:00:00Z" } } }));
+  await assert.rejects(installRuntime({ resources: staging, root: f.online, location: join(f.root, "Custom", "resources") }),
+    error => error.retryable === true);
+  // A start settling records does not reach through the link.
+  findInstalledRuntime(staging, f.dataHome);
+  assert.equal(await exists(outsideRecord), true);
+  const { removedPaths, fs } = await spyFs();
+  await reclaimStorage({ ...options, fs });
+  assert.deepEqual(removedPaths, []);
+});
