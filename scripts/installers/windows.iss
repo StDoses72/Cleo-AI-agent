@@ -164,7 +164,7 @@ begin
     '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + BootstrapFile('windows-bootstrap.ps1') +
     '" -Stage "' + ExpandConstant('{tmp}\Cleo') + '" -SourceDirectory "' + AddBackslash(ExpandConstant('{src}')) + '.' +
     '" -Progress "' + BootstrapFile('progress.json') + '" -Cancel "' + BootstrapFile('cancel') +
-    '" -Log "' + RuntimeLog + '"', ExpandConstant('{tmp}'), SW_HIDE, Wait, ResultCode);
+    '" -Log "' + RuntimeLog + '" -Location "' + ExpandConstant('{app}\resources') + '"', ExpandConstant('{tmp}'), SW_HIDE, Wait, ResultCode);
 end;
 
 function ReadExitMarker(var ExitCode: Integer): Boolean;

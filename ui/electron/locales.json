@@ -7114,5 +7114,13 @@
   "storage_reclaim.cleo_at_value_upgraded_not_yet_started": {
     "zh-CN": "{p0} 的 Cleo（已原位升级，尚未启动）",
     "en": "Cleo at {p0} (upgraded in place, not started yet)"
+  },
+  "online_runtime.could_not_protect_the_prepared_runtime_value_try_again": {
+    "zh-CN": "无法保护已准备的运行环境（{p0}），请重试。",
+    "en": "Could not protect the prepared runtime ({p0}). Try again."
+  },
+  "storage_reclaim.cleo_value_being_installed_at_value": {
+    "zh-CN": "正在安装到 {p1} 的 Cleo {p0}",
+    "en": "Cleo {p0} being installed at {p1}"
   }
 }

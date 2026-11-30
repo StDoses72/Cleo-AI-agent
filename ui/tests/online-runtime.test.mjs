@@ -518,7 +518,7 @@ test("a ready target is not handed out when the installer cannot mark itself for
   await chmod(online, 0o555);
   try {
     await assert.rejects(installRuntime({ resources, root: online, progress }),
-      error => error.retryable === true && /Could not protect the prepared runtime/.test(error.message));
+      error => error.retryable === true && error.code === "EACCES" && /无法保护已准备的运行环境（EACCES）/.test(error.message));
   } finally { await chmod(online, 0o755); }
   assert.ok(!events.some(event => event.stage === "runtime-ready" || event.stage === "done"));
   assert.equal(await installRuntime({ resources, root: online }), join(online, plan.key));

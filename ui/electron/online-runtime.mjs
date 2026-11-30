@@ -285,7 +285,9 @@ export function parseRuntimeRegistry(text) {
       .map(item => ({ key: item.key, version: typeof item.version === "string" ? item.version : null,
         leftAt: typeof item.leftAt === "string" ? item.leftAt : null }));
     installations[path] = { key: entry.key, version: typeof entry.version === "string" ? entry.version : null,
-      updatedAt: typeof entry.updatedAt === "string" ? entry.updatedAt : null, history };
+      updatedAt: typeof entry.updatedAt === "string" ? entry.updatedAt : null, history,
+      // Written by an installer before the program is published there; the program's first start rewrites it.
+      ...(entry.pending === true ? { pending: true } : {}) };
   }
   return { schema: 1, installations };
 }
@@ -303,7 +305,7 @@ export function readRuntimeRegistry(root) {
  * directory is gone are dropped on the way. Never throws: a read-only root only loses the
  * evidence, it must not stop Cleo from starting.
  */
-export function recordRuntimeOwner(root, resources, plan) {
+export function recordRuntimeOwner(root, resources, plan, { pending = false } = {}) {
   try {
     const registry = readRuntimeRegistry(root);
     const present = key => existsSync(join(root, key));
@@ -321,7 +323,8 @@ export function recordRuntimeOwner(root, resources, plan) {
         && !history.some(item => item.key === previous.key)) {
       history.unshift({ key: previous.key, version: previous.version ?? null, leftAt: now });
     }
-    installations[location] = { key: plan.key, version: plan.version ?? null, updatedAt: now, history };
+    installations[location] = { key: plan.key, version: plan.version ?? null, updatedAt: now, history,
+      ...(pending ? { pending: true } : {}) };
     const path = join(root, RUNTIME_REGISTRY);
     const temporary = `${path}.${process.pid}.tmp`;
     writeFileSync(temporary, JSON.stringify({ schema: 1, installations }, null, 2) + "\n");
@@ -365,7 +368,7 @@ async function copyPart(source, destination) {
  * the result passes the same backend validation either way. `timings` receives per-stage milliseconds.
  */
 export async function installRuntime({ resources, root = defaultRuntimeRoot(), signal, log = () => {}, progress = () => {},
-  programs = [], timings = {} }) {
+  programs = [], timings = {}, location = resources }) {
   const plan = readRuntimePlan(resources);
   if (!plan) return resources;
   const started = Date.now();
@@ -386,6 +389,15 @@ export async function installRuntime({ resources, root = defaultRuntimeRoot(), s
   report("runtime-check");
   root = resolve(root);
   const destination = join(root, plan.key);
+  // The marker only lasts while this call runs; the program is published at `location` afterwards. Before the
+  // marker goes, the launch registry names that location as pending, so cleanup keeps the runtime until the
+  // program is there (and then by its plan), even if it is published later or first started offline (#141).
+  const claim = () => {
+    if (!recordRuntimeOwner(root, location, plan, { pending: true })) {
+      throw Object.assign(new Error(tr("online_runtime.could_not_protect_the_prepared_runtime_value_try_again",
+        { p0: "installations.json" })), { retryable: true });
+    }
+  };
   if (ready(destination, plan.key)) {
     // A ready target is coordinated like an installation (#141): show a scratch directory to cleanup, wait out a
     // cleanup already holding the root's lock, and only then confirm the target is still there and complete.
@@ -395,13 +407,14 @@ export async function installRuntime({ resources, root = defaultRuntimeRoot(), s
     try { marker = await mkdtemp(join(root, ".install-")); }
     catch (error) {
       if (error.code !== "EROFS") {
-        throw Object.assign(new Error(`Could not protect the prepared runtime from cleanup (${error.code || error.message}); try again.`),
-          { code: error.code, retryable: true });
+        throw Object.assign(new Error(tr("online_runtime.could_not_protect_the_prepared_runtime_value_try_again",
+          { p0: error.code || error.message })), { code: error.code, retryable: true });
       }
     }
     try {
       await awaitCleanup(root, { signal, log });
       if (ready(destination, plan.key)) {
+        if (marker) claim();
         timings.reused = { runtime: plan.key };
         report("runtime-ready");
         report("done");
@@ -561,6 +574,7 @@ export async function installRuntime({ resources, root = defaultRuntimeRoot(), s
         await delay(250, undefined, { signal });
       }
     }
+    claim();
     log("Cleo runtime installation complete.\n");
     report("done");
     finish();
@@ -580,6 +594,8 @@ if (import.meta.main) {
   // Hidden Windows processes receive no signals, so the installer requests cancellation with a file.
   const unwatch = watchCancellation(process.env.CLEO_INSTALL_CANCEL, controller);
   installRuntime({ resources: dirname(fileURLToPath(import.meta.url)),
+    // Installers name where the program will be published; without it the staging location is recorded.
+    ...(process.env.CLEO_INSTALL_LOCATION ? { location: process.env.CLEO_INSTALL_LOCATION } : {}),
     root: defaultRuntimeRoot(process.argv.includes("--system")), signal: controller.signal,
     log: text => process.stdout.write(text),
     progress: installProgress(process.env.CLEO_INSTALL_PROGRESS,

@@ -250,8 +250,11 @@ try {
     }
     if (Test-Path -LiteralPath (Join-Path $packageRoot 'resources/runtime-plan.json')) {
         $previousNodeMode = $env:ELECTRON_RUN_AS_NODE
+        $previousLocation = $env:CLEO_INSTALL_LOCATION
         try {
             $env:ELECTRON_RUN_AS_NODE = '1'
+            # Where the program will be published: the prepared runtime stays protected until it is there (#141).
+            $env:CLEO_INSTALL_LOCATION = Join-Path $InstallRoot 'resources'
             $runtimeScript = Join-Path $packageRoot 'resources/online-runtime.mjs'
             $runtimeLog = Join-Path $temporaryRoot 'runtime.log'
             $runtimeError = Join-Path $temporaryRoot 'runtime-error.log'
@@ -261,6 +264,7 @@ try {
             }
         } finally {
             $env:ELECTRON_RUN_AS_NODE = $previousNodeMode
+            $env:CLEO_INSTALL_LOCATION = $previousLocation
         }
     }
 

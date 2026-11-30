@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import * as nativeFs from "node:fs/promises";
 import { copyFile, mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { basename, dirname, join, posix, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { ProgramStore, exists } from "../electron/program-store.mjs";
-import { RUNTIME_REGISTRY } from "../electron/online-runtime.mjs";
+import { findInstalledRuntime, installRuntime, RUNTIME_REGISTRY } from "../electron/online-runtime.mjs";
 import { desktopPlatform } from "../electron/platform.mjs";
 import { createStorageQueue, defaultLauncherPaths, directorySize, namespaceKey, planKey, reclaimStorage, storageInventory, venvHome, versionKey } from "../electron/storage-reclaim.mjs";
 
@@ -1275,4 +1275,99 @@ test("where the filesystem reports no creation time, a confirmation lasts only f
   assert.equal(await exists(join(unknown, "ready.json")), true, "a retry needs the user to confirm again");
   await reclaimStorage({ ...options, fs }, { confirmed: [confirmation] });
   assert.equal(await exists(unknown), false);
+});
+
+/** A program package an installer is about to publish, whose valid runtime plan names `key`. */
+async function stagedPackage(f, name) {
+  const resources = join(f.root, name, "resources");
+  await mkdir(join(resources, "runtime"), { recursive: true });
+  const files = {};
+  const digest = text => createHash("sha256").update(text).digest("hex");
+  for (const file of ["requirements.txt", "package.json", "package-lock.json", "cleo.whl"]) {
+    await writeFile(join(resources, "runtime", file), file);
+    files[file] = digest(file);
+  }
+  const artifact = { archive: "a.tar.gz", url: "https://example.test/a.tar.gz", version: "1", sha256: digest("a"), bytes: 1 };
+  await writeFile(join(resources, "runtime-plan.json"), JSON.stringify({ schema: 1, platform: target.id, version: "0.10.5",
+    files, wheel: { archive: "cleo.whl" }, python: artifact, node: artifact }));
+  return resources;
+}
+
+async function readyAt(directory, key) {
+  await mkdir(join(directory, "python", "bin"), { recursive: true });
+  await mkdir(join(directory, "browser"), { recursive: true });
+  await writeFile(join(directory, "python", process.platform === "win32" ? "python.exe" : "bin/python3"), "python");
+  await writeFile(join(directory, "browser", process.platform === "win32" ? "node.exe" : "node"), "node");
+  await writeFile(join(directory, "ready.json"), JSON.stringify({ key, version: "0.10.5" }));
+}
+
+test("a runtime handed to an installer stays until its program is published and first starts offline", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const staging = await stagedPackage(f, "staging");
+  const key = await planKey(staging);
+  const b = join(f.online, key);
+  await readyAt(b, key);
+  // B was used by an installation that is gone: on its own, proof of retirement.
+  await writeFile(join(f.online, RUNTIME_REGISTRY), JSON.stringify({ schema: 1, installations: {
+    [join(f.root, "Gone", "resources")]: { key, version: "0.10.4", updatedAt: "2026-01-01T00:00:00Z" } } }));
+  const final = join(f.root, "Custom Cleo", "resources");
+  // The installer prepares from staging and names where it will publish (CLEO_INSTALL_LOCATION).
+  assert.equal(await installRuntime({ resources: staging, root: f.online, location: final }), b);
+  assert.deepEqual((await nativeFs.readdir(f.online)).filter(name => name.startsWith(".install-")), []);
+  // Publication is paused; a healthy startup cleans up in between.
+  const removedPaths = [];
+  const fs = { ...nativeFs, rm: async (path, flags) => { removedPaths.push(path); return nativeFs.rm(path, flags); } };
+  const entry = (await f.inventory({ ...options, fs })).entries.find(e => e.path === b);
+  assert.deepEqual([entry.ownership, entry.action], ["in-use", "keep"]);
+  assert.ok(entry.owners.some(owner => owner.evidence === "installation-pending"));
+  await reclaimStorage({ ...options, fs });
+  assert.deepEqual(removedPaths.filter(path => path.startsWith(f.online)), []);
+  // The program is published, then started for the first time without a network.
+  await mkdir(final, { recursive: true });
+  await copyFile(join(staging, "runtime-plan.json"), join(final, "runtime-plan.json"));
+  assert.equal(findInstalledRuntime(final, f.dataHome), b);
+  // Its start replaced the pending registration with an ordinary one, which keeps protecting B.
+  assert.equal(JSON.parse(await nativeFs.readFile(join(f.online, RUNTIME_REGISTRY), "utf8")).installations[final].pending, undefined);
+  await reclaimStorage({ ...options, fs });
+  assert.deepEqual(removedPaths.filter(path => path.startsWith(f.online)), []);
+});
+
+test("an in-place upgrade being installed keeps both the runtime its program uses now and the one it was prepared", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  // The installation exists and still plans A; the installer prepared B for the new package.
+  const final = await stagedPackage(f, "Installed");
+  const a = join(f.online, await planKey(final));
+  await readyAt(a, basename(a));
+  const staging = await stagedPackage(f, "staging");
+  await writeFile(join(staging, "runtime", "cleo.whl"), "newer wheel");
+  const plan = JSON.parse(await nativeFs.readFile(join(staging, "runtime-plan.json"), "utf8"));
+  plan.files["cleo.whl"] = createHash("sha256").update("newer wheel").digest("hex");
+  await writeFile(join(staging, "runtime-plan.json"), JSON.stringify(plan));
+  const b = join(f.online, await planKey(staging));
+  await readyAt(b, basename(b));
+  await writeFile(join(f.online, RUNTIME_REGISTRY), JSON.stringify({ schema: 1, installations: {
+    [final]: { key: basename(a), version: "0.10.4", updatedAt: "2026-01-01T00:00:00Z" } } }));
+  assert.equal(await installRuntime({ resources: staging, root: f.online, location: final }), b);
+  await reclaimStorage(options);
+  assert.equal(await exists(join(a, "ready.json")), true);
+  assert.equal(await exists(join(b, "ready.json")), true);
+});
+
+test("a pending registration whose program never appeared stops protecting after a day", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const staging = await stagedPackage(f, "staging");
+  const key = await planKey(staging);
+  await readyAt(join(f.online, key), key);
+  const final = join(f.root, "Never Published", "resources");
+  await installRuntime({ resources: staging, root: f.online, location: final });
+  await reclaimStorage(options);
+  assert.equal(await exists(join(f.online, key)), true);
+  const registry = JSON.parse(await nativeFs.readFile(join(f.online, RUNTIME_REGISTRY), "utf8"));
+  registry.installations[final].updatedAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+  await writeFile(join(f.online, RUNTIME_REGISTRY), JSON.stringify(registry));
+  const result = await reclaimStorage(options);
+  assert.deepEqual(result.removed, [`online-runtime:${key}`]);
 });

@@ -13,6 +13,8 @@ import { CLEANUP_LOCK, parseRuntimeRegistry, RUNTIME_REGISTRY } from "./online-r
 export const PACKAGE_CACHE_LIMIT = 512 * 1024 * 1024;
 /** An installer scratch directory untouched for this long belongs to a crashed installation. */
 export const STALE_INSTALL_MS = 24 * 60 * 60 * 1000;
+/** How long an installer's pending registration protects a runtime before its program must be published there. */
+export const PENDING_INSTALL_MS = 24 * 60 * 60 * 1000;
 
 const NAMESPACE = /^[a-f0-9]{24}$/;
 const SNAPSHOT = /^[a-f0-9]{32}$/;
@@ -387,6 +389,10 @@ export async function storageInventory({
     const evidence = (key, kind, detail) => retirementEvidence.set(key, [...(retirementEvidence.get(key) || []), { kind, detail }]);
     for (const [installation, entry] of Object.entries(registry.installations)) {
       const exists = (await probe(fs, installation))?.isDirectory();
+      // An installer prepared this runtime for a program it has not published (or not started) yet.
+      const pending = entry.pending === true && Number.isFinite(Date.parse(entry.updatedAt))
+        && now - Date.parse(entry.updatedAt) < PENDING_INSTALL_MS;
+      if (pending) claim(entry.key, tr("storage_reclaim.cleo_value_being_installed_at_value", { p0: entry.version || "", p1: installation }), "installation-pending");
       // Runtimes this location already left (journaled at the launch that switched away).
       for (const item of entry.history || []) {
         evidence(item.key, exists ? "installation-upgraded" : "installation-removed", exists
@@ -394,14 +400,14 @@ export async function storageInventory({
           : tr("storage_reclaim.installation_no_longer_exists_value", { p0: installation }));
       }
       if (!exists) {
-        evidence(entry.key, "installation-removed", tr("storage_reclaim.installation_no_longer_exists_value", { p0: installation }));
+        if (!pending) evidence(entry.key, "installation-removed", tr("storage_reclaim.installation_no_longer_exists_value", { p0: installation }));
         continue;
       }
       const planned = await planKey(installation, fs);
       if (planned === null || planned === entry.key) {
         claim(entry.key, tr("storage_reclaim.cleo_value_launched_from_value", { p0: entry.version || "", p1: installation }), "launch-registry");
       } else {
-        evidence(entry.key, "installation-upgraded", tr("storage_reclaim.installation_now_uses_another_runtime_value", { p0: installation }));
+        if (!pending) evidence(entry.key, "installation-upgraded", tr("storage_reclaim.installation_now_uses_another_runtime_value", { p0: installation }));
         // Upgraded in place but not started since: its next (possibly offline) start needs the runtime it now plans.
         claim(planned, tr("storage_reclaim.cleo_at_value_upgraded_not_yet_started", { p0: installation }), "installation-plan");
       }

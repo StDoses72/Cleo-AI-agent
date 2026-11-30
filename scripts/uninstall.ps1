@@ -87,7 +87,8 @@ if ($PurgeData) {
             if ($removing) {
                 $ownedKeys += $keys
                 $namespaces += Get-NamespaceKey $property.Name
-            } elseif (Test-Path -LiteralPath $location -PathType Container) {
+            } elseif ((Test-Path -LiteralPath $location -PathType Container) -or $property.Value.pending -eq $true) {
+                # Also a program another installer prepared this runtime for and has not published yet.
                 # Both what it launched with and what its files plan now (an in-place upgrade not started yet).
                 $otherKeys += [string]$property.Value.key
                 $planned = Get-PlanKey $location
