@@ -1780,7 +1780,21 @@ test("a copy in another root than the current runtime says where it can be recla
   await readyAt(userCopy, basename(b));
   const entry = (await f.inventory(options)).entries.find(e => e.path === userCopy);
   assert.deepEqual([entry.ownership, entry.action, entry.confirmable], ["unknown", "keep", undefined]);
-  assert.match(entry.reason, /另一个运行环境目录/);
+  assert.equal(entry.elsewhere, true);
   assert.notEqual(entry.id, (await f.inventory(options)).entries.find(e => e.path === b).id);
   assert.ok(system);
+});
+
+test("a copy in another root keeps its evidence as basis and also says where to reclaim it", async t => {
+  const { f, options, b } = await systemRootOnly(t, { userRootToo: true });
+  const userCopy = join(f.online, basename(b));
+  await readyAt(userCopy, basename(b));
+  await writeFile(join(f.online, RUNTIME_REGISTRY), JSON.stringify({ schema: 1, installations: {
+    [join(f.root, "Gone", "resources")]: { key: basename(b), version: "0.10.4", updatedAt: "2026-01-01T00:00:00Z" } } }));
+  const entries = (await f.inventory(options)).entries;
+  const other = entries.find(e => e.path === userCopy);
+  assert.deepEqual([other.ownership, other.elsewhere, other.confirmable], ["unknown", true, undefined]);
+  assert.match(other.reason, /已登记的使用者已退役/);
+  const same = entries.find(e => e.path === b);
+  assert.deepEqual([same.elsewhere, same.confirmable], [undefined, true]);
 });

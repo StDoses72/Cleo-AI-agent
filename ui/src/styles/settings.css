@@ -109,6 +109,7 @@
 .storage-entries code { font-size: inherit; overflow-wrap: anywhere; user-select: text; }
 .storage-reason b { color: var(--text-soft); font-weight: 500; }
 .storage-basis { display: grid; gap: 1px; margin-top: 2px; padding-left: 10px; overflow-wrap: anywhere; }
+.storage-where { display: block; margin-top: 2px; color: var(--text-soft); }
 .storage-entries button.storage-entry-reclaim { color: var(--accent); text-decoration: none; }
 .storage-entries button.storage-entry-reclaim:disabled { color: var(--muted); }
 

@@ -18,7 +18,7 @@ try {
   page.setDefaultTimeout(6000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  await page.addInitScript(fixture => {
+  const init = fixture => {
     const GiB = 1024 ** 3;
     const control = window.storageTest = { reclaimed: [] };
     const runtime = (key, patch) => ({ id: `online-runtime:${key}`, kind: "online-runtime", path: `/rt/online/${key}`, bytes: 1.4 * GiB,
@@ -32,6 +32,12 @@ try {
       runtime("c".repeat(64), { version: "9.9.9", action: "keep", ownership: "unknown", confirmable: true, instance: "42:1700000000000",
         reason: "已完成的运行环境；旧安装器支持自定义程序位置，无法确认无人使用" }),
       runtime("d".repeat(64), { version: null, action: "keep", ownership: "unknown", reason: "已完成的运行环境；旧安装器支持自定义程序位置，无法确认无人使用" }),
+      // Copies in another runtime root: not confirmable here, with and without evidence about registered users.
+      runtime("e".repeat(64), { id: `online-runtime:f00d/${"e".repeat(64)}`, path: `/sys/online/${"e".repeat(64)}`, version: "0.14.0",
+        action: "keep", ownership: "unknown", elsewhere: true, reason: "x" }),
+      runtime("f".repeat(64), { id: `online-runtime:f00d/${"f".repeat(64)}`, path: `/sys/online/${"f".repeat(64)}`, version: "0.14.1",
+        action: "keep", ownership: "unknown", elsewhere: true, reason: "x",
+        evidence: [{ kind: "installation-removed", detail: "/gone/Cleo.app 已不存在" }] }),
       { id: "backup:apply-1", kind: "backup", path: "/control/backups/apply-1", bytes: 0.1 * GiB, action: "reclaim", policy: "manual",
         reason: "旧版切换前留下的数据副本，回退不需要" },
     ];
@@ -63,7 +69,8 @@ try {
         return { removed: [id], failed: [], freedBytes: entry.bytes, estimatedBytes: entry.bytes, diskFreedBytes: 1.2 * GiB, inventory: inventory() };
       },
     };
-  }, snapshot);
+  };
+  await page.addInitScript(init, snapshot);
   await page.goto(server.resolvedUrls.local[0]);
   await page.getByTestId("composer-input").waitFor();
   const settings = page.getByRole("dialog", { name: "设置", exact: true });
@@ -80,6 +87,14 @@ try {
   await item("b").getByText("/old/Cleo.app/Contents/Resources 已不存在", { exact: true }).waitFor();
   assert.equal(await item("b").getByText("已退役", { exact: true }).count(), 0);
   assert.equal(await item("b").getByRole("button", { name: "回收", exact: true }).count(), 1);
+  // Copies in another root say where they can be reclaimed, beside their basis, and offer no button here.
+  const elsewhere = (key) => settings.locator("li", { has: page.getByText(`/sys/online/${key.repeat(64)}`, { exact: true }) });
+  for (const [key, basis] of [["e", "未找到使用它的程序"], ["f", "已登记的使用者已退役"]]) {
+    await elsewhere(key).getByText(basis, { exact: false }).first().waitFor();
+    await elsewhere(key).getByText("位于另一个运行环境目录，需在从该目录运行的 Cleo 中回收", { exact: true }).waitFor();
+    assert.equal(await elsewhere(key).getByRole("button", { name: "回收", exact: true }).count(), 0);
+  }
+  await elsewhere("f").getByText("/gone/Cleo.app 已不存在", { exact: true }).waitFor();
   await item("c").getByText("归属未知", { exact: true }).waitFor();
   await item("c").getByText("未找到使用它的程序", { exact: false }).waitFor();
   // Old data copies say rollback does not need them (#166).
@@ -97,7 +112,29 @@ try {
   assert.deepEqual(await page.evaluate(() => window.storageTest.reclaimed), [`online-runtime:${"c".repeat(64)}@42:1700000000000`]);
   assert.equal(await item("c").count(), 0);
   assert.deepEqual(errors, []);
-  console.log("PASS: storage page shows runtime ownership with its evidence and reclaims an unknown runtime only after confirmation");
+
+  // The same in English.
+  const english = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  english.setDefaultTimeout(6000);
+  english.on("pageerror", error => errors.push(error.message));
+  await english.addInitScript(() => { window.cleoWindow = { language: "en", platform: "darwin", setTheme() {}, setBadge() {} }; });
+  await english.addInitScript(init, snapshot);
+  await english.goto(server.resolvedUrls.local[0]);
+  await english.getByTestId("composer-input").waitFor();
+  const en = english.getByRole("dialog", { name: "Settings", exact: true });
+  await english.getByRole("button", { name: "Settings", exact: true }).click();
+  await en.getByRole("button", { name: "Storage and maintenance", exact: true }).click();
+  await en.getByText("Storage breakdown", { exact: true }).click();
+  const row = (prefix, key) => en.locator("li", { has: english.getByText(`${prefix}${key.repeat(64)}`, { exact: true }) });
+  for (const [key, basis] of [["e", "No program found that uses it"], ["f", "Registered users have retired"]]) {
+    await row("/sys/online/", key).getByText(basis, { exact: false }).first().waitFor();
+    await row("/sys/online/", key).getByText("In another runtime folder; reclaim it from a Cleo that runs from there", { exact: true }).waitFor();
+    assert.equal(await row("/sys/online/", key).getByRole("button", { name: "Reclaim", exact: true }).count(), 0);
+  }
+  // A copy in the current root can still be confirmed.
+  assert.equal(await row("/rt/online/", "b").getByRole("button", { name: "Reclaim", exact: true }).count(), 1);
+  assert.deepEqual(errors, []);
+  console.log("PASS: storage page shows runtime ownership with its evidence, says where other-root copies are reclaimed (zh/en), and reclaims an unknown runtime only after confirmation");
 } finally {
   await browser?.close(); await server.close();
   assert.equal(dirname(scratch), resolve(tmpdir()));

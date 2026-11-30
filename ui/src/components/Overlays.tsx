@@ -693,6 +693,7 @@ function StorageEntryBasis({ entry }: { entry: StorageEntry }) {
   return <span className="storage-reason" data-ownership={entry.ownership}>
     <b>{ownershipLabels[entry.ownership]}</b>{" · "}{summary}
     {basis.length ? <span className="storage-basis">{basis.map(line => <span key={line}>{line}</span>)}</span> : null}
+    {entry.elsewhere ? <span className="storage-where">{tr("overlays.in_another_runtime_folder_reclaim_it_from_a_cleo_that_runs_from_there")}</span> : null}
   </span>;
 }
 

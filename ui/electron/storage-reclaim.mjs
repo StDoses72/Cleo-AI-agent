@@ -582,17 +582,17 @@ export async function storageInventory({
     // the installations it knows of have moved on; installations from before the registry, which never record
     // anything, may still share the runtime, so evidence is shown, not acted on. Under the health gates, in the
     // current runtime's root, the user may confirm the deletion of exactly the directory listed.
+    // Evidence is about the registered users only; the runtime's ownership stays unknown, with that fact as basis.
+    if (pruneOnline && completed && entry.ownership === "unknown" && entry.evidence.length) {
+      entry.reason = tr("storage_reclaim.registered_users_retired_value_unregistered_installs_may_still_use_it",
+        { p0: entry.evidence.map(item => item.detail).join("; ") });
+    }
+    // Only a Cleo running from that root can check and reclaim it; the page says where, beside the basis.
     if (pruneOnline && completed && entry.ownership === "unknown" && dirname(entry.path) !== dirname(currentOnline.path)) {
-      // Only a Cleo running from that root can check and reclaim it.
-      entry.reason = tr("storage_reclaim.in_another_runtime_root_reclaim_it_from_a_cleo_that_runs_from_there");
+      entry.elsewhere = true;
     }
     if (pruneOnline && completed && entry.ownership === "unknown" && entry.path !== currentOnline.path
         && dirname(entry.path) === dirname(currentOnline.path)) {
-      // Evidence is about the registered users only; the runtime's ownership stays unknown, with that fact as basis.
-      if (entry.evidence.length) {
-        entry.reason = tr("storage_reclaim.registered_users_retired_value_unregistered_installs_may_still_use_it",
-          { p0: entry.evidence.map(item => item.detail).join("; ") });
-      }
       Object.assign(entry, { confirmable: true, instance: await instanceOf(fs, entry.path) });
       const consent = await confirmedInstance(entry);
       if (consent) Object.assign(entry, { action: "reclaim", confirmedInstance: consent,
