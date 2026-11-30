@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 import test from "node:test";
-import { findInstalledRuntime, INSTALL_STAGES, installProgress, installRuntime, lockDelta, parseRuntimeRegistry,
+import { awaitCleanup, CLEANUP_LOCK, findInstalledRuntime, INSTALL_STAGES, installProgress, installRuntime, lockDelta, parseRuntimeRegistry,
   pipProgress, readRuntimePlan, readRuntimeRegistry, reusableRuntimes, RUNTIME_REGISTRY, runtimeLayers,
   watchCancellation } from "../electron/online-runtime.mjs";
 import { desktopPlatform } from "../electron/platform.mjs";
@@ -454,4 +454,24 @@ test("incomparable locks are never a reuse source for the interpreter", { skip: 
   const plan = readRuntimePlan(resources);
   await scriptedRuntime(online, hash("older"), { layers: runtimeLayers({ ...plan, files: { ...plan.files, "requirements.txt": hash(LOCK) } }), requirements: LOCK });
   assert.equal(reusableRuntimes(online, plan.key, runtimeLayers(plan), { requirements: odd }).python, null);
+});
+
+test("an installation waits while storage cleanup holds the root's lock, and goes on once it is released", { skip: process.platform === "win32" }, async t => {
+  const { resources, online } = await layeredFixture(t);
+  const plan = readRuntimePlan(resources);
+  await scriptedRuntime(online, hash("older plan"), { layers: runtimeLayers(plan), requirements: LOCK });
+  await writeFile(join(online, CLEANUP_LOCK), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+  const lines = [];
+  let done = false;
+  const installing = installRuntime({ resources, root: online, log: text => lines.push(text) }).finally(() => { done = true; });
+  await new Promise(resolve => setTimeout(resolve, 600));
+  assert.equal(done, false);
+  assert.ok(lines.includes("Waiting for storage cleanup to finish…\n"));
+  // Its scratch directory is visible while it waits, which is what makes cleanup back off.
+  assert.ok((await readdir(online)).some(name => name.startsWith(".install-")));
+  await rm(join(online, CLEANUP_LOCK));
+  assert.equal(await installing, join(online, plan.key));
+  // A lock whose holder is gone does not stop an installation.
+  await writeFile(join(online, CLEANUP_LOCK), JSON.stringify({ pid: 2 ** 22 + 12345, at: new Date().toISOString() }));
+  await awaitCleanup(online);
 });

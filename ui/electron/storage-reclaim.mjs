@@ -7,7 +7,7 @@ import { desktopPlatform, installationRoot } from "./platform.mjs";
 import { compareVersions } from "./updater.mjs";
 import { BUILDS_DIRECTORY, readJson } from "./program-store.mjs";
 import { runtimeInUse } from "./install-state.mjs";
-import { parseRuntimeRegistry, RUNTIME_REGISTRY } from "./online-runtime.mjs";
+import { CLEANUP_LOCK, parseRuntimeRegistry, RUNTIME_REGISTRY } from "./online-runtime.mjs";
 
 /** Rebuildable package caches below this total are kept for faster reinstalls; above it they are reclaimed automatically. */
 export const PACKAGE_CACHE_LIMIT = 512 * 1024 * 1024;
@@ -240,6 +240,46 @@ async function bundleVersion(fs, resources, target) {
   } catch { return null; }
 }
 
+/** Input: a directory. Output: an identity of this instance (inode and creation time), or null when it is gone.
+ * A directory rebuilt under the same name is a different instance; other read errors propagate. */
+async function instanceOf(fs, path) {
+  try { const info = await fs.lstat(path); return `${info.ino}:${Math.round(info.birthtimeMs)}`; }
+  catch (error) { if (["ENOENT", "ENOTDIR"].includes(error.code)) return null; throw error; }
+}
+
+/** Input: registry state. Output: the user's journaled confirmations, each bound to the instance it confirmed. */
+function confirmationRecords(state) {
+  return (Array.isArray(state?.storageConfirmed) ? state.storageConfirmed : []).filter(item => item && typeof item === "object"
+    && typeof item.id === "string" && typeof item.path === "string" && typeof item.instance === "string");
+}
+
+/** Purpose: Drop confirmations whose instance is gone or was replaced; keep them through transient read errors,
+ * so a deletion that failed on a lock is still retried, but a rebuilt directory never inherits consent. */
+async function liveConfirmations(fs, records, removed = []) {
+  const kept = [];
+  for (const record of records) {
+    if (removed.includes(record.id)) continue;
+    let instance;
+    try { instance = await instanceOf(fs, record.path); } catch { kept.push(record); continue; }
+    if (instance === record.instance) kept.push(record);
+  }
+  return kept;
+}
+
+/** Input: a directory Cleo owns below `anchor`. Output: true when it and its parent are real directories (not
+ * links) and, inside the data home, nothing between the data home and it is a link (#141). */
+async function trustedDirectory(fs, path, dataHome) {
+  for (const item of [path, dirname(path)]) {
+    const info = await probe(fs, item);
+    if (!info?.isDirectory() || info.isSymbolicLink()) return false;
+  }
+  if (within(path, dataHome)) {
+    const [home, real] = await Promise.all([realLocation(fs, dataHome), realLocation(fs, path)]);
+    if (!home || real !== join(home, relative(dataHome, path))) return false;
+  }
+  return true;
+}
+
 /** Input: control root. Output: true when its backups directory is a real directory where it belongs, not a link. */
 async function ownedBackups(fs, controlRoot) {
   const path = join(controlRoot, "backups");
@@ -313,7 +353,14 @@ export async function storageInventory({
     if (real) userData.add(real);
   }
   const runtimesRoot = join(dataHome, "runtimes");
-  const onlineRootSet = [...new Set([join(runtimesRoot, "online"), ...onlineRoots.map(root => resolve(root))])];
+  const candidateRoots = [...new Set([join(runtimesRoot, "online"), ...onlineRoots.map(root => resolve(root))])];
+  // A root reached through a link (itself, its runtimes parent, or anything between it and the data home) could
+  // be any directory: it is neither scanned, nor read for evidence, nor cleaned.
+  const onlineRootSet = [], untrustedRoots = [];
+  for (const root of candidateRoots) {
+    if (await trustedDirectory(fs, root, dataHome)) onlineRootSet.push(root);
+    else if (await probe(fs, root) || await probe(fs, dirname(root))) untrustedRoots.push(root);
+  }
   const protectHomes = (homes, reason) => {
     for (const home of homes) {
       for (const root of onlineRootSet) {
@@ -360,7 +407,7 @@ export async function storageInventory({
     if (sibling.dataHome) protectHomes(await snapshotHomes(fs, join(sibling.dataHome, "runtimes")), tr("storage_reclaim.dependency_snapshot_for_value", { p0: sibling.label || tr("storage_reclaim.cleo_from_another_channel") }));
   }
   // A linked runtimes directory could point anywhere, including at user data: never inventory through it.
-  const runtimesLinked = await linkedDirectory(fs, runtimesRoot) && Boolean(await probe(fs, runtimesRoot));
+  const runtimesLinked = Boolean(await probe(fs, runtimesRoot)) && !await trustedDirectory(fs, runtimesRoot, dataHome);
   if (runtimesLinked) {
     entries.push({ id: "unknown:runtimes", kind: "unknown", path: runtimesRoot, bytes: 0, action: "keep", reason: tr("storage_reclaim.the_runtimes_directory_is_a_link_and_will_not_be_cleaned") });
   }
@@ -412,14 +459,13 @@ export async function storageInventory({
   let installing = false;
   const caches = [];
   const onlineRuntimes = [];
+  for (const root of untrustedRoots) {
+    if (await probe(fs, root)) entries.push({ id: `unknown:online/${basename(root)}`, kind: "unknown", path: root, bytes: 0, action: "keep", reason: tr("storage_reclaim.the_runtime_directory_is_a_link_and_will_not_be_cleaned") });
+  }
   for (const root of onlineRootSet) {
-    if (await linkedDirectory(fs, root)) {
-      if (await probe(fs, root)) entries.push({ id: `unknown:online/${basename(root)}`, kind: "unknown", path: root, bytes: 0, action: "keep", reason: tr("storage_reclaim.the_runtime_directory_is_a_link_and_will_not_be_cleaned") });
-      continue;
-    }
     for (const name of await listDirectory(fs, root)) {
       // The launch registry (and its in-flight temporary) is bookkeeping, not storage to classify.
-      if (name === RUNTIME_REGISTRY || name.startsWith(`${RUNTIME_REGISTRY}.`)) continue;
+      if (name === RUNTIME_REGISTRY || name.startsWith(`${RUNTIME_REGISTRY}.`) || name === CLEANUP_LOCK) continue;
       const path = join(root, name);
       const info = await probe(fs, path);
       if (!info) continue;
@@ -477,7 +523,14 @@ export async function storageInventory({
   // deletion that failed stays confirmed for the retry. Nothing is ever confirmed on the user's behalf.
   // Only the user's own confirmations count: this call's and the ones journaled when the user confirmed earlier.
   // storageCleanupPending is a deletion journal, written by automatic passes too, and never a confirmation.
-  const userConfirmed = new Set([...confirmed, ...(Array.isArray(state.storageConfirmed) ? state.storageConfirmed : [])]);
+  // A confirmation is bound to the instance the user saw: a directory rebuilt under the same name needs a new one.
+  const journaled = confirmationRecords(state);
+  const isConfirmed = async entry => {
+    const instance = await instanceOf(fs, entry.path);
+    if (!instance) return false;
+    return confirmed.some(item => item === entry.id || (item?.id === entry.id && item.instance === instance))
+      || journaled.some(item => item.id === entry.id && item.path === entry.path && item.instance === instance);
+  };
   for (const { completed, ...entry } of onlineRuntimes) {
     // Under the health gates, in the current runtime's root, a complete runtime nobody uses is retired only
     // on proof: the registry shows every installation that launched with it has upgraded or is gone (#141).
@@ -490,8 +543,8 @@ export async function storageInventory({
           "storage_reclaim.retired_every_installation_registered_to_it_moved_on_value",
           { p0: entry.evidence.map(item => item.detail).join("; ") }) });
       } else {
-        entry.confirmable = true;
-        if (userConfirmed.has(entry.id)) Object.assign(entry, { action: "reclaim", reason: tr("storage_reclaim.ownership_unknown_reclaimed_on_your_confirmation") });
+        Object.assign(entry, { confirmable: true, instance: await instanceOf(fs, entry.path) });
+        if (await isConfirmed(entry)) Object.assign(entry, { action: "reclaim", reason: tr("storage_reclaim.ownership_unknown_reclaimed_on_your_confirmation") });
       }
     }
     await push(entry);
@@ -568,8 +621,7 @@ export async function storageInventory({
   // the rest go when the user asks, or on the next pass once a confirmed deletion failed part way.
   const backupsRoot = join(store.root, "backups");
   const inFlight = new Set([state.transaction?.backup, state.transaction?.id && `apply-${state.transaction.id}`].filter(Boolean));
-  const copiesConfirmed = new Set([...(Array.isArray(state.storageConfirmed) ? state.storageConfirmed : []),
-    ...(Array.isArray(state.backupCleanupPending) ? state.backupCleanupPending.map(id => `backup:${id}`) : [])]);
+  const queuedCopies = new Set(Array.isArray(state.backupCleanupPending) ? state.backupCleanupPending.map(id => `backup:${id}`) : []);
   const backupsOwned = await ownedBackups(fs, store.root);
   if (!backupsOwned && await probe(fs, backupsRoot)) {
     entries.push({ id: "unknown:backups", kind: "unknown", path: backupsRoot, bytes: 0, action: "keep", reason: tr("storage_reclaim.the_backups_directory_is_a_link_and_will_not_be_cleaned") });
@@ -578,7 +630,8 @@ export async function storageInventory({
     const path = join(backupsRoot, id);
     const info = await probe(fs, path);
     if (!info?.isDirectory() || info.isSymbolicLink()) continue;
-    const entry = { id: `backup:${id}`, kind: "backup", path, policy: copiesConfirmed.has(`backup:${id}`) ? "automatic" : "manual" };
+    const entry = { id: `backup:${id}`, kind: "backup", path };
+    entry.policy = queuedCopies.has(entry.id) || await isConfirmed(entry) ? "automatic" : "manual";
     if (!BACKUP.test(id)) Object.assign(entry, { action: "keep", reason: tr("storage_reclaim.unknown_backup_directory_retaining_it_conservatively") });
     else if (inFlight.has(id)) Object.assign(entry, { action: "keep", reason: tr("storage_reclaim.a_version_switch_is_in_progress") });
     else Object.assign(entry, { action: "reclaim", reason: await completeSnapshot(fs, path)
@@ -611,6 +664,29 @@ export async function storageInventory({
   };
 }
 
+/** Purpose: Hold an online root's cleanup lock while one runtime is removed. Input: root. Output: lock path.
+ * A lock left by a process that no longer runs, or older than half an hour, is taken over; a live one refuses. */
+async function takeCleanupLock(fs, root) {
+  const path = join(root, CLEANUP_LOCK);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await fs.writeFile(path, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: "wx" });
+      return path;
+    } catch (error) {
+      if (error.code !== "EEXIST" || attempt) throw error.code === "EEXIST" ? new Error("另一项清理正在进行，稍后重试。") : error;
+      let holder = null;
+      try { holder = JSON.parse(await fs.readFile(path, "utf8")); } catch { /* being written */ }
+      const age = Date.now() - (await fs.stat(path)).mtimeMs;
+      let alive = false;
+      try { if (Number.isInteger(holder?.pid)) { process.kill(holder.pid, 0); alive = true; } }
+      catch (probeError) { alive = probeError.code === "EPERM"; }
+      if ((holder ? alive : true) && age < 30 * 60 * 1000) throw new Error("另一项清理正在进行，稍后重试。");
+      await fs.unlink(path).catch(() => {});
+    }
+  }
+  throw new Error("另一项清理正在进行，稍后重试。");
+}
+
 /** Purpose: Remove reclaimable entries with deletion intent journaled first so Windows locks and crashes retry later.
  * Input: inventory options plus `manual` (also reclaim caches kept for convenience) and `confirmed`: ids of
  * runtimes of unknown ownership the user chose to reclaim; each is rechecked against every gate before deletion.
@@ -625,18 +701,35 @@ export async function reclaimStorage(options, { manual = false, confirmed = [] }
     const targets = inventory.entries.filter(entry => entry.action === "reclaim" && (manual || entry.policy === "automatic"));
     const previous = inventory.pending.filter(id => !targets.some(entry => entry.id === id));
     if (!targets.length) {
-      if (previous.length) await store.update({ storageCleanupPending: [] });
+      // A full scan that found nothing to do still retires confirmations whose instance is gone or replaced.
+      const records = confirmationRecords(state0);
+      const live = await liveConfirmations(fs, records);
+      if (previous.length || live.length !== records.length) await store.update({ storageCleanupPending: [], storageConfirmed: live });
       return { removed: [], failed: [], freedBytes: 0, estimatedBytes: 0, diskFreedBytes: null, inventory };
     }
     // Entries that exist only because the user confirmed them (a manual pass over old data copies, or a
     // runtime of unknown ownership confirmed in the storage page) keep that confirmation until they are gone.
-    const confirmedNow = targets.filter(entry => (entry.kind === "backup" && (manual || entry.policy === "automatic"))
-      || (entry.kind === "online-runtime" && entry.confirmable)).map(entry => entry.id);
-    const confirmations = [...new Set([...(Array.isArray(state0.storageConfirmed) ? state0.storageConfirmed : []), ...confirmedNow])];
+    const confirmedNow = [];
+    for (const entry of targets) {
+      if ((entry.kind === "backup" && (manual || entry.policy === "automatic")) || (entry.kind === "online-runtime" && entry.confirmable)) {
+        const instance = await instanceOf(fs, entry.path);
+        if (instance) confirmedNow.push({ id: entry.id, path: entry.path, instance });
+      }
+    }
+    const confirmations = [...await liveConfirmations(fs, confirmationRecords(state0)), ...confirmedNow]
+      .filter((item, index, all) => all.findIndex(other => other.id === item.id && other.instance === item.instance) === index);
     await store.update({ storageCleanupPending: targets.map(entry => entry.id), storageConfirmed: confirmations });
-    const ownedRoots = (await Promise.all([
-      join(resolve(options.dataHome), "runtimes"), ...(options.onlineRoots || []), join(store.root, "downloads"),
-    ].map(root => realLocation(fs, root)))).filter(Boolean);
+    // Deletion is allowed only below roots that are real directories where they belong, never through a link.
+    const dataHome = resolve(options.dataHome);
+    const ownedRoots = [];
+    for (const root of [join(dataHome, "runtimes"), join(dataHome, "runtimes", "online"), ...(options.onlineRoots || []).map(root => resolve(root))]) {
+      if (await trustedDirectory(fs, root, dataHome)) ownedRoots.push(await fs.realpath(root));
+    }
+    const downloadsRoot = join(store.root, "downloads");
+    if (await trustedDirectory(fs, downloadsRoot, dataHome)
+        && await realLocation(fs, downloadsRoot) === join(await realLocation(fs, store.root) || "", "downloads")) {
+      ownedRoots.push(await fs.realpath(downloadsRoot));
+    }
     // Only a backups directory that is not itself a link may hold anything to delete.
     if (await ownedBackups(fs, store.root)) ownedRoots.push(await fs.realpath(join(store.root, "backups")));
     const protectedData = (await Promise.all(USER_DATA_ENTRIES.map(name => realLocation(fs, join(resolve(options.dataHome), name))))).filter(Boolean);
@@ -660,21 +753,28 @@ export async function reclaimStorage(options, { manual = false, confirmed = [] }
         if (!ownedRoots.some(root => within(real, root))) throw new Error("Storage entry outside Cleo-owned roots.");
         if (protectedData.some(path => within(real, path) || within(path, real))) throw new Error("Storage entry overlaps user data.");
         if (entry.kind === "backup" && (await store.read()).transaction) throw new Error("版本切换尚未完成，稍后重试。");
-        if (entry.kind === "online-runtime") {
-          // Recheck after measuring/journaling: an installer, another channel or a process may have started
-          // meanwhile, or a program may have registered this runtime. A fresh inventory must still reclaim it.
-          if (await inUse(real, fs)) throw new Error("旧运行环境仍有进程使用，退出后重试。");
-          if (options.downloadsBusy?.() || (await store.read()).transaction) throw new Error("安装或更新尚未完成，稍后重试。");
-          for (const name of await listDirectory(fs, parent)) {
-            if (name.startsWith(".install-")
-                && Date.now() - (await fs.stat(join(parent, name))).mtimeMs <= STALE_INSTALL_MS) {
-              throw new Error("运行环境正在安装，稍后重试。");
+        let lock = null;
+        try {
+          if (entry.kind === "online-runtime") {
+            // Coordinate with installers (#141): take the root's cleanup lock first, then look for their scratch
+            // directories last. An installer of this version creates its scratch first and then waits while the
+            // lock is held, so one of the two always sees the other. Installers of earlier versions do not wait.
+            lock = await takeCleanupLock(fs, parent);
+            // Recheck after measuring/journaling: another channel or a process may have started meanwhile, or a
+            // program may have registered this runtime. A fresh inventory must still reclaim it.
+            if (await inUse(real, fs)) throw new Error("旧运行环境仍有进程使用，退出后重试。");
+            if (options.downloadsBusy?.() || (await store.read()).transaction) throw new Error("安装或更新尚未完成，稍后重试。");
+            const again = (await storageInventory({ ...options, confirmed, fs, measure: "none" })).entries.find(item => item.id === entry.id);
+            if (again?.action !== "reclaim" || again.ownership === "in-use") throw new Error("运行环境的归属已变化，已保留。");
+            for (const name of await listDirectory(fs, parent)) {
+              if (name.startsWith(".install-")
+                  && Date.now() - (await fs.stat(join(parent, name))).mtimeMs <= STALE_INSTALL_MS) {
+                throw new Error("运行环境正在安装，稍后重试。");
+              }
             }
           }
-          const again = (await storageInventory({ ...options, confirmed, fs, measure: "none" })).entries.find(item => item.id === entry.id);
-          if (again?.action !== "reclaim" || again.ownership === "in-use") throw new Error("运行环境的归属已变化，已保留。");
-        }
-        await fs.rm(entry.path, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+          await fs.rm(entry.path, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+        } finally { if (lock) await fs.unlink(lock).catch(() => {}); }
         removed.push(entry.id);
         estimatedBytes += entry.bytes;
       } catch (error) {
@@ -688,9 +788,8 @@ export async function reclaimStorage(options, { manual = false, confirmed = [] }
     // `freedBytes` keeps its name for programs up to v0.15.1 that read lastStorageCleanup; it is the estimate.
     const result = { at: Date.now(), removed: removed.length, failed: failed.length, freedBytes: estimatedBytes,
       estimatedBytes, diskFreedBytes, manual };
-    const listed = new Set(inventory.entries.map(entry => entry.id));
     await store.update({ storageCleanupPending: failed.map(item => item.id), lastStorageCleanup: result,
-      storageConfirmed: confirmations.filter(id => listed.has(id) && !removed.includes(id)) });
+      storageConfirmed: await liveConfirmations(fs, confirmations, removed) });
     const gone = inventory.entries.filter(entry => removed.includes(entry.id)).reduce((sum, entry) => sum + entry.bytes, 0);
     return { removed, failed, freedBytes: estimatedBytes, estimatedBytes, diskFreedBytes, inventory: { ...inventory,
       entries: inventory.entries.filter(entry => !removed.includes(entry.id)),

@@ -28,7 +28,7 @@ try {
         owners: [{ label: "当前运行的 Cleo", evidence: "current-program" }, { label: "从 /Applications/Cleo.app 启动过的 Cleo 0.15.1", evidence: "launch-registry" }] }),
       runtime("b".repeat(64), { version: "0.15.0", action: "reclaim", ownership: "retired", reason: "已退役",
         evidence: [{ kind: "installation-removed", detail: "安装位置已不存在：/old/Cleo.app/Contents/Resources" }] }),
-      runtime("c".repeat(64), { version: "9.9.9", action: "keep", ownership: "unknown", confirmable: true,
+      runtime("c".repeat(64), { version: "9.9.9", action: "keep", ownership: "unknown", confirmable: true, instance: "42:1700000000000",
         reason: "已完成的运行环境；旧安装器支持自定义程序位置，无法确认无人使用" }),
       runtime("d".repeat(64), { version: null, action: "keep", ownership: "unknown", reason: "已完成的运行环境；旧安装器支持自定义程序位置，无法确认无人使用" }),
       { id: "backup:apply-1", kind: "backup", path: "/control/backups/apply-1", bytes: 0.1 * GiB, action: "reclaim", policy: "manual",
@@ -55,8 +55,8 @@ try {
       onUpdateState: () => () => {},
       storageInventory: async () => inventory(),
       reclaimStorage: async () => ({ removed: [], failed: [], freedBytes: 0, inventory: inventory() }),
-      reclaimStorageEntry: async id => {
-        control.reclaimed.push(id);
+      reclaimStorageEntry: async (id, instance) => {
+        control.reclaimed.push(`${id}@${instance}`);
         const entry = entries.find(item => item.id === id);
         entries = entries.filter(item => item.id !== id);
         return { removed: [id], failed: [], freedBytes: entry.bytes, estimatedBytes: entry.bytes, diskFreedBytes: 1.2 * GiB, inventory: inventory() };
@@ -89,7 +89,7 @@ try {
   await item("c").getByRole("button", { name: "回收", exact: true }).click();
   // The deleted size is an estimate from file sizes; the measured free-space change is reported separately.
   await settings.getByText("已删除约 1.40 GB（按文件大小估算），磁盘可用空间增加 1.20 GB。", { exact: true }).waitFor();
-  assert.deepEqual(await page.evaluate(() => window.storageTest.reclaimed), [`online-runtime:${"c".repeat(64)}`]);
+  assert.deepEqual(await page.evaluate(() => window.storageTest.reclaimed), [`online-runtime:${"c".repeat(64)}@42:1700000000000`]);
   assert.equal(await item("c").count(), 0);
   assert.deepEqual(errors, []);
   console.log("PASS: storage page shows runtime ownership with its evidence and reclaims an unknown runtime only after confirmation");

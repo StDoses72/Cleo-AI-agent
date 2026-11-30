@@ -428,7 +428,7 @@ interface SettingsModalProps {
   onInstallUpdate: () => void;
   onStorageInventory?: () => Promise<StorageInventory>;
   onReclaimStorage?: () => Promise<StorageReclaimResult>;
-  onReclaimStorageEntry?: (id: string) => Promise<StorageReclaimResult>;
+  onReclaimStorageEntry?: (id: string, instance?: string | null) => Promise<StorageReclaimResult>;
   /** Why cleanup cannot start right now (a running task); null when it can. */
   storageBlocked?: string | null;
   onRevealPath: (path: string) => void;
@@ -699,7 +699,7 @@ function StorageSettings({ active, onInventory, onReclaim, onReclaimEntry, block
   active: boolean;
   onInventory: () => Promise<StorageInventory>;
   onReclaim?: () => Promise<StorageReclaimResult>;
-  onReclaimEntry?: (id: string) => Promise<StorageReclaimResult>;
+  onReclaimEntry?: (id: string, instance?: string | null) => Promise<StorageReclaimResult>;
   blocked: string | null;
   onRevealPath: (path: string) => void;
 }) {
@@ -734,7 +734,7 @@ function StorageSettings({ active, onInventory, onReclaim, onReclaimEntry, block
     if (!window.confirm(tr("overlays.reclaim_this_runtime_value_no_program_was_found_using_it_value", { p0: formatStorage(entry.bytes), p1: entry.path }))) return;
     setBusy("reclaim"); setError(""); setNotice("");
     try {
-      const result = await current.current.onReclaimEntry(entry.id);
+      const result = await current.current.onReclaimEntry(entry.id, entry.instance);
       setInventory(result.inventory);
       const failed = result.failed.find(item => item.id === entry.id);
       if (failed) setError(failed.error);

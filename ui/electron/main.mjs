@@ -481,10 +481,11 @@ app.whenReady().then(async () => {
     return storage(() => reclaimStorage(storageOptions(), { manual: true }));
   });
   // One runtime of unknown ownership, after the user confirmed it in the storage page (#141).
-  ipcMain.handle("cleo:storage:reclaim-entry", (_event, id) => {
-    if (typeof id !== "string" || !id.startsWith("online-runtime:")) throw new Error("Invalid storage entry.");
+  ipcMain.handle("cleo:storage:reclaim-entry", (_event, id, instance) => {
+    if (typeof id !== "string" || !id.startsWith("online-runtime:") || typeof instance !== "string") throw new Error("Invalid storage entry.");
     if (backend.pending.size) throw new Error(tr("main.wait_for_the_current_task_to_finish_or_stop_it_before_reclaiming_storage"));
-    return storage(() => reclaimStorage(storageOptions(), { confirmed: [id] }));
+    // The confirmation covers the directory instance the user saw, not whatever later takes its name.
+    return storage(() => reclaimStorage(storageOptions(), { confirmed: [{ id, instance }] }));
   });
   // The version and recovery chooser, opened from inside the app; a selection restarts into that program.
   ipcMain.handle("cleo:program:recovery", (event) => {

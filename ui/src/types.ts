@@ -59,6 +59,8 @@ export interface StorageEntry {
   evidence?: { kind: string; detail: string }[];
   /** Online runtimes of unknown ownership that the user may reclaim after confirming (#141). */
   confirmable?: boolean;
+  /** Which directory instance the user is looking at; a confirmation applies to that instance only. */
+  instance?: string | null;
 }
 
 export interface StorageInventory {

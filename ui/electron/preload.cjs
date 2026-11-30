@@ -86,7 +86,7 @@ if (!process.argv.includes("--cleo-desktop-mock")) {
     installUpdate: () => ipcRenderer.invoke("cleo:update:install"),
     storageInventory: () => ipcRenderer.invoke("cleo:storage:inventory"),
     reclaimStorage: () => ipcRenderer.invoke("cleo:storage:reclaim"),
-    reclaimStorageEntry: (id) => ipcRenderer.invoke("cleo:storage:reclaim-entry", id),
+    reclaimStorageEntry: (id, instance) => ipcRenderer.invoke("cleo:storage:reclaim-entry", id, instance),
     onUpdateState: (listener) => {
       const handler = (_event, state) => listener(state);
       ipcRenderer.on("cleo:update-state", handler);

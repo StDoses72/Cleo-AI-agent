@@ -276,7 +276,17 @@ def test_uninstall_leaves_runtimes_and_the_shared_root_while_an_installer_works(
     assert result.returncode == 0, result.stdout + result.stderr
     assert scratch.is_dir()
     assert owned_runtime_path(files).is_dir()
-    assert "installer is working" in result.stdout
+    assert "storage cleanup is working" in result.stdout
+
+
+def test_uninstall_leaves_runtimes_while_desktop_cleanup_holds_its_lock(desktop) -> None:
+    install, _, local, files, env = desktop
+    lock = local / "runtimes" / "online" / ".cleanup.lock"
+    lock.write_text(json.dumps({"pid": os.getpid(), "at": "2026-11-30T00:00:00Z"}), encoding="utf-8")
+    result = uninstall(install, env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert owned_runtime_path(files).is_dir()
+    assert lock.exists()
 
 
 def test_uninstall_keeps_the_runtime_another_installation_was_upgraded_to(desktop) -> None:

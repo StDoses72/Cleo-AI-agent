@@ -1,7 +1,7 @@
 import { t as tr } from "./i18n.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -236,6 +236,33 @@ function ready(directory, key) {
   }
 }
 
+/** Held by storage cleanup in an online root while it removes one runtime (#141). */
+export const CLEANUP_LOCK = ".cleanup.lock";
+
+/** Purpose: Wait while storage cleanup removes a runtime from this root. Call after creating the scratch
+ * directory: cleanup takes its lock before it looks for scratch directories, so either it sees this
+ * installation and keeps everything, or this installation sees its lock and waits until it is done.
+ * Input: root, abort signal, log. Output: resolves once no live, recent cleanup holds the lock.
+ */
+export async function awaitCleanup(root, { signal, log = () => {}, maxAge = 30 * 60 * 1000, poll = 250 } = {}) {
+  let announced = false;
+  for (;;) {
+    const path = join(root, CLEANUP_LOCK);
+    let holder = null, age;
+    try {
+      age = Date.now() - (await stat(path)).mtimeMs;
+      try { holder = JSON.parse(await readFile(path, "utf8")); } catch { /* still being written */ }
+    } catch (error) { if (error.code === "ENOENT") return; throw error; }
+    let alive = true;
+    if (Number.isInteger(holder?.pid)) {
+      try { process.kill(holder.pid, 0); } catch (error) { alive = error.code === "EPERM"; }
+    }
+    if (!alive || age > maxAge) return;
+    if (!announced) { log("Waiting for storage cleanup to finish…\n"); announced = true; }
+    await delay(poll, undefined, { signal });
+  }
+}
+
 /** The per-root journal of which program locations launched with which runtime (storage evidence, #141). */
 export const RUNTIME_REGISTRY = "installations.json";
 
@@ -381,6 +408,8 @@ export async function installRuntime({ resources, root = defaultRuntimeRoot(), s
   signal?.addEventListener("abort", cancel, { once: true });
   try {
     signal?.throwIfAborted();
+    // The scratch directory exists now; a cleanup that started before it must finish before anything is reused.
+    await awaitCleanup(root, { signal, log });
     await mkdir(candidate);
     const sources = reusableRuntimes(root, plan.key, layers, { programs, requirements: lock });
     const tar = process.platform === "win32" ? join(process.env.SystemRoot, "System32/tar.exe") : "/usr/bin/tar";

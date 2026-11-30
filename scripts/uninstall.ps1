@@ -107,10 +107,12 @@ if ($PurgeData) {
     }
     $installing = @()
     if (Test-Path -LiteralPath $onlineRoot -PathType Container) {
-        $installing = @(Get-ChildItem -LiteralPath $onlineRoot -Force | Where-Object { $_.Name.StartsWith(".install-") })
+        # An installer's scratch directory, or the desktop's storage cleanup lock (#141).
+        $installing = @(Get-ChildItem -LiteralPath $onlineRoot -Force | Where-Object {
+            $_.Name.StartsWith(".install-") -or $_.Name -eq ".cleanup.lock" })
     }
     if ($installing.Count) {
-        Write-Host "An installer is working in $onlineRoot; online runtimes are left in place."
+        Write-Host "An installer or storage cleanup is working in $onlineRoot; online runtimes are left in place."
         $ownedKeys = @()
     }
     foreach ($key in @($ownedKeys | Select-Object -Unique)) {

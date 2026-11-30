@@ -1080,3 +1080,99 @@ test("retirement evidence that disappears before deletion keeps the runtime, and
   assert.deepEqual([entry.ownership, entry.action, entry.confirmable], ["unknown", "keep", true]);
   assert.equal(await exists(join(runtime, "ready.json")), true);
 });
+
+test("a confirmation covers the instance the user saw: a runtime rebuilt under the same key needs a new one", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const unknown = await f.addOnlineRuntime(hex(64), "9.9.9");
+  const id = `online-runtime:${basename(unknown)}`;
+  const removedPaths = [];
+  const fs = { ...nativeFs, rm: async (path, flags) => { removedPaths.push(path); return nativeFs.rm(path, flags); } };
+  // Confirmed, but the first deletion fails on a running process.
+  const failed = await reclaimStorage({ ...options, fs, runtimeInUse: async () => true }, { confirmed: [id] });
+  assert.equal(failed.failed.length, 1);
+  assert.equal((await f.store.read()).storageConfirmed.length, 1);
+  // Something else removes it; a full default pass sees it gone and retires the confirmation.
+  await nativeFs.rm(unknown, { recursive: true });
+  await reclaimStorage({ ...options, fs });
+  assert.deepEqual((await f.store.read()).storageCleanupPending, []);
+  assert.deepEqual((await f.store.read()).storageConfirmed, []);
+  // An older installation prepares the same key again: a new instance nobody confirmed.
+  await f.addOnlineRuntime(basename(unknown), "9.9.9");
+  const again = await reclaimStorage({ ...options, fs });
+  assert.deepEqual(removedPaths, []);
+  const entry = again.inventory.entries.find(e => e.id === id);
+  assert.deepEqual([entry.ownership, entry.action], ["unknown", "keep"]);
+});
+
+test("a rebuilt instance does not inherit a confirmation even when no pass saw the gap", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const unknown = await f.addOnlineRuntime(hex(64), "9.9.9");
+  const id = `online-runtime:${basename(unknown)}`;
+  await reclaimStorage({ ...options, runtimeInUse: async () => true }, { confirmed: [id] });
+  await nativeFs.rm(unknown, { recursive: true });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await f.addOnlineRuntime(basename(unknown), "9.9.9");
+  await reclaimStorage(options);
+  assert.equal(await exists(join(unknown, "ready.json")), true);
+});
+
+test("a confirmed instance that failed on a lock is still retried, also after a restart", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const unknown = await f.addOnlineRuntime(hex(64), "9.9.9");
+  const listed = (await f.inventory(options)).entries.find(e => e.path === unknown);
+  await reclaimStorage({ ...options, runtimeInUse: async () => true }, { confirmed: [{ id: listed.id, instance: listed.instance }] });
+  assert.equal(await exists(unknown), true);
+  const reopened = new ProgramStore(f.store.root, f.dataHome);
+  const retry = await reclaimStorage({ ...options, store: reopened });
+  assert.deepEqual(retry.removed, [listed.id]);
+  // A confirmation for an instance the user did not see confirms nothing.
+  const other = await f.addOnlineRuntime(hex(64), "9.9.8");
+  await reclaimStorage(options, { confirmed: [{ id: `online-runtime:${basename(other)}`, instance: "1:1" }] });
+  assert.equal(await exists(other), true);
+});
+
+test("a runtimes directory relocated through a link is neither scanned for runtimes nor cleaned", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  // Replace runtimes with a link to an unrelated directory that looks like a runtime root with proof of retirement.
+  const elsewhere = join(f.root, "elsewhere");
+  await nativeFs.rename(f.runtimes, join(f.root, "moved-runtimes"));
+  await mkdir(join(elsewhere, "online"), { recursive: true });
+  const key = hex(64);
+  await mkdir(join(elsewhere, "online", key, "python"), { recursive: true });
+  await writeFile(join(elsewhere, "online", key, "ready.json"), JSON.stringify({ key, version: "0.1.0" }));
+  await writeFile(join(elsewhere, "online", RUNTIME_REGISTRY), JSON.stringify({ schema: 1, installations: {
+    [join(f.root, "gone", "resources")]: { key, version: "0.1.0" } } }));
+  try { await symlink(elsewhere, f.runtimes, "junction"); }
+  catch (error) { if (error.code === "EPERM") { t.skip("symlinks unavailable"); return; } throw error; }
+  const result = await reclaimStorage({ ...options, currentBaseResources: null }, { manual: true });
+  assert.equal(result.inventory.entries.some(e => e.kind === "online-runtime"), false);
+  assert.ok(result.inventory.entries.some(e => e.id === "unknown:runtimes"));
+  assert.equal(await exists(join(elsewhere, "online", key, "ready.json")), true);
+  // The same holds when only the online directory is the link.
+  await rm(f.runtimes);
+  await mkdir(f.runtimes);
+  await symlink(join(elsewhere, "online"), f.online, "junction");
+  await reclaimStorage({ ...options, currentBaseResources: null }, { manual: true });
+  assert.equal(await exists(join(elsewhere, "online", key, "ready.json")), true);
+});
+
+test("deletion waits for no one: a live cleanup lock keeps the runtime, a stale one is taken over", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const runtime = await retiredRuntime(f, "0.10.1");
+  const lock = join(f.online, ".cleanup.lock");
+  await writeFile(lock, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+  const busy = await reclaimStorage(options);
+  assert.match(busy.failed[0].error, /另一项清理/);
+  assert.equal(await exists(join(runtime, "ready.json")), true);
+  // The lock file is bookkeeping, not an unknown directory.
+  assert.equal(busy.inventory.entries.some(e => e.path === lock), false);
+  await writeFile(lock, JSON.stringify({ pid: 2 ** 22 + 12345, at: new Date().toISOString() }));
+  const taken = await reclaimStorage(options);
+  assert.equal(taken.removed.length, 1);
+  assert.equal(await exists(lock), false);
+});
