@@ -492,6 +492,8 @@ export async function storageInventory({
     await push(entry);
   }
 
+  // Ids are fixed by a root's own path, never by which roots exist: only the data home's own root has no tag.
+  const rootTagOf = root => root === join(runtimesRoot, "online") ? "" : `${createHash("sha256").update(root).digest("hex").slice(0, 12)}/`;
   // Shared online runtimes plus the installer's rebuildable caches.
   let installing = false;
   const caches = [];
@@ -513,7 +515,8 @@ export async function storageInventory({
           action: stale ? "reclaim" : "keep", reason: stale ? tr("storage_reclaim.temporary_directory_left_by_an_interrupted_installation") : tr("storage_reclaim.installation_in_progress") });
         continue;
       }
-      if (CACHE_NAMES.includes(name)) { caches.push({ id: `package-cache:${name}`, kind: "package-cache", path }); continue; }
+      // Every root has its own caches: one entry, and one id, per directory (#141).
+      if (CACHE_NAMES.includes(name)) { caches.push({ id: `package-cache:${rootTagOf(root)}${name}`, kind: "package-cache", path }); continue; }
       if (!info.isDirectory() || info.isSymbolicLink() || !PLAN_KEY.test(name)) {
         await push({ id: `unknown:online/${name}`, kind: "unknown", path, action: "keep", reason: tr("storage_reclaim.directory_origin_is_unknown_retaining_it_conservatively") });
         continue;
@@ -532,7 +535,7 @@ export async function storageInventory({
       // The same plan key can be installed in more than one root (the user's and the system's): each copy is its own
       // entry. Copies outside the data home's root carry their root in the id, so every step acts on one of them.
       // Fixed by the root's own path, not by which roots happen to exist: an id never changes between passes.
-      const rootTag = root === join(runtimesRoot, "online") ? "" : `${createHash("sha256").update(root).digest("hex").slice(0, 12)}/`;
+      const rootTag = rootTagOf(root);
       onlineRuntimes.push({ id: `online-runtime:${rootTag}${name}`, kind: "online-runtime", path, version, completed, policy: "automatic",
         ownership: owner ? "in-use" : completed ? "unknown" : "retired",
         owners: planOwners.get(name) || [], evidence: retirementEvidence.get(name) || [],
@@ -603,7 +606,8 @@ export async function storageInventory({
   for (const cache of caches) {
     entries.push({ ...cache, bytes: await size(cache.path) });
   }
-  const cacheBytes = caches.reduce((sum, cache) => sum + (entries.find(entry => entry.id === cache.id)?.bytes || 0), 0);
+  // The size policy applies to the caches' actual total, each counted once.
+  const cacheBytes = entries.filter(entry => entry.kind === "package-cache").reduce((sum, entry) => sum + entry.bytes, 0);
   for (const entry of entries) {
     if (entry.kind !== "package-cache") continue;
     if (installing) Object.assign(entry, { action: "keep", policy: "manual", reason: tr("storage_reclaim.installation_in_progress_download_cache_will_not_be_cleaned_yet") });

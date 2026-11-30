@@ -1798,3 +1798,54 @@ test("a copy in another root keeps its evidence as basis and also says where to 
   const same = entries.find(e => e.path === b);
   assert.deepEqual([same.elsewhere, same.confirmable], [undefined, true]);
 });
+
+/** Download caches in the user's and the system's root with the given sizes. */
+async function cachesInBothRoots(f, system, userBytes, systemBytes) {
+  const user = join(f.online, "downloads"), sys = join(system, "downloads");
+  await mkdir(user, { recursive: true });
+  await mkdir(sys, { recursive: true });
+  await writeFile(join(user, "blob"), "u".repeat(userBytes));
+  await writeFile(join(sys, "blob"), "s".repeat(systemBytes));
+  return { user, sys };
+}
+
+test("confirming one runtime leaves download caches in both roots alone while their total is under the limit", async t => {
+  const { f, options, b, system } = await systemRootOnly(t, { userRootToo: true });
+  const { user, sys } = await cachesInBothRoots(f, system, 3000, 10);
+  const limited = { ...options, cacheLimit: 5000 };
+  const inventory = await f.inventory(limited);
+  const caches = inventory.entries.filter(e => e.kind === "package-cache");
+  assert.equal(caches.length, 2);
+  assert.notEqual(caches[0].id, caches[1].id, "each root's cache is its own entry");
+  assert.ok(caches.every(e => e.policy === "manual"), "3010 bytes is under the 5000-byte limit");
+  const listed = inventory.entries.find(e => e.path === b);
+  const result = await reclaimStorage(limited, { confirmed: [{ id: listed.id, instance: listed.instance }] });
+  assert.deepEqual(result.removed, [listed.id]);
+  assert.equal(await exists(join(user, "blob")), true);
+  assert.equal(await exists(join(sys, "blob")), true);
+  const rescan = await f.inventory(limited);
+  assert.deepEqual(result.inventory.entries.map(e => e.id).sort(), rescan.entries.map(e => e.id).sort());
+  assert.equal(result.inventory.totalBytes, rescan.totalBytes);
+});
+
+test("caches really over the limit: one root's failed deletion stays listed, counted and journaled", async t => {
+  const { f, options, b, system } = await systemRootOnly(t, { userRootToo: true });
+  const { user, sys } = await cachesInBothRoots(f, system, 3000, 3000);
+  const limited = { ...options, cacheLimit: 5000 };
+  const listed = (await f.inventory(limited)).entries.find(e => e.path === b);
+  const fs = { ...nativeFs, rm: async (path, flags) => {
+    if (path === sys) throw Object.assign(new Error("held"), { code: "EBUSY" });
+    return nativeFs.rm(path, flags);
+  } };
+  const result = await reclaimStorage({ ...limited, fs }, { confirmed: [{ id: listed.id, instance: listed.instance }] });
+  const sysId = result.inventory.entries.find(e => e.path === sys)?.id;
+  assert.ok(sysId, "the cache that could not be deleted is still listed");
+  assert.deepEqual(result.failed.map(item => item.id), [sysId]);
+  assert.equal(result.removed.includes(sysId), false);
+  assert.equal(await exists(user), false);
+  assert.equal(await exists(join(sys, "blob")), true);
+  assert.deepEqual((await f.store.read()).storageCleanupPending, [sysId]);
+  const rescan = await f.inventory(limited);
+  assert.deepEqual(result.inventory.entries.map(e => e.id).sort(), rescan.entries.map(e => e.id).sort());
+  assert.equal(result.inventory.totalBytes, rescan.totalBytes);
+});
