@@ -200,6 +200,37 @@ def test_a_lost_acknowledgement_is_checked_against_the_saved_history(saved, subm
     asyncio.run(exercise())
 
 
+@pytest.mark.parametrize("lost,connected", [
+    (TimeoutError("turn/start timed out"), True),
+    (TransportClosedError("app-server closed stdout"), False),
+    (BrokenPipeError("stdin closed"), False),
+])
+def test_a_turn_taken_and_still_running_is_told_apart_from_a_closed_connection(
+        lost, connected, monkeypatch):
+    """Only a late answer leaves the app-server reachable; the caller then lets it finish the
+    turn instead of stopping it."""
+    async def exercise():
+        provider = CodexProvider("model")
+
+        class Losing(TurnClient):
+            async def turn_start(self, thread_id, prompt, *, params):
+                raise lost
+
+        _runtime(provider, Losing([]))
+        monkeypatch.setattr("cleo.integrations.harness_migration.check_resume_migration",
+                            lambda *_args: None)
+        saved = [native_turn("n1", "do it", "", status="inProgress", client_id="turn-abc")]
+        monkeypatch.setattr(CodexProvider, "_client", staticmethod(
+            lambda *_a, **_k: ReadOnlyClient([], saved)))
+        provider.tag_next_turn("thread-1", "turn-abc")
+        with pytest.raises(SubmissionUncertainError) as raised:
+            await provider.prompt("thread-1", "do it")
+        assert raised.value.submitted is True and raised.value.running is True
+        assert raised.value.connected is connected
+
+    asyncio.run(exercise())
+
+
 def test_a_refused_turn_is_reported_as_not_started():
     async def exercise():
         provider = CodexProvider("model")

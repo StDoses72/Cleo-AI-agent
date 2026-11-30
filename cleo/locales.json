@@ -1626,5 +1626,9 @@
   "service.delivery_still_unknown": {
     "zh-CN": "这条消息是否送达仍在核对，暂不重发。稍后再试。",
     "en": "Whether this message arrived is still being checked; it is not resent yet. Try again shortly."
+  },
+  "service.previous_turn_still_running": {
+    "zh-CN": "上一条消息仍在 Codex 中运行，消息未发送。结束后再发送。",
+    "en": "The previous message is still running in Codex; this one was not sent. Send it once that turn ends."
   }
 }

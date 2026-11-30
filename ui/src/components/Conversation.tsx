@@ -2168,12 +2168,12 @@ function Composer({
             {message.attachments.length ? <span className="queued-attachments" title={message.attachments.map(item => item.name).join("\n")}>
               {message.attachments.filter(item => item.thumbnail).slice(0, 3).map(item => <img key={item.path} src={item.thumbnail} alt="" />)}
               <Paperclip size={12} />{message.attachments.length}</span> : null}
-            {canSteer && !message.attachments.length && onSteerQueued && <button type="button" className="queued-steer"
+            {canSteer && !message.attachments.length && !message.deliveryId && onSteerQueued && <button type="button" className="queued-steer"
               title={boundarySteer ? steerLabel : tr("conversation.insert_into_the_current_run_now")} disabled={steeringBusy} onClick={() => onSteerQueued(message.id)} data-testid="steer-queued">
               <CornerDownRight size={13} />{steerLabel}</button>}
             {!running && onSendQueued && <button type="button" aria-label={tr("conversation.send")} title={tr("conversation.send")} disabled={Boolean(sendBlocked)}
               onClick={() => onSendQueued(message.id)}><ArrowUp size={13} /></button>}
-            {onEditQueued && <button type="button" aria-label={tr("conversation.edit")} title={tr("conversation.edit")} onClick={() => { onEditQueued(message.id); inputRef.current?.focus(); }}>
+            {!message.deliveryId && onEditQueued && <button type="button" aria-label={tr("conversation.edit")} title={tr("conversation.edit")} onClick={() => { onEditQueued(message.id); inputRef.current?.focus(); }}>
               <Pencil size={13} /></button>}
             {onRemoveQueued && <button type="button" aria-label={tr("conversation.remove")} title={tr("conversation.remove")} onClick={() => onRemoveQueued(message.id)}><X size={13} /></button>}
           </li>)}

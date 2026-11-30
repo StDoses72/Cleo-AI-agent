@@ -58,6 +58,24 @@ const emptyDraft: ComposerDraft = { prompt: "", attachments: [] };
 /** The development project that binds no folder; chosen when nothing else is selected. */
 const GENERAL_PRODUCTIVITY_PROJECT = "productivity:general";
 const LAST_PERMISSIONS_KEY = "cleo-last-permissions";
+// Messages whose delivery is unknown, by task, kept across a window reload under their first
+// send's id: sending one again is then still checked instead of run twice (#210).
+const UNCONFIRMED_SENDS_KEY = "cleo-unconfirmed-sends";
+
+const readUnconfirmedSends = (): Record<string, QueuedMessage[]> => {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(UNCONFIRMED_SENDS_KEY) ?? "{}");
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
+    const queues: Record<string, QueuedMessage[]> = {};
+    for (const [threadId, items] of Object.entries(saved)) {
+      const kept = (Array.isArray(items) ? items : []).filter((item): item is QueuedMessage => Boolean(item)
+        && typeof item.id === "string" && typeof item.text === "string" && Array.isArray(item.attachments)
+        && typeof item.deliveryId === "string" && Boolean(item.deliveryId));
+      if (kept.length) queues[threadId] = kept;
+    }
+    return queues;
+  } catch { return {}; }
+};
 
 /** Purpose: Compare folder paths across separators and, on Windows drives, letter case. */
 function normalizedPath(path: string) {
@@ -230,9 +248,25 @@ export function useCleoWorkspace() {
   const steeringRequests = useRef(new Map<string, { id: string; runId: string; text: string }>());
   const steeringLocks = useRef(new Set<string>());
   const [steeringThreads, setSteeringThreads] = useState<string[]>([]);
-  const [queues, setQueues] = useState<Record<string, QueuedMessage[]>>({});
+  const [queues, setQueues] = useState<Record<string, QueuedMessage[]>>(readUnconfirmedSends);
   const queuesRef = useRef(queues);
   queuesRef.current = queues;
+  // An unconfirmed message being sent again: out of the queue, its outcome not known yet.
+  const [retrying, setRetrying] = useState<Record<string, QueuedMessage>>({});
+  useEffect(() => {
+    const unconfirmed: Record<string, QueuedMessage[]> = {};
+    for (const threadId of new Set([...Object.keys(retrying), ...Object.keys(queues)])) {
+      const waiting = (queues[threadId] ?? []).filter(item => item.deliveryId);
+      const sending = retrying[threadId];
+      const kept = sending && !waiting.some(item => item.deliveryId === sending.deliveryId) ? [sending, ...waiting] : waiting;
+      if (kept.length) unconfirmed[threadId] = kept.map(item => ({ ...item,
+        attachments: item.attachments.map(({ base64, ...chip }) => chip.path ? chip : { ...chip, base64 }) }));
+    }
+    try {
+      if (Object.keys(unconfirmed).length) localStorage.setItem(UNCONFIRMED_SENDS_KEY, JSON.stringify(unconfirmed));
+      else localStorage.removeItem(UNCONFIRMED_SENDS_KEY);
+    } catch { /* the queue still holds them until the window reloads */ }
+  }, [queues, retrying]);
   const selectionRef = useRef(0);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
@@ -1202,11 +1236,12 @@ export function useCleoWorkspace() {
         }
         if (history.isActive(threadId) && history.isFollowing(threadId) && thread.history) await history.load("latest", { keepPosition: true });
         // Messages queued during a run go next; a stopped or failed run keeps them for the user.
-        // A message whose delivery is unknown waits for the user to send it again (#210).
-        const waiting = (queuesRef.current[threadId] ?? []).filter(item => !item.deliveryId);
+        // A message whose delivery is unknown waits for the user to send it again, and the
+        // messages queued with it wait too: none is sent ahead of it on its own (#210).
+        const waiting = queuesRef.current[threadId] ?? [];
         if (!failed && !cancellingRuns.current.has(token) && waiting.length
-            && !runLocks.current.has(threadId)) {
-          setQueues(current => ({ ...current, [threadId]: (current[threadId] ?? []).filter(item => item.deliveryId) }));
+            && !waiting.some(item => item.deliveryId) && !runLocks.current.has(threadId)) {
+          setQueues(current => ({ ...current, [threadId]: [] }));
           void sendQueuedMessages(thread, waiting);
         }
       }
@@ -1217,13 +1252,26 @@ export function useCleoWorkspace() {
   const sendQueuedMessages = async (thread: Thread, queued: QueuedMessage[]) => {
     const retry = queued.find(item => item.deliveryId);
     if (retry) {
-      // A message whose delivery was unknown goes alone, under its first send's id.
+      // A message whose delivery was unknown goes alone, under its first send's id. Until its
+      // outcome is known it stays saved, so a window reload brings it back to the queue.
       const rest = queued.filter(item => item !== retry);
-      const submitted = await sendPrompt(retry.text || tr("conversation.please_analyze_these_attachments"), thread, {
-        attachments: retry.attachments, deliveryId: retry.deliveryId,
-      });
-      if (!submitted) updateQueue(thread.id, current => [...queued, ...current]);
-      else if (rest.length) updateQueue(thread.id, current => [...rest, ...current]);
+      setRetrying(current => ({ ...current, [thread.id]: retry }));
+      let submitted = false;
+      try {
+        submitted = await sendPrompt(retry.text || tr("conversation.please_analyze_these_attachments"), thread, {
+          attachments: retry.attachments, deliveryId: retry.deliveryId,
+        });
+      } finally {
+        // Batched with the queue update below: the saved copy never misses the message.
+        setRetrying(current => {
+          const { [thread.id]: _sent, ...others } = current;
+          return others;
+        });
+        if (!submitted) updateQueue(thread.id, current => [...queued, ...current]);
+        // Still unconfirmed after this try, it keeps its place ahead of the rest.
+        else if (rest.length) updateQueue(thread.id, current => [
+          ...current.filter(item => item.deliveryId), ...rest, ...current.filter(item => !item.deliveryId)]);
+      }
       return;
     }
     const submitted = await sendPrompt(queued.map(item => item.text).filter(Boolean).join("\n\n") || tr("conversation.please_analyze_these_attachments"), thread, {
@@ -1398,6 +1446,8 @@ export function useCleoWorkspace() {
 
   /** Purpose: Return a queued message to the composer for further editing. */
   const editQueued = (id: string) => {
+    // An unconfirmed message keeps its send's id: as a new draft it could run twice (#210).
+    if (queuesRef.current[activeThreadId ?? ""]?.find(item => item.id === id)?.deliveryId) return;
     const taken = takeQueued(id);
     if (!taken) return;
     updateDraft(taken.threadId, current => ({ ...current, error: undefined,
@@ -1410,7 +1460,9 @@ export function useCleoWorkspace() {
     const threadId = activeThreadId;
     const queue = threadId ? queuesRef.current[threadId] ?? [] : [];
     const position = queue.findIndex(item => item.id === id);
-    if (!threadId || position < 0 || queue[position].attachments.length || steeringLocks.current.has(threadId)) return;
+    // An unconfirmed message is not steered in: that would send it under a new id (#210).
+    if (!threadId || position < 0 || queue[position].attachments.length || queue[position].deliveryId
+      || steeringLocks.current.has(threadId)) return;
     const queued = queue[position];
     updateQueue(threadId, current => current.filter(item => item.id !== id));
     if (!await sendSteer(queued.text)) {
@@ -1874,6 +1926,11 @@ export function useCleoWorkspace() {
     selectionRef.current += 1;
     const refreshed = await refreshWorkspace(() => cleoClient.deleteThread(threadId));
     setPendingSwitch(threadId, null);
+    // Its queued messages go with it, the saved unconfirmed ones included.
+    setQueues(current => {
+      const { [threadId]: _deleted, ...others } = current;
+      return others;
+    });
     if (deletedWasActive) {
       const replacement = refreshed.threads.find(
         (thread) =>
