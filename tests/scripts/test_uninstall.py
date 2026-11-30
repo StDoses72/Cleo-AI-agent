@@ -18,7 +18,10 @@ def desktop(tmp_path: Path):
     local = tmp_path / "local" / "Cleo"
     roaming = tmp_path / "roaming" / "Cleo"
     install = tmp_path / "local" / "Programs" / "Cleo"
+    plan = '{"schema": 1, "version": "0.4.1"}'
+    key = hashlib.sha256(plan.encode("utf-8")).hexdigest()
     files = {
+        install / "resources" / "runtime-plan.json": plan,
         install / "install.json": json.dumps({"app": "Cleo", "version": "0.4.1"}),
         install / "Cleo.exe": "installed program",
         roaming / "evolution" / "builds" / "old" / "Cleo" / "Cleo.exe": "old program",
@@ -27,7 +30,8 @@ def desktop(tmp_path: Path):
         roaming / "evolution" / "source" / "draft.py": "uncommitted user work",
         roaming / "evolution" / "source-history-old" / "saved.py": "saved user work",
         roaming / "config" / "cleo.json": "legacy settings",
-        local / "runtimes" / "old" / "python.exe": "managed runtime",
+        # The runtime this installation's plan digests to: provably this installation's.
+        local / "runtimes" / "online" / key / "python" / "python.exe": "managed runtime",
         local / "config" / "cleo.json": "current settings",
         local / "data" / "sessions.json": "latest conversation",
         local / "memory" / "MEMORY.md": "personal memory",
@@ -39,6 +43,10 @@ def desktop(tmp_path: Path):
         path.write_text(content, encoding="utf-8")
     env = {**os.environ, "APPDATA": str(roaming.parent), "LOCALAPPDATA": str(local.parent)}
     return install, roaming, local, files, env
+
+
+def owned_runtime(local: Path) -> Path:
+    return next((local / "runtimes" / "online").iterdir())
 
 
 def uninstall(install: Path, env: dict[str, str], *options: str):
@@ -143,7 +151,7 @@ def test_uninstall_stops_retained_program_processes_only(desktop, managed: str) 
     if not node:
         pytest.skip("Node is needed for the standalone test process")
     executable = (roaming / "evolution" / "builds" / "old" / "Cleo" / "Cleo.exe"
-                  if managed == "evolution" else local / "runtimes" / "old" / "python.exe")
+                  if managed == "evolution" else owned_runtime(local) / "python" / "python.exe")
     shutil.copyfile(node, executable)
     processes = []
     try:
@@ -171,20 +179,23 @@ def test_uninstall_stops_retained_program_processes_only(desktop, managed: str) 
 
 
 def test_uninstall_keeps_runtimes_another_existing_installation_uses(desktop) -> None:
-    """Purpose: The online runtime root is shared with the other channel and other script installs (#141).
-    Input: A registry naming this installation, a vanished one and the Alpha channel's retained program.
-    Output: Only the runtime and snapshot namespace of the installation that still exists survive.
+    """Purpose: The runtimes root is shared with the other channel and other script installs (#141).
+    Input: A registry naming this installation, the Alpha channel's retained program and a vanished one,
+    plus a runtime of unknown ownership.
+    Output: Only this installation's runtime and snapshot namespace go; the rest stays.
     """
     install, roaming, local, files, env = desktop
     alpha = roaming.parent / "Cleo Alpha" / "evolution" / "builds" / "official-a" / "Cleo" / "resources"
     alpha.mkdir(parents=True)
     online = local / "runtimes" / "online"
-    keys = {name: hashlib.sha256(name.encode()).hexdigest() for name in ("this", "alpha", "gone")}
+    keys = {name: hashlib.sha256(name.encode()).hexdigest() for name in ("this", "alpha", "gone", "unknown")}
     for key in keys.values():
         (online / key / "python").mkdir(parents=True)
         (online / key / "ready.json").write_text(json.dumps({"key": key}), encoding="utf-8")
-    namespace = hashlib.sha256(str(alpha).encode("utf-8")).hexdigest()[:24]
-    (local / "runtimes" / namespace).mkdir(parents=True)
+    alpha_namespace = hashlib.sha256(str(alpha).encode("utf-8")).hexdigest()[:24]
+    own_namespace = hashlib.sha256(str(install / "resources").encode("utf-8")).hexdigest()[:24]
+    for namespace in (alpha_namespace, own_namespace):
+        (local / "runtimes" / namespace).mkdir(parents=True)
     (online / "installations.json").write_text(json.dumps({"schema": 1, "installations": {
         str(install / "resources"): {"key": keys["this"]},
         str(alpha): {"key": keys["alpha"]},
@@ -192,21 +203,47 @@ def test_uninstall_keeps_runtimes_another_existing_installation_uses(desktop) ->
     }}), encoding="utf-8")
     result = uninstall(install, env)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert (online / keys["alpha"] / "ready.json").exists()
-    assert (local / "runtimes" / namespace).is_dir()
+    for kept in ("alpha", "gone", "unknown"):
+        assert (online / keys[kept] / "ready.json").exists(), kept
+    assert (local / "runtimes" / alpha_namespace).is_dir()
     assert (online / "installations.json").exists()
     assert not (online / keys["this"]).exists()
-    assert not (online / keys["gone"]).exists()
-    assert not (local / "runtimes" / "old").exists()
+    assert not (local / "runtimes" / own_namespace).exists()
+    assert not owned_runtime_path(files).exists()
     assert not install.exists()
-    assert "another Cleo installation" in result.stdout
+    assert "not proven" in result.stdout
 
 
-def test_uninstall_with_an_unreadable_registry_removes_all_runtimes(desktop) -> None:
-    install, _, local, _, env = desktop
+def owned_runtime_path(files: dict) -> Path:
+    return next(path for path in files if path.name == "python.exe" and "online" in path.parts).parent.parent
+
+
+@pytest.mark.parametrize("registry", [None, "{broken"])
+def test_uninstall_keeps_unknown_runtimes_and_their_processes_without_a_usable_registry(desktop, registry) -> None:
+    """Purpose: A legacy custom installation's runtime is not this installation's to delete, registry or not."""
+    install, _, local, files, env = desktop
     online = local / "runtimes" / "online"
-    online.mkdir(parents=True)
-    (online / "installations.json").write_text("{broken", encoding="utf-8")
-    result = uninstall(install, env)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert not (local / "runtimes").exists()
+    legacy = online / hashlib.sha256(b"legacy custom install").hexdigest()
+    (legacy / "python").mkdir(parents=True)
+    if registry is not None:
+        (online / "installations.json").write_text(registry, encoding="utf-8")
+    node = shutil.which("node")
+    process = None
+    if node:
+        shutil.copyfile(node, legacy / "python" / "python.exe")
+        process = subprocess.Popen([str(legacy / "python" / "python.exe"), "-e", "console.log('ready'); setInterval(() => {}, 1000)"],
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW)
+        assert process.stdout.readline().strip() == b"ready"
+    try:
+        result = uninstall(install, env)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert legacy.is_dir()
+        assert not owned_runtime_path(files).exists(), "this installation's own runtime is still identified by its plan"
+        if process:
+            assert process.poll() is None, "a process of another installation was stopped"
+    finally:
+        if process:
+            process.terminate()
+            process.wait(timeout=10)
+            process.stdout.close()
+            process.stderr.close()

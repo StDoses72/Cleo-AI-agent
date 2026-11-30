@@ -277,7 +277,7 @@ export async function storageInventory({
   const size = path => directorySize(path, { fs, signal });
   // Startup passes measure only what they remove; walking retained programs and user data is for the UI.
   const push = async entry => { entries.push({ ...entry, bytes: measure === "all"
-    || (entry.action === "reclaim" && entry.policy === "automatic") ? await size(entry.path) : 0 }); };
+    || (measure === "reclaim" && entry.action === "reclaim" && entry.policy === "automatic") ? await size(entry.path) : 0 }); };
   const references = await liveResources({ fs, state, buildsRoot, target, currentResources, currentVersion, installedExecutables, siblings });
   const liveNamespaces = new Map();
   const owner = (key, item) => {
@@ -461,7 +461,13 @@ export async function storageInventory({
       return within(real, await fs.realpath(currentOnline.path)) && (await fs.stat(real)).isFile();
     } catch { return false; }
   };
-  const pruneOnline = pruneOnlineRuntimes && currentOnline && !state.transaction && !installing && !downloadsBusy()
+  // Another channel shares this root; while it switches programs its runtimes are in motion too.
+  let siblingSwitching = false;
+  for (const sibling of siblings) {
+    try { if ((await readJson(join(sibling.controlRoot, "state.json"), {}))?.transaction) siblingSwitching = true; }
+    catch { siblingSwitching = true; }
+  }
+  const pruneOnline = pruneOnlineRuntimes && currentOnline && !state.transaction && !installing && !downloadsBusy() && !siblingSwitching
     && currentResources && await planKey(currentResources, fs) === basename(currentOnline.path)
     && await runnable(join(currentOnline.path, "python", target.platform === "win32" ? "python.exe" : "bin/python3"))
     && await runnable(join(currentOnline.path, "browser", target.platform === "win32" ? "node.exe" : "node"));
@@ -469,27 +475,17 @@ export async function storageInventory({
   // deletion that failed stays confirmed for the retry. Nothing is ever confirmed on the user's behalf.
   const userConfirmed = new Set([...confirmed, ...(Array.isArray(state.storageCleanupPending) ? state.storageCleanupPending : [])]);
   for (const { completed, ...entry } of onlineRuntimes) {
-    // A successful update replaces old online environments, including legacy custom installs.
-    // Newer staged releases survive until they themselves acknowledge a healthy startup.
-    if (pruneOnline && entry.path !== currentOnline.path
+    // Under the health gates, in the current runtime's root, a complete runtime nobody uses is retired only
+    // on proof: the registry shows every installation that launched with it has upgraded or is gone (#141).
+    // Owners always win, and an older version is no proof: a retained fallback or a custom installation may
+    // still start with it offline. Without proof it stays until the user confirms it.
+    if (pruneOnline && completed && entry.ownership === "unknown" && entry.path !== currentOnline.path
         && dirname(entry.path) === dirname(currentOnline.path)) {
-      // A failed recursive delete may already have removed ready.json.
-      let superseded = !completed;
-      try { if (completed) superseded = compareVersions(entry.version, currentVersion) <= 0; }
-      catch { /* Unknown versions are not evidence of an older runtime. */ }
-      if (superseded) {
-        Object.assign(entry, { action: "reclaim", ownership: "retired", reason: tr("storage_reclaim.superseded_by_cleo_value_which_started_successfully", { p0: currentVersion }) });
-        if (completed) entry.evidence = [...entry.evidence, { kind: "superseded-version",
-          detail: tr("storage_reclaim.cleo_value_replaced_value_and_started_successfully", { p0: currentVersion, p1: entry.version }) }];
-      }
-      // A newer or unversioned runtime nobody provably uses is retired only when the registry shows
-      // every installation that launched with it has upgraded or is gone (#141).
-      else if (entry.ownership === "unknown" && entry.evidence.length) {
+      if (entry.evidence.length) {
         Object.assign(entry, { action: "reclaim", ownership: "retired", reason: tr(
           "storage_reclaim.retired_every_installation_registered_to_it_moved_on_value",
           { p0: entry.evidence.map(item => item.detail).join("; ") }) });
-      } else if (entry.ownership === "unknown") {
-        // Same gates as automatic retirement; only the proof of retirement comes from the user.
+      } else {
         entry.confirmable = true;
         if (userConfirmed.has(entry.id)) Object.assign(entry, { action: "reclaim", reason: tr("storage_reclaim.ownership_unknown_reclaimed_on_your_confirmation") });
       }
@@ -625,7 +621,7 @@ export async function reclaimStorage(options, { manual = false, confirmed = [] }
     const previous = inventory.pending.filter(id => !targets.some(entry => entry.id === id));
     if (!targets.length) {
       if (previous.length) await store.update({ storageCleanupPending: [] });
-      return { removed: [], failed: [], freedBytes: 0, inventory };
+      return { removed: [], failed: [], freedBytes: 0, estimatedBytes: 0, diskFreedBytes: null, inventory };
     }
     await store.update({ storageCleanupPending: targets.map(entry => entry.id) });
     const ownedRoots = (await Promise.all([
@@ -635,7 +631,14 @@ export async function reclaimStorage(options, { manual = false, confirmed = [] }
     if (await ownedBackups(fs, store.root)) ownedRoots.push(await fs.realpath(join(store.root, "backups")));
     const protectedData = (await Promise.all(USER_DATA_ENTRIES.map(name => realLocation(fs, join(resolve(options.dataHome), name))))).filter(Boolean);
     const removed = [], failed = [];
-    let freedBytes = 0;
+    // Sizes come from the scan (sums of file sizes); what the disk gained is measured separately, when the
+    // filesystem can say, and both are reported as such.
+    let estimatedBytes = 0;
+    const available = async () => {
+      try { const info = await fs.statfs(resolve(options.dataHome)); return Number(info.bavail) * Number(info.bsize); }
+      catch { return null; }
+    };
+    const before = await available();
     for (const entry of targets) {
       try {
         const parent = dirname(entry.path);
@@ -648,7 +651,8 @@ export async function reclaimStorage(options, { manual = false, confirmed = [] }
         if (protectedData.some(path => within(real, path) || within(path, real))) throw new Error("Storage entry overlaps user data.");
         if (entry.kind === "backup" && (await store.read()).transaction) throw new Error("版本切换尚未完成，稍后重试。");
         if (entry.kind === "online-runtime") {
-          // Recheck after measuring/journaling: an installer or process may have started meanwhile.
+          // Recheck after measuring/journaling: an installer, another channel or a process may have started
+          // meanwhile, or a program may have registered this runtime. A fresh inventory must still reclaim it.
           if (await inUse(real, fs)) throw new Error("旧运行环境仍有进程使用，退出后重试。");
           if (options.downloadsBusy?.() || (await store.read()).transaction) throw new Error("安装或更新尚未完成，稍后重试。");
           for (const name of await listDirectory(fs, parent)) {
@@ -657,23 +661,29 @@ export async function reclaimStorage(options, { manual = false, confirmed = [] }
               throw new Error("运行环境正在安装，稍后重试。");
             }
           }
+          const again = (await storageInventory({ ...options, confirmed, fs, measure: "none" })).entries.find(item => item.id === entry.id);
+          if (again?.action !== "reclaim" || again.ownership === "in-use") throw new Error("运行环境的归属已变化，已保留。");
         }
         await fs.rm(entry.path, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
         removed.push(entry.id);
-        freedBytes += entry.bytes;
+        estimatedBytes += entry.bytes;
       } catch (error) {
-        if (error.code === "ENOENT" && !await probe(fs, entry.path)) {
-          removed.push(entry.id); freedBytes += entry.bytes; continue;
-        }
+        // Already gone (for example removed by another program): nothing was freed by this pass.
+        if (error.code === "ENOENT" && !await probe(fs, entry.path)) { removed.push(entry.id); continue; }
         failed.push({ id: entry.id, error: error.message });
       }
     }
-    const result = { at: Date.now(), removed: removed.length, failed: failed.length, freedBytes, manual };
+    const after = await available();
+    const diskFreedBytes = before === null || after === null ? null : Math.max(0, after - before);
+    // `freedBytes` keeps its name for programs up to v0.15.1 that read lastStorageCleanup; it is the estimate.
+    const result = { at: Date.now(), removed: removed.length, failed: failed.length, freedBytes: estimatedBytes,
+      estimatedBytes, diskFreedBytes, manual };
     await store.update({ storageCleanupPending: failed.map(item => item.id), lastStorageCleanup: result });
-    return { removed, failed, freedBytes, inventory: { ...inventory,
+    const gone = inventory.entries.filter(entry => removed.includes(entry.id)).reduce((sum, entry) => sum + entry.bytes, 0);
+    return { removed, failed, freedBytes: estimatedBytes, estimatedBytes, diskFreedBytes, inventory: { ...inventory,
       entries: inventory.entries.filter(entry => !removed.includes(entry.id)),
-      totalBytes: inventory.totalBytes - freedBytes,
-      reclaimableBytes: inventory.reclaimableBytes - freedBytes,
+      totalBytes: inventory.totalBytes - gone,
+      reclaimableBytes: Math.max(0, inventory.reclaimableBytes - gone),
       automaticBytes: Math.max(0, inventory.automaticBytes - targets.filter(e => e.policy === "automatic" && removed.includes(e.id)).reduce((s, e) => s + e.bytes, 0)),
       pending: failed.map(item => item.id), lastCleanup: result } };
   });

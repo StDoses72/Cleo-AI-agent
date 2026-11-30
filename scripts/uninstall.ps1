@@ -18,20 +18,50 @@ $dataRoots = @(
 )
 $evolutionRoot = Join-Path $dataRoots[1] "evolution"
 $runtimesRoot = Join-Path $dataRoots[0] "runtimes"
-$programRoots = @($InstallRoot, (Join-Path $evolutionRoot "builds"), $runtimesRoot)
+$buildsRoot = Join-Path $evolutionRoot "builds"
 
 function Test-WithinPath {
     param([string]$Path, [string]$Root)
     return $Path -eq $Root -or $Path.StartsWith($Root + "\", [System.StringComparison]::OrdinalIgnoreCase)
 }
 
-# The online runtime root is shared by both release channels and by script installations elsewhere (#141).
-# Without -PurgeData, keep every runtime that another installation which still exists last launched with,
-# and that installation's dependency snapshots; remove the rest. A missing or unreadable registry keeps nothing.
-$keptRuntimes = @()
-$keptNamespaces = @()
-if (-not $PurgeData) {
-    $registryPath = Join-Path $runtimesRoot "online\installations.json"
+function Get-NamespaceKey {
+    # The desktop names a program's dependency-snapshot namespace by the SHA-256 of its resources path.
+    param([string]$Resources)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $digest = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Resources)) }
+    finally { $sha.Dispose() }
+    return (-join ($digest | ForEach-Object { $_.ToString("x2") })).Substring(0, 24)
+}
+
+# The runtimes root is shared by both release channels and by script installations elsewhere (#141).
+# Without -PurgeData, remove only what provably belongs to the programs this uninstall removes: the runtime
+# their runtime-plan.json digests to, the runtimes the launch registry records for their locations, and their
+# dependency snapshots, unless another installation that still exists uses the same runtime. Anything else,
+# including runtimes of unknown ownership and everything when the registry is missing or corrupt, stays.
+$runtimeRemovals = @()
+$preservedRuntimes = @()
+if ($PurgeData) {
+    $runtimeRemovals = @($runtimesRoot)
+} elseif (Test-Path -LiteralPath $runtimesRoot -PathType Container) {
+    $onlineRoot = Join-Path $runtimesRoot "online"
+    $leaving = @(Join-Path $InstallRoot "resources")
+    if (Test-Path -LiteralPath $buildsRoot -PathType Container) {
+        foreach ($build in Get-ChildItem -LiteralPath $buildsRoot -Directory -Force) {
+            $leaving += Join-Path $build.FullName "Cleo\resources"
+        }
+    }
+    $ownedKeys = @()
+    $otherKeys = @()
+    $namespaces = @()
+    foreach ($resources in $leaving) {
+        $namespaces += Get-NamespaceKey $resources
+        $plan = Join-Path $resources "runtime-plan.json"
+        if (Test-Path -LiteralPath $plan -PathType Leaf) {
+            $ownedKeys += (Get-FileHash -LiteralPath $plan -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+    }
+    $registryPath = Join-Path $onlineRoot "installations.json"
     $registry = $null
     if (Test-Path -LiteralPath $registryPath -PathType Leaf) {
         try { $registry = Get-Content -LiteralPath $registryPath -Raw -Encoding UTF8 | ConvertFrom-Json }
@@ -39,40 +69,43 @@ if (-not $PurgeData) {
     }
     if ($registry -and $registry.schema -eq 1 -and $registry.installations) {
         foreach ($property in $registry.installations.PSObject.Properties) {
-            $key = [string]$property.Value.key
-            if ($key -notmatch '^[a-f0-9]{64}$') { continue }
             try { $location = [System.IO.Path]::GetFullPath($property.Name).TrimEnd("\") } catch { continue }
-            $leaving = $false
-            foreach ($root in @($InstallRoot, (Join-Path $evolutionRoot "builds"))) {
-                if (Test-WithinPath $location $root) { $leaving = $true }
+            $keys = @([string]$property.Value.key) + @($property.Value.history | ForEach-Object { [string]$_.key })
+            $keys = @($keys | Where-Object { $_ -match '^[a-f0-9]{64}$' })
+            $removing = $false
+            foreach ($root in @($InstallRoot, $buildsRoot)) {
+                if (Test-WithinPath $location $root) { $removing = $true }
             }
-            if ($leaving -or -not (Test-Path -LiteralPath $location -PathType Container)) { continue }
-            $keptRuntimes += $key
-            # The desktop names a program's snapshot namespace by the SHA-256 of its resources path.
-            $sha = [System.Security.Cryptography.SHA256]::Create()
-            try { $digest = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($property.Name)) }
-            finally { $sha.Dispose() }
-            $keptNamespaces += (-join ($digest | ForEach-Object { $_.ToString("x2") })).Substring(0, 24)
+            if ($removing) {
+                $ownedKeys += $keys
+                $namespaces += Get-NamespaceKey $property.Name
+            } elseif (Test-Path -LiteralPath $location -PathType Container) {
+                $otherKeys += [string]$property.Value.key
+            }
         }
     }
+    foreach ($key in @($ownedKeys | Select-Object -Unique)) {
+        $path = Join-Path $onlineRoot $key
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        if ($otherKeys -contains $key) { $preservedRuntimes += $path } else { $runtimeRemovals += $path }
+    }
+    foreach ($namespace in @($namespaces | Select-Object -Unique)) {
+        $path = Join-Path $runtimesRoot $namespace
+        if (Test-Path -LiteralPath $path -PathType Container) { $runtimeRemovals += $path }
+    }
+    # With nothing of anyone else's left, the shared root and its rebuildable caches go as well.
+    $bookkeeping = @("installations.json", "pip-cache", "npm-cache", "downloads")
+    $remaining = @(Get-ChildItem -LiteralPath $runtimesRoot -Force | Where-Object {
+        $_.Name -ne "online" -and $runtimeRemovals -notcontains $_.FullName })
+    if (Test-Path -LiteralPath $onlineRoot -PathType Container) {
+        $remaining += @(Get-ChildItem -LiteralPath $onlineRoot -Force | Where-Object {
+            $bookkeeping -notcontains $_.Name -and -not $_.Name.StartsWith(".install-") -and $runtimeRemovals -notcontains $_.FullName })
+    }
+    if (-not $remaining.Count) { $runtimeRemovals = @($runtimesRoot) }
+    else { $preservedRuntimes += @($remaining | ForEach-Object { $_.FullName }) }
 }
-$keptRuntimePaths = @($keptRuntimes | Select-Object -Unique | ForEach-Object { Join-Path $runtimesRoot "online\$_" })
-$runtimeRemovals = @(if ($PurgeData -or -not $keptRuntimePaths.Count) { $runtimesRoot } else {
-    $children = @()
-    if (Test-Path -LiteralPath $runtimesRoot -PathType Container) {
-        foreach ($item in Get-ChildItem -LiteralPath $runtimesRoot -Force) {
-            if ($item.Name -eq "online") {
-                foreach ($runtime in Get-ChildItem -LiteralPath $item.FullName -Force) {
-                    if ($runtime.Name -eq "installations.json" -or $keptRuntimes -contains $runtime.Name) { continue }
-                    $children += $runtime.FullName
-                }
-            } elseif ($keptNamespaces -notcontains $item.Name) {
-                $children += $item.FullName
-            }
-        }
-    }
-    $children
-})
+# Only processes running from what is removed are stopped; another installation's backend keeps running.
+$programRoots = @($InstallRoot, $buildsRoot) + $runtimeRemovals
 $pathRoot = [System.IO.Path]::GetPathRoot($InstallRoot).TrimEnd("\")
 $userProfile = [Environment]::GetFolderPath("UserProfile").TrimEnd("\")
 if ($InstallRoot -eq $pathRoot -or $InstallRoot -eq $userProfile) {
@@ -114,8 +147,7 @@ $removalPaths = if ($PurgeData) {
     @($InstallRoot) + $dataRoots
 } else {
     # Reset generated programs and launch selection, preserving editable source and personal data.
-    @((Join-Path $evolutionRoot "state.json"), (Join-Path $evolutionRoot "downloads"), $InstallRoot,
-      (Join-Path $evolutionRoot "builds")) + $runtimeRemovals
+    @((Join-Path $evolutionRoot "state.json"), (Join-Path $evolutionRoot "downloads"), $InstallRoot, $buildsRoot) + $runtimeRemovals
 }
 foreach ($removalPath in $removalPaths) {
     $resolved = [System.IO.Path]::GetFullPath($removalPath)
@@ -134,12 +166,6 @@ if (-not $PSCmdlet.ShouldProcess($InstallRoot, $action)) { return }
 Get-CimInstance Win32_Process | ForEach-Object {
     $processInfo = $_
     if ($processInfo.ExecutablePath) {
-        $keptRuntime = $false
-        foreach ($keptPath in $keptRuntimePaths) {
-            if (Test-WithinPath $processInfo.ExecutablePath $keptPath) { $keptRuntime = $true }
-        }
-        # Another installation's backend keeps running on the runtime it still uses.
-        if ($keptRuntime) { return }
         foreach ($programRoot in $programRoots) {
             if ($processInfo.ExecutablePath.StartsWith($programRoot + "\", [System.StringComparison]::OrdinalIgnoreCase)) {
                 $running = Get-Process -Id $processInfo.ProcessId -ErrorAction SilentlyContinue
@@ -174,8 +200,8 @@ foreach ($removalPath in $removalPaths) {
     }
 }
 if (-not $PurgeData) {
-    foreach ($keptPath in $keptRuntimePaths) {
-        if (Test-Path -LiteralPath $keptPath) { Write-Host "Preserved a runtime another Cleo installation uses: $keptPath" }
+    foreach ($preserved in $preservedRuntimes) {
+        if (Test-Path -LiteralPath $preserved) { Write-Host "Preserved runtime storage not proven to be this installation's: $preserved" }
     }
     foreach ($dataRoot in $dataRoots) {
         if (Test-Path -LiteralPath $dataRoot) { Write-Host "Preserved Cleo user data: $dataRoot" }

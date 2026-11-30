@@ -71,13 +71,16 @@ export interface StorageInventory {
   automaticBytes: number;
   /** Entry ids whose last deletion failed (for example a Windows file lock); retried on the next cleanup. */
   pending: string[];
-  lastCleanup: { at: number; removed: number; failed: number; freedBytes: number; manual: boolean } | null;
+  /** `freedBytes`/`estimatedBytes`: scanned file sizes of what was deleted; `diskFreedBytes`: measured free-space change, when known. */
+  lastCleanup: { at: number; removed: number; failed: number; freedBytes: number; estimatedBytes?: number; diskFreedBytes?: number | null; manual: boolean } | null;
 }
 
 export interface StorageReclaimResult {
   removed: string[];
   failed: { id: string; error: string }[];
   freedBytes: number;
+  estimatedBytes?: number;
+  diskFreedBytes?: number | null;
   inventory: StorageInventory;
 }
 

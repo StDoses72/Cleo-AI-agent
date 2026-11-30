@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { ProgramStore, exists } from "../electron/program-store.mjs";
 import { RUNTIME_REGISTRY } from "../electron/online-runtime.mjs";
 import { desktopPlatform } from "../electron/platform.mjs";
-import { createStorageQueue, defaultLauncherPaths, namespaceKey, planKey, reclaimStorage, storageInventory, venvHome, versionKey } from "../electron/storage-reclaim.mjs";
+import { createStorageQueue, defaultLauncherPaths, directorySize, namespaceKey, planKey, reclaimStorage, storageInventory, venvHome, versionKey } from "../electron/storage-reclaim.mjs";
 
 const target = desktopPlatform();
 const hex = length => randomUUID().replaceAll("-", "").padEnd(length, "0").slice(0, length);
@@ -86,6 +86,17 @@ async function fixture(t) {
 
 const byId = (result, prefix) => result.entries.filter(entry => entry.id.startsWith(prefix));
 
+/** A complete runtime the launch registry proves retired: the only installation that used it is gone. */
+async function retiredRuntime(f, version) {
+  const runtime = await f.addOnlineRuntime(hex(64), version);
+  const path = join(f.online, RUNTIME_REGISTRY);
+  let registry = { schema: 1, installations: {} };
+  try { registry = JSON.parse(await nativeFs.readFile(path, "utf8")); } catch { /* first entry */ }
+  registry.installations[join(f.root, "removed", hex(8), target.resources)] = { key: basename(runtime), version };
+  await writeFile(path, JSON.stringify(registry));
+  return runtime;
+}
+
 async function healthyOnlineRuntime(f) {
   const build = await f.addBuild("official", "0.10.3", { plan: "latest" });
   const runtime = await f.addOnlineRuntime(await planKey(build.resources), "0.10.3");
@@ -98,26 +109,86 @@ async function healthyOnlineRuntime(f) {
     runtimeInUse: async () => false };
 }
 
-test("healthy updates keep one online runtime even when old completed installs have owners", async t => {
+test("a healthy update keeps every older runtime a retained program still uses and retires the rest only on proof", async t => {
   const f = await fixture(t);
   const options = await healthyOnlineRuntime(f);
-  const old = [];
-  for (const version of ["0.7.0", "0.7.1", "0.8.0", "0.8.1", "0.8.2", "0.9.0", "0.10.0", "0.10.1", "0.10.2"]) {
+  const owned = [];
+  for (const version of ["0.7.0", "0.8.2", "0.10.2"]) {
     const build = await f.addBuild("official", version, { plan: version });
-    old.push(await f.addOnlineRuntime(await planKey(build.resources), version));
+    owned.push(await f.addOnlineRuntime(await planKey(build.resources), version));
   }
+  const retired = [];
+  for (const version of ["0.7.1", "0.9.0", "0.10.1"]) retired.push(await retiredRuntime(f, version));
   const result = await reclaimStorage(options);
-  assert.equal(result.removed.length, 9);
-  for (const path of old) assert.equal(await exists(path), false);
+  assert.equal(result.removed.length, 3);
+  for (const path of owned) assert.equal(await exists(path), true);
+  for (const path of retired) assert.equal(await exists(path), false);
   assert.equal(await exists(options.currentBaseResources), true);
   assert.equal(await exists(join(f.dataHome, "memory", "notes.md")), true);
   assert.deepEqual((await reclaimStorage(options)).removed, []);
 });
 
+test("current, a registered fallback and an unregistered older install: only proof or the user retires anything", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f); // 0.10.3 running
+  const fallback = await f.addBuild("official", "0.9.3", { plan: "fallback" });
+  await f.store.update({ baseline: fallback.id });
+  const fallbackRuntime = await f.addOnlineRuntime(await planKey(fallback.resources), "0.9.3");
+  // A legacy custom installation somewhere the scan cannot see, registered nowhere.
+  const legacy = await f.addOnlineRuntime(hex(64), "0.10.0");
+  const removedPaths = [];
+  const fs = { ...nativeFs, rm: async (path, flags) => { removedPaths.push(path); return nativeFs.rm(path, flags); } };
+  const inventory = await f.inventory({ ...options, fs });
+  const entry = path => inventory.entries.find(e => e.path === path);
+  assert.deepEqual([entry(options.currentBaseResources).ownership, entry(options.currentBaseResources).action], ["in-use", "keep"]);
+  assert.deepEqual([entry(fallbackRuntime).ownership, entry(fallbackRuntime).action], ["in-use", "keep"]);
+  assert.ok(entry(fallbackRuntime).owners.some(owner => owner.evidence === "registered-build"));
+  assert.deepEqual([entry(legacy).ownership, entry(legacy).action, entry(legacy).confirmable], ["unknown", "keep", true]);
+  await reclaimStorage({ ...options, fs });
+  await reclaimStorage({ ...options, fs }, { manual: true });
+  assert.deepEqual(removedPaths.filter(path => path.startsWith(f.online)), []);
+  for (const path of [options.currentBaseResources, fallbackRuntime, legacy]) assert.equal(await exists(path), true);
+  // Confirming the fallback's runtime does nothing; confirming the unknown one reclaims it.
+  await reclaimStorage({ ...options, fs }, { confirmed: [`online-runtime:${basename(fallbackRuntime)}`] });
+  assert.equal(await exists(fallbackRuntime), true);
+  await reclaimStorage({ ...options, fs }, { confirmed: [`online-runtime:${basename(legacy)}`] });
+  assert.equal(await exists(legacy), false);
+});
+
+test("a program that registers a retired runtime between the scan and the deletion keeps it", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const runtime = await retiredRuntime(f, "0.10.1");
+  const result = await reclaimStorage({ ...options, runtimeInUse: async () => {
+    // A program (for example the other channel, just installed) launches with this runtime and registers it.
+    const build = await f.addBuild("official", "0.10.1", { register: false });
+    const registry = JSON.parse(await nativeFs.readFile(join(f.online, RUNTIME_REGISTRY), "utf8"));
+    registry.installations[build.resources] = { key: basename(runtime), version: "0.10.1" };
+    await writeFile(join(f.online, RUNTIME_REGISTRY), JSON.stringify(registry));
+    return false;
+  } });
+  assert.equal(result.failed.length, 1);
+  assert.match(result.failed[0].error, /归属已变化/);
+  assert.equal(await exists(join(runtime, "ready.json")), true);
+});
+
+test("online runtimes wait while the other release channel is switching programs", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const runtime = await retiredRuntime(f, "0.10.1");
+  const sibling = { label: "Cleo Alpha", controlRoot: join(f.root, "alpha", "evolution") };
+  await mkdir(sibling.controlRoot, { recursive: true });
+  await writeFile(join(sibling.controlRoot, "state.json"), JSON.stringify({ builds: [], transaction: { id: "x", to: "y" } }));
+  await reclaimStorage({ ...options, siblings: [sibling] });
+  assert.equal(await exists(runtime), true);
+  await writeFile(join(sibling.controlRoot, "state.json"), JSON.stringify({ builds: [], transaction: null }));
+  assert.equal((await reclaimStorage({ ...options, siblings: [sibling] })).removed.length, 1);
+});
+
 test("online runtime pruning waits for health, a valid current plan and completed activation", async t => {
   const f = await fixture(t);
   const options = await healthyOnlineRuntime(f);
-  const old = await f.addOnlineRuntime(hex(64), "0.10.2");
+  const old = await retiredRuntime(f, "0.10.2");
   for (const patch of [{ pruneOnlineRuntimes: false }, { currentBaseResources: null },
     { currentVersion: "0.10.4" }, { currentResources: join(f.root, "missing") }]) {
     await reclaimStorage({ ...options, ...patch });
@@ -133,10 +204,12 @@ test("a downloaded future runtime survives until that version starts successfull
   const options = await healthyOnlineRuntime(f);
   const future = await f.addOnlineRuntime(hex(64), "0.10.4");
   const invalid = await f.addOnlineRuntime(hex(64), "unknown");
-  const old = await f.addOnlineRuntime(hex(64), "0.10.2");
+  const older = await f.addOnlineRuntime(hex(64), "0.10.2");
+  const old = await retiredRuntime(f, "0.10.2");
   await reclaimStorage(options);
   assert.equal(await exists(future), true);
   assert.equal(await exists(invalid), true);
+  assert.equal(await exists(older), true, "an older version alone is no proof of retirement");
   assert.equal(await exists(old), false);
   assert.equal(await exists(options.currentBaseResources), true);
 });
@@ -144,7 +217,7 @@ test("a downloaded future runtime survives until that version starts successfull
 test("online runtime cleanup pauses during downloads and installer staging", async t => {
   const f = await fixture(t);
   const options = await healthyOnlineRuntime(f);
-  const old = await f.addOnlineRuntime(hex(64), "0.10.2");
+  const old = await retiredRuntime(f, "0.10.2");
   await reclaimStorage({ ...options, downloadsBusy: () => true });
   assert.equal(await exists(old), true);
   const scratch = join(f.online, ".install-active");
@@ -158,7 +231,7 @@ test("online runtime cleanup pauses during downloads and installer staging", asy
 test("running old runtimes remain intact and are retried after the process exits", async t => {
   const f = await fixture(t);
   const options = await healthyOnlineRuntime(f);
-  const old = await f.addOnlineRuntime(hex(64), "0.10.2");
+  const old = await retiredRuntime(f, "0.10.2");
   const busy = await reclaimStorage({ ...options, runtimeInUse: async path => path === await nativeFs.realpath(old) });
   assert.equal(busy.failed.length, 1);
   assert.equal(await exists(join(old, "ready.json")), true);
@@ -172,7 +245,7 @@ test("running old runtimes remain intact and are retried after the process exits
 test("failed image inspection never permits online runtime deletion", async t => {
   const f = await fixture(t);
   const options = await healthyOnlineRuntime(f);
-  const old = await f.addOnlineRuntime(hex(64), "0.10.2");
+  const old = await retiredRuntime(f, "0.10.2");
   const result = await reclaimStorage({ ...options, runtimeInUse: async () => { throw new Error("image inspection denied"); } });
   assert.equal(result.failed.length, 1);
   assert.equal(await exists(join(old, "ready.json")), true);
@@ -181,7 +254,7 @@ test("failed image inspection never permits online runtime deletion", async t =>
 test("a disappearing child during inspection is not reported as a removed runtime", async t => {
   const f = await fixture(t);
   const options = await healthyOnlineRuntime(f);
-  const old = await f.addOnlineRuntime(hex(64), "0.10.2");
+  const old = await retiredRuntime(f, "0.10.2");
   const result = await reclaimStorage({ ...options, runtimeInUse: async () => {
     throw Object.assign(new Error("child disappeared"), { code: "ENOENT" });
   } });
@@ -194,7 +267,7 @@ test("a disappearing child during inspection is not reported as a removed runtim
 test("a real running child protects its complete runtime until exit", { timeout: 30000 }, async t => {
   const f = await fixture(t);
   const options = { ...await healthyOnlineRuntime(f), runtimeInUse: undefined };
-  const old = await f.addOnlineRuntime(hex(64), "0.10.2");
+  const old = await retiredRuntime(f, "0.10.2");
   await mkdir(join(old, "browser"));
   const binary = join(old, "browser", process.platform === "win32" ? "node.exe" : "node");
   await copyFile(process.execPath, binary);
@@ -221,17 +294,16 @@ test("a real running child protects its complete runtime until exit", { timeout:
 test("a damaged current runtime cannot authorize removal of the last working environment", async t => {
   const f = await fixture(t);
   const options = await healthyOnlineRuntime(f);
-  const old = await f.addOnlineRuntime(hex(64), "0.10.2");
+  const old = await retiredRuntime(f, "0.10.2");
   await rm(join(options.currentBaseResources, "browser"), { recursive: true });
   await reclaimStorage(options);
   assert.equal(await exists(old), true);
 });
 
-test("a partial deletion retries even after an owned runtime loses its ready marker", async t => {
+test("a partial deletion retries even after a retired runtime loses its ready marker", async t => {
   const f = await fixture(t);
   const options = await healthyOnlineRuntime(f);
-  const build = await f.addBuild("official", "0.10.2", { plan: "old-owner" });
-  const old = await f.addOnlineRuntime(await planKey(build.resources), "0.10.2");
+  const old = await retiredRuntime(f, "0.10.2");
   const fs = { ...nativeFs, rm: async (path, flags) => {
     if (path === old) {
       await nativeFs.rm(join(old, "ready.json"));
@@ -250,7 +322,7 @@ test("a partial deletion retries even after an owned runtime loses its ready mar
 test("an installer starting during the image probe defers deletion", async t => {
   const f = await fixture(t);
   const options = await healthyOnlineRuntime(f);
-  const old = await f.addOnlineRuntime(hex(64), "0.10.2");
+  const old = await retiredRuntime(f, "0.10.2");
   const result = await reclaimStorage({ ...options, runtimeInUse: async () => {
     await mkdir(join(f.online, ".install-new"));
     return false;
@@ -578,7 +650,7 @@ test("reclaim journals intent, removes only reclaimable entries and retries fail
   assert.deepEqual(state.storageCleanupPending, []);
   assert.equal(state.lastStorageCleanup.manual, true);
   const third = await reclaimStorage(options);
-  assert.deepEqual(third, { removed: [], failed: [], freedBytes: 0, inventory: third.inventory });
+  assert.deepEqual(third, { removed: [], failed: [], freedBytes: 0, estimatedBytes: 0, diskFreedBytes: null, inventory: third.inventory });
 });
 
 test("linked entries and anything overlapping user data are refused", async t => {
@@ -910,11 +982,13 @@ test("confirming a runtime someone uses does not reclaim it", async t => {
   const result = await reclaimStorage(options, { confirmed: [`online-runtime:${basename(options.currentBaseResources)}`] });
   assert.equal(result.removed.length, 0);
   assert.equal(await exists(options.currentBaseResources), true);
-  // An older runtime retired by version shows that evidence.
-  const old = await f.addOnlineRuntime(hex(64), "0.10.1");
-  const entry = (await f.inventory(options)).entries.find(e => e.path === old);
-  assert.deepEqual([entry.ownership, entry.evidence.map(item => item.kind)], ["retired", ["superseded-version"]]);
-  assert.match(entry.evidence[0].detail, /0\.10\.3.*0\.10\.1/);
+  // An older runtime without proof is not retired by its version; one the registry retires shows why.
+  const older = await f.addOnlineRuntime(hex(64), "0.10.1");
+  const old = await retiredRuntime(f, "0.10.0");
+  const entries = (await f.inventory(options)).entries;
+  assert.deepEqual([entries.find(e => e.path === older).ownership, entries.find(e => e.path === older).confirmable], ["unknown", true]);
+  const retired = entries.find(e => e.path === old);
+  assert.deepEqual([retired.ownership, retired.evidence.map(item => item.kind)], ["retired", ["installation-removed"]]);
 });
 
 test("a current runtime whose python3 is a link to python3.x still passes the health gate, a link outside it does not", { skip: process.platform === "win32" }, async t => {
@@ -924,7 +998,7 @@ test("a current runtime whose python3 is a link to python3.x still passes the he
   await rm(python);
   await writeFile(join(options.currentBaseResources, "python", "bin", "python3.12"), "python");
   await symlink("python3.12", python);
-  const old = await f.addOnlineRuntime(hex(64), "0.10.2");
+  const old = await retiredRuntime(f, "0.10.2");
   // A link that leaves the runtime is no proof the current runtime is complete.
   const outside = join(f.root, "outside-python");
   await writeFile(outside, "python");
@@ -934,4 +1008,27 @@ test("a current runtime whose python3 is a link to python3.x still passes the he
   await rm(python); await symlink("python3.12", python);
   await reclaimStorage(options);
   assert.equal(await exists(old), false);
+});
+
+test("deleted sizes are scanned estimates; an entry already gone counts nothing; disk change is measured separately", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const kept = await retiredRuntime(f, "0.10.1");
+  const keptBytes = await directorySize(kept);
+  const vanished = await retiredRuntime(f, "0.10.0");
+  const fs = { ...nativeFs, rm: async (path, flags) => {
+    // Something else removed this one first: the pass deleted nothing there.
+    if (path === vanished) { await nativeFs.rm(path, flags); throw Object.assign(new Error("gone"), { code: "ENOENT" }); }
+    return nativeFs.rm(path, flags);
+  } };
+  const result = await reclaimStorage({ ...options, fs });
+  assert.deepEqual(result.removed.sort(), [`online-runtime:${basename(kept)}`, `online-runtime:${basename(vanished)}`].sort());
+  const size = result.inventory.lastCleanup.estimatedBytes;
+  assert.equal(size, keptBytes, "only the runtime this pass deleted is counted");
+  assert.equal(result.freedBytes, size);
+  assert.equal(typeof result.diskFreedBytes, "number");
+  assert.deepEqual((await f.store.read()).lastStorageCleanup.estimatedBytes, size);
+  // Without a measurable filesystem the disk change is unknown, not assumed.
+  const blind = await reclaimStorage({ ...options, fs: { ...nativeFs, statfs: undefined } });
+  assert.equal(blind.diskFreedBytes, null);
 });

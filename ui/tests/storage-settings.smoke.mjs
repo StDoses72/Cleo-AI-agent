@@ -26,8 +26,8 @@ try {
     let entries = [
       runtime("a".repeat(64), { version: "0.15.1", action: "keep", ownership: "in-use", reason: "当前运行的 Cleo 使用的运行环境",
         owners: [{ label: "当前运行的 Cleo", evidence: "current-program" }, { label: "从 /Applications/Cleo.app 启动过的 Cleo 0.15.1", evidence: "launch-registry" }] }),
-      runtime("b".repeat(64), { version: "0.15.0", action: "reclaim", ownership: "retired", reason: "已被成功启动的 Cleo 0.15.1 取代",
-        evidence: [{ kind: "superseded-version", detail: "Cleo 0.15.1 已取代 0.15.0 并成功启动" }] }),
+      runtime("b".repeat(64), { version: "0.15.0", action: "reclaim", ownership: "retired", reason: "已退役",
+        evidence: [{ kind: "installation-removed", detail: "安装位置已不存在：/old/Cleo.app/Contents/Resources" }] }),
       runtime("c".repeat(64), { version: "9.9.9", action: "keep", ownership: "unknown", confirmable: true,
         reason: "已完成的运行环境；旧安装器支持自定义程序位置，无法确认无人使用" }),
       runtime("d".repeat(64), { version: null, action: "keep", ownership: "unknown", reason: "已完成的运行环境；旧安装器支持自定义程序位置，无法确认无人使用" }),
@@ -59,7 +59,7 @@ try {
         control.reclaimed.push(id);
         const entry = entries.find(item => item.id === id);
         entries = entries.filter(item => item.id !== id);
-        return { removed: [id], failed: [], freedBytes: entry.bytes, inventory: inventory() };
+        return { removed: [id], failed: [], freedBytes: entry.bytes, estimatedBytes: entry.bytes, diskFreedBytes: 1.2 * GiB, inventory: inventory() };
       },
     };
   }, snapshot);
@@ -74,7 +74,7 @@ try {
   await item("a").getByText("在用", { exact: true }).waitFor();
   await item("a").getByText("从 /Applications/Cleo.app 启动过的 Cleo 0.15.1", { exact: true }).waitFor();
   await item("b").getByText("已退役", { exact: true }).waitFor();
-  await item("b").getByText("Cleo 0.15.1 已取代 0.15.0 并成功启动", { exact: true }).waitFor();
+  await item("b").getByText("安装位置已不存在：/old/Cleo.app/Contents/Resources", { exact: true }).waitFor();
   await item("c").getByText("归属未知", { exact: true }).waitFor();
   await item("c").getByText("未找到使用它的程序", { exact: false }).waitFor();
   // Old data copies say rollback does not need them (#166).
@@ -87,7 +87,8 @@ try {
   assert.deepEqual(await page.evaluate(() => window.storageTest.reclaimed), []);
   page.once("dialog", dialog => void dialog.accept());
   await item("c").getByRole("button", { name: "回收", exact: true }).click();
-  await settings.getByText("已释放 1.40 GB", { exact: false }).waitFor();
+  // The deleted size is an estimate from file sizes; the measured free-space change is reported separately.
+  await settings.getByText("已删除约 1.40 GB（按文件大小估算），磁盘可用空间增加 1.20 GB。", { exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.storageTest.reclaimed), [`online-runtime:${"c".repeat(64)}`]);
   assert.equal(await item("c").count(), 0);
   assert.deepEqual(errors, []);

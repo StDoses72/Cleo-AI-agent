@@ -36,7 +36,7 @@
 | [0003](0003-per-conversation-built-in-browser.md) | 内置浏览器按会话隔离、按需创建、闲置 10 分钟回收 | Accepted |
 | [0004](0004-claude-turn-and-background-task-lifecycle.md) | Claude 回合与后台任务的生命周期归 provider 所有 | Accepted |
 | [0005](0005-single-codex-cli-distribution.md) | Codex CLI 只随 Python 运行时分发一次 | Accepted |
-| [0006](0006-online-runtime-ownership-and-retirement.md) | 在线运行环境的归属登记与基于证据的退役 | Accepted |
+| [0006](0006-online-runtime-ownership-and-retirement.md) | 在线运行环境的归属登记与基于证据的退役 | Superseded by 0024 |
 | [0007](0007-orchestration-layer-and-in-node-delegation.md) | 多 agent 协作拆成编排层与节点内委派层，子任务路由收窄为后者的一种实现 | Accepted |
 | [0008](0008-single-sidebar-flat-ui-and-review-loop.md) | 桌面 UI 改为单侧栏信息架构、平铺视觉，并补齐审查与 git 闭环 | Accepted |
 | [0009](0009-remove-local-evolution.md) | 移除本地进化，保留并改名它与正式更新共用的版本基础设施 | Accepted |
@@ -54,6 +54,6 @@
 | [0021](0021-workflow-execution-semantics.md) | 自定义工作流由确定性的编排器在启动它的对话的一轮内执行；每个节点是一段子会话 | Accepted |
 | [0022](0022-switch-versions-without-copying-user-data.md) | 版本切换不再复制用户数据；旧快照由用户确认后清理 | Proposed |
 | [0023](0023-reuse-unchanged-runtime-layers.md) | 在线运行环境按层复用：复制未变的部分，只安装变化的包与 Cleo wheel | Proposed |
-| [0024](0024-reclaim-unknown-runtimes-on-confirmation.md) | 归属未知的在线运行环境由用户确认后回收；存储页显示每套环境的归属与依据 | Proposed |
+| [0024](0024-reclaim-unknown-runtimes-on-confirmation.md) | 在线运行环境只凭引用与退役证据处理：有引用必保留，归属未知由用户确认后回收 | Proposed |
 
 每个引入 ADR 的 PR 自己在此表追加对应行（并行 PR 之间的小冲突在合并时解决），这样任何一个 PR 合并后索引都是完整的。0001–0006 随同一个集成 PR 合入 `main`，状态在集成时改为 Accepted；0008–0009 随 v0.13.0 的集成 PR 合入；0010 随 v0.13.1、0011 随 v0.14.0、0012–0013 随 v0.14.1、0014–0016 随 v0.14.2、0017 随 v0.14.3、0018–0019 随 v0.14.4 合入。

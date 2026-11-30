@@ -671,6 +671,13 @@ const storageKindLabels: Record<StorageEntryKind, string> = {
 };
 const storageKindOrder = Object.keys(storageKindLabels) as StorageEntryKind[];
 
+/** Deleted sizes are scanned file sizes, not measured disk space; the measured change is added when known (#141). */
+function cleanupNotice(result: StorageReclaimResult) {
+  const disk = typeof result.diskFreedBytes === "number" ? tr("overlays.disk_gained_value", { p0: formatStorage(result.diskFreedBytes) }) : "";
+  const retry = result.failed.length ? tr("overlays.value_items_pending_retry", { p0: result.failed.length }) : "";
+  return tr("overlays.deleted_about_value", { p0: formatStorage(result.estimatedBytes ?? result.freedBytes), p1: disk + retry });
+}
+
 const ownershipLabels = {
   get "in-use"() { return tr("overlays.ownership_in_use"); }, get retired() { return tr("overlays.ownership_retired"); },
   get unknown() { return tr("overlays.ownership_unknown"); },
@@ -718,9 +725,7 @@ function StorageSettings({ active, onInventory, onReclaim, onReclaimEntry, block
     try {
       const result = await current.current.onReclaim();
       setInventory(result.inventory);
-      setNotice(result.failed.length
-        ? tr("overlays.freed_value_value_items_were_in_use_and_could_not_be_deleted_they_will_be_retried_on_", { p0: formatStorage(result.freedBytes), p1: result.failed.length })
-        : tr("overlays.freed_value", { p0: formatStorage(result.freedBytes) }));
+      setNotice(cleanupNotice(result));
     } catch (cause) { setError(cause instanceof Error ? cause.message : tr("overlays.cleanup_failed_try_again")); }
     finally { setBusy(null); }
   };
@@ -733,7 +738,7 @@ function StorageSettings({ active, onInventory, onReclaim, onReclaimEntry, block
       setInventory(result.inventory);
       const failed = result.failed.find(item => item.id === entry.id);
       if (failed) setError(failed.error);
-      else setNotice(tr("overlays.freed_value", { p0: formatStorage(result.freedBytes) }));
+      else setNotice(cleanupNotice(result));
     } catch (cause) { setError(cause instanceof Error ? cause.message : tr("overlays.cleanup_failed_try_again")); }
     finally { setBusy(null); }
   };
@@ -752,7 +757,7 @@ function StorageSettings({ active, onInventory, onReclaim, onReclaimEntry, block
     .filter(entry => entry.kind !== "user-data")
     .sort((a, b) => Number(b.action === "reclaim") - Number(a.action === "reclaim") || b.bytes - a.bytes) : [], [inventory]);
   const description = !inventory ? (busy === "inventory" ? tr("overlays.calculating_storage_used_by_cleo_owned_files") : undefined)
-    : tr("overlays.total_value_reclaimable_valuevalue", { p0: formatStorage(inventory.totalBytes), p1: formatStorage(inventory.reclaimableBytes), p2: inventory.pending.length ? tr("overlays.value_items_could_not_be_deleted_last_time_and_will_be_retried_automatically", { p0: inventory.pending.length }) : "" });
+    : tr("overlays.total_value_reclaimable_about_valuevalue", { p0: formatStorage(inventory.totalBytes), p1: formatStorage(inventory.reclaimableBytes), p2: inventory.pending.length ? tr("overlays.value_items_could_not_be_deleted_last_time_and_will_be_retried_automatically", { p0: inventory.pending.length }) : "" });
   return (
     <section className="storage-settings" aria-label={tr("overlays.storage_usage")}>
       <SettingsRow title={tr("overlays.storage_usage")} description={description}>
@@ -767,7 +772,7 @@ function StorageSettings({ active, onInventory, onReclaim, onReclaimEntry, block
       {blocked && inventory && inventory.reclaimableBytes > 0 && <p className="settings-scope">{blocked}</p>}
       {error && <p className="settings-error" role="alert">{error}</p>}
       {notice && <p className="settings-scope" role="status">{notice}</p>}
-      {inventory && inventory.lastCleanup && !notice && <p className="settings-scope">{tr("overlays.last_cleanup")}{new Date(inventory.lastCleanup.at).toLocaleString(getLanguage())} {tr("overlays.freed")}{formatStorage(inventory.lastCleanup.freedBytes)}{inventory.lastCleanup.failed ? tr("overlays.value_items_awaiting_retry", { p0: inventory.lastCleanup.failed }) : ""}</p>}
+      {inventory && inventory.lastCleanup && !notice && <p className="settings-scope">{tr("overlays.last_cleanup")}{new Date(inventory.lastCleanup.at).toLocaleString(getLanguage())} {tr("overlays.deleted_about")}{formatStorage(inventory.lastCleanup.estimatedBytes ?? inventory.lastCleanup.freedBytes)}{inventory.lastCleanup.failed ? tr("overlays.value_items_awaiting_retry", { p0: inventory.lastCleanup.failed }) : ""}</p>}
       {inventory && (
         <details className="settings-advanced storage-details">
           <summary>{tr("overlays.storage_breakdown")}</summary>
