@@ -32,6 +32,9 @@ def desktop(tmp_path: Path):
         roaming / "config" / "cleo.json": "legacy settings",
         # The runtime this installation's plan digests to: provably this installation's.
         local / "runtimes" / "online" / key / "python" / "python.exe": "managed runtime",
+        # The launch registry says this installation started with it; without it nothing is provable.
+        local / "runtimes" / "online" / "installations.json": json.dumps({"schema": 1, "installations": {
+            str(install / "resources"): {"key": key}}}),
         local / "config" / "cleo.json": "current settings",
         local / "data" / "sessions.json": "latest conversation",
         local / "memory" / "MEMORY.md": "personal memory",
@@ -225,7 +228,9 @@ def test_uninstall_keeps_unknown_runtimes_and_their_processes_without_a_usable_r
     online = local / "runtimes" / "online"
     legacy = online / hashlib.sha256(b"legacy custom install").hexdigest()
     (legacy / "python").mkdir(parents=True)
-    if registry is not None:
+    if registry is None:
+        (online / "installations.json").unlink()
+    else:
         (online / "installations.json").write_text(registry, encoding="utf-8")
     node = shutil.which("node")
     process = None
@@ -238,7 +243,8 @@ def test_uninstall_keeps_unknown_runtimes_and_their_processes_without_a_usable_r
         result = uninstall(install, env)
         assert result.returncode == 0, result.stdout + result.stderr
         assert legacy.is_dir()
-        assert not owned_runtime_path(files).exists(), "this installation's own runtime is still identified by its plan"
+        # Without a usable registry nothing proves who else shares even this installation's runtime.
+        assert owned_runtime_path(files).is_dir()
         if process:
             assert process.poll() is None, "a process of another installation was stopped"
     finally:
@@ -247,3 +253,45 @@ def test_uninstall_keeps_unknown_runtimes_and_their_processes_without_a_usable_r
             process.wait(timeout=10)
             process.stdout.close()
             process.stderr.close()
+
+
+def test_uninstall_without_a_registry_keeps_a_runtime_two_installations_share(desktop) -> None:
+    """Purpose: An unregistered custom installation with the same plan still needs the shared runtime."""
+    install, _, local, files, env = desktop
+    (local / "runtimes" / "online" / "installations.json").unlink()
+    other = install.parent / "Custom" / "resources"
+    other.mkdir(parents=True)
+    shutil.copyfile(install / "resources" / "runtime-plan.json", other / "runtime-plan.json")
+    result = uninstall(install, env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (owned_runtime_path(files) / "python" / "python.exe").exists()
+    assert not install.exists()
+
+
+def test_uninstall_leaves_runtimes_and_the_shared_root_while_an_installer_works(desktop) -> None:
+    install, _, local, files, env = desktop
+    scratch = local / "runtimes" / "online" / ".install-abc" / "runtime"
+    scratch.mkdir(parents=True)
+    result = uninstall(install, env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert scratch.is_dir()
+    assert owned_runtime_path(files).is_dir()
+    assert "installer is working" in result.stdout
+
+
+def test_uninstall_keeps_the_runtime_another_installation_was_upgraded_to(desktop) -> None:
+    """Purpose: Another installation registered with A now plans B (upgraded in place, not started yet)."""
+    install, _, local, files, env = desktop
+    online = local / "runtimes" / "online"
+    other = install.parent / "Custom" / "resources"
+    other.mkdir(parents=True)
+    shutil.copyfile(install / "resources" / "runtime-plan.json", other / "runtime-plan.json")
+    shared = owned_runtime_path(files).name
+    old = hashlib.sha256(b"older plan").hexdigest()
+    (online / old / "python").mkdir(parents=True)
+    (online / "installations.json").write_text(json.dumps({"schema": 1, "installations": {
+        str(install / "resources"): {"key": shared}, str(other): {"key": old}}}), encoding="utf-8")
+    result = uninstall(install, env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (online / shared).is_dir(), "the other installation's next start needs it"
+    assert (online / old).is_dir()

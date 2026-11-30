@@ -1032,3 +1032,51 @@ test("deleted sizes are scanned estimates; an entry already gone counts nothing;
   const blind = await reclaimStorage({ ...options, fs: { ...nativeFs, statfs: undefined } });
   assert.equal(blind.diskFreedBytes, null);
 });
+
+test("an installation upgraded in place but not started yet keeps the runtime its new plan names", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  // A custom installation that last launched with A; its files now plan B (installer ran, no start since).
+  const custom = join(f.root, "Custom", target.bundle, target.resources);
+  await mkdir(custom, { recursive: true });
+  await writeFile(join(custom, "runtime-plan.json"), JSON.stringify({ schema: 1, plan: "B" }));
+  const a = await f.addOnlineRuntime(hex(64), "0.10.0");
+  const b = await f.addOnlineRuntime(await planKey(custom), "0.10.1");
+  // Another installation that used B is gone: on its own that would retire B.
+  const gone = join(f.root, "Gone", target.resources);
+  await writeFile(join(f.online, RUNTIME_REGISTRY), JSON.stringify({ schema: 1, installations: {
+    [custom]: { key: basename(a), version: "0.10.0" }, [gone]: { key: basename(b), version: "0.10.1" } } }));
+  const removedPaths = [];
+  const fs = { ...nativeFs, rm: async (path, flags) => { removedPaths.push(path); return nativeFs.rm(path, flags); } };
+  const entry = (await f.inventory({ ...options, fs })).entries.find(e => e.path === b);
+  assert.deepEqual([entry.ownership, entry.action], ["in-use", "keep"]);
+  assert.ok(entry.owners.some(owner => owner.evidence === "installation-plan"));
+  await reclaimStorage({ ...options, fs });
+  assert.equal(removedPaths.includes(b), false);
+  assert.equal(await exists(b), true);
+  // A is what the installation left behind; nothing else uses it.
+  assert.equal(await exists(a), false);
+});
+
+test("retirement evidence that disappears before deletion keeps the runtime, and nothing treats the journal as consent", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const runtime = await retiredRuntime(f, "0.10.1");
+  const removedPaths = [];
+  const fs = { ...nativeFs, rm: async (path, flags) => { removedPaths.push(path); return nativeFs.rm(path, flags); } };
+  const result = await reclaimStorage({ ...options, fs, runtimeInUse: async () => {
+    // The registry vanishes after the first scan journaled the deletion.
+    await rm(join(f.online, RUNTIME_REGISTRY));
+    return false;
+  } });
+  assert.equal(result.failed.length, 1);
+  assert.deepEqual(removedPaths, []);
+  assert.deepEqual((await f.store.read()).storageCleanupPending, [`online-runtime:${basename(runtime)}`]);
+  assert.deepEqual((await f.store.read()).storageConfirmed ?? [], []);
+  // The journaled id is not a confirmation: the next automatic pass leaves the now-unknown runtime alone.
+  const again = await reclaimStorage({ ...options, fs });
+  assert.deepEqual(removedPaths, []);
+  const entry = again.inventory.entries.find(e => e.path === runtime);
+  assert.deepEqual([entry.ownership, entry.action, entry.confirmable], ["unknown", "keep", true]);
+  assert.equal(await exists(join(runtime, "ready.json")), true);
+});

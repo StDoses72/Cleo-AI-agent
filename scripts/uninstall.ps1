@@ -34,11 +34,20 @@ function Get-NamespaceKey {
     return (-join ($digest | ForEach-Object { $_.ToString("x2") })).Substring(0, 24)
 }
 
+function Get-PlanKey {
+    # The desktop keys an online runtime by the SHA-256 of the program's runtime-plan.json.
+    param([string]$Resources)
+    $plan = Join-Path $Resources "runtime-plan.json"
+    if (-not (Test-Path -LiteralPath $plan -PathType Leaf)) { return $null }
+    return (Get-FileHash -LiteralPath $plan -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
 # The runtimes root is shared by both release channels and by script installations elsewhere (#141).
-# Without -PurgeData, remove only what provably belongs to the programs this uninstall removes: the runtime
-# their runtime-plan.json digests to, the runtimes the launch registry records for their locations, and their
-# dependency snapshots, unless another installation that still exists uses the same runtime. Anything else,
-# including runtimes of unknown ownership and everything when the registry is missing or corrupt, stays.
+# Without -PurgeData, an online runtime is removed only when the launch registry is readable, names one of the
+# programs this uninstall removes as its user (or that program's plan digests to it), no other installation that
+# still exists uses it (by its registration or by the plan now on its disk), no retained program of the other
+# channel plans it, and no installer is working in the shared root. Dependency snapshots of the removed programs
+# always go. Everything else stays, including every runtime when the registry is missing or corrupt.
 $runtimeRemovals = @()
 $preservedRuntimes = @()
 if ($PurgeData) {
@@ -56,10 +65,8 @@ if ($PurgeData) {
     $namespaces = @()
     foreach ($resources in $leaving) {
         $namespaces += Get-NamespaceKey $resources
-        $plan = Join-Path $resources "runtime-plan.json"
-        if (Test-Path -LiteralPath $plan -PathType Leaf) {
-            $ownedKeys += (Get-FileHash -LiteralPath $plan -Algorithm SHA256).Hash.ToLowerInvariant()
-        }
+        $key = Get-PlanKey $resources
+        if ($key) { $ownedKeys += $key }
     }
     $registryPath = Join-Path $onlineRoot "installations.json"
     $registry = $null
@@ -67,7 +74,8 @@ if ($PurgeData) {
         try { $registry = Get-Content -LiteralPath $registryPath -Raw -Encoding UTF8 | ConvertFrom-Json }
         catch { $registry = $null }
     }
-    if ($registry -and $registry.schema -eq 1 -and $registry.installations) {
+    $registryValid = [bool]($registry -and $registry.schema -eq 1 -and $registry.installations)
+    if ($registryValid) {
         foreach ($property in $registry.installations.PSObject.Properties) {
             try { $location = [System.IO.Path]::GetFullPath($property.Name).TrimEnd("\") } catch { continue }
             $keys = @([string]$property.Value.key) + @($property.Value.history | ForEach-Object { [string]$_.key })
@@ -80,9 +88,30 @@ if ($PurgeData) {
                 $ownedKeys += $keys
                 $namespaces += Get-NamespaceKey $property.Name
             } elseif (Test-Path -LiteralPath $location -PathType Container) {
+                # Both what it launched with and what its files plan now (an in-place upgrade not started yet).
                 $otherKeys += [string]$property.Value.key
+                $planned = Get-PlanKey $location
+                if ($planned) { $otherKeys += $planned }
             }
         }
+    } else {
+        $ownedKeys = @()
+    }
+    # Retained programs of the other channel use the same root, registered or not.
+    $siblingBuilds = Join-Path ([System.IO.Path]::GetFullPath((Join-Path $env:APPDATA "Cleo Alpha"))) "evolution\builds"
+    if (Test-Path -LiteralPath $siblingBuilds -PathType Container) {
+        foreach ($build in Get-ChildItem -LiteralPath $siblingBuilds -Directory -Force) {
+            $planned = Get-PlanKey (Join-Path $build.FullName "Cleo\resources")
+            if ($planned) { $otherKeys += $planned }
+        }
+    }
+    $installing = @()
+    if (Test-Path -LiteralPath $onlineRoot -PathType Container) {
+        $installing = @(Get-ChildItem -LiteralPath $onlineRoot -Force | Where-Object { $_.Name.StartsWith(".install-") })
+    }
+    if ($installing.Count) {
+        Write-Host "An installer is working in $onlineRoot; online runtimes are left in place."
+        $ownedKeys = @()
     }
     foreach ($key in @($ownedKeys | Select-Object -Unique)) {
         $path = Join-Path $onlineRoot $key
@@ -93,13 +122,13 @@ if ($PurgeData) {
         $path = Join-Path $runtimesRoot $namespace
         if (Test-Path -LiteralPath $path -PathType Container) { $runtimeRemovals += $path }
     }
-    # With nothing of anyone else's left, the shared root and its rebuildable caches go as well.
+    # With nothing of anyone else's left and no installer at work, the shared root and its caches go as well.
     $bookkeeping = @("installations.json", "pip-cache", "npm-cache", "downloads")
     $remaining = @(Get-ChildItem -LiteralPath $runtimesRoot -Force | Where-Object {
         $_.Name -ne "online" -and $runtimeRemovals -notcontains $_.FullName })
     if (Test-Path -LiteralPath $onlineRoot -PathType Container) {
         $remaining += @(Get-ChildItem -LiteralPath $onlineRoot -Force | Where-Object {
-            $bookkeeping -notcontains $_.Name -and -not $_.Name.StartsWith(".install-") -and $runtimeRemovals -notcontains $_.FullName })
+            $bookkeeping -notcontains $_.Name -and $runtimeRemovals -notcontains $_.FullName })
     }
     if (-not $remaining.Count) { $runtimeRemovals = @($runtimesRoot) }
     else { $preservedRuntimes += @($remaining | ForEach-Object { $_.FullName }) }

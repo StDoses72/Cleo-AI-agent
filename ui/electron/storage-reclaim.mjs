@@ -351,6 +351,8 @@ export async function storageInventory({
         claim(entry.key, tr("storage_reclaim.cleo_value_launched_from_value", { p0: entry.version || "", p1: installation }), "launch-registry");
       } else {
         evidence(entry.key, "installation-upgraded", tr("storage_reclaim.installation_now_uses_another_runtime_value", { p0: installation }));
+        // Upgraded in place but not started since: its next (possibly offline) start needs the runtime it now plans.
+        claim(planned, tr("storage_reclaim.cleo_at_value_upgraded_not_yet_started", { p0: installation }), "installation-plan");
       }
     }
   }
@@ -473,7 +475,9 @@ export async function storageInventory({
     && await runnable(join(currentOnline.path, "browser", target.platform === "win32" ? "node.exe" : "node"));
   // The user may reclaim a runtime whose ownership is unknown after seeing why it is kept (#141); a confirmed
   // deletion that failed stays confirmed for the retry. Nothing is ever confirmed on the user's behalf.
-  const userConfirmed = new Set([...confirmed, ...(Array.isArray(state.storageCleanupPending) ? state.storageCleanupPending : [])]);
+  // Only the user's own confirmations count: this call's and the ones journaled when the user confirmed earlier.
+  // storageCleanupPending is a deletion journal, written by automatic passes too, and never a confirmation.
+  const userConfirmed = new Set([...confirmed, ...(Array.isArray(state.storageConfirmed) ? state.storageConfirmed : [])]);
   for (const { completed, ...entry } of onlineRuntimes) {
     // Under the health gates, in the current runtime's root, a complete runtime nobody uses is retired only
     // on proof: the registry shows every installation that launched with it has upgraded or is gone (#141).
@@ -564,7 +568,7 @@ export async function storageInventory({
   // the rest go when the user asks, or on the next pass once a confirmed deletion failed part way.
   const backupsRoot = join(store.root, "backups");
   const inFlight = new Set([state.transaction?.backup, state.transaction?.id && `apply-${state.transaction.id}`].filter(Boolean));
-  const copiesConfirmed = new Set([...(Array.isArray(state.storageCleanupPending) ? state.storageCleanupPending : []),
+  const copiesConfirmed = new Set([...(Array.isArray(state.storageConfirmed) ? state.storageConfirmed : []),
     ...(Array.isArray(state.backupCleanupPending) ? state.backupCleanupPending.map(id => `backup:${id}`) : [])]);
   const backupsOwned = await ownedBackups(fs, store.root);
   if (!backupsOwned && await probe(fs, backupsRoot)) {
@@ -617,13 +621,19 @@ export async function reclaimStorage(options, { manual = false, confirmed = [] }
   const inUse = options.runtimeInUse || runtimeInUse;
   return store.exclusive(async () => {
     const inventory = await storageInventory({ measure: manual ? "all" : "reclaim", ...options, confirmed, fs });
+    const state0 = await store.read();
     const targets = inventory.entries.filter(entry => entry.action === "reclaim" && (manual || entry.policy === "automatic"));
     const previous = inventory.pending.filter(id => !targets.some(entry => entry.id === id));
     if (!targets.length) {
       if (previous.length) await store.update({ storageCleanupPending: [] });
       return { removed: [], failed: [], freedBytes: 0, estimatedBytes: 0, diskFreedBytes: null, inventory };
     }
-    await store.update({ storageCleanupPending: targets.map(entry => entry.id) });
+    // Entries that exist only because the user confirmed them (a manual pass over old data copies, or a
+    // runtime of unknown ownership confirmed in the storage page) keep that confirmation until they are gone.
+    const confirmedNow = targets.filter(entry => (entry.kind === "backup" && (manual || entry.policy === "automatic"))
+      || (entry.kind === "online-runtime" && entry.confirmable)).map(entry => entry.id);
+    const confirmations = [...new Set([...(Array.isArray(state0.storageConfirmed) ? state0.storageConfirmed : []), ...confirmedNow])];
+    await store.update({ storageCleanupPending: targets.map(entry => entry.id), storageConfirmed: confirmations });
     const ownedRoots = (await Promise.all([
       join(resolve(options.dataHome), "runtimes"), ...(options.onlineRoots || []), join(store.root, "downloads"),
     ].map(root => realLocation(fs, root)))).filter(Boolean);
@@ -678,7 +688,9 @@ export async function reclaimStorage(options, { manual = false, confirmed = [] }
     // `freedBytes` keeps its name for programs up to v0.15.1 that read lastStorageCleanup; it is the estimate.
     const result = { at: Date.now(), removed: removed.length, failed: failed.length, freedBytes: estimatedBytes,
       estimatedBytes, diskFreedBytes, manual };
-    await store.update({ storageCleanupPending: failed.map(item => item.id), lastStorageCleanup: result });
+    const listed = new Set(inventory.entries.map(entry => entry.id));
+    await store.update({ storageCleanupPending: failed.map(item => item.id), lastStorageCleanup: result,
+      storageConfirmed: confirmations.filter(id => listed.has(id) && !removed.includes(id)) });
     const gone = inventory.entries.filter(entry => removed.includes(entry.id)).reduce((sum, entry) => sum + entry.bytes, 0);
     return { removed, failed, freedBytes: estimatedBytes, estimatedBytes, diskFreedBytes, inventory: { ...inventory,
       entries: inventory.entries.filter(entry => !removed.includes(entry.id)),
