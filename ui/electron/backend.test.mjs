@@ -326,3 +326,20 @@ test("retry after the composer is shown changes nothing", async t => {
   assert.equal(children.length, 0);
   assert.equal(startup.state().attempts, 1);
 });
+
+test("a runtime change found late restarts the backend only after the running turn ends", async t => {
+  const { bridge, children } = mockBackend(t);
+  const turn = bridge.request("stream_turn", { thread_id: "t" });
+  const restarting = bridge.restartWhenIdle({ interval: 5 });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.deepEqual(children[0].messages.map(message => message.method), ["stream_turn"],
+    "no shutdown while the turn runs");
+  children[0].reply(0, null);
+  await turn;
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.deepEqual(children[0].messages.map(message => message.method), ["stream_turn", "shutdown"]);
+  children[0].reply(1);
+  children[0].finish();
+  await restarting;
+  assert.equal(bridge.process, null);
+});

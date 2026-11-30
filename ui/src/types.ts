@@ -395,6 +395,9 @@ export interface QueuedMessage {
   id: string;
   text: string;
   attachments: Attachment[];
+  /** The operation a retry belongs to: a message whose delivery was unknown keeps its first
+   * send's id, so the backend runs it at most once (#210). */
+  deliveryId?: string;
 }
 
 export type ApprovalDecision = "accept" | "acceptForSession" | "decline" | "cancel";
@@ -790,7 +793,7 @@ export type StreamEvent =
   | { type: "done"; summary: string }
   /** Whether the harness got this message (#183, #210): "not-received" means nothing ran and the
    * message may be sent again; "unknown" means it must not be resent before Cleo checks. */
-  | { type: "delivery"; status: "received" | "not-received" | "unknown" }
+  | { type: "delivery"; status: "received" | "not-received" | "unknown" | "already-delivered" }
   | { type: "error"; message: string };
 
 export interface CleoClient {

@@ -532,7 +532,7 @@ app.whenReady().then(async () => {
     const previous = backend.runtime;
     backend.runtime = runtime;
     if (previous && runtime && backend.process
-        && (previous.python !== runtime.python || previous.codexBin !== runtime.codexBin)) void backend.restart();
+        && (previous.python !== runtime.python || previous.codexBin !== runtime.codexBin)) void backend.restartWhenIdle();
   };
   if (checked) backend.runtime = checked;
   const preparing = dependencies.prepare()

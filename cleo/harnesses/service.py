@@ -837,11 +837,15 @@ class AgentService:
             self._store.set_status(session_id, "cancelled")
             raise
         except Exception as exc:
-            if isinstance(exc, SubmissionUncertainError) and exc.submitted is not True:
-                # Keep the message's identity: a later sync looks for it under this id (#210).
-                self._store.update_manifest(session_id, unconfirmed_turn={
-                    "turn_id": turn_key, "prompt": display_prompt or prompt,
-                })
+            if isinstance(exc, SubmissionUncertainError):
+                # Keep the message's identity: a later sync settles it under this id, and the
+                # state stays for a retry of the same operation (#210).
+                exc.turn_key = turn_key
+                pending = dict(self._store.load_manifest(session_id).get("unconfirmed_turns")
+                               or {})
+                pending[turn_key] = {"state": "delivered" if exc.submitted else "unknown"}
+                self._store.update_manifest(
+                    session_id, unconfirmed_turns=dict(list(pending.items())[-20:]))
             self._store.set_status(session_id, "failed", error=str(exc))
             raise
 
@@ -909,14 +913,17 @@ class AgentService:
         ``authoritative`` when Cleo has just resumed the session itself, so the history read is
         complete: no other process can still be saving a turn. Output: ``imported`` (finished
         turns another client ran, added whole), ``completed`` (the task's own turns whose reply,
-        tools or end were missing locally, filled in) and ``unconfirmed`` (what became of a
-        message whose delivery was unknown: ``delivered``, ``not_delivered``, ``unknown`` or None).
+        tools or end were missing locally, filled in) and ``unconfirmed``: for each message whose
+        delivery was unknown, ``delivered``, ``not_delivered`` or still ``unknown``. These states
+        are kept, so a later retry of the same operation can still be recognised.
 
         Reads the saved history without resuming it. A native turn is the task's own when it
         carries one of the task's message ids (``clientId``) or its native id is logged; turns
-        from before message ids are matched once by their text. Every other finished turn is
-        another client's and is added in native order. Event ids derive from native turn and
-        item ids, so syncing again adds nothing. Syncing stops at a turn still running.
+        from before message ids are matched by their text, each local message to one native turn
+        once and for good. Every other finished turn is another client's and is added in native
+        order. Event ids derive from native turn and item ids, and an item counts as logged per
+        event kind (a tool's start and its result apart), so syncing again adds nothing.
+        Syncing stops at a turn still running.
         """
         implementation = self._provider(provider)
         read = self._capability(implementation, "read_native_turns")
@@ -926,13 +933,14 @@ class AgentService:
             manifest = self._store.load_manifest(session_id)
             native_id = manifest.get("native_session_id")
             if not native_id:
-                return {"imported": 0, "completed": 0, "unconfirmed": None}
+                return {"imported": 0, "completed": 0, "unconfirmed": {}}
             turns = list(await read(str(native_id)))
             events = self._store.read_events(session_id)
             known: set[str] = set()
             own: dict[str, str] = {}
             complete: set[str] = set()
-            present: dict[str, set[str]] = {}
+            present: dict[str, set[tuple[str, str]]] = {}
+            last_turn = None
             for event in events:
                 data = event.get("data") or {}
                 key = str(data.get("turn_id") or "")
@@ -940,28 +948,34 @@ class AgentService:
                     known.add(str(data["native_turn_id"]))
                     if str(event.get("type", "")).startswith("session_") and key:
                         complete.add(key)
-                if (event.get("type") == "user_message" and event.get("id")
-                        and not data.get("imported_from") and not data.get("steer_id")):
-                    own[str(event["id"])] = str(event.get("content") or "")
+                if event.get("type") == "user_message" and not data.get("steer_id"):
+                    last_turn = str(event.get("id") or "")
+                    if event.get("id") and not data.get("imported_from"):
+                        own[str(event["id"])] = str(event.get("content") or "")
                 payload = data.get("payload") if isinstance(data.get("payload"), dict) else {}
                 item = payload.get("item") if isinstance(payload.get("item"), dict) else payload
                 if key and (item.get("id") or payload.get("itemId")):
-                    present.setdefault(key, set()).add(str(item.get("id") or payload["itemId"]))
+                    present.setdefault(key, set()).add(
+                        (str(item.get("id") or payload["itemId"]), str(event.get("type"))))
                 if event.get("type") == "assistant_message":
                     # A live reply is logged as ``<turn key>:answer`` without a turn id.
                     owner = key or str(event.get("id") or "").partition(":")[0]
                     if owner:
-                        present.setdefault(owner, set()).add(":answer")
-            known.update(manifest.get("native_legacy_turns") or ())
+                        present.setdefault(owner, set()).add((":answer", "assistant_message"))
+            legacy_map = manifest.get("native_legacy_turns") or {}
+            if not isinstance(legacy_map, dict):
+                legacy_map = {}
+            known.update(legacy_map)
             sent = {item.get("clientId") for turn in turns for item in turn.get("items") or ()
                     if isinstance(item, dict) and item.get("type") == "userMessage"}
-            # Messages from before Cleo sent message ids, oldest first, to match by text once.
+            # Messages from before Cleo sent message ids, oldest first; each matches one native
+            # turn by its text, once: a message already matched never matches again.
+            claimed = set(legacy_map.values())
             legacy = [key for key in own if key not in complete and key not in sent
-                      and own[key].strip()]
-            matched: list[str] = []
+                      and key not in claimed and own[key].strip()]
+            matched: dict[str, str] = {}
             imported = completed = 0
-            pending = manifest.get("unconfirmed_turn") or {}
-            delivered = pending.get("turn_id") in sent
+            latest_status = None
             for turn in turns:
                 record = convert(turn)
                 if record is None:
@@ -978,6 +992,8 @@ class AgentService:
                         )
                         complete.add(client_id)
                         completed += 1
+                        if client_id == last_turn:
+                            latest_status = record["status"]
                     continue
                 if record["id"] in known:
                     continue
@@ -986,7 +1002,8 @@ class AgentService:
                               if text.endswith(" ".join(own[key].split()))), None)
                 if match is not None:
                     legacy.remove(match)
-                    matched.append(record["id"])
+                    matched[record["id"]] = match
+                    known.add(record["id"])
                     continue
                 self._store.append_events(
                     space=self._space, project=str(manifest["project"]),
@@ -995,51 +1012,57 @@ class AgentService:
                 )
                 known.add(record["id"])
                 imported += 1
-            state = None
+                latest_status = record["status"]
             updates: dict[str, Any] = {}
             if matched:
-                updates["native_legacy_turns"] = [
-                    *(manifest.get("native_legacy_turns") or ()), *matched]
-            if pending:
-                if delivered:
+                updates["native_legacy_turns"] = {**legacy_map, **matched}
+            pending = dict(manifest.get("unconfirmed_turns") or {})
+            states: dict[str, str] = {}
+            for key, entry in pending.items():
+                state = entry.get("state")
+                if state == "unknown" and key in sent:
                     state = "delivered"
-                    updates["unconfirmed_turn"] = None
-                elif authoritative:
+                elif state == "unknown" and authoritative:
                     # Cleo holds the writer again from a new app-server, so the old one has let
                     # go and saved everything it took: the message never reached Codex.
                     state = "not_delivered"
-                    updates["unconfirmed_turn"] = None
                     self._store.append_events(
                         space=self._space, project=str(manifest["project"]),
                         session_id=session_id, events=[{
-                            "id": f"{pending['turn_id']}:not-delivered",
+                            "id": f"{key}:not-delivered",
                             "type": "session_failed", "actor": "system",
                             "content": tr("codex.message_not_sent_connection_lost"),
-                            "data": {"turn_id": pending["turn_id"], "delivery": "not_delivered"},
+                            "data": {"turn_id": key, "delivery": "not_delivered"},
                         }],
                     )
-                else:
-                    state = "unknown"
+                if state != entry.get("state"):
+                    pending[key] = {**entry, "state": state}
+                    updates["unconfirmed_turns"] = pending
+                states[key] = state
+            if latest_status is not None:
+                # The newest turn in the task ended as the native history says.
+                updates.update(status=latest_status, error=None)
             if updates:
                 self._store.update_manifest(session_id, **updates)
-            if imported or completed or state == "not_delivered":
+            if imported or completed or "unconfirmed_turns" in updates:
                 await asyncio.to_thread(self._store.refresh_compact, session_id,
                                         materialize=False)
-            return {"imported": imported, "completed": completed, "unconfirmed": state}
+            return {"imported": imported, "completed": completed, "unconfirmed": states}
 
-    def _turn_events(self, key: str, record: dict[str, Any], skip: set[str],
+    def _turn_events(self, key: str, record: dict[str, Any], skip: set[tuple[str, str]],
                      origin: dict[str, Any]) -> list[dict[str, Any]]:
         """Purpose: Log events for a native turn's items, in native order, skipping ``skip``.
 
-        Input: the Cleo turn key, a ``native_turn_events`` record, item ids already logged and
-        fields to add to each event. Output: events whose ids derive from the native ids; their
+        Input: the Cleo turn key, a ``native_turn_events`` record, the ``(item id, event type)``
+        pairs already logged (a tool's start and its result count apart) and fields to add to
+        each event. Output: events whose ids derive from the native ids; their
         timeline ids are those a live turn gives the same items.
         """
         events: list[dict[str, Any]] = []
         for number, entry in enumerate(record.get("entries") or ()):
-            if entry["id"] in skip:
-                continue
             if entry["kind"] == "input":
+                if (entry["id"], "steer") in skip:
+                    continue
                 receipt = {"id": f"{key}-{entry['id']}", "text": entry["text"], "turnId": key,
                            "status": "received", "mode": "native", "retryable": False}
                 events.append({"id": f"{key}:input:{entry['id']}", "type": "steer",
@@ -1058,13 +1081,13 @@ class AgentService:
             elif event.type == "plan_update":
                 data["timeline_id"] = f"{key}:plan"
             stored = self._stored_provider_event(event.model_copy(update={"data": data}))
-            if stored is not None:
+            if stored is not None and (entry["id"], stored["type"]) not in skip:
                 stored["data"].update(origin)
                 events.append({**stored, "id": f"{key}:native:{entry['id']}:{number}"})
         return events
 
     def _completed_turn(self, provider: str, key: str, record: dict[str, Any],
-                        present: set[str]) -> list[dict[str, Any]]:
+                        present: set[tuple[str, str]]) -> list[dict[str, Any]]:
         """Purpose: The missing part of one of the task's own turns, from its saved native turn.
 
         Input: provider name, the turn's Cleo key, its native record and the item ids (and
@@ -1075,7 +1098,7 @@ class AgentService:
         steps = {**record, "entries": tuple(entry for entry in record.get("entries") or ()
                                             if entry["kind"] == "event")}
         events = self._turn_events(key, steps, present, origin)
-        if record["response"] and ":answer" not in present:
+        if record["response"] and (":answer", "assistant_message") not in present:
             events.append({"id": f"{key}:answer", "type": "assistant_message",
                            "actor": provider, "content": record["response"]})
         events.append({

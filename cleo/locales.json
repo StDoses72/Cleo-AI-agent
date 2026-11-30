@@ -1622,5 +1622,9 @@
   "service.message_already_delivered": {
     "zh-CN": "这条消息此前已送达 Codex，回复已补入会话，未重复发送。如需再发一次，请再次发送。",
     "en": "This message had already reached Codex; its reply is now in the conversation and it was not sent twice. Send again to repeat it."
+  },
+  "service.delivery_still_unknown": {
+    "zh-CN": "这条消息是否送达仍在核对，暂不重发。稍后再试。",
+    "en": "Whether this message arrived is still being checked; it is not resent yet. Try again shortly."
   }
 }

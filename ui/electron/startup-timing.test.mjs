@@ -67,3 +67,15 @@ test("an unwritable record never fails the launch", () => {
   const { startup } = timeline("/dev/null/startup.jsonl");
   assert.doesNotThrow(() => startup.mark("inputReady"));
 });
+
+test("a launch whose uptime cannot be read still opens and is classed unknown", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "cleo-startup-")), "startup.jsonl");
+  const startup = new StartupTimeline({
+    path, now: () => 5, clock: () => 1_000, systemUptime: () => { throw Object.assign(new Error("uv_uptime"), { code: "EPERM" }); },
+  });
+  for (const mark of ["windowCreated", "runtimeChecked", "backendReady", "workspaceLoaded", "inputReady"]) startup.mark(mark);
+  assert.equal(startup.state().stage, "ready");
+  const [record] = readFileSync(path, "utf8").trim().split("\n").map(line => JSON.parse(line));
+  assert.equal(record.bootAt, null);
+  assert.equal(record.firstSinceBoot, null);
+});

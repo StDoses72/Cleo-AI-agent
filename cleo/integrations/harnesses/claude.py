@@ -31,7 +31,7 @@ from cleo.harnesses.capabilities import PROVIDER_CAPABILITIES
 from cleo.harnesses.control import HarnessModel, SessionOptions
 from cleo.harnesses.events import context_usage_data, request_input_tokens
 from cleo.harnesses.models import AgentEvent, EventCallback, emit_event
-from cleo.harnesses.provider import ProviderSession, ProviderTurn
+from cleo.harnesses.provider import ProviderSession, ProviderTurn, TurnRejectedError
 from cleo.harnesses.questions import QuestionBroker, normalize_questions
 from cleo.harnesses.rewind import CLAUDE_TRANSCRIPT_SCRIPT, locate_turn
 from cleo.i18n import tr
@@ -506,8 +506,13 @@ class ClaudeProvider:
 
         async with runtime.lock:
             if runtime.needs_reconnect:
-                await self._reconnect_runtime(runtime, runtime.options.model,
-                                              runtime.options.effort, runtime.options.approval_mode)
+                try:
+                    await self._reconnect_runtime(runtime, runtime.options.model,
+                                                  runtime.options.effort,
+                                                  runtime.options.approval_mode)
+                except Exception as error:
+                    # Nothing reached Claude: the message may be sent again (#183).
+                    raise TurnRejectedError(str(error)) from error
             runtime.active = True
             runtime.background.clear()
             runtime.owed_wakeups = 0
