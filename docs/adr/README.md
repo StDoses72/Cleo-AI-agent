@@ -52,5 +52,6 @@
 | [0019](0019-open-a-conversation-without-its-task-usage.md) | 打开会话不等待任务用量；晚到的会话详情并入，不再丢弃 | Accepted |
 | [0020](0020-a-turn-takes-distance-and-a-page-is-judged-on-arrival.md) | 换向要有距离；翻页结果到达时再判一次；窗口末尾的用户消息不等于刚发送的消息 | Accepted |
 | [0021](0021-workflow-execution-semantics.md) | 自定义工作流由确定性的编排器在启动它的对话的一轮内执行；每个节点是一段子会话 | Accepted |
+| [0022](0022-switch-versions-without-copying-user-data.md) | 版本切换不再复制用户数据；旧快照由用户确认后清理 | Proposed |
 
 每个引入 ADR 的 PR 自己在此表追加对应行（并行 PR 之间的小冲突在合并时解决），这样任何一个 PR 合并后索引都是完整的。0001–0006 随同一个集成 PR 合入 `main`，状态在集成时改为 Accepted；0008–0009 随 v0.13.0 的集成 PR 合入；0010 随 v0.13.1、0011 随 v0.14.0、0012–0013 随 v0.14.1、0014–0016 随 v0.14.2、0017 随 v0.14.3、0018–0019 随 v0.14.4 合入。

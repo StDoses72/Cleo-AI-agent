@@ -5,6 +5,9 @@ import { mkdtemp, mkdir, readFile, readdir, rm, symlink, utimes, writeFile } fro
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { ProgramStore, exists, readJson, writeJson } from "../electron/program-store.mjs";
+// Switching no longer copies data (#166). Snapshots come from programs up to v0.15.1, whose copy
+// routine is the one v0.12.2 shipped.
+import { EvolutionStore as LegacyStore } from "./fixtures/registry-writer-v0.12.2.mjs";
 
 const backupId = (index) => `apply-${String(index).padStart(8, "0")}-0000-0000-0000-000000000000`;
 
@@ -24,14 +27,15 @@ async function fixture(t, sameHome = false) {
   await store.update({ baseline: "baseline", active: "baseline",
     builds: [{ id: "baseline", kind: "official", executable: "Cleo/app.exe" }] });
   const parent = join(store.root, "backups");
+  const legacy = new LegacyStore(store.root, data);
   async function seed(index) {
     const id = backupId(index);
-    await store.backup(id);
+    await legacy.backup(id);
     const path = join(parent, id, "snapshot.json");
     await writeJson(path, { ...await readJson(path), createdAt: `2026-01-${String(index).padStart(2, "0")}T00:00:00.000Z` });
     return id;
   }
-  return { root, data, store, parent, seed };
+  return { root, data, store, parent, seed, legacy };
 }
 
 for (const sameHome of [false, true]) {
@@ -50,7 +54,7 @@ for (const sameHome of [false, true]) {
   });
 }
 
-test("activation journals its new backup before pruning and protects the last application", async (t) => {
+test("activation neither copies data nor trims snapshots; the healthy startup does", async (t) => {
   const { store, parent, seed } = await fixture(t);
   for (let index = 1; index <= 5; index++) await seed(index);
   await store.update({ lastApplication: { backup: backupId(1) } });
@@ -59,45 +63,37 @@ test("activation journals its new backup before pruning and protects the last ap
   await store.exclusive(() => store.activate());
 
   const state = await store.read();
-  assert.equal(state.transaction.backup, `apply-${tx.id}`);
-  assert.deepEqual((await readdir(parent)).sort(), [backupId(1), backupId(5), `apply-${tx.id}`].sort());
-  assert.equal(await readFile(join(parent, state.transaction.backup, "data/conversation.json"), "utf8"), "current user data");
+  assert.equal(state.transaction.backup, null);
+  assert.deepEqual((await readdir(parent)).sort(), [1, 2, 3, 4, 5].map(backupId));
+  await store.exclusive(() => store.healthy(tx.id));
+  // The last application no longer names a copy, so only the three newest remain.
+  assert.deepEqual((await readdir(parent)).sort(), [3, 4, 5].map(backupId));
 });
 
-test("repeated applications retain the last three snapshots without changing live data", async (t) => {
-  const { store, data, parent } = await fixture(t);
-  const backup = store.backup.bind(store);
-  const applied = [];
-  t.mock.method(store, "backup", async (id) => {
-    await backup(id);
-    const path = join(parent, id, "snapshot.json");
-    await writeJson(path, { ...await readJson(path), createdAt: `2026-01-0${applied.length + 1}T00:00:00.000Z` });
-    return id;
-  });
+test("repeated switches add no snapshots and keep live data", async (t) => {
+  const { store, data, parent, seed } = await fixture(t);
+  for (let index = 1; index <= 2; index++) await seed(index);
   for (let index = 1; index <= 6; index++) {
     const tx = await store.stage("baseline");
     await store.activate();
-    applied.push(`apply-${tx.id}`);
     await store.healthy(tx.id);
-    assert.deepEqual((await readdir(parent)).sort(), applied.slice(-3).sort());
+    assert.deepEqual((await readdir(parent)).sort(), [1, 2].map(backupId));
   }
   assert.equal(await readFile(join(data, "data/conversation.json"), "utf8"), "current user data");
 });
 
-test("a failed new backup does not remove the previous complete snapshots", async (t) => {
-  const { store, parent, seed } = await fixture(t);
+test("an earlier program that still copies before a switch stays within three snapshots", async (t) => {
+  const { store, parent, seed, legacy } = await fixture(t);
   for (let index = 1; index <= 3; index++) await seed(index);
-  const failed = t.mock.method(store, "backup", async (id) => {
-    await mkdir(join(parent, id));
-    await writeFile(join(parent, id, "partial.txt"), "unfinished");
-    throw new Error("copy failed");
-  });
-  const tx = await store.stage("baseline");
-  await assert.rejects(store.activate(), /copy failed/);
-  assert.deepEqual((await readdir(parent)).sort(), [...[1, 2, 3].map(backupId), `apply-${tx.id}`].sort());
-  failed.mock.restore();
-  await store.activate();
-  assert.deepEqual((await readdir(parent)).sort(), [backupId(2), backupId(3), `apply-${tx.id}`].sort());
+  const tx = await legacy.stage("baseline");
+  await legacy.activate();
+  await legacy.healthy(tx.id);
+  const state = await store.read();
+  assert.equal(state.lastApplication.backup, `apply-${tx.id}`);
+  await store.healthy();
+  // Snapshot times decide: the earlier program's new copy is the newest and stays protected.
+  assert.equal((await readdir(parent)).length, 3);
+  assert.ok((await readdir(parent)).includes(`apply-${tx.id}`));
 });
 
 test("ordinary startup without any backups needs no cleanup directory", async (t) => {
@@ -186,7 +182,7 @@ test("incomplete, malformed, and unrelated backup folders are left alone", async
   await writeFile(join(parent, incomplete, "partial.txt"), "unfinished");
   await mkdir(join(parent, malformed));
   await writeFile(join(parent, malformed, "snapshot.json"), "{broken");
-  await store.backup("manual-copy");
+  await new LegacyStore(store.root, store.dataHome).backup("manual-copy");
   await store.update({ backupCleanupPending: ["../home", "manual-copy", backupId(5)] });
 
   await store.pruneBackups();

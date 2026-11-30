@@ -5,7 +5,7 @@ import * as nativeFs from "node:fs/promises";
 import fs from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { createRequire } from "node:module";
-import { cp, mkdir, readFile, lstat, readdir, open, rm } from "node:fs/promises";
+import { mkdir, readFile, lstat, open, rm } from "node:fs/promises";
 import { join, resolve, relative, isAbsolute, dirname } from "node:path";
 import { isAlphaVersion } from "./release-channel.mjs";
 
@@ -84,13 +84,6 @@ export async function exists(path) {
   catch (error) { if (error.code === "ENOENT") return false; throw error; }
 }
 
-/** Purpose: Keep backups within owned data. Input: tree. Output: rejects links before copying. */
-export async function rejectLinks(path) {
-  const info = await lstat(path);
-  if (info.isSymbolicLink()) throw new Error(tr("evolution_store.cannot_back_up_a_link_remove_or_migrate_it_first_value", { p0: path }));
-  if (info.isDirectory()) for (const entry of await readdir(path)) await rejectLinks(join(path, entry));
-}
-
 /** Purpose: Identify build inputs and downloads. Input: file. Output: SHA-256 hex digest. */
 export async function fileHash(path) {
   const hash = createHash("sha256");
@@ -143,26 +136,9 @@ export class ProgramStore {
     return { ...build, directory, executable };
   }
 
-  /** Input: backup id. Output: complete consistent data copy, after all writers have stopped. */
-  async backup(id) {
-    if (!/^[a-zA-Z0-9-]+$/.test(id)) throw new Error("Invalid backup id.");
-    const destination = ownedPath(this.root, "backups", id);
-    if (await exists(destination)) throw new Error(tr("evolution_store.a_recovery_point_already_exists_and_will_not_be_overwritten"));
-    await mkdir(destination, { recursive: true });
-    const entries = [];
-    for (const name of DATA_ENTRIES) {
-      const source = join(this.dataHome, name);
-      if (!await exists(source)) continue;
-      await rejectLinks(source);
-      await cp(source, join(destination, name), { recursive: true, errorOnExist: true, force: false });
-      entries.push(name);
-    }
-    await writeJson(join(destination, "snapshot.json"), { entries, createdAt: new Date().toISOString() });
-    return id;
-  }
-
-  /** Keep three complete activation snapshots, including any still referenced by recovery.
-   * Call after journaling a backup or a healthy startup, while mutations are serialized.
+  /** Keep at most three complete `apply-*` snapshots, including any a journal still names.
+   * Switching no longer writes them (#166); programs up to v0.15.1 still do when they control a switch,
+   * so the bound stays. Call after a healthy startup, while mutations are serialized.
    * Partial deletions remain journaled for a later retry; unrelated data is never collected.
    */
   async pruneBackups() {
@@ -331,24 +307,15 @@ export class ProgramStore {
     return transaction;
   }
 
-  /** Input: none. Output: switches only after a complete backup; restart can resume safely. */
+  /** Input: none. Output: the selected program, journaled as starting; restart can resume safely.
+   * No user data is copied (#166): every program reads the same data and a rollback never restores it.
+   * A `backup` an earlier controller journaled is kept as it is, so that program still finds its record.
+   */
   async activate() {
     const state = await this.read();
     const tx = state.transaction;
     if (!tx) throw new Error(tr("evolution_recovery.there_are_no_changes_to_apply"));
     await this.build(tx.to);
-    if (!tx.backup) {
-      const backup = `apply-${tx.id}`;
-      // A crash during backup leaves an incomplete, unreferenced copy. Never treat it as usable.
-      const complete = await readJson(join(this.root, "backups", backup, "snapshot.json"));
-      if (!complete && await exists(join(this.root, "backups", backup))) {
-        await rm(ownedPath(this.root, "backups", backup), { recursive: true, force: true });
-      }
-      if (!complete) await this.backup(backup);
-      tx.backup = backup;
-      await this.update({ transaction: tx });
-    }
-    await this.pruneBackups();
     // Ignore legacy restore requests: switching programs must never replace current user data.
     delete tx.restore;
     const patch = {};

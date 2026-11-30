@@ -151,10 +151,6 @@
     "zh-CN": "请先关闭正在运行的 Cleo，再执行恢复。",
     "en": "Close the running Cleo instance before recovery."
   },
-  "evolution_store.cannot_back_up_a_link_remove_or_migrate_it_first_value": {
-    "zh-CN": "无法备份链接，请先移除或迁移：{p0}",
-    "en": "Cannot back up a link. Remove or migrate it first: {p0}"
-  },
   "evolution_store.selected_build_not_found": {
     "zh-CN": "找不到所选构建。",
     "en": "Selected build not found."
@@ -162,10 +158,6 @@
   "evolution_store.selected_build_files_are_missing_recover_using_the_fallback_version": {
     "zh-CN": "所选构建文件缺失，请使用保底版本恢复。",
     "en": "Selected build files are missing. Recover using the fallback version."
-  },
-  "evolution_store.a_recovery_point_already_exists_and_will_not_be_overwritten": {
-    "zh-CN": "恢复点已存在，拒绝覆盖。",
-    "en": "A recovery point already exists and will not be overwritten."
   },
   "evolution_store.wait_for_application_startup_to_finish_before_saving": {
     "zh-CN": "请等待应用启动完成后再保存。",

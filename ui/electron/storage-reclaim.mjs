@@ -240,6 +240,25 @@ async function bundleVersion(fs, resources, target) {
   } catch { return null; }
 }
 
+/** Input: control root. Output: true when its backups directory is a real directory where it belongs, not a link. */
+async function ownedBackups(fs, controlRoot) {
+  const path = join(controlRoot, "backups");
+  const info = await probe(fs, path);
+  if (!info?.isDirectory() || info.isSymbolicLink()) return false;
+  const [root, real] = await Promise.all([realLocation(fs, controlRoot), realLocation(fs, path)]);
+  return Boolean(root && real && real === join(root, "backups"));
+}
+
+/** Input: an `apply-*` directory. Output: whether its snapshot.json says the copy finished. */
+async function completeSnapshot(fs, path) {
+  try {
+    const marker = join(path, "snapshot.json");
+    if (!(await probe(fs, marker))?.isFile()) return false;
+    const snapshot = JSON.parse(await fs.readFile(marker, "utf8"));
+    return typeof snapshot?.createdAt === "string" && Array.isArray(snapshot.entries);
+  } catch { return false; }
+}
+
 /** Purpose: Build an auditable inventory of Cleo-owned storage with a keep-or-reclaim decision per entry.
  * Input: data home, program store, current process locations and policy. Output: entries, totals and the reasons.
  * Unknown content is always kept; user data is listed for size only.
@@ -257,7 +276,8 @@ export async function storageInventory({
   const entries = [];
   const size = path => directorySize(path, { fs, signal });
   // Startup passes measure only what they remove; walking retained programs and user data is for the UI.
-  const push = async entry => { entries.push({ ...entry, bytes: measure === "all" || entry.action === "reclaim" ? await size(entry.path) : 0 }); };
+  const push = async entry => { entries.push({ ...entry, bytes: measure === "all"
+    || (entry.action === "reclaim" && entry.policy === "automatic") ? await size(entry.path) : 0 }); };
   const references = await liveResources({ fs, state, buildsRoot, target, currentResources, currentVersion, installedExecutables, siblings });
   const liveNamespaces = new Map();
   const owner = (key, item) => {
@@ -525,15 +545,28 @@ export async function storageInventory({
         ? `${build.kind === "official" ? tr("storage_reclaim.program") : tr("storage_reclaim.local_version")} ${build.version || build.name || ""}${keepRoles.has(id) ? ` · ${keepRoles.get(id).join("、")}` : ""}`.trim()
         : tr("storage_reclaim.unregistered_program_directory_handled_by_startup_checks") });
   }
+  // Data copies that programs up to v0.15.1 made before each switch (#166). Nothing reads them back:
+  // a rollback selects a program and keeps the current data. Only a switch still in flight keeps its copy;
+  // the rest go when the user asks, or on the next pass once a confirmed deletion failed part way.
   const backupsRoot = join(store.root, "backups");
-  const protectedBackups = new Set([state.transaction?.backup, state.transaction?.id && `apply-${state.transaction.id}`, state.lastApplication?.backup].filter(Boolean));
-  for (const id of await listDirectory(fs, backupsRoot)) {
+  const inFlight = new Set([state.transaction?.backup, state.transaction?.id && `apply-${state.transaction.id}`].filter(Boolean));
+  const confirmed = new Set([...(Array.isArray(state.storageCleanupPending) ? state.storageCleanupPending : []),
+    ...(Array.isArray(state.backupCleanupPending) ? state.backupCleanupPending.map(id => `backup:${id}`) : [])]);
+  const backupsOwned = await ownedBackups(fs, store.root);
+  if (!backupsOwned && await probe(fs, backupsRoot)) {
+    entries.push({ id: "unknown:backups", kind: "unknown", path: backupsRoot, bytes: 0, action: "keep", reason: tr("storage_reclaim.the_backups_directory_is_a_link_and_will_not_be_cleaned") });
+  }
+  for (const id of backupsOwned ? await listDirectory(fs, backupsRoot) : []) {
     const path = join(backupsRoot, id);
-    if (!(await probe(fs, path))?.isDirectory()) continue;
-    const pending = (state.backupCleanupPending || []).includes(id);
-    await push({ id: `backup:${id}`, kind: "backup", path, action: "keep",
-      reason: pending ? tr("storage_reclaim.exceeds_retention_count_awaiting_deletion_retry") : protectedBackups.has(id) ? tr("storage_reclaim.data_backup_required_for_recovery")
-        : BACKUP.test(id) ? tr("storage_reclaim.retained_data_backup_up_to_three") : tr("storage_reclaim.unknown_backup_directory_retaining_it_conservatively") });
+    const info = await probe(fs, path);
+    if (!info?.isDirectory() || info.isSymbolicLink()) continue;
+    const entry = { id: `backup:${id}`, kind: "backup", path, policy: confirmed.has(`backup:${id}`) ? "automatic" : "manual" };
+    if (!BACKUP.test(id)) Object.assign(entry, { action: "keep", reason: tr("storage_reclaim.unknown_backup_directory_retaining_it_conservatively") });
+    else if (inFlight.has(id)) Object.assign(entry, { action: "keep", reason: tr("storage_reclaim.a_version_switch_is_in_progress") });
+    else Object.assign(entry, { action: "reclaim", reason: await completeSnapshot(fs, path)
+      ? tr("storage_reclaim.data_copy_from_an_earlier_switch_not_needed_for_rollback")
+      : tr("storage_reclaim.incomplete_data_copy_from_an_earlier_switch") });
+    await push(entry);
   }
   for (const name of USER_DATA_ENTRIES) {
     const path = join(dataHome, name);
@@ -578,6 +611,8 @@ export async function reclaimStorage(options, { manual = false } = {}) {
     const ownedRoots = (await Promise.all([
       join(resolve(options.dataHome), "runtimes"), ...(options.onlineRoots || []), join(store.root, "downloads"),
     ].map(root => realLocation(fs, root)))).filter(Boolean);
+    // Only a backups directory that is not itself a link may hold anything to delete.
+    if (await ownedBackups(fs, store.root)) ownedRoots.push(await fs.realpath(join(store.root, "backups")));
     const protectedData = (await Promise.all(USER_DATA_ENTRIES.map(name => realLocation(fs, join(resolve(options.dataHome), name))))).filter(Boolean);
     const removed = [], failed = [];
     let freedBytes = 0;
@@ -591,6 +626,7 @@ export async function reclaimStorage(options, { manual = false } = {}) {
         if (real !== join(realParent, basename(entry.path))) throw new Error("Relocated storage entry.");
         if (!ownedRoots.some(root => within(real, root))) throw new Error("Storage entry outside Cleo-owned roots.");
         if (protectedData.some(path => within(real, path) || within(path, real))) throw new Error("Storage entry overlaps user data.");
+        if (entry.kind === "backup" && (await store.read()).transaction) throw new Error("版本切换尚未完成，稍后重试。");
         if (entry.kind === "online-runtime") {
           // Recheck after measuring/journaling: an installer or process may have started meanwhile.
           if (await inUse(real, fs)) throw new Error("旧运行环境仍有进程使用，退出后重试。");

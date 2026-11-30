@@ -429,25 +429,107 @@ test("release archives keep the newest, protected and in-progress downloads and 
   assert.ok(byId(result, "release-download:").every(e => e.action === "keep"));
 });
 
-test("retained builds and backups are listed with reasons but never reclaimed here", async t => {
+test("retained builds are kept; old data copies are reclaimable on request only", async t => {
   const f = await fixture(t);
   const base = await f.addBuild("official", "0.4.1");
   const active = await f.addBuild("official", "0.8.2");
-  await f.store.update({ baseline: base.id, active: active.id, lastApplication: { backup: "apply-11111111-1111-1111-1111-111111111111" } });
-  for (const id of ["apply-11111111-1111-1111-1111-111111111111", "apply-22222222-2222-2222-2222-222222222222", "manual-copy"]) {
-    await mkdir(join(f.store.root, "backups", id), { recursive: true });
-    await writeFile(join(f.store.root, "backups", id, "snapshot.json"), "{}");
+  const last = "apply-11111111-1111-1111-1111-111111111111";
+  const older = "apply-22222222-2222-2222-2222-222222222222";
+  const partial = "apply-33333333-3333-3333-3333-333333333333";
+  await f.store.update({ baseline: base.id, active: active.id, lastApplication: { backup: last } });
+  for (const id of [last, older, "manual-copy"]) {
+    await mkdir(join(f.store.root, "backups", id, "data"), { recursive: true });
+    await writeFile(join(f.store.root, "backups", id, "data", "copy.json"), "copy".repeat(100));
+    await writeFile(join(f.store.root, "backups", id, "snapshot.json"), JSON.stringify({ entries: ["data"], createdAt: "2026-01-01T00:00:00.000Z" }));
   }
+  await mkdir(join(f.store.root, "backups", partial, "memory"), { recursive: true });
   const result = await f.inventory();
   assert.ok(byId(result, "build:").every(e => e.action === "keep"));
   assert.match(result.entries.find(e => e.id === `build:${base.id}`).reason, /初始可用版本/);
   assert.match(result.entries.find(e => e.id === `build:${active.id}`).reason, /当前程序/);
-  const backups = byId(result, "backup:");
-  assert.equal(backups.length, 3);
-  assert.ok(backups.every(e => e.action === "keep"));
-  assert.match(backups.find(e => e.id.endsWith("1111")).reason, /恢复所需/);
-  assert.match(backups.find(e => e.id.endsWith("manual-copy")).reason, /未知/);
-  assert.equal(result.reclaimableBytes, 0);
+  const backup = id => result.entries.find(e => e.id === `backup:${id}`);
+  // The last switch naming a copy does not make it a rollback dependency (#166).
+  for (const id of [last, older]) {
+    assert.deepEqual([backup(id).action, backup(id).policy], ["reclaim", "manual"]);
+    assert.match(backup(id).reason, /回退不需要/);
+  }
+  assert.deepEqual([backup(partial).action, backup(partial).policy], ["reclaim", "manual"]);
+  assert.match(backup(partial).reason, /未完成/);
+  assert.equal(backup("manual-copy").action, "keep");
+  assert.match(backup("manual-copy").reason, /未知/);
+  assert.ok(result.reclaimableBytes >= 800);
+  assert.equal(result.automaticBytes, 0);
+
+  // A healthy startup's automatic pass neither measures nor deletes them.
+  const automatic = await reclaimStorage({ dataHome: f.dataHome, store: f.store });
+  assert.equal(automatic.removed.some(id => id.startsWith("backup:")), false);
+  assert.equal(await exists(join(f.store.root, "backups", last)), true);
+  const manual = await reclaimStorage({ dataHome: f.dataHome, store: f.store }, { manual: true });
+  assert.deepEqual(manual.removed.filter(id => id.startsWith("backup:")).sort(), [last, older, partial].map(id => `backup:${id}`).sort());
+  assert.deepEqual(await nativeFs.readdir(join(f.store.root, "backups")), ["manual-copy"]);
+  assert.equal(await exists(join(f.dataHome, "memory", "notes.md")), true);
+});
+
+test("a switch in flight keeps its data copy, and a confirmed deletion that failed is retried automatically", async t => {
+  const f = await fixture(t);
+  const flight = "apply-44444444-4444-4444-4444-444444444444";
+  const old = "apply-55555555-5555-5555-5555-555555555555";
+  for (const id of [flight, old]) {
+    await mkdir(join(f.store.root, "backups", id, "memory"), { recursive: true });
+    await writeFile(join(f.store.root, "backups", id, "memory", "m.md"), "m".repeat(64));
+    await writeFile(join(f.store.root, "backups", id, "snapshot.json"), JSON.stringify({ entries: ["memory"], createdAt: "2026-01-01T00:00:00.000Z" }));
+  }
+  await f.store.update({ transaction: { id: flight.slice(6), backup: null, phase: "staged" } });
+  let result = await f.inventory();
+  assert.equal(result.entries.find(e => e.id === `backup:${flight}`).action, "keep");
+  assert.match(result.entries.find(e => e.id === `backup:${flight}`).reason, /切换进行中/);
+
+  await f.store.update({ transaction: null });
+  let locked = true;
+  const fs = { ...nativeFs, rm: async (path, options) => {
+    if (locked && resolve(path) === resolve(join(f.store.root, "backups", old))) {
+      // Windows removes part of the tree before hitting the locked file.
+      await nativeFs.rm(join(path, "snapshot.json"), { force: true });
+      throw Object.assign(new Error("locked"), { code: "EBUSY" });
+    }
+    return nativeFs.rm(path, options);
+  } };
+  const first = await reclaimStorage({ dataHome: f.dataHome, store: f.store, fs }, { manual: true });
+  assert.deepEqual(first.failed.map(item => item.id), [`backup:${old}`]);
+  assert.deepEqual((await f.store.read()).storageCleanupPending, [`backup:${old}`]);
+  result = await f.inventory();
+  const retry = result.entries.find(e => e.id === `backup:${old}`);
+  assert.deepEqual([retry.action, retry.policy], ["reclaim", "automatic"]);
+  assert.match(retry.reason, /未完成/);
+  locked = false;
+  const second = await reclaimStorage({ dataHome: f.dataHome, store: f.store, fs });
+  assert.deepEqual(second.removed, [`backup:${old}`]);
+  assert.equal(await exists(join(f.store.root, "backups", old)), false);
+  assert.equal(await exists(join(f.store.root, "backups", flight)), false, "the finished switch's copy went with the manual pass");
+});
+
+test("old data copies behind links are never deleted", async t => {
+  const f = await fixture(t);
+  const outside = join(f.root, "outside");
+  const id = "apply-66666666-6666-6666-6666-666666666666";
+  await mkdir(join(outside, id), { recursive: true });
+  await writeFile(join(outside, id, "snapshot.json"), JSON.stringify({ entries: [], createdAt: "2026-01-01T00:00:00.000Z" }));
+  await writeFile(join(outside, "precious.txt"), "keep");
+  await mkdir(f.store.root, { recursive: true });
+  try { await symlink(outside, join(f.store.root, "backups"), "junction"); }
+  catch (error) { if (error.code === "EPERM") { t.skip("symlinks unavailable"); return; } throw error; }
+  const result = await reclaimStorage({ dataHome: f.dataHome, store: f.store }, { manual: true });
+  assert.equal(result.inventory.entries.some(e => e.kind === "backup"), false);
+  assert.equal(result.inventory.entries.find(e => e.id === "unknown:backups").action, "keep");
+  assert.equal(await exists(join(outside, id, "snapshot.json")), true);
+
+  // A single linked copy inside a real backups directory is skipped as well.
+  await rm(join(f.store.root, "backups"));
+  await mkdir(join(f.store.root, "backups"));
+  await symlink(join(outside, id), join(f.store.root, "backups", id), "junction");
+  await reclaimStorage({ dataHome: f.dataHome, store: f.store }, { manual: true });
+  assert.equal(await exists(join(outside, id, "snapshot.json")), true);
+  assert.equal(await exists(join(outside, "precious.txt")), true);
 });
 
 test("reclaim journals intent, removes only reclaimable entries and retries failures later", async t => {

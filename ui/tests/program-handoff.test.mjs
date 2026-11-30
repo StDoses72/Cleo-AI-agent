@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { ProgramStore } from "../electron/program-store.mjs";
@@ -53,6 +53,7 @@ test("successful startup completes the requested application", async (t) => {
 test("failed application stops before rollback and preserves the newest user data", async (t) => {
   const { store, hooks, events } = await fixture(t, ["saved"]);
   assert.deepEqual(await runHandoff(store, hooks), { ok: true, recovered: true, active: "saved" });
+  await assert.rejects(readdir(join(store.root, "backups")), { code: "ENOENT" });
   assert.ok(events.indexOf("stop:draft") < events.indexOf("launch:saved"));
   assert.equal(await readFile(join(store.dataHome, "data/latest.txt"), "utf8"), "newer data");
   assert.ok((await store.read()).lastRestartError.includes("自动回到"));
@@ -63,6 +64,19 @@ test("all startup failures return to the interactive recovery owner", async (t) 
   assert.equal((await runHandoff(store, hooks)).ok, false);
   assert.deepEqual(events.filter((event) => event.startsWith("launch:")), ["launch:draft", "launch:saved", "launch:base"]);
   assert.equal(await readFile(join(store.dataHome, "data/latest.txt"), "utf8"), "newer data");
+  // Three attempts, three journals, and still no copy of the user data (#166).
+  await assert.rejects(readdir(join(store.root, "backups")), { code: "ENOENT" });
+});
+
+test("a controller restarted mid-switch resumes the journal without copying data", async (t) => {
+  const { store, hooks, events } = await fixture(t, ["draft"]);
+  await store.activate();
+  // The controller died after activation; a new one resumes from the persisted journal.
+  const resumed = new ProgramStore(store.root, store.dataHome);
+  assert.deepEqual(await runHandoff(resumed, hooks), { ok: true, recovered: false, active: "draft" });
+  assert.deepEqual(events.filter((event) => event.startsWith("launch:")), ["launch:draft"]);
+  await assert.rejects(readdir(join(store.root, "backups")), { code: "ENOENT" });
+  assert.equal(await readFile(join(store.dataHome, "data/latest.txt"), "utf8"), "latest");
 });
 
 test("a process that cannot be stopped prevents another app using the same data", async (t) => {

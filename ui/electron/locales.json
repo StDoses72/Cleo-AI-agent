@@ -2748,8 +2748,8 @@
     "en": "Retained programs"
   },
   "overlays.data_backups": {
-    "zh-CN": "数据备份",
-    "en": "Data backups"
+    "zh-CN": "切换前数据副本",
+    "en": "Pre-switch data copies"
   },
   "overlays.user_data": {
     "zh-CN": "用户数据",
@@ -2762,10 +2762,6 @@
   "overlays.could_not_calculate_storage_usage": {
     "zh-CN": "无法计算存储占用。",
     "en": "Could not calculate storage usage."
-  },
-  "overlays.delete_approximately_value_of_reclaimable_data_dependency_snapshots_left_by_deleted_p": {
-    "zh-CN": "将删除约 {p0} 可回收内容：已删除程序遗留的依赖快照、没有程序使用的运行环境、过期安装包和可重建的下载缓存。",
-    "en": "Delete approximately {p0} of reclaimable data: dependency snapshots left by deleted programs, unused runtimes, outdated installers, and rebuildable download caches."
   },
   "overlays.freed_value_value_items_were_in_use_and_could_not_be_deleted_they_will_be_retried_on_": {
     "zh-CN": "已释放 {p0}；{p1} 项待重试",
@@ -4842,18 +4838,6 @@
   "storage_reclaim.unregistered_program_directory_handled_by_startup_checks": {
     "zh-CN": "未登记的程序目录，由启动检查处理",
     "en": "Unregistered program directory; handled by startup checks"
-  },
-  "storage_reclaim.exceeds_retention_count_awaiting_deletion_retry": {
-    "zh-CN": "超出保留份数，等待重试删除",
-    "en": "Exceeds retention count; awaiting deletion retry"
-  },
-  "storage_reclaim.data_backup_required_for_recovery": {
-    "zh-CN": "恢复所需的数据备份",
-    "en": "Data backup required for recovery"
-  },
-  "storage_reclaim.retained_data_backup_up_to_three": {
-    "zh-CN": "保留的数据备份（最多三份）",
-    "en": "Retained data backup (up to three)"
   },
   "storage_reclaim.unknown_backup_directory_retaining_it_conservatively": {
     "zh-CN": "未知备份目录，保持保守",
@@ -7030,5 +7014,25 @@
   "workflows.permission": {
     "zh-CN": "权限",
     "en": "Permissions"
+  },
+  "storage_reclaim.the_backups_directory_is_a_link_and_will_not_be_cleaned": {
+    "zh-CN": "backups 目录是链接，不清理",
+    "en": "The backups directory is a link and will not be cleaned"
+  },
+  "storage_reclaim.a_version_switch_is_in_progress": {
+    "zh-CN": "版本切换进行中",
+    "en": "A version switch is in progress"
+  },
+  "storage_reclaim.data_copy_from_an_earlier_switch_not_needed_for_rollback": {
+    "zh-CN": "旧版切换前留下的数据副本，回退不需要",
+    "en": "Data copy from an earlier switch; rollback does not need it"
+  },
+  "storage_reclaim.incomplete_data_copy_from_an_earlier_switch": {
+    "zh-CN": "未完成的旧数据副本",
+    "en": "Incomplete data copy from an earlier switch"
+  },
+  "overlays.delete_about_value_unused_snapshots_runtimes_installers_caches_and_old_data_copies": {
+    "zh-CN": "将删除约 {p0}：已删除程序遗留的依赖快照、无人使用的运行环境、过期安装包、可重建的下载缓存，以及旧版切换前的数据副本。",
+    "en": "Delete about {p0}: dependency snapshots left by deleted programs, unused runtimes, outdated installers, rebuildable download caches, and data copies from earlier switches."
   }
 }

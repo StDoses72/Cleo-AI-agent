@@ -8,21 +8,21 @@ This page describes how the desktop app retains, switches, and recovers program 
 
 1. Check official releases in Settings → Updates. Installed builds check every six hours; downloading and installing always need a user action.
 2. Other versions (其他版本) offers earlier and pre-release versions. Manifests and packages are verified for platform, version, length, and SHA-256 before use.
-3. Restart and install hands the verified program to the restart controller: the running program exits, the controller backs up data, switches programs, and waits for the new program to confirm startup.
+3. Restart and install hands the verified program to the restart controller: the running program exits, the controller switches programs and waits for the new program to confirm startup. Switching does not copy user data.
 4. If startup fails, Cleo returns to the previous program and then to the fallback program. If every attempt fails, the recovery window stays open for a manual choice.
 
 A finished download never installs itself at the next start. After running a newer installer by hand, the first start switches to the installed program through the same recoverable flow. It does not take over when the program in use is a local version saved by an earlier Cleo, or when the registry still records unfinished local changes from an earlier Cleo.
 
 ## Data and recovery
 
-All versions share `CLEO_HOME` and Electron `userData`. Switching programs preserves current chats, memory, and configuration; it does not restore an old data snapshot. The backup taken before a switch is a spare copy for accidental damage.
+All versions share `CLEO_HOME` and Electron `userData`. Switching programs preserves current chats, memory, and configuration; neither a switch nor a rollback copies or restores user data, and the `restore` field of old journals is ignored. Programs up to v0.15.1 copied all data before each switch (`apply-UUID` snapshots) as a spare copy for accidental damage; rollback never read it. Newer programs no longer make that copy. The trade-off is losing an automatic disaster-recovery copy before every switch; back up `CLEO_HOME` yourself if you need one ([ADR 0022](adr/0022-switch-versions-without-copying-user-data.md)).
 
 The control directory is `evolution` under Electron `userData`. The name is part of the on-disk format that every retained program reads and writes, including earlier ones, so it did not change with the feature:
 
 | Entry | Purpose |
 | --- | --- |
 | `builds` | Fallback program, current program, downloaded official versions, and local versions saved by earlier Cleo versions |
-| `backups` | Up to three complete automatic data snapshots taken before a switch |
+| `backups` | Data copies made before a switch by programs up to v0.15.1, at most three complete snapshots; newer programs write none |
 | `downloads` | Verified package cache |
 | `handoffs` | Restart controller readiness handshake |
 | `state.json` | Program selection, registered builds, switch journal, cleanup queues, and launcher refresh records |
@@ -38,7 +38,9 @@ Normally Cleo retains the fallback program, the current program, and a freshly d
 
 The previous program stays until the new one confirms startup. Files still in use are queued for later cleanup. Program cleanup only touches `builds` in the control directory; user data, source archives, and tool caches are separate.
 
-Automatic data backups have a separate limit of three complete snapshots. Backups referenced by the current switching transaction and the last switch take priority and count toward that limit; the remaining slots retain the newest snapshots by their recorded creation time. Cleanup runs after a new backup is complete and journaled, and after successful startup, including for accumulated older backups. Copying can temporarily add another snapshot; failed deletions are recorded and retried later. Only complete, Cleo-managed `apply-UUID` snapshots under `backups` are eligible. Unrelated directories, links, and snapshots whose completeness cannot be established are left untouched, as is the current `CLEO_HOME` data.
+Old data copies: a retained earlier program (v0.15.1 or older) still copies data when it controls a switch; a newer program cannot change what a published program does. After a successful startup, complete `apply-UUID` snapshots stay limited to three as before: copies named by a switch in progress or by the last switch come first, then the newest by the creation time in `snapshot.json`. The first start of a new version does not delete them all.
+
+Settings → Storage lists them as pre-switch data copies that rollback does not need, and deletes them only when the user cleans up and confirms. A copy named by a switch in progress is kept. `apply-UUID` directories without a finished `snapshot.json` (an interrupted copy) can be cleaned the same way. If a confirmed deletion hits a locked file, a permission failure, or removes only part of a copy, it is recorded and retried automatically at the next successful startup. Directories not named `apply-UUID` (such as manual backups), links, and a `backups` directory that points elsewhere are always kept. Cleanup never rewrites chats, configuration, or memory in the current `CLEO_HOME`.
 
 Every start on an online runtime records, in `installations.json` at that runtime's root, which installation location uses which runtime key and version. When the same installation switches to a new key (an in-place upgrade), the key it left and the time it left stay in that entry's `history` until the old runtime directory is gone, so a newer registration never overwrites the evidence that an installation has moved on. The storage inventory labels every online runtime from this registry: `in-use` (the running program, a registered build, an installed launcher, another channel, a dependency snapshot, or a launch registration still points at it), `retired` (superseded by a healthy newer version, or every installation registered on it has moved to another runtime or no longer exists, with no other reference), or `unknown` (complete, but nobody can prove it is in use; it is kept). Entries carry `owners` with the kind of evidence and `evidence` for retirement. A missing, corrupt, or mismatched registry never authorizes deletion, and retirement by registry goes through the same health, transaction, installation, and download gates as version-based cleanup.
 

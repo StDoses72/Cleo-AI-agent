@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, symlink } from "node:fs/promises";
 import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { ProgramStore, readJson, writeJson, ownedPath } from "../electron/program-store.mjs";
@@ -40,7 +40,7 @@ test("a branch request recorded by an earlier version keeps its receipt after it
   await assert.rejects(readFile(join(store.root, "builds/local/Cleo/app.exe")), { code: "ENOENT" });
 });
 
-test("staging leaves the current app and data untouched; activation backs up before switching", async (t) => {
+test("staging leaves the current app and data untouched; activation switches without copying data", async (t) => {
   const { data, store } = await fixture(t);
   const tx = await store.stage("local");
   assert.equal((await store.read()).active, "baseline");
@@ -49,7 +49,9 @@ test("staging leaves the current app and data untouched; activation backs up bef
   const starting = await store.read();
   assert.equal(starting.active, "local");
   assert.equal(starting.transaction.phase, "starting");
-  assert.equal(await readFile(join(store.root, "backups", starting.transaction.backup, "data/conversation.json"), "utf8"), '{"turn":1}');
+  // #166: no apply-* snapshot, and the journal keeps the field earlier programs expect.
+  assert.equal(starting.transaction.backup, null);
+  await assert.rejects(readdir(join(store.root, "backups")), { code: "ENOENT" });
   assert.equal(await readFile(join(data, "data/conversation.json"), "utf8"), '{"turn":1}');
   await store.healthy("wrong-id");
   assert.ok((await store.read()).transaction);
@@ -86,15 +88,50 @@ test("repeated version switches preserve the latest data instead of replaying sn
   }
 });
 
-test("an interrupted backup is never promoted; restarting activation completes it", async (t) => {
+test("a copy an earlier controller left unfinished is neither completed nor promoted on resume", async (t) => {
   const { store } = await fixture(t);
   const tx = await store.stage("local");
   const partial = join(store.root, "backups", `apply-${tx.id}`);
   await mkdir(partial, { recursive: true });
   await writeFile(join(partial, "partial"), "incomplete");
   await store.activate();
-  assert.ok(await readJson(join(partial, "snapshot.json")));
-  await assert.rejects(readFile(join(partial, "partial")), { code: "ENOENT" });
+  const state = await store.read();
+  assert.equal(state.active, "local");
+  assert.equal(state.transaction.backup, null);
+  assert.equal(await readJson(join(partial, "snapshot.json")), null);
+  assert.equal(await readFile(join(partial, "partial"), "utf8"), "incomplete");
+});
+
+test("a journal an earlier controller wrote with a backup resumes and keeps that record", async (t) => {
+  const { data, store, legacy } = await fixture(t);
+  const tx = await legacy.stage("local");
+  await legacy.backup(`apply-${tx.id}`);
+  await store.update({ transaction: { ...(await store.read()).transaction, backup: `apply-${tx.id}` } });
+  await writeFile(join(data, "data/conversation.json"), '{"turn":2}');
+  await store.activate();
+  await store.healthy(tx.id);
+  const state = await store.read();
+  assert.equal(state.active, "local");
+  assert.equal(state.lastApplication.backup, `apply-${tx.id}`);
+  assert.ok(await readJson(join(store.root, "backups", `apply-${tx.id}`, "snapshot.json")));
+  assert.equal(await readFile(join(data, "data/conversation.json"), "utf8"), '{"turn":2}');
+});
+
+test("an earlier program can still complete a switch this program staged, backup and all", async (t) => {
+  const { data, store, legacy } = await fixture(t);
+  const tx = await store.stage("local");
+  await legacy.activate();
+  await legacy.healthy(tx.id);
+  const state = await store.read();
+  assert.equal(state.active, "local");
+  assert.equal(state.lastApplication.backup, `apply-${tx.id}`);
+  assert.equal(await readFile(join(store.root, "backups", `apply-${tx.id}`, "data/conversation.json"), "utf8"), '{"turn":1}');
+  // And this program then switches back without adding another copy.
+  const back = await store.stage("baseline");
+  await store.activate();
+  await store.healthy(back.id);
+  assert.deepEqual(await readdir(join(store.root, "backups")), [`apply-${tx.id}`]);
+  assert.equal(await readFile(join(data, "data/conversation.json"), "utf8"), '{"turn":1}');
 });
 
 test("missing executable never replaces a working selection", async (t) => {
@@ -105,13 +142,13 @@ test("missing executable never replaces a working selection", async (t) => {
   assert.equal((await store.read()).transaction, null);
 });
 
-test("failed-start recovery keeps new data even when the old backup is missing", async (t) => {
+test("failed-start recovery keeps new data whether or not a journaled backup exists", async (t) => {
   const { data, store } = await fixture(t);
-  await store.stage("local");
+  const tx = await store.stage("local");
+  // A journal from an earlier controller may name a copy that is gone.
+  await store.update({ transaction: { ...tx, backup: `apply-${tx.id}` } });
   await store.activate();
   await writeFile(join(data, "data/conversation.json"), '{"turn":3}');
-  const state = await store.read();
-  await rm(join(store.root, "backups", state.transaction.backup), { recursive: true });
   await store.recover("baseline");
   assert.equal((await store.read()).active, "baseline");
   assert.equal((await store.read()).transaction, null);
@@ -127,19 +164,22 @@ test("path traversal and unregistered executables are rejected", async (t) => {
   await assert.rejects(store.build("escape"), /Invalid/);
 });
 
-test("linked data cannot make backups read outside the owned home", async (t) => {
+test("linked data no longer blocks a switch, and nothing reads through the link", async (t) => {
   const { root, data, store } = await fixture(t);
   const outside = join(root, "outside");
   await mkdir(outside);
+  await writeFile(join(outside, "notes.md"), "outside");
   await symlink(outside, join(data, "memory"), process.platform === "win32" ? "junction" : "dir");
   await store.stage("local");
-  await assert.rejects(store.activate(), /链接/);
-  assert.equal((await store.read()).active, "baseline");
+  await store.activate();
+  assert.equal((await store.read()).active, "local");
+  await assert.rejects(readdir(join(store.root, "backups")), { code: "ENOENT" });
+  assert.deepEqual(await readdir(outside), ["notes.md"]);
 });
 
 test("legacy restore requests and journals never overwrite current data during activation", async (t) => {
-  const { data, store } = await fixture(t);
-  await store.backup("before");
+  const { data, store, legacy } = await fixture(t);
+  await legacy.backup("before");
   await writeFile(join(data, "data/conversation.json"), '{"turn":2}');
   const tx = await store.stage("local");
   await store.update({ transaction: { ...tx, restore: "before" } });

@@ -692,7 +692,7 @@ function StorageSettings({ active, onInventory, onReclaim, blocked, onRevealPath
   useEffect(() => { if (active && !inventory && !busy) void load(); }, [active]);
   const reclaim = async () => {
     if (busy || !inventory || !current.current.onReclaim) return;
-    const confirmed = window.confirm(tr("overlays.delete_approximately_value_of_reclaimable_data_dependency_snapshots_left_by_deleted_p", { p0: formatStorage(inventory.reclaimableBytes) }));
+    const confirmed = window.confirm(tr("overlays.delete_about_value_unused_snapshots_runtimes_installers_caches_and_old_data_copies", { p0: formatStorage(inventory.reclaimableBytes) }));
     if (!confirmed) return;
     setBusy("reclaim"); setError(""); setNotice("");
     try {
@@ -746,6 +746,7 @@ function StorageSettings({ active, onInventory, onReclaim, blocked, onRevealPath
             {listed.map(entry => (
               <li key={entry.id} className={entry.action}>
                 <strong>{entry.action === "reclaim" ? tr("overlays.reclaimable") : tr("overlays.retained")} · {storageKindLabels[entry.kind]}{entry.version ? ` ${entry.version}` : ""} · {formatStorage(entry.bytes)}</strong>
+                <span className="storage-reason">{entry.reason}</span>
                 <button type="button" onClick={() => onRevealPath(entry.path)}><code>{entry.path}</code></button>
               </li>
             ))}
