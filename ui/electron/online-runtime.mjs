@@ -120,41 +120,54 @@ export function runtimeLayers(plan) {
   };
 }
 
-/** Input: a hashed lock as `uv pip compile --generate-hashes` writes it. Output: Map of normalized name to
- * `{ spec, hashes, text }`; `text` is the entry as pip reads it, so a subset can be installed on its own. */
+const normalizedName = name => name.toLowerCase().replace(/[-_.]+/g, "-");
+
+/** Input: a hashed lock as `uv pip compile --generate-hashes --universal` writes it.
+ * Output: Map of normalized name to the entry texts for that name, sorted, or null when any line is not a
+ * pinned, hashed requirement this parser understands. A universal lock can pin one name several times
+ * under different environment markers, so a name maps to all of its entries, never to the last one.
+ */
 export function lockEntries(text) {
-  const entries = new Map();
+  const entries = [];
   let current = null;
   for (const raw of String(text).split(/\r?\n/)) {
     const line = raw.replace(/\\\s*$/, "").trim();
     if (!line || line.startsWith("#")) continue;
     if (/^[A-Za-z0-9]/.test(line)) {
       const [spec, ...inline] = line.split(/\s+--hash=/);
-      const name = /^[A-Za-z0-9][A-Za-z0-9._-]*/.exec(spec)[0].toLowerCase().replace(/[-_.]+/g, "-");
-      current = { spec: spec.trim(), hashes: inline };
-      entries.set(name, current);
-    } else if (current && line.startsWith("--hash=")) current.hashes.push(line.slice(7));
-    else current = null;
+      const match = /^([A-Za-z0-9][A-Za-z0-9._-]*)(\[[^\]]*\])?\s*==\s*[^\s;@,]+\s*(;.*)?$/.exec(spec.trim());
+      if (!match) return null;
+      current = { name: normalizedName(match[1]), spec: spec.trim().replace(/\s+/g, " "), hashes: inline };
+      entries.push(current);
+    } else if (current && line.startsWith("--hash=")) current.hashes.push(...line.split(/\s+/).map(part => part.replace(/^--hash=/, "")));
+    else return null;
   }
-  for (const entry of entries.values()) {
+  const names = new Map();
+  for (const entry of entries) {
+    if (!entry.hashes.length) return null;
     entry.hashes.sort();
-    entry.text = [entry.spec, ...entry.hashes.map(hash => `    --hash=${hash}`)].join(" \\\n");
+    const text = [entry.spec, ...entry.hashes.map(hash => `    --hash=${hash}`)].join(" \\\n");
+    names.set(entry.name, [...(names.get(entry.name) || []), text].sort());
   }
-  return entries;
+  return names;
 }
 
 /** Purpose: What changes when a copied environment built from `source` must match `target` exactly.
- * Input: both lock texts. Output: names to uninstall first and the requirements text to install.
- * An entry is reused only when its pin, environment marker and full set of allowed hashes are identical,
- * which is exactly what a fresh installation would choose on the same interpreter and platform.
+ * Input: both lock texts. Output: names to uninstall first and the requirements text to install, or null
+ * when either lock cannot be compared reliably (the caller then installs the full lock from scratch).
+ * A name is reused only when all of its entries (pins, environment markers and allowed hashes) are
+ * identical. For a changed name, every target entry is installed and pip picks the one whose marker
+ * matches this interpreter, exactly as a fresh installation would.
  */
 export function lockDelta(source, target) {
   const before = lockEntries(source), after = lockEntries(target);
-  const changed = [...after].filter(([name, entry]) => before.get(name)?.text !== entry.text).map(([name]) => name);
+  if (!before || !after) return null;
+  const same = name => before.has(name) && before.get(name).join("\n") === after.get(name).join("\n");
+  const changed = [...after.keys()].filter(name => !same(name));
   const removed = [...before.keys()].filter(name => !after.has(name));
   return { changed, removed, reused: after.size - changed.length,
     uninstall: [...removed, ...changed.filter(name => before.has(name))],
-    requirements: changed.map(name => after.get(name).text).join("\n") + (changed.length ? "\n" : "") };
+    requirements: changed.flatMap(name => after.get(name)).join("\n") + (changed.length ? "\n" : "") };
 }
 
 /** Purpose: Completed runtimes under `root` whose parts match `layers`, each with the facts that prove it.
@@ -196,8 +209,9 @@ export function reusableRuntimes(root, key, layers, { programs = [], requirement
     const candidate = { directory, key: name, requirements: facts.requirements };
     if (!found.packages && facts.layers.packages === layers.packages) found.packages = candidate;
     // Among same-interpreter environments, prefer the one with the fewest packages to replace.
-    if (facts.layers.python === layers.python && (!found.python || lockDelta(facts.requirements, requirements).changed.length
-        < lockDelta(found.python.requirements, requirements).changed.length)) found.python = candidate;
+    const work = lock => lockDelta(lock, requirements)?.changed.length ?? Infinity;
+    if (facts.layers.python === layers.python && work(facts.requirements) < Infinity
+        && (!found.python || work(facts.requirements) < work(found.python.requirements))) found.python = candidate;
     if (!found.node && facts.layers.node === layers.node) found.node = candidate;
   }
   return found;
@@ -405,11 +419,25 @@ export async function installRuntime({ resources, root = defaultRuntimeRoot(), s
       await run(python, [...pip, ...locked, "-r", requirements], scratch, text => { log(text); collected(text); });
       timings.reused = { ...timings.reused, python: null };
     };
+    // The copied environment must hold exactly the target lock: every pin installed at its version
+    // (pip would install nothing) and nothing beyond the lock, pip and the Cleo wheel it replaces.
+    const verifyLocked = async () => {
+      let planned = "";
+      await run(python, [...pip, ...locked, "--no-deps", "--dry-run", "-r", requirements], scratch, text => { planned += text; });
+      if (/^Would install /m.test(planned)) throw new Error(`the copied packages differ from the lock (${/^Would install (.*)$/m.exec(planned)[1]})`);
+      let listed = "";
+      await run(python, [...pip, "list", "--format=json"], scratch, text => { listed += text; });
+      const pinned = lockEntries(lock);
+      const extra = JSON.parse(listed).map(item => normalizedName(item.name))
+        .filter(name => !pinned.has(name) && !["pip", "cleo-ai-agent"].includes(name));
+      if (extra.length) throw new Error(`packages outside the lock remain: ${extra.join(", ")}`);
+    };
     const reusedPython = async source => {
+      const delta = lockDelta(source.requirements, lock);
+      if (!delta) throw new Error("the locks cannot be compared");
       report("runtime-reuse");
       log(`Reusing Python from runtime ${source.key.slice(0, 12)}…\n`);
       await copyPart(join(source.directory, "python"), join(candidate, "python"));
-      const delta = lockDelta(source.requirements, lock);
       if (delta.changed.length || delta.removed.length) {
         log(`Replacing ${delta.changed.length} of ${delta.changed.length + delta.reused} locked Python packages…\n`);
         report("python-packages", { done: 0, total: delta.changed.length });
@@ -422,6 +450,7 @@ export async function installRuntime({ resources, root = defaultRuntimeRoot(), s
         report("python-packages", { done: delta.changed.length, total: delta.changed.length });
         await run(python, [...pip, "check"]);
       }
+      await verifyLocked();
       timings.reused = { ...timings.reused, python: source.key, replacedPackages: delta.changed.length,
         removedPackages: delta.removed.length, reusedPackages: delta.reused };
     };

@@ -128,11 +128,16 @@ test("installer progress replaces its file atomically and prints one line per st
     const { workerData, parentPort } = require("node:worker_threads");
     let partial = 0, reads = 0;
     parentPort.on("message", () => parentPort.postMessage({ partial, reads }));
-    setInterval(() => {
+    const poll = () => {
       let text;
       try { text = readFileSync(workerData, "utf8"); } catch { return; }
       try { JSON.parse(text); reads++; } catch { partial++; }
-    }, 1);`, { eval: true, workerData: path });
+    };
+    poll();
+    parentPort.postMessage("polling");
+    setInterval(poll, 1);`, { eval: true, workerData: path });
+  // Write only once the reader polls; otherwise a slow worker start sees none of the replacements.
+  await new Promise(resolve => reader.once("message", resolve));
   for (let done = 0; done < 100; done++) report("python-packages", { done, total: 100 });
   const result = await new Promise(resolve => { reader.once("message", resolve); reader.postMessage("result"); });
   await reader.terminate();
@@ -285,7 +290,8 @@ test("the packaged entry point reports stages and honours the cancel file", asyn
 });
 
 /** Purpose: A completed runtime whose "python" is a script that journals every call (POSIX only). */
-async function scriptedRuntime(root, key, { layers = null, requirements = null, version = "0.6.0", fail = "" } = {}) {
+async function scriptedRuntime(root, key, { layers = null, requirements = null, version = "0.6.0", fail = "",
+  installed = [{ name: "anyio" }, { name: "httpx" }, { name: "pip" }, { name: "cleo_ai_agent" }] } = {}) {
   const directory = join(root, key);
   const calls = join(root, `${key}.calls`);
   await mkdir(join(directory, "python", "bin"), { recursive: true });
@@ -294,6 +300,7 @@ async function scriptedRuntime(root, key, { layers = null, requirements = null, 
   await writeFile(join(directory, "python", "bin", "python3"), `#!/bin/sh
 echo "$*" >> "${join(root, "calls.log")}"
 case "$*" in *${fail || "never-matches"}*) exit 3;; esac
+case "$*" in *"list --format=json"*) printf '%s' '${JSON.stringify(installed)}';; esac
 exit 0
 `, { mode: 0o755 });
   await mkdir(join(directory, "browser", "node_modules", "agent-browser"), { recursive: true });
@@ -326,9 +333,12 @@ test("an unchanged interpreter, lock and browser tools are copied; only Cleo is 
   const directory = await installRuntime({ resources, root: online, progress, timings });
   assert.equal(directory, join(online, plan.key));
   const calls = (await readFile(join(online, "calls.log"), "utf8")).trim().split("\n");
-  assert.equal(calls.length, 2);
-  assert.match(calls[0], /-m pip --disable-pip-version-check install .*--no-deps --force-reinstall .*cleo\.whl$/);
-  assert.match(calls[1], /-I -B .*installer-check\.py$/);
+  assert.equal(calls.length, 4);
+  // The copy is checked against the whole lock before Cleo is installed into it.
+  assert.match(calls[0], /install .*--require-hashes .*--no-deps --dry-run -r .*requirements\.txt$/);
+  assert.match(calls[1], /pip --disable-pip-version-check list --format=json$/);
+  assert.match(calls[2], /-m pip --disable-pip-version-check install .*--no-deps --force-reinstall .*cleo\.whl$/);
+  assert.match(calls[3], /-I -B .*installer-check\.py$/);
   assert.equal(await readFile(join(directory, "python", "lib", "site.txt"), "utf8"), "third-party packages");
   assert.ok((await readdir(join(directory, "browser", "node_modules"))).includes("agent-browser"));
   const ready = JSON.parse(await readFile(join(directory, "ready.json"), "utf8"));
@@ -350,7 +360,8 @@ test("a changed lock replaces only the changed packages in a copied interpreter"
   const plan = readRuntimePlan(resources);
   const older = { ...plan, files: { ...plan.files, "requirements.txt": hash(LOCK) } };
   const extra = LOCK + "sniffio==1.3.1 \\\n    --hash=sha256:eee\n";
-  await scriptedRuntime(online, hash("older"), { layers: runtimeLayers(older), requirements: LOCK });
+  await scriptedRuntime(online, hash("older"), { layers: runtimeLayers(older), requirements: LOCK,
+    installed: [{ name: "anyio" }, { name: "httpx" }, { name: "idna" }, { name: "pip" }] });
   // Another same-interpreter runtime that would need more work is not chosen.
   await scriptedRuntime(online, hash("oldest"), { layers: runtimeLayers({ ...plan, files: { ...plan.files, "requirements.txt": hash(extra) } }), requirements: extra });
   const timings = {};
@@ -359,7 +370,8 @@ test("a changed lock replaces only the changed packages in a copied interpreter"
   assert.match(calls[0], /pip --disable-pip-version-check uninstall --break-system-packages -y httpx$/);
   assert.match(calls[1], /install --break-system-packages --require-hashes --only-binary=:all: .*--no-deps -r .*changed-requirements\.txt$/);
   assert.match(calls[2], /pip --disable-pip-version-check check$/);
-  assert.match(calls[3], /--no-deps --force-reinstall .*cleo\.whl$/);
+  assert.match(calls[3], /--no-deps --dry-run -r /);
+  assert.match(calls[5], /--no-deps --force-reinstall .*cleo\.whl$/);
   assert.deepEqual([timings.reused.python, timings.reused.replacedPackages, timings.reused.reusedPackages], [hash("older"), 2, 1]);
   assert.deepEqual(lockDelta(LOCK, newer).changed, ["httpx", "idna"]);
 });
@@ -404,4 +416,42 @@ test("a failed reuse falls back to a full installation and never publishes the c
   assert.ok(lines.some(line => line.startsWith("Downloading python")));
   assert.equal(existsSync(join(online, plan.key)), false);
   assert.deepEqual((await readdir(online)).filter(name => name.startsWith(".install-")), []);
+});
+
+test("a universal lock pinning one name under several markers is compared entry by entry", () => {
+  const both = (mac, win) => `pkg==${mac} ; sys_platform == 'darwin' \\\n    --hash=sha256:m${mac}\npkg==${win} ; sys_platform == 'win32' \\\n    --hash=sha256:w${win}\n`;
+  // Only the macOS pin moves: the name is replaced, with all of its target entries for pip to choose from.
+  let delta = lockDelta(both(1, 1), both(2, 1));
+  assert.deepEqual([delta.changed, delta.uninstall, delta.reused], [["pkg"], ["pkg"], 0]);
+  assert.match(delta.requirements, /pkg==2 ; sys_platform == 'darwin'/);
+  assert.match(delta.requirements, /pkg==1 ; sys_platform == 'win32'/);
+  // Only the Windows pin moves: still replaced, so the macOS entry is reinstalled rather than lost.
+  delta = lockDelta(both(1, 1), both(1, 2));
+  assert.deepEqual(delta.changed, ["pkg"]);
+  assert.equal(lockDelta(both(1, 1), both(1, 1)).changed.length, 0);
+  // Anything the parser cannot pin down makes the locks incomparable.
+  for (const odd of ["-e git+https://example.test/x\n", "loose>=1 \\\n    --hash=sha256:aa\n", "nohash==1\n", "--index-url https://x\n"]) {
+    assert.equal(lockDelta(both(1, 1), both(1, 1) + odd), null, odd);
+  }
+});
+
+test("a copied environment that does not match the lock is replaced by a full installation", { skip: process.platform === "win32" }, async t => {
+  const { resources, online } = await layeredFixture(t);
+  const plan = readRuntimePlan(resources);
+  // Same layers, but the copy holds a package the lock does not.
+  await scriptedRuntime(online, hash("drifted"), { layers: runtimeLayers(plan), requirements: LOCK,
+    installed: [{ name: "anyio" }, { name: "httpx" }, { name: "pip" }, { name: "leftover" }] });
+  const lines = [];
+  await assert.rejects(installRuntime({ resources, root: online, log: text => lines.push(text) }));
+  assert.ok(lines.some(line => /Reusing Python failed \(packages outside the lock remain: leftover\)/.test(line)));
+  assert.ok(lines.some(line => line.startsWith("Downloading python")));
+  assert.equal(existsSync(join(online, plan.key)), false);
+});
+
+test("incomparable locks are never a reuse source for the interpreter", { skip: process.platform === "win32" }, async t => {
+  const odd = LOCK + "-e git+https://example.test/x\n";
+  const { resources, online } = await layeredFixture(t, odd);
+  const plan = readRuntimePlan(resources);
+  await scriptedRuntime(online, hash("older"), { layers: runtimeLayers({ ...plan, files: { ...plan.files, "requirements.txt": hash(LOCK) } }), requirements: LOCK });
+  assert.equal(reusableRuntimes(online, plan.key, runtimeLayers(plan), { requirements: odd }).python, null);
 });
