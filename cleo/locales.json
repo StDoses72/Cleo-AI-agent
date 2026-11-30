@@ -1590,5 +1590,29 @@
   "workflows.intent_required": {
     "zh-CN": "需要一句描述。",
     "en": "A sentence is needed."
+  },
+  "codex.session_in_use_elsewhere": {
+    "zh-CN": "另一个 Codex 客户端正在使用此会话。在那边结束或关闭后重试。",
+    "en": "Another Codex client is using this session. Finish or close it there, then retry."
+  },
+  "codex.message_reached_codex_reply_lost": {
+    "zh-CN": "消息已送达 Codex，但连接中断，未收到回复。不会自动重发。",
+    "en": "The message reached Codex, but the connection dropped before the reply. It is not resent."
+  },
+  "codex.message_not_sent_connection_lost": {
+    "zh-CN": "连接中断，消息未送达 Codex，可以重发。",
+    "en": "The connection dropped before Codex received the message. You can send it again."
+  },
+  "codex.message_delivery_unknown": {
+    "zh-CN": "连接中断，无法确认 Codex 是否收到消息。重发前先查看会话。",
+    "en": "The connection dropped and Codex's receipt is unconfirmed. Check the session before resending."
+  },
+  "service.open_harness_session": {
+    "zh-CN": "打开 harness 会话",
+    "en": "Open harness session"
+  },
+  "service.harness_acceptance_signal": {
+    "zh-CN": "harness 接收确认",
+    "en": "Harness acceptance"
   }
 }

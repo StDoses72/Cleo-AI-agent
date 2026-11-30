@@ -31,6 +31,9 @@ export class BackendBridge {
     this.preparing = null;
     // Set from load_workspace: the running backend applies configuration changes live.
     this.hotReload = false;
+    // Launch timing (#183): called when a backend process is spawned and on its first reply.
+    this.onStarted = null;
+    this.onReply = null;
   }
 
   request(method, params = {}, onEvent = null) {
@@ -83,6 +86,7 @@ export class BackendBridge {
       },
     });
     this.process = child;
+    this.onStarted?.();
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
     createInterface({ input: child.stdout }).on("line", (line) => this.handleLine(line));
@@ -120,6 +124,7 @@ export class BackendBridge {
     }
     const pending = this.pending.get(message.id);
     if (!pending) return;
+    if (message.type !== "event") this.onReply?.();
     if (message.type === "event") {
       pending.onEvent?.(message.event);
       return;

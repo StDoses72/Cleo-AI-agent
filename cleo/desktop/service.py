@@ -96,6 +96,9 @@ Emit = Callable[[dict[str, Any]], Awaitable[None]]
 
 MAX_CHAT_ATTACHMENT_BYTES = 50 * 1024 * 1024
 MAX_CHAT_ATTACHMENT_COUNT = 20
+# A single-writer harness session (Codex) idle this long after its last turn is released, so
+# another client can resume it; leaving the Cleo window releases it at once (#210).
+IDLE_RELEASE_SECONDS = 300
 
 CHAT_COMMANDS = (
     "/help",
@@ -208,6 +211,9 @@ class DesktopService:
         self._productivity_sessions: dict[str, Any] = {}
         # Harness sessions being opened, so a background prepare and a send share one open.
         self._session_openings: dict[str, asyncio.Future] = {}
+        # Pending idle releases of single-writer harness sessions, by task (#210).
+        self._release_timers: dict[str, asyncio.Task] = {}
+        self._closed_for_release = False
         self._background: set[asyncio.Task] = set()
         self._harnesses_warmed = False
         self._runs = RunSupervisor()
@@ -1380,6 +1386,8 @@ class DesktopService:
                                 routing_permission_preset=None,
                             )
                         self._runs.finish(thread_id)
+                        if manifest["space"] == "productivity":
+                            self._schedule_release(thread_id)
 
     def _turn_hooks(self) -> list[TurnHook]:
         """Purpose: The steps around every turn, in order (see ``turn_hooks``)."""
@@ -2257,6 +2265,10 @@ class DesktopService:
 
     async def shutdown(self) -> None:
         self._memory_closed = True
+        self._closed_for_release = True
+        for timer in self._release_timers.values():
+            timer.cancel()
+        self._release_timers.clear()
         await self._background_memory.cancel(close=True)
         await self._cancel_manual_memory()
         from cleo.computer.host import controller
@@ -2287,7 +2299,28 @@ class DesktopService:
         steer_ids: list[str] | None = None,
         display_prompt: str | None = None,
     ) -> None:
-        await self._ensure_productivity_session(manifest)
+        from cleo.runtime.timing import current_timing, mark, stage
+
+        timing = current_timing.get()
+        reused = manifest["id"] in self._productivity_sessions
+        if timing is not None:
+            # Whether this send waited on the harness to start and resume the session (#183).
+            timing.summary["sessionOpen"] = "reused" if reused else "resumed"
+        with stage(tr("service.open_harness_session")):
+            await self._ensure_productivity_session(manifest)
+        mark("sessionReady")
+        try:
+            capabilities = self._session_capabilities(manifest)
+        except (AttributeError, KeyError, ValueError):
+            # An unknown harness name: neither history sync nor the acceptance mark applies.
+            capabilities = frozenset()
+        if not reused and Capability.HISTORY_SYNC in capabilities:
+            # Turns another client ran while Cleo did not hold the session go before this one
+            # (#210). While Cleo holds it, nobody else can write to it.
+            try:
+                await self._adapter().sync_native_history(str(manifest["provider"]), manifest["id"])
+            except Exception as exc:
+                self._debug(f"Native history sync failed for {manifest['id']}: {exc}")
         turn_title = " ".join((display_prompt or prompt).split())[:80]
         checkpoint = None
         previous_checkpoint = manifest.get("undo_checkpoint")
@@ -2337,10 +2370,14 @@ class DesktopService:
             from cleo.harnesses.events import capture_context_usage
 
             if event.type == "runtime_turn_started":
+                mark("accepted")
                 steering = self._runs.steering_for(manifest["id"])
                 if steering:
                     steering.native_ready(event.data["native_turn_id"])
                 return
+            if event.type not in {"turn_started", "status", "usage"}:
+                # The first thing the harness itself sends back for this turn (#183).
+                mark("firstEvent")
             steering = self._runs.steering_for(manifest["id"])
             if (steering and steering.batch and event.data.get("turn_id") == steering.turn_id
                     and event.type in {"permission_request", "question_request"}):
@@ -2394,6 +2431,11 @@ class DesktopService:
         finally:
             from cleo.runtime.timing import phase
 
+            if timing is not None and "accepted" not in (timing.summary.get("marks") or {}):
+                # This harness did not acknowledge the turn on its own (Codex does); the
+                # first reply event is the earliest sign it was received.
+                timing.summary["unavailable"] = [*timing.summary.get("unavailable", []),
+                                                 tr("service.harness_acceptance_signal")]
             error = sys.exception()
             phase(tr("service.collect_file_changes_and_save_results"), previous_status=(
                 "cancelled" if isinstance(error, asyncio.CancelledError)
@@ -3165,6 +3207,10 @@ class DesktopService:
             return {"preparing": False}
         if thread_id in self._productivity_sessions or thread_id in self._session_openings:
             return {"preparing": True}
+        if Capability.SINGLE_WRITER in self._session_capabilities(manifest):
+            # Writing a message must not take the session's only writer from another client
+            # that has it open (#210): the send resumes it. Only the saved history is read.
+            return {"preparing": False}
         task = asyncio.create_task(self._ensure_productivity_session(manifest))
         self._background.add(task)
 
@@ -3175,6 +3221,92 @@ class DesktopService:
 
         task.add_done_callback(settled)
         return {"preparing": True}
+
+    async def sync_native_history(self, *, thread_id: str) -> dict[str, Any]:
+        """Purpose: Bring in turns another client ran in this task's native session (#210).
+
+        Input: the task. Output: ``{"imported": n}``. Reads the saved history only, so it never
+        takes the session from the client using it; nothing happens while this task runs here.
+        A read failure reports ``imported: 0`` with its ``error``, and the task stays as it is.
+        """
+        manifest = self.store.load_manifest(thread_id)
+        if (manifest["space"] != "productivity" or not manifest.get("native_session_id")
+                # Holding the session's only writer, Cleo knows every turn in it.
+                or thread_id in self._productivity_sessions
+                or manifest.get("workflow_session") or self._runs.unfinished(thread_id) is not None
+                or self._runs.is_switching(thread_id)
+                or Capability.HISTORY_SYNC not in self._session_capabilities(manifest)):
+            return {"imported": 0}
+        try:
+            imported = await self._adapter().sync_native_history(
+                str(manifest["provider"]), thread_id,
+            )
+        except Exception as exc:
+            self._debug(f"Native history sync failed for {thread_id}: {exc}")
+            return {"imported": 0, "error": str(exc)}
+        return {"imported": imported}
+
+    async def release_idle_sessions(self) -> dict[str, list[str]]:
+        """Purpose: Let go of single-writer harness sessions nobody is using here (#210).
+
+        Called when the Cleo window loses focus. Output: the tasks released. A session that is
+        running, saving, switching, opening or waiting on an answer is kept; a released one is
+        resumed by the next send, with its saved options, history and native id unchanged.
+        """
+        released = [thread_id for thread_id in list(self._productivity_sessions)
+                    if await self._release_if_idle(thread_id)]
+        return {"released": released}
+
+    def _schedule_release(self, thread_id: str) -> None:
+        """Purpose: Release the task's single-writer session after it stays idle a while."""
+        timers = getattr(self, "_release_timers", None)
+        if timers is None:
+            return
+        previous = timers.pop(thread_id, None)
+        if previous is not None:
+            previous.cancel()
+        if self._closed_for_release or thread_id not in self._productivity_sessions:
+            return
+
+        async def later() -> None:
+            await asyncio.sleep(IDLE_RELEASE_SECONDS)
+            if self._release_timers.get(thread_id) is task:
+                self._release_timers.pop(thread_id, None)
+            await self._release_if_idle(thread_id)
+
+        task = asyncio.create_task(later())
+        self._release_timers[thread_id] = task
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    async def _release_if_idle(self, thread_id: str) -> bool:
+        if thread_id not in self._productivity_sessions:
+            return False
+        try:
+            manifest = self.store.load_manifest(thread_id)
+        except (OSError, ValueError, KeyError):
+            return False
+        if (manifest.get("space") != "productivity" or manifest.get("workflow_session")
+                or Capability.SINGLE_WRITER not in self._session_capabilities(manifest)):
+            return False
+        async with self._runtime_lock(thread_id):
+            if (thread_id not in self._productivity_sessions
+                    or self._runs.unfinished(thread_id) is not None
+                    or self._runs.is_switching(thread_id) or thread_id in self._session_openings):
+                return False
+            adapter = self._adapter()
+            pending = getattr(adapter, "pending_questions", None)
+            try:
+                if callable(pending) and pending(thread_id):
+                    return False
+            except (KeyError, ValueError):
+                pass
+            self._productivity_sessions.pop(thread_id, None)
+            try:
+                await adapter.close(thread_id)
+            except Exception as exc:
+                self._debug(f"Releasing the harness session of {thread_id} failed: {exc}")
+        return True
 
     def _warm_harnesses(self) -> None:
         """Purpose: Import the enabled harness providers in a worker thread after first paint.

@@ -788,6 +788,10 @@ export interface CleoClient {
   getTiming(timingId: string): Promise<TimingDetails>;
   /** Open a development task's harness session in the background while a message is written. */
   prepareThread(threadId: string): Promise<{ preparing: boolean }>;
+  /** Add turns another client ran in the task's native session; reads it without resuming. */
+  syncNativeHistory(threadId: string): Promise<{ imported: number; error?: string }>;
+  /** Let go of idle harness sessions only one process may write (Codex), for other clients. */
+  releaseIdleSessions(): Promise<{ released: string[] }>;
   loadWorkspace(): Promise<WorkspaceSnapshot>;
   loadMemory(): Promise<Pick<WorkspaceSnapshot, "memories" | "memoryOverview">>;
   loadThread(threadId: string, activate?: boolean): Promise<Thread>;

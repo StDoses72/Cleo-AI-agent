@@ -24,7 +24,7 @@ from openai_codex.api import (
     _normalize_run_input,
     _to_wire_input,
 )
-from openai_codex.errors import JsonRpcError
+from openai_codex.errors import JsonRpcError, TransportClosedError
 from openai_codex.generated.v2_all import (
     ConfigRequirementsReadResponse,
     GetAccountRateLimitsResponse,
@@ -44,7 +44,13 @@ from cleo.harnesses.control import (
     SteerRejected,
 )
 from cleo.harnesses.models import AgentEvent, EventCallback, emit_event
-from cleo.harnesses.provider import NativeSessionNotFoundError, ProviderSession, ProviderTurn
+from cleo.harnesses.provider import (
+    NativeSessionBusyError,
+    NativeSessionNotFoundError,
+    ProviderSession,
+    ProviderTurn,
+    SubmissionUncertainError,
+)
 from cleo.harnesses.rewind import locate_turn
 from cleo.i18n import tr
 from cleo.integrations.codex_home import isolated_codex_config
@@ -58,6 +64,20 @@ CODEX_SERVICE_TIERS = ("default", "fast", "ultrafast")
 # app-servers listed it as "fast" in additionalSpeedTiers.
 _NATIVE_SERVICE_TIERS = {"priority": "fast", "fast": "fast", "ultrafast": "ultrafast"}
 _SERVICE_TIER_LABELS = {"fast": "Fast", "ultrafast": "Ultrafast"}
+# Item types that run as tools in a Codex turn.
+_TOOL_ITEM_TYPES = {
+    "commandExecution", "mcpToolCall", "dynamicToolCall", "collabAgentToolCall", "serverRequest",
+}
+
+
+def writer_busy(error: BaseException) -> bool:
+    """Purpose: Whether a resume failed because another process holds the session's writer.
+
+    Input: the error ``thread/resume`` raised. Output: True for Codex's ``-32600 ... already
+    has an active writer``, which the app-server returns before any model call (#210).
+    """
+    return (isinstance(error, JsonRpcError) and error.code == -32600
+            and "active writer" in str(error.message).lower())
 
 
 def _catalog_service_tiers(model: Any) -> tuple[HarnessServiceTier, ...]:
@@ -103,6 +123,9 @@ class _CodexRuntime:
     legacy_home: bool = False
     permission_support: dict = field(default_factory=dict)
     has_started_turn: bool = False
+    # Cleo's id for the next user message; sent as ``clientUserMessageId`` so the native history
+    # can tell whether a turn whose acknowledgement was lost was submitted (#210).
+    next_client_message_id: str | None = None
 
 
 class CodexProvider:
@@ -259,6 +282,8 @@ class CodexProvider:
                 and error.message == f"no rollout found for thread id {native_session_id}"
             ):
                 raise NativeSessionNotFoundError(str(error)) from error
+            if writer_busy(error):
+                raise NativeSessionBusyError(tr("codex.session_in_use_elsewhere")) from error
             raise
         except BaseException:
             await client.close()
@@ -313,8 +338,12 @@ class CodexProvider:
 
             async def run_turn() -> AsyncTurnHandle:
                 nonlocal final_response, status, error
+                client_id, runtime.next_client_message_id = runtime.next_client_message_id, None
                 try:
-                    turn = await self._start_turn(runtime, prompt)
+                    turn = await self._start_turn(runtime, prompt, client_id)
+                except (TransportClosedError, OSError, TimeoutError) as lost:
+                    # The request may have reached the app-server before the connection broke.
+                    raise await self._uncertain_submission(runtime, client_id, lost) from lost
                 finally:
                     turn_started.set()
                 runtime.active_turn = turn
@@ -722,15 +751,113 @@ class CodexProvider:
         from cleo.integrations.harness_migration import check_resume_migration
 
         check_resume_migration("codex", native_session_id)
-        async with self._client() as client:
-            thread = await client.thread_resume(native_session_id)
-            response = await thread.read(include_turns=True)
+        # Reading never resumes: ``thread/read`` takes no writer lock, so another client that is
+        # using this session keeps it (#210). A session this provider has open is read through
+        # its own app-server, which also sees what has not reached the rollout yet.
+        live = next((runtime for runtime in self._sessions.values()
+                     if runtime.thread.id == native_session_id), None)
+        if live is not None:
+            response = await live.client._client.thread_read(native_session_id, include_turns=True)
+        else:
+            async with self._client() as client:
+                response = await client._client.thread_read(native_session_id, include_turns=True)
         native = self._native_session(response.thread)
         turns = tuple(
             turn.model_dump(mode="json", by_alias=True, exclude_none=True)
             for turn in response.thread.turns
         )
         return NativeSessionDetail(session=native, turns=turns)
+
+    async def read_native_turns(self, native_session_id: str) -> tuple[dict[str, Any], ...]:
+        """Purpose: The saved turns of a native thread, oldest first, without taking its writer.
+
+        Input: native thread id. Output: each turn as the app-server's JSON (id, status, items).
+        """
+        return (await self.read_native_session(native_session_id)).turns
+
+    def native_turn_events(self, turn: dict[str, Any]) -> dict[str, Any] | None:
+        """Purpose: What one saved native turn holds, in the shape a live turn reports it.
+
+        Input: a turn from ``read_native_turns``. Output: ``None`` while the turn still runs;
+        otherwise its ``id``, ``status``, the user's ``prompt``, its ``client_id`` (Cleo's id
+        when Cleo sent it), the final ``response`` and ``events`` (one ``AgentEvent`` per item,
+        as ``item/completed`` would have reported it).
+        """
+        status = self._turn_status(turn.get("status"))
+        if status == "running":
+            return None
+        prompt, client_id, response = "", None, None
+        events: list[AgentEvent] = []
+        for item in turn.get("items") or ():
+            if not isinstance(item, dict):
+                continue
+            kind = item.get("type")
+            if kind == "userMessage":
+                if not prompt:
+                    prompt = "\n".join(
+                        str(part.get("text") or "") for part in item.get("content") or ()
+                        if isinstance(part, dict) and part.get("type") == "text"
+                    )
+                    client_id = item.get("clientId")
+                continue
+            if kind == "agentMessage" and item.get("phase") in {None, "final_answer"}:
+                response = str(item.get("text") or "") or response
+                continue
+            data = {"item": item, "turnId": turn.get("id")}
+            if kind in _TOOL_ITEM_TYPES:
+                started = self._event_from_notification("item/started", data)
+                if started is not None:
+                    events.append(started)
+            event = self._event_from_notification("item/completed", data)
+            if event is not None and kind == "reasoning" and not event.text:
+                summary = item.get("summary") or item.get("content") or ()
+                text = "\n".join(str(part) for part in summary if part)
+                event = event.model_copy(update={"text": text or None})
+            if event is not None:
+                events.append(event)
+        error = turn.get("error")
+        return {
+            "id": str(turn.get("id") or ""), "status": status, "prompt": prompt,
+            "client_id": client_id, "response": response, "events": tuple(events),
+            "error": str(error.get("message") or "") or None if isinstance(error, dict) else None,
+        }
+
+    def tag_next_turn(self, session_id: str, client_message_id: str) -> None:
+        """Purpose: Name the next user message so it can be found in the native history.
+
+        Input: session and Cleo's id for the message (its turn key). Output: none.
+        """
+        runtime = self._sessions.get(session_id)
+        if runtime is not None:
+            runtime.next_client_message_id = client_message_id
+
+    async def _uncertain_submission(
+        self, runtime: _CodexRuntime, client_id: str | None, lost: BaseException,
+    ) -> SubmissionUncertainError:
+        """Purpose: After ``turn/start`` lost its answer, check whether the message went in.
+
+        Input: the runtime, the id the message was sent with and the transport error. Output: the
+        error to raise; ``submitted`` is True when the saved history holds the message, False
+        when it does not, None when that could not be read. Nothing is resent here (#210).
+        """
+        found: bool | None = None
+        native_turn = None
+        if client_id:
+            try:
+                for turn in await self.read_native_turns(runtime.thread.id):
+                    if any(isinstance(item, dict) and item.get("type") == "userMessage"
+                           and item.get("clientId") == client_id
+                           for item in turn.get("items") or ()):
+                        native_turn = str(turn.get("id") or "") or None
+                        break
+                found = native_turn is not None
+            except Exception:
+                found = None
+        message = (tr("codex.message_reached_codex_reply_lost") if found
+                   else tr("codex.message_not_sent_connection_lost") if found is False
+                   else tr("codex.message_delivery_unknown"))
+        return SubmissionUncertainError(f"{message} ({lost})", submitted=found,
+                                        native_turn_id=native_turn)
 
     async def account_status(self) -> HarnessAccount:
         """查询当前 Codex 账号的认证状态与套餐信息。
@@ -970,6 +1097,7 @@ class CodexProvider:
         self,
         runtime: _CodexRuntime,
         prompt: str | Input,
+        client_id: str | None = None,
     ) -> AsyncTurnHandle:
         runtime.has_started_turn = True
         options = runtime.options
@@ -979,7 +1107,9 @@ class CodexProvider:
                       else [TextInput(guidance), *(prompt if isinstance(prompt, list)
                                                    else [prompt])])
         service_tier = await self._effective_service_tier(runtime)
-        if options.approval_mode != "user" and service_tier != "default":
+        # The high-level SDK call cannot carry ``clientUserMessageId``; a tagged message is sent
+        # through the request below, which builds the same parameters.
+        if options.approval_mode != "user" and service_tier != "default" and not client_id:
             return await runtime.thread.turn(
                 prompt,
                 approval_mode=(
@@ -1010,6 +1140,8 @@ class CodexProvider:
         if service_tier is not None:
             # Explicit null clears Fast and Ultrafast; the high-level SDK omits None values.
             params["serviceTier"] = None if service_tier == "default" else service_tier
+        if client_id:
+            params["clientUserMessageId"] = client_id
         started = await runtime.client._client.turn_start(
             runtime.thread.id,
             prompt if isinstance(prompt, str) else _to_wire_input(_normalize_run_input(prompt)),
