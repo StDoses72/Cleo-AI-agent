@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -506,4 +506,20 @@ test("a ready target is handed out only after a cleanup holding the lock is done
   await rm(join(online, CLEANUP_LOCK));
   assert.equal(await again, target);
   assert.deepEqual((await readdir(online)).filter(name => name.startsWith(".install-")), []);
+});
+
+test("a ready target is not handed out when the installer cannot mark itself for cleanup to see", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async t => {
+  const { root, resources } = await fixture(t);
+  const plan = readRuntimePlan(resources);
+  const online = join(root, "online");
+  await readyRuntime(join(online, plan.key), plan.key);
+  // The target stays readable; only creating the .install-* marker fails.
+  const { events, progress } = recorder();
+  await chmod(online, 0o555);
+  try {
+    await assert.rejects(installRuntime({ resources, root: online, progress }),
+      error => error.retryable === true && /Could not protect the prepared runtime/.test(error.message));
+  } finally { await chmod(online, 0o755); }
+  assert.ok(!events.some(event => event.stage === "runtime-ready" || event.stage === "done"));
+  assert.equal(await installRuntime({ resources, root: online }), join(online, plan.key));
 });

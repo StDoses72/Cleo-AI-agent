@@ -389,8 +389,16 @@ export async function installRuntime({ resources, root = defaultRuntimeRoot(), s
   if (ready(destination, plan.key)) {
     // A ready target is coordinated like an installation (#141): show a scratch directory to cleanup, wait out a
     // cleanup already holding the root's lock, and only then confirm the target is still there and complete.
+    // Without the marker cleanup cannot see this installation, so the target is not handed out: the failure is
+    // reported for a retry. Only a read-only filesystem, where nobody can delete anything, needs no marker.
     let marker = null;
-    try { marker = await mkdtemp(join(root, ".install-")); } catch { /* a read-only root cannot be cleaned either */ }
+    try { marker = await mkdtemp(join(root, ".install-")); }
+    catch (error) {
+      if (error.code !== "EROFS") {
+        throw Object.assign(new Error(`Could not protect the prepared runtime from cleanup (${error.code || error.message}); try again.`),
+          { code: error.code, retryable: true });
+      }
+    }
     try {
       await awaitCleanup(root, { signal, log });
       if (ready(destination, plan.key)) {
