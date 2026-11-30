@@ -64,6 +64,9 @@ class NativeCodex:
 
     def release(self, owner):
         if self.writer == owner:
+            # A process gives up the writer by exiting, which saves what it took.
+            self.turns.extend(entry[0] for entry in self.unsaved)
+            self.unsaved.clear()
             self.writer = None
 
     def run(self, owner, text, client_id=None, *, tools=(), saved_after=0):
@@ -313,40 +316,78 @@ def test_near_simultaneous_sends_run_each_message_once_and_in_order(tmp_path):
     asyncio.run(scenario())
 
 
-def test_a_lost_acknowledgement_never_sends_the_message_twice(tmp_path):
-    """The turn ran, but the first read of the saved history misses it. Cleo says delivery is
-    unknown, keeps the message's id, and the resend is recognised instead of run again."""
+async def _lose_once(service, world, provider, task, how, *, run_id="op-1", attachments=None):
+    """Send "ship it" as operation ``run_id`` and lose its acknowledgement ``how``."""
+    events = []
+
+    async def emit(event):
+        events.append(event)
+
+    provider.lose = how
+    with pytest.raises(SubmissionUncertainError):
+        await service.stream_turn(thread_id=task, prompt="ship it",
+                                  attachments=attachments or [], emit=emit, run_id=run_id)
+    assert {"type": "delivery", "status": "unknown"} in events
+    # The broken connection is closed; the next send resumes afresh.
+    assert world.writer is None and task not in service._productivity_sessions
+    return service.store.load_manifest(task)["operations"][run_id]
+
+
+async def _retry(service, task, run_id="op-1", prompt="ship it"):
+    events = []
+
+    async def emit(event):
+        events.append(event)
+
+    try:
+        await service.stream_turn(thread_id=task, prompt=prompt, attachments=[], emit=emit,
+                                  run_id=run_id)
+    except ValueError as error:
+        assert "已送达" in str(error)
+    return [event["status"] for event in events if event["type"] == "delivery"]
+
+
+@pytest.mark.parametrize("focus_syncs", [0, 1, 3])
+def test_a_lost_acknowledgement_runs_its_operation_once(tmp_path, focus_syncs):
+    """The turn ran, but a first read of the saved history misses it. However often the window
+    comes back to the front meanwhile, retrying the same operation is recognised; a new message
+    with the same text is a new operation and runs."""
     async def scenario():
         service = _service(tmp_path)
         world, provider = _world(service)
         task = _task(service, tmp_path)
-        provider.lose = "saved-later"
-        events = []
-
-        async def emit(event):
-            events.append(event)
-
-        with pytest.raises(SubmissionUncertainError):
-            await service.stream_turn(thread_id=task, prompt="ship it", attachments=[], emit=emit)
-        assert {"type": "delivery", "status": "unknown"} in events
-        first_key = service.store.load_manifest(task)["unconfirmed_turn"]["turn_id"]
-        assert world.executed == [("cleo", first_key, "ship it")]
-        # The broken connection is dropped; the next send resumes afresh.
-        assert world.writer is None and task not in service._productivity_sessions
-        # Coming back to the window: not saved yet, so still unknown, never "resend".
-        assert await service.sync_native_history(thread_id=task) == {
-            "imported": 0, "unconfirmed": "unknown"}
-        with pytest.raises(ValueError, match="已送达"):
-            await service.stream_turn(thread_id=task, prompt="ship it", attachments=[],
-                                      emit=_ignore)
+        key = await _lose_once(service, world, provider, task, "saved-later")
+        assert world.executed == [("cleo", key, "ship it")]
+        assert service.store.load_manifest(task)["status"] == "failed"
+        for _ in range(focus_syncs):
+            await service.sync_native_history(thread_id=task)
+        if focus_syncs:
+            # Completed from the saved history, the task no longer shows the turn as failed.
+            assert service.store.load_manifest(task)["status"] == "completed"
+        assert await _retry(service, task) == ["already-delivered"]
+        assert await _retry(service, task) == ["already-delivered"]
         assert len(world.executed) == 1
-        assert service.store.load_manifest(task).get("unconfirmed_turn") is None
         thread = await service.load_thread(thread_id=task)
         assert _conversation(thread) == [("user", "ship it"), ("assistant", "answer to ship it")]
-        # A deliberate second send is a new message and runs.
-        await service.stream_turn(thread_id=task, prompt="ship it", attachments=[], emit=_ignore)
+        assert service.store.load_manifest(task)["status"] != "failed"
+        # The same words sent again on purpose: a new operation, sent once.
+        assert await _retry(service, task, run_id="op-2") == ["received"]
         assert [text for *_, text in world.executed] == ["ship it", "ship it"]
-        assert len({key for _, key, _ in world.executed}) == 2
+
+    asyncio.run(scenario())
+
+
+def test_a_session_opened_early_still_settles_before_the_retry(tmp_path):
+    """A permission change (or anything) may open the session before the retry; the retry is
+    still checked against a read made while holding the writer."""
+    async def scenario():
+        service = _service(tmp_path)
+        world, provider = _world(service)
+        task = _task(service, tmp_path)
+        await _lose_once(service, world, provider, task, "saved-later")
+        await service._ensure_productivity_session(service.store.load_manifest(task))
+        assert await _retry(service, task) == ["already-delivered"]
+        assert len(world.executed) == 1
 
     asyncio.run(scenario())
 
@@ -356,19 +397,88 @@ def test_a_lost_request_is_settled_by_the_resume_and_sent_once(tmp_path):
         service = _service(tmp_path)
         world, provider = _world(service)
         task = _task(service, tmp_path)
-        provider.lose = "never-arrived"
-        with pytest.raises(SubmissionUncertainError):
-            await service.stream_turn(thread_id=task, prompt="ship it", attachments=[],
-                                      emit=_ignore)
+        key = await _lose_once(service, world, provider, task, "never-arrived")
         assert world.executed == []
-        assert (await service.sync_native_history(thread_id=task))["unconfirmed"] == "unknown"
+        assert (await service.sync_native_history(thread_id=task))["unconfirmed"] == {
+            key: "unknown"}
         # Resuming takes the writer from a new app-server: the history is now complete, the
-        # first message never arrived, and the resend runs once.
-        await service.stream_turn(thread_id=task, prompt="ship it", attachments=[], emit=_ignore)
+        # first message never arrived, and the retry runs once.
+        assert await _retry(service, task) == ["received"]
         assert [text for *_, text in world.executed] == ["ship it"]
         failed = [event for event in service.store.read_events(task)
                   if (event.get("data") or {}).get("delivery") == "not_delivered"]
         assert len(failed) == 1
+
+    asyncio.run(scenario())
+
+
+def test_the_same_words_with_other_files_are_another_message(tmp_path):
+    async def scenario():
+        service = _service(tmp_path)
+        world, provider = _world(service)
+        task = _task(service, tmp_path)
+        (tmp_path / "workspace" / "a.txt").write_text("a", encoding="utf-8")
+        await _lose_once(service, world, provider, task, "saved-later",
+                         attachments=[{"path": str(tmp_path / "workspace" / "a.txt"),
+                                       "name": "a.txt"}])
+        assert await _retry(service, task, run_id="op-3") == ["received"]
+        assert len(world.executed) == 2
+
+    asyncio.run(scenario())
+
+
+def test_an_immediate_resend_after_a_failed_read_reads_again(tmp_path):
+    """No focus change in between: the session stays open, but its history is still unsettled,
+    so the resend reads it before submitting anything."""
+    async def scenario():
+        service = _service(tmp_path)
+        world, provider = _world(service)
+        task = _task(service, tmp_path)
+        world.turns.append(native_turn("n0", "from codex", "codex answer"))
+        reads = []
+        read = provider.read_native_turns
+
+        async def flaky(native_id):
+            reads.append(native_id)
+            if len(reads) == 1:
+                raise OSError("history unreadable")
+            return await read(native_id)
+
+        provider.read_native_turns = flaky
+        with pytest.raises(RuntimeError, match="未发送"):
+            await service.stream_turn(thread_id=task, prompt="from cleo", attachments=[],
+                                      emit=_ignore)
+        assert task in service._productivity_sessions and world.executed == []
+        await service.stream_turn(thread_id=task, prompt="from cleo", attachments=[], emit=_ignore)
+        assert len(reads) == 2
+        assert _users(service, task) == ["from codex", "from cleo"]
+
+    asyncio.run(scenario())
+
+
+def test_a_broken_session_that_will_not_close_is_closed_before_the_next_send(tmp_path):
+    async def scenario():
+        service = _service(tmp_path)
+        world, provider = _world(service)
+        task = _task(service, tmp_path)
+        close = provider.close
+        attempts = []
+
+        async def stubborn(session_id):
+            attempts.append(session_id)
+            if len(attempts) == 1:
+                raise RuntimeError("app-server still running")
+            await close(session_id)
+
+        provider.close = stubborn
+        provider.lose = "never-arrived"
+        with pytest.raises(SubmissionUncertainError):
+            await service.stream_turn(thread_id=task, prompt="ship it", attachments=[],
+                                      emit=_ignore, run_id="op-1")
+        # Still listed (and still the writer) until it closes.
+        assert task in service._productivity_sessions and world.writer == "cleo"
+        assert await service.release_idle_sessions() == {"released": [task], "failed": []}
+        assert world.writer is None and len(attempts) == 2
 
     asyncio.run(scenario())
 
@@ -491,7 +601,7 @@ def test_an_own_turn_saved_after_a_failure_is_completed_not_skipped(tmp_path):
                  native_turn("n2", "next elsewhere", "ok")]
         _reader(service, turns)
         first = await service.sync_native_history(thread_id=task)
-        assert first == {"imported": 2, "unconfirmed": None}
+        assert first == {"imported": 2, "unconfirmed": {}}
         count = len(service.store.read_events(task))
         assert (await service.sync_native_history(thread_id=task))["imported"] == 0
         assert len(service.store.read_events(task)) == count
@@ -501,6 +611,66 @@ def test_an_own_turn_saved_after_a_failure_is_completed_not_skipped(tmp_path):
             ("user", "do it"), ("tool", "ls"), ("assistant", "done it"),
             ("user", "next elsewhere"), ("assistant", "ok"),
         ]
+
+    asyncio.run(scenario())
+
+
+def test_a_tool_result_missing_after_its_start_is_filled_in(tmp_path):
+    """The log has the tool's start (streamed live) but not its result: the result, reply and end
+    are added, the start is not repeated, and refreshing again adds nothing."""
+    async def scenario():
+        service = _service(tmp_path)
+        task = _task(service, tmp_path)
+        service.store.append_events(space="productivity", project="workspace", session_id=task,
+                                    events=[
+            {"id": "turn-a", "type": "user_message", "actor": "agent", "content": "do it"},
+            {"id": "turn-a:live-tool", "type": "tool_call", "actor": "codex", "data": {
+                "turn_id": "turn-a", "timeline_id": "turn-a:tool:n1-ls",
+                "provider_event_type": "item/started", "schema_version": 2,
+                "payload": {"item": {"type": "commandExecution", "id": "n1-ls",
+                                     "command": "ls", "status": "inProgress"}}}},
+        ])
+        service.store.set_status(task, "failed", error="connection lost")
+        _reader(service, [native_turn("n1", "do it", "done it", client_id="turn-a",
+                                      tools=("ls",))])
+        assert (await service.sync_native_history(thread_id=task))["imported"] == 1
+        kinds = [event["type"] for event in service.store.read_events(task)
+                 if (event.get("data") or {}).get("turn_id") == "turn-a"
+                 and event["type"].startswith("tool")]
+        assert kinds == ["tool_call", "tool_result"]
+        count = len(service.store.read_events(task))
+        assert (await service.sync_native_history(thread_id=task))["imported"] == 0
+        assert len(service.store.read_events(task)) == count
+        assert service.store.load_manifest(task)["status"] == "completed"
+        thread = await service.load_thread(thread_id=task)
+        tool = next(item for item in thread["items"] if item["type"] == "tool")
+        assert tool["status"] == "done" and tool["output"] == "ok"
+
+    asyncio.run(scenario())
+
+
+def test_an_old_message_matches_one_native_turn_only(tmp_path):
+    """An old "OK" is matched to its native turn once; the other client sending "OK" later is a
+    new turn and is added, and refreshing keeps both in order."""
+    async def scenario():
+        service = _service(tmp_path)
+        task = _task(service, tmp_path)
+        service.store.append_events(space="productivity", project="workspace", session_id=task,
+                                    events=[
+            {"id": "turn-old", "type": "user_message", "actor": "agent", "content": "OK"},
+            {"id": "turn-old:answer", "type": "assistant_message", "actor": "codex",
+             "content": "first"},
+        ])
+        turns = [native_turn("n1", "OK", "first")]
+        _reader(service, turns)
+        assert (await service.sync_native_history(thread_id=task))["imported"] == 0
+        turns.append(native_turn("n2", "OK", "second"))
+        assert (await service.sync_native_history(thread_id=task))["imported"] == 1
+        for _ in range(2):
+            assert (await service.sync_native_history(thread_id=task))["imported"] == 0
+        thread = await service.load_thread(thread_id=task)
+        assert _conversation(thread) == [("user", "OK"), ("assistant", "first"),
+                                         ("user", "OK"), ("assistant", "second")]
 
     asyncio.run(scenario())
 
@@ -632,7 +802,8 @@ def test_send_stages_count_from_the_click(tmp_path):
         assert summary["client"]["stages"] == {"createThreadMs": 850}
         assert summary["sessionOpen"] == "resumed"
         marks, from_click = summary["marks"], summary["fromClick"]
-        assert set(marks) == {"sessionReady", "handedOff", "accepted"}
+        # This harness only returns its finished reply: that is the first reply event.
+        assert set(marks) == {"sessionReady", "handedOff", "accepted", "firstEvent"}
         for name, value in marks.items():
             assert from_click[name] >= value + 900
         assert {"type": "delivery", "status": "received"} in events
@@ -647,3 +818,54 @@ def test_malformed_client_timing_is_ignored():
     assert client_send_timing({"clickedAt": "x", "requestedAt": 1}) is None
     assert client_send_timing({"clickedAt": 5, "requestedAt": 1}) is None
     assert client_send_timing({"clickedAt": True, "requestedAt": 2}) is None
+
+
+def test_waiting_before_the_timing_starts_counts_from_the_click(tmp_path, monkeypatch):
+    """The backend may wait (permissions, background work) before the reply timing starts; the
+    marks from the click include that wait, and a harness echoing the user's message is not
+    its first reply."""
+    import time
+
+    async def scenario():
+        service = _service(tmp_path)
+        world, provider = _world(service)
+        task = _task(service, tmp_path)
+        apply = service._apply_routing_permissions
+
+        async def slow(*args, **kwargs):
+            await asyncio.sleep(0.3)
+            return await apply(*args, **kwargs)
+
+        monkeypatch.setattr(service, "_apply_routing_permissions", slow)
+        prompt = provider.prompt
+
+        async def echoing(session_id, text, on_event=None):
+            async def relay(event):
+                await on_event(event)
+                if event.type == "runtime_turn_started":
+                    await on_event(AgentEvent(
+                        provider="codex", type="provider_event",
+                        data={"provider_event_type": "item/completed", "payload": {
+                            "item": {"type": "userMessage", "id": "u1", "content": []}}}))
+                    await asyncio.sleep(0.2)
+                    await on_event(AgentEvent(
+                        provider="codex", type="assistant_message_chunk", text="hi",
+                        data={"provider_event_type": "item/agentMessage/delta",
+                              "payload": {"itemId": "a1", "phase": "final_answer"}}))
+            return await prompt(session_id, text, relay)
+
+        provider.prompt = echoing
+        events = []
+
+        async def emit(event):
+            events.append(event)
+
+        now = time.time() * 1000
+        await service.stream_turn(thread_id=task, prompt="go", attachments=[], emit=emit,
+                                  timing={"clickedAt": now - 100, "requestedAt": now})
+        summary = [event["timing"] for event in events if event["type"] == "timing"][-1]
+        assert summary["client"]["backendBeforeTimingMs"] >= 290
+        assert summary["fromClick"]["handedOff"] >= 100 + 300
+        assert summary["marks"]["firstEvent"] - summary["marks"]["accepted"] >= 190
+
+    asyncio.run(scenario())

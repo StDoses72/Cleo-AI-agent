@@ -117,10 +117,14 @@ async def timed_reply(
         project=manifest["project"], kind="reply", emit=timing_event,
     ) as timing:
         if client is not None:
-            # What the window spent before the backend took the send; marks then also count
-            # from the click (``fromClick``, #183).
+            # What the window spent before the backend took the send, and the backend before
+            # this timing began; marks then also count from the click (``fromClick``, #183).
+            client = dict(client)
+            entry = client.pop("entryPerf", None)
+            before = max(0.0, (timing.started - entry) * 1000) if entry is not None else 0.0
+            client["backendBeforeTimingMs"] = round(before, 1)
             timing.summary["client"] = client
-            timing.lead_ms = client["leadMs"]
+            timing.lead_ms = client["leadMs"] + before
         timing.phase(tr("turn_hooks.prepare_context_and_task"))
         timing.summary["unavailable"] = [tr("turn_hooks.internal_model_service_stage")]
         observed: dict[str, Any] = {}

@@ -102,6 +102,18 @@ MAX_CHAT_ATTACHMENT_COUNT = 20
 IDLE_RELEASE_SECONDS = 300
 
 
+def input_echo(event: Any) -> bool:
+    """Purpose: Whether a harness event only repeats the user's own message (Codex reports the
+    turn's ``userMessage`` item like any other)."""
+    from cleo.harnesses.events import event_payload
+
+    if event.type == "user_message":
+        return True
+    payload = event_payload(event)
+    item = payload.get("item") if isinstance(payload.get("item"), dict) else payload
+    return item.get("type") == "userMessage"
+
+
 def client_send_timing(timing: Any) -> dict[str, Any] | None:
     """Purpose: Check the window's timing of a send and add when the backend received it.
 
@@ -120,6 +132,9 @@ def client_send_timing(timing: Any) -> dict[str, Any] | None:
     received = time.time() * 1000
     stages = timing.get("stages") if isinstance(timing.get("stages"), dict) else {}
     return {
+        # When the backend took the request, on the clock the reply timing uses: the timing
+        # starts later (after permissions and other preparation), and that time counts too.
+        "entryPerf": time.perf_counter(),
         "clickToRequestMs": round(requested - clicked, 1),
         "transitMs": round(max(0.0, received - requested), 1),
         "leadMs": round(max(0.0, received - clicked), 1),
@@ -2361,22 +2376,32 @@ class DesktopService:
         except (AttributeError, KeyError, ValueError):
             # An unknown harness name: neither history sync nor the acceptance mark applies.
             capabilities = frozenset()
-        if not reused and Capability.HISTORY_SYNC in capabilities:
-            # Turns another client ran while Cleo did not hold the session go before this one,
-            # and a message whose delivery was unknown is settled (#210). While Cleo holds the
-            # session nobody else can write to it. Without this read the new turn would be
-            # logged ahead of turns it follows, so the send stops here, before submitting.
-            pending = self.store.load_manifest(manifest["id"]).get("unconfirmed_turn") or {}
+        unsettled = self._handoff_state("unsettled")
+        if manifest["id"] in unsettled and Capability.HISTORY_SYNC in capabilities:
+            # The session was opened (by this send, a permission change or anything else)
+            # since its history was last settled. Holding the writer from a new app-server, the
+            # read is complete: turns another client ran go before this one, and messages whose
+            # delivery was unknown are settled (#210). Until a read succeeds, every send reads
+            # again, and none is submitted: it would be logged ahead of turns it follows.
             try:
-                synced = await self._adapter().sync_native_history(
+                await self._adapter().sync_native_history(
                     str(manifest["provider"]), manifest["id"], authoritative=True)
             except Exception as exc:
                 raise RuntimeError(tr("service.could_not_read_native_history", p0=exc)) from exc
-            if (synced["unconfirmed"] == "delivered"
-                    and " ".join(str(pending.get("prompt") or "").split())
-                    == " ".join((display_prompt or prompt).split())):
-                # The same message was delivered after all; its reply is now in the task.
+            self._handoff_state("unsettled").discard(manifest["id"])
+        elif Capability.HISTORY_SYNC not in capabilities:
+            self._handoff_state("unsettled").discard(manifest["id"])
+        run_id = self._runs.run_ids.get(manifest["id"])
+        latest = self.store.load_manifest(manifest["id"])
+        retry_of = (latest.get("operations") or {}).get(run_id) if run_id else None
+        if retry_of:
+            # A retry of an operation whose delivery was unknown: it runs at most once (#210).
+            state = ((latest.get("unconfirmed_turns") or {}).get(retry_of) or {}).get("state")
+            if state == "delivered":
+                await emit({"type": "delivery", "status": "already-delivered"})
                 raise ValueError(tr("service.message_already_delivered"))
+            if state == "unknown":
+                raise RuntimeError(tr("service.delivery_still_unknown"))
         turn_title = " ".join((display_prompt or prompt).split())[:80]
         checkpoint = None
         previous_checkpoint = manifest.get("undo_checkpoint")
@@ -2436,8 +2461,9 @@ class DesktopService:
                 if steering:
                     steering.native_ready(event.data["native_turn_id"])
                 return
-            if event.type not in {"turn_started", "status", "usage"}:
-                # The first thing the harness itself sends back for this turn (#183).
+            if event.type not in {"turn_started", "status", "usage"} and not input_echo(event):
+                # The first thing the harness itself sends back for this turn (#183); the
+                # harness repeating the user's own message is not a reply.
                 mark("firstEvent")
             steering = self._runs.steering_for(manifest["id"])
             if (steering and steering.batch and event.data.get("turn_id") == steering.turn_id
@@ -2497,11 +2523,21 @@ class DesktopService:
             if not state.get("delivery"):
                 await emit({"type": "delivery",
                             "status": "received" if exc.submitted else "unknown"})
+            # This operation (the window's run id) is now this turn; retrying it later is checked
+            # against the turn's delivery instead of being sent again (#210).
+            run_id = self._runs.run_ids.get(manifest["id"])
+            if run_id and getattr(exc, "turn_key", None):
+                operations = dict(self.store.load_manifest(manifest["id"]).get("operations")
+                                  or {})
+                operations[run_id] = exc.turn_key
+                self.store.update_manifest(manifest["id"],
+                                           operations=dict(list(operations.items())[-20:]))
             # The connection is broken: the next send resumes the session afresh, and that
-            # resume settles whether this message arrived (#210).
-            self._productivity_sessions.pop(manifest["id"], None)
+            # resume settles whether this message arrived. A session whose app-server could not
+            # be stopped stays listed, so the next send or release closes it first.
+            self._handoff_state("broken").add(manifest["id"])
             try:
-                await self._adapter().close(manifest["id"])
+                await self._close_broken(manifest["id"])
             except Exception as close_error:
                 self._debug(f"Closing a broken harness session failed: {close_error}")
             raise
@@ -2583,6 +2619,9 @@ class DesktopService:
             await emit({"type": "runtime", "runtime": self._runtime_profile(
                 self.store.load_manifest(manifest["id"]),
             )})
+        if result.response:
+            # A harness that only returns the finished reply replies here (#183).
+            mark("firstEvent")
         if result.response and state.get("assistant") != result.response:
             await emit(
                 {
@@ -3254,12 +3293,29 @@ class DesktopService:
         self._productivity_sessions[session.id] = session
         return session
 
+    def _handoff_state(self, name: str) -> set[str]:
+        """Purpose: Task sets of the single-writer handoff (#210), made on first use.
+
+        ``unsettled``: sessions opened and not yet checked against their saved history by a read
+        made while holding the writer. ``broken``: sessions whose connection broke and that
+        could not be closed yet.
+        """
+        return self.__dict__.setdefault(f"_handoff_{name}", set())
+
+    async def _close_broken(self, thread_id: str) -> None:
+        """Purpose: Close a session whose connection broke; it is forgotten only once closed."""
+        await self._adapter().close(thread_id)
+        self._productivity_sessions.pop(thread_id, None)
+        self._handoff_state("broken").discard(thread_id)
+
     async def _ensure_productivity_session(self, manifest: dict[str, Any]) -> Any:
         """Purpose: The task's live harness session, opening (resuming) it when needed.
 
         Concurrent callers, such as a background ``prepare_thread`` and the send it prepared
         for, share one open; a failed open is not kept, so the next caller tries again.
         """
+        if manifest["id"] in self._handoff_state("broken"):
+            await self._close_broken(manifest["id"])
         existing = self._productivity_sessions.get(manifest["id"])
         if existing is not None:
             return existing
@@ -3394,6 +3450,7 @@ class DesktopService:
             # holding the writer, for the next release to try again.
             await adapter.close(thread_id)
             self._productivity_sessions.pop(thread_id, None)
+            self._handoff_state("broken").discard(thread_id)
         return True
 
     def _warm_harnesses(self) -> None:
@@ -3440,6 +3497,7 @@ class DesktopService:
 
             session = await self._adapter().restore_session(manifest["id"], prepare=prepare)
             self._productivity_sessions[manifest["id"]] = session
+            self._handoff_state("unsettled").add(manifest["id"])
             return session
         native_id = manifest.get("native_session_id")
         if not native_id:
@@ -3454,7 +3512,9 @@ class DesktopService:
             model=self._runtime_profile(manifest)["model"],
             project=str(manifest["project"]),
         )
-        return await self._adopt_productivity_session(session)
+        session = await self._adopt_productivity_session(session)
+        self._handoff_state("unsettled").add(manifest["id"])
+        return session
 
     async def _enable_desktop_approvals(self, session_id: str, provider: str) -> None:
         enable_questions = getattr(self._adapter(), "enable_questions", None)

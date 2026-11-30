@@ -127,6 +127,8 @@ class _CodexRuntime:
     # Cleo's id for the next user message; sent as ``clientUserMessageId`` so the native history
     # can tell whether a turn whose acknowledgement was lost was submitted (#210).
     next_client_message_id: str | None = None
+    # The app-server process, kept from the first close attempt until it has exited.
+    app_server: Any = None
 
 
 class CodexProvider:
@@ -1121,22 +1123,47 @@ class CodexProvider:
         await runtime.approvals.cancel_pending()
         if runtime.active_turn is not None:
             await runtime.active_turn.interrupt()
-        # Forget the session only once its app-server is closed: until then that process may
-        # still hold the native writer, and a failed close must stay retryable (#210).
+        # Forget the session only once its app-server has exited: until then that process
+        # holds the native writer, and a failed close must stay retryable (#210). The SDK
+        # forgets its process before stopping it, so Cleo keeps hold of it here and checks.
+        if runtime.app_server is None:
+            runtime.app_server = self._app_server(runtime)
+        close_error = None
         try:
             await runtime.client.close()
-        except Exception:
-            if self._app_server_alive(runtime):
-                raise
+        except Exception as error:
+            close_error = error
+        if not await asyncio.to_thread(self._stop_app_server, runtime.app_server):
+            raise RuntimeError(
+                f"Codex app-server {getattr(runtime.app_server, 'pid', '?')} is still running"
+            ) from close_error
         if self._sessions.get(session_id) is runtime:
             self._sessions.pop(session_id, None)
 
     @staticmethod
-    def _app_server_alive(runtime: _CodexRuntime) -> bool:
-        """Purpose: Whether the session's app-server process (and so its writer) still runs."""
+    def _app_server(runtime: _CodexRuntime) -> Any:
+        """Purpose: The session's app-server process, or None when it has none (yet)."""
         sync = getattr(getattr(runtime.client, "_client", None), "_sync", None)
-        process = getattr(sync, "_proc", None)
-        return process is not None and process.poll() is None
+        return getattr(sync, "_proc", None)
+
+    @staticmethod
+    def _stop_app_server(process: Any) -> bool:
+        """Purpose: Make sure an app-server has exited. Output: True once it has.
+
+        Waits briefly for the close to finish, then terminates, then kills.
+        """
+        if process is None:
+            return True
+        for stop in (None, "terminate", "kill"):
+            if process.poll() is not None:
+                return True
+            try:
+                if stop:
+                    getattr(process, stop)()
+                process.wait(timeout=2)
+            except Exception:
+                pass
+        return process.poll() is not None
 
     async def _start_turn(
         self,

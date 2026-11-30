@@ -27,7 +27,10 @@ Issue #183（续 ADR 0015）：需要把每次发送拆成「打开会话 → �
 - **写消息不再恢复单写者会话。** 新增能力 `SINGLE_WRITER`（Codex 声明）：这类会话的 `prepare_thread` 不打开会话，发送时才恢复。其他 harness（Claude）保持 ADR 0015 的预先打开。
 - **空闲且已保存后释放。** 一轮的 `stream_turn` 全部结束（含保存）后，安排在 `IDLE_RELEASE_SECONDS`（300 s）后释放；Cleo 窗口失去焦点时，`release_idle_sessions` 立即释放。
   - 运行中、切换中、正在打开或有待答问题的会话不释放。
-  - 释放就是关闭该会话的 SDK 客户端：进程退出，锁随之释放。只有关闭成功才从 Cleo 和 provider 中移除。关闭失败会如实报告（`failed`），会话保留，下次再试。
+  - 释放就是关闭该会话的 SDK 客户端：进程退出，锁随之释放。
+    - SDK 会先丢掉进程句柄再关闭进程。Cleo 在关闭前自己拿住进程对象，关闭后确认它已退出，必要时 terminate、kill。
+    - 只有确认退出才从 Cleo 和 provider 中移除。关闭失败会如实报告（`failed`），会话保留，下次再试。
+    - 断线后关不掉的会话同样保留，下次发送或释放时先关闭。
   - 下一次发送按原 native ID 与保存的选项恢复。
 - **会话按保存的选项打开一次。** Codex 的 `create_session` / `resume_session` 接收 `launch_options`，按保存或请求的审批模式和沙箱启动；桌面端建任务时也把所选权限随建会话传入。
   - 以前打开后还要按审批模式重连：多一个 app-server，Cleo 的 MCP 服务也要再就绪一次。
@@ -37,17 +40,19 @@ Issue #183（续 ADR 0015）：需要把每次发送拆成「打开会话 → �
   - `not-received`：`turn/start` 被拒，抛出 `TurnRejectedError`，什么都没执行；
   - `unknown`：应答丢失。
 
-  未送达时，界面把消息和附件放回输入框，排在期间新写的内容之前；队列中的消息回到队列。`unknown` 不放回，避免重发。
-- **丢应答只核对、不重发，并保留请求身份。** 每条消息带 Cleo 的 turn key 作为 `clientUserMessageId`（原生历史中记为 `clientId`）。
+  - `already-delivered`：重试的操作此前已送达，不再发送。
+
+  未送达时，界面把消息和附件放回它所属任务的输入框（新任务就是刚建的那个），排在期间新写的内容之前；队列中的消息回到队列。`unknown` 的消息放到队列最前，并带着这次发送的操作 ID：它不参与自动续发，由用户再次发送时沿用同一 ID。
+- **丢应答只核对、不重发，按操作身份去重。** 每条消息带 Cleo 的 turn key 作为 `clientUserMessageId`（原生历史中记为 `clientId`）。窗口每次发送的 `run_id` 就是操作身份：重试沿用它，新写的消息（哪怕同文、或同文不同附件）都是新的操作。
   - `turn/start` 的应答丢失时，用新的客户端（不用已断开的连接）读已保存历史。找到算已送达；找不到只算“未知”，不算未送达，因为接收它的 app-server 可能还没保存。
-  - 断开的会话被关闭；任务记下 `unconfirmed_turn`（turn key 与原文）。
-  - 下一次发送恢复会话时，Cleo 已从新的 app-server 拿回写者，旧进程必然已放手、已保存所收的一切，这时的读取才是定论：
-    - 找到：补齐该轮。若新消息与原文相同，不再发送，提示“此前已送达”；
-    - 找不到：在原轮记下“已核对：未送达”，再正常发送。
+  - 任务记下 `operations[run_id] = turn key`，并在 `unconfirmed_turns` 中记录该轮的状态（`unknown` / `delivered` / `not_delivered`）。状态只会被核对推进，不会被刷新清除。
+  - 会话只要被打开（发送、权限变更或其他途径），就记为“未核定”。发送前，用持有写者时的读取核定一次；读取失败就保持未核定，原地重试时会再读。这时 Cleo 已从新的 app-server 拿回写者，旧进程必然已放手，且已保存它所收的一切：
+    - 找到：补齐该轮，记为 `delivered`。同一操作的重试不再发送，提示“此前已送达”，无论此前窗口刷新过几次；
+    - 找不到：在原轮记下“已核对：未送达”，重试正常发送一次。
 - **同步：按原生 ID 补齐，不越过任何一轮。** 新增能力 `HISTORY_SYNC`（`read_native_turns`、`native_turn_events`）。`AgentAdapter.sync_native_history` 逐个处理已结束的原生轮次（遇到仍在运行的一轮即停）：
-  - **本任务的轮次**（带本任务消息 ID 的 `clientId`）：本地缺回复、工具或终态时，按原生 item ID 补齐，归在原 turn key 下；已有的 item 跳过。
+  - **本任务的轮次**（带本任务消息 ID 的 `clientId`）：本地缺回复、工具或终态时补齐，归在原 turn key 下。已记录与否按“item ID + 事件种类”判断，工具的开始和结果分开算；补齐最新一轮后，任务状态改为该轮的终态。
   - **已记录原生 ID 的轮次**：跳过。
-  - **没有消息 ID 的旧轮次**：按“原生文本以 Cleo 记录的原文结尾”一一匹配，各记一次，写入 `native_legacy_turns`。
+  - **没有消息 ID 的旧轮次**：按“原生文本以 Cleo 记录的原文结尾”匹配，写入 `native_legacy_turns`（原生 ID → Cleo 消息）。每条本地消息只匹配一次，之后另一端发出的同文消息照常导入。
   - **其余轮次**属于另一端，整轮导入：同轮追加的输入记为 `steer`，保持原生顺序。
 
   所有事件的 ID 都由原生 turn/item ID 派生，重复同步不新增。同步时机：
@@ -56,15 +61,16 @@ Issue #183（续 ADR 0015）：需要把每次发送拆成「打开会话 → �
 - **发送分段计时，从点击算起。** reply 计时新增：
   - `sessionOpen`（`reused` / `resumed`）和“打开 harness 会话”阶段；
   - `marks`：`sessionReady`、`handedOff`、`accepted`（Codex）、`firstEvent`；
-  - 窗口在 `stream_turn` 的 `timing` 中报告点击时刻、请求发出时刻和先做的事（`createThreadMs`、`switchHarnessMs`）。后端据此给出 `client`（点击→请求、传输）和 `fromClick`（每个时点从点击算起）。
+  - 窗口在 `stream_turn` 的 `timing` 中报告点击时刻、请求发出时刻和先做的事（`createThreadMs`、`switchHarnessMs`）。
+  - 后端记下收到请求的时刻，用与计时相同的单调时钟；计时开始前的等待（权限、后台任务等）记为 `backendBeforeTimingMs`，并计入 `fromClick`，所以从点击到各时点是连续的。
 
-  没有接收确认的 harness 列在 `unavailable` 中。
+  harness 重复用户消息的回显不算首个回复；只以最终返回值给出回复的 harness，在返回时记下首个回复。没有接收确认的 harness 列在 `unavailable` 中。
 - **启动分段、重试与检查缓存。**
-  - Electron 主进程记录 `windowCreated`、`runtimeChecked`、`backendStarted`、`backendReady`、`workspaceLoaded`，渲染进程报告 `inputReady`。每次启动一行写入 `<userData>/startup-timings.jsonl`，按开机时刻判定 `firstSinceBoot`。
+  - Electron 主进程记录 `windowCreated`、`runtimeChecked`、`backendStarted`、`backendReady`、`workspaceLoaded`，渲染进程报告 `inputReady`。每次启动一行写入 `<userData>/startup-timings.jsonl`，按开机时刻判定 `firstSinceBoot`；读不到开机时长（如 `uv_uptime EPERM`）时照常启动，该值记为 null。
   - 加载页显示当前阶段；同一阶段超过 15 s 提供“重启后台并重试”（`retryStartup`）：
     - 运行环境检查仍在进行：直接用正在检查的运行环境启动后端，不再等待；
     - 否则：重启后端。
-  - 打包版启动前原本要串行运行两个 Python 子进程（导入整个后端、解析 Codex 可执行文件）。现在同一运行环境检查通过后记入 `checked-runtime.json`，之后的启动直接用它启动后端，检查改在后台进行；若这次检查失败，后端当次就切回检查回退到的运行环境并重启。
+  - 打包版启动前原本要串行运行两个 Python 子进程（导入整个后端、解析 Codex 可执行文件）。现在同一运行环境检查通过后记入 `checked-runtime.json`，之后的启动直接用它启动后端，检查改在后台进行。若这次检查失败，后端当次切回检查回退到的运行环境，但要等进行中的轮次（包括其中的审批和提问）结束后再重启（`restartWhenIdle`）。
 
 ## Alternatives considered
 
@@ -82,7 +88,10 @@ Issue #183（续 ADR 0015）：需要把每次发送拆成「打开会话 → �
 - 输入时不再预恢复。用替身 harness 测（打开 3 s）：Codex 重启后“先写 5 s 再发”的首个回答从 1.06 s 变为 4.09 s，即一次恢复回到发送路径。真实 CLI 下这一次恢复如上减半。端到端数据见 PR 说明。
 - 释放后（失焦或空闲 300 s）的下一条消息同样要先恢复会话。
 - 只能改善 Cleo 一侧：Codex 桌面端持有会话时，Cleo 只能报告占用并等用户在那边结束或关闭。
-- 应答丢失后同一句的第二次发送会被拦下一次，并告知已送达；再按一次就当作新消息发送。
+- 应答丢失的消息只能从队列里以原操作重试；在输入框里重新写同一句，就是一条新消息。
+- **启动**（真实运行环境 python 跑两项检查，暖缓存，`scripts/bench_desktop_startup.mjs`，各 5 轮中位数）：
+  - 启动到工作区与目录都已返回（加载页据此显示输入框）：基线 209 ms，本分支 99 ms；本分支首次安装后仍需等检查，为 210 ms。
+  - 接着新建 Codex 任务并发出第一条消息，到 harness 首个回应：基线 2465 ms，本分支 2065 ms。
 - 外部验证步骤见 `docs/verification-codex-handoff-and-latency.md`。
 
 ## References

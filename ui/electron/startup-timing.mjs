@@ -28,7 +28,13 @@ export class StartupTimeline {
     this.now = now;
     this.clock = clock;
     this.version = version;
-    this.bootAt = Math.round(clock() - systemUptime() * 1000);
+    // Some sandboxes refuse the uptime query (uv_uptime EPERM): the launch goes on and its
+    // first-since-boot class is left unknown.
+    try {
+      this.bootAt = Math.round(clock() - systemUptime() * 1000);
+    } catch {
+      this.bootAt = null;
+    }
     this.marks = {};
     this.stageSince = now();
     this.stage = "runtime";
@@ -81,7 +87,8 @@ export class StartupTimeline {
         at: new Date(this.clock()).toISOString(),
         version: this.version,
         bootAt: this.bootAt,
-        firstSinceBoot: !earlier.some(entry => Math.abs((entry.bootAt ?? 0) - this.bootAt) < 60_000),
+        firstSinceBoot: this.bootAt === null ? null
+          : !earlier.some(entry => typeof entry.bootAt === "number" && Math.abs(entry.bootAt - this.bootAt) < 60_000),
         attempts: this.attempts,
         marks: { ...this.marks },
       };

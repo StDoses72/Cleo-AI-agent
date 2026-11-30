@@ -1004,7 +1004,7 @@ export function useCleoWorkspace() {
     let accepted = false;
     // The backend's word on whether the harness got the message; "not-received" overrides the
     // events above (the task logs the message before the harness is asked).
-    let delivery: "received" | "not-received" | "unknown" | null = null;
+    let delivery: "received" | "not-received" | "unknown" | "already-delivered" | null = null;
     // Subtask routing creates and runs child sessions during this turn. While it delegates, the
     // task list is reloaded every few seconds so new subtasks and their states appear as they happen.
     let delegating = false;
@@ -1152,13 +1152,22 @@ export function useCleoWorkspace() {
       // The final states of this turn's subtasks.
       if (delegating) refreshSubtasks();
       if (delivery === "not-received") accepted = false;
+      // A retry of a message that had arrived after all: nothing to send again; its reply is in
+      // the conversation now.
+      if (delivery === "already-delivered") accepted = true;
+      if (delivery === "unknown" && runLocks.current.get(threadId) === token) {
+        // Whether the harness got it is not known yet: it waits at the head of the queue under
+        // this send's id, so sending it again is checked instead of run twice (#210).
+        updateQueue(threadId, current => [{ id: crypto.randomUUID(), text: prompt,
+          attachments: pendingAttachments, deliveryId: token }, ...current]);
+      }
       if (failed && !accepted && runLocks.current.get(threadId) === token) {
         // Nothing reached the harness (another client holds the session, or the harness refused
-        // the turn): the message goes back to the composer with its attachments, ahead of anything
-        // typed meanwhile, so sending again retries it once. Queued messages return to the queue
-        // (sendQueuedMessages).
+        // the turn): the message goes back to the composer of its task (a new task's, once it
+        // exists) with its attachments, ahead of anything typed meanwhile, so sending again
+        // retries it once. Queued messages return to the queue (sendQueuedMessages).
         updateThread(threadId, current => ({ ...current, items: current.items.filter(item => item.id !== userItem.id) }));
-        if (fromDraft) updateDraft(sourceDraftKey, current => ({
+        if (fromDraft) updateDraft(threadId, current => ({
           ...current,
           prompt: current.prompt.trim() ? `${prompt}\n\n${current.prompt}` : prompt,
           attachments: mergeAttachments(pendingAttachments, current.attachments),
@@ -1193,11 +1202,12 @@ export function useCleoWorkspace() {
         }
         if (history.isActive(threadId) && history.isFollowing(threadId) && thread.history) await history.load("latest", { keepPosition: true });
         // Messages queued during a run go next; a stopped or failed run keeps them for the user.
-        if (!failed && !cancellingRuns.current.has(token) && queuesRef.current[threadId]?.length
+        // A message whose delivery is unknown waits for the user to send it again (#210).
+        const waiting = (queuesRef.current[threadId] ?? []).filter(item => !item.deliveryId);
+        if (!failed && !cancellingRuns.current.has(token) && waiting.length
             && !runLocks.current.has(threadId)) {
-          const queued = queuesRef.current[threadId];
-          setQueues(current => ({ ...current, [threadId]: [] }));
-          void sendQueuedMessages(thread, queued);
+          setQueues(current => ({ ...current, [threadId]: (current[threadId] ?? []).filter(item => item.deliveryId) }));
+          void sendQueuedMessages(thread, waiting);
         }
       }
     }
@@ -1205,6 +1215,17 @@ export function useCleoWorkspace() {
   };
 
   const sendQueuedMessages = async (thread: Thread, queued: QueuedMessage[]) => {
+    const retry = queued.find(item => item.deliveryId);
+    if (retry) {
+      // A message whose delivery was unknown goes alone, under its first send's id.
+      const rest = queued.filter(item => item !== retry);
+      const submitted = await sendPrompt(retry.text || tr("conversation.please_analyze_these_attachments"), thread, {
+        attachments: retry.attachments, deliveryId: retry.deliveryId,
+      });
+      if (!submitted) updateQueue(thread.id, current => [...queued, ...current]);
+      else if (rest.length) updateQueue(thread.id, current => [...rest, ...current]);
+      return;
+    }
     const submitted = await sendPrompt(queued.map(item => item.text).filter(Boolean).join("\n\n") || tr("conversation.please_analyze_these_attachments"), thread, {
       attachments: queued.flatMap(item => item.attachments),
     });

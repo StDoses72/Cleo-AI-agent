@@ -4,7 +4,9 @@
  *    it (another Codex client holds the session): the composer holds A then B, with A's file.
  * 2. A queued message whose turn the backend logged but the harness refused ("not-received")
  *    returns to the queue with its attachment, and is delivered once when sent again.
- * 3. "unknown" delivery is not treated as a failure to resend: nothing returns to the composer.
+ * 3. "unknown" delivery: the message waits at the head of the queue under its first send's id;
+ *    sending it again reuses that id, and a backend answer "already-delivered" ends it there.
+ * 4. A new task's first message that never reached the harness returns to that task's composer.
  */
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
@@ -33,7 +35,7 @@ try {
       mimeType: "text/plain", size: 12 }];
     cleoClient.streamTurn = async function* (threadId, prompt, attachments, runId, timing) {
       const outcome = window.delivery.outcomes.shift() ?? "ok";
-      window.delivery.sent.push({ prompt, attachments: attachments.map(item => item.path), outcome, timing });
+      window.delivery.sent.push({ threadId, prompt, attachments: attachments.map(item => item.path), outcome, timing, runId });
       if (outcome === "busy") {
         await new Promise(resolve => { window.delivery.hold = resolve; });
         window.delivery.hold = null;
@@ -44,6 +46,11 @@ try {
       if (outcome === "refused") {
         yield { type: "delivery", status: "not-received" };
         yield { type: "error", message: "Codex refused the turn" };
+        return;
+      }
+      if (outcome === "already-delivered") {
+        yield { type: "delivery", status: "already-delivered" };
+        yield { type: "error", message: "这条消息此前已送达 Codex，未重复发送。" };
         return;
       }
       if (outcome === "unknown") {
@@ -112,18 +119,53 @@ try {
   assert.deepEqual(deliveries.map(item => item.outcome), ["refused", "ok"]);
   assert.deepEqual(deliveries[1].attachments, ["mock-attachment://spec.txt"]);
 
-  // 3. Unknown delivery leaves nothing to resend by accident.
-  await script("unknown");
+  // 3. Unknown delivery: kept under its first send's id; the retry reuses it.
+  await script("unknown", "already-delivered");
   await input.fill("Maybe delivered");
   await input.press("Enter");
   await page.waitForFunction(() => window.delivery.sent.length === 6);
   await idle();
+  assert.equal(await input.inputValue(), "", "not handed back to the composer for a fresh send");
+  await queue.waitFor();
+  assert.equal(await queue.locator(".queued-text").innerText(), "Maybe delivered");
+  await queue.getByRole("button", { name: "发送", exact: true }).click();
+  await page.waitForFunction(() => window.delivery.sent.length === 7);
+  await idle();
+  const attempts = (await sent()).filter(item => item.prompt === "Maybe delivered");
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[1].runId, attempts[0].runId, "the retry is the same operation");
+  assert.equal(await queue.count(), 0, "already delivered: nothing left to send");
   assert.equal(await input.inputValue(), "");
-  assert.equal(await queue.count(), 0);
-  assert.equal((await sent()).filter(item => item.prompt === "Maybe delivered").length, 1);
+  // The same words typed again are a new operation.
+  await input.fill("Maybe delivered");
+  await input.press("Enter");
+  await page.waitForFunction(() => window.delivery.sent.length === 8);
+  await idle();
+  const again = (await sent()).at(-1);
+  assert.notEqual(again.runId, attempts[0].runId);
+
+  // 4. A new task's first message that never reached the harness: back in that task's composer.
+  await script("busy");
+  await page.getByTestId("new-thread").click();
+  await page.getByRole("button", { name: "添加附件", exact: true }).click();
+  await input.fill("First message of a new task");
+  await input.press("Enter");
+  await page.waitForFunction(() => Boolean(window.delivery.hold));
+  const newTask = (await sent()).at(-1).threadId;
+  await page.evaluate(() => window.delivery.hold());
+  await page.waitForFunction(() => document.querySelector("textarea").value === "First message of a new task");
+  assert.equal(await page.getByTestId("composer-attachments").locator(".attachment-chip").count(), 1);
+  await idle();
+  await input.press("Enter");
+  await page.waitForFunction(() => window.delivery.sent.length === 10);
+  await idle();
+  const resent = (await sent()).at(-1);
+  assert.equal(resent.threadId, newTask, "the retry goes to the same new task");
+  assert.equal(resent.prompt, "First message of a new task");
+  assert.deepEqual(resent.attachments, ["mock-attachment://spec.txt"]);
 
   assert.deepEqual(errors, []);
-  console.log("PASS: failed sends keep A, its file and B in order; refused queue returns; unknown is not resent (mock UI)");
+  console.log("PASS: failed sends keep A, its file and B in order; refused queue returns; unknown retries reuse the operation; a new task's first message returns to it (mock UI)");
 } finally {
   await browser?.close();
   await server.close();

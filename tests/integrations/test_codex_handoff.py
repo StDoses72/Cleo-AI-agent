@@ -305,24 +305,98 @@ def test_a_saved_approval_mode_opens_the_session_once(tmp_path):
     asyncio.run(exercise())
 
 
-def test_a_close_that_fails_keeps_the_session_for_another_try():
+class AppServer:
+    """A process stand-in: ``stubborn`` ignores terminate (but not kill), ``undying`` all."""
+
+    def __init__(self, *, stubborn=False, undying=False):
+        self.alive, self.stubborn, self.undying = True, stubborn, undying
+        self.calls = []
+        self.stdin = SimpleNamespace(close=self._broken_pipe)
+
+    def _broken_pipe(self):
+        raise BrokenPipeError("stdin closed")
+
+    def poll(self):
+        return None if self.alive else 0
+
+    def wait(self, timeout=None):
+        if self.alive:
+            raise TimeoutError("still running")
+
+    def terminate(self):
+        self.calls.append("terminate")
+        if not (self.stubborn or self.undying):
+            self.alive = False
+
+    def kill(self):
+        self.calls.append("kill")
+        if not self.undying:
+            self.alive = False
+
+
+def _sdk_client(process):
+    """The installed SDK's own close (it forgets the process before stopping it)."""
+    from openai_codex.client import CodexClient
+
+    sync = CodexClient.__new__(CodexClient)
+    sync._proc = process
+    sync._runtime_version = sync._checkout_capabilities = None
+    sync._stderr_thread = sync._reader_thread = None
+
+    class Client:
+        _client = SimpleNamespace(_sync=sync)
+
+        async def close(self):
+            await asyncio.to_thread(sync.close)
+
+    return Client()
+
+
+@pytest.mark.parametrize("stubborn", [False, True])
+def test_closing_makes_sure_the_app_server_exited(stubborn):
+    """The SDK drops its process handle first; a broken stdin then skips its terminate. Cleo
+    still stops the process before it forgets the session."""
     async def exercise():
         provider = CodexProvider("model")
+        process = AppServer(stubborn=stubborn)
+        _runtime(provider, _sdk_client(process))
+        await provider.close("thread-1")
+        assert not process.alive and "thread-1" not in provider._sessions
+        assert process.calls == (["terminate", "kill"] if stubborn else ["terminate"])
 
-        class Stubborn(TurnClient):
-            attempts = 0
+    asyncio.run(exercise())
 
-            async def close(self):
-                Stubborn.attempts += 1
-                if Stubborn.attempts == 1:
-                    raise OSError("still shutting down")
 
-        runtime = _runtime(provider, Stubborn([]))
-        provider._app_server_alive = lambda _runtime: True
-        with pytest.raises(OSError):
+def test_an_app_server_that_will_not_exit_keeps_the_session_for_another_try():
+    async def exercise():
+        provider = CodexProvider("model")
+        process = AppServer(undying=True)
+        runtime = _runtime(provider, _sdk_client(process))
+        with pytest.raises(RuntimeError, match="still running"):
             await provider.close("thread-1")
         assert provider._sessions["thread-1"] is runtime
+        # The SDK forgot the process; Cleo kept it and tries again.
+        process.undying = False
         await provider.close("thread-1")
-        assert "thread-1" not in provider._sessions
+        assert not process.alive and "thread-1" not in provider._sessions
+
+    asyncio.run(exercise())
+
+
+def test_claude_failing_to_reconnect_before_sending_reports_nothing_sent():
+    from cleo.integrations.harnesses.claude import ClaudeProvider, _ClaudeRuntime
+
+    async def exercise():
+        provider = ClaudeProvider("model")
+        runtime = _ClaudeRuntime(client=None, options=SessionOptions(), cwd=".",
+                                 needs_reconnect=True)
+        provider._sessions["s"] = runtime
+
+        async def reconnect(*_args):
+            raise OSError("claude CLI did not start")
+
+        provider._reconnect_runtime = reconnect
+        with pytest.raises(TurnRejectedError):
+            await provider.prompt("s", "hello")
 
     asyncio.run(exercise())
