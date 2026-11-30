@@ -7122,5 +7122,13 @@
   "storage_reclaim.cleo_value_being_installed_at_value": {
     "zh-CN": "正在安装到 {p1} 的 Cleo {p0}",
     "en": "Cleo {p0} being installed at {p1}"
+  },
+  "storage_reclaim.retired_registered_installations_moved_on_value_confirm_to_reclaim": {
+    "zh-CN": "登记过的安装已升级或删除（{p0}）；未登记的旧安装可能仍在使用，确认后回收",
+    "en": "Registered installations moved on ({p0}); unregistered older installs may still use it. Reclaim after confirming"
+  },
+  "storage_reclaim.retired_reclaimed_on_your_confirmation": {
+    "zh-CN": "已退役，按你的确认回收",
+    "en": "Retired; reclaimed on your confirmation"
   }
 }

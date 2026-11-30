@@ -573,21 +573,21 @@ export async function storageInventory({
     return asked ? instance : null;
   };
   for (const { completed, ...entry } of onlineRuntimes) {
-    // Under the health gates, in the current runtime's root, a complete runtime nobody uses is retired only
-    // on proof: the registry shows every installation that launched with it has upgraded or is gone (#141).
-    // Owners always win, and an older version is no proof: a retained fallback or a custom installation may
-    // still start with it offline. Without proof it stays until the user confirms it.
+    // A complete runtime nobody provably uses is never deleted automatically (#141). Registry evidence shows that
+    // the installations it knows of have moved on; installations from before the registry, which never record
+    // anything, may still share the runtime, so evidence is shown, not acted on. Under the health gates, in the
+    // current runtime's root, the user may confirm the deletion of exactly the directory listed.
     if (pruneOnline && completed && entry.ownership === "unknown" && entry.path !== currentOnline.path
         && dirname(entry.path) === dirname(currentOnline.path)) {
       if (entry.evidence.length) {
-        Object.assign(entry, { action: "reclaim", ownership: "retired", reason: tr(
-          "storage_reclaim.retired_every_installation_registered_to_it_moved_on_value",
+        Object.assign(entry, { ownership: "retired", reason: tr(
+          "storage_reclaim.retired_registered_installations_moved_on_value_confirm_to_reclaim",
           { p0: entry.evidence.map(item => item.detail).join("; ") }) });
-      } else {
-        Object.assign(entry, { confirmable: true, instance: await instanceOf(fs, entry.path) });
-        const consent = await confirmedInstance(entry);
-        if (consent) Object.assign(entry, { action: "reclaim", confirmedInstance: consent, reason: tr("storage_reclaim.ownership_unknown_reclaimed_on_your_confirmation") });
       }
+      Object.assign(entry, { confirmable: true, instance: await instanceOf(fs, entry.path) });
+      const consent = await confirmedInstance(entry);
+      if (consent) Object.assign(entry, { action: "reclaim", confirmedInstance: consent, reason: entry.ownership === "retired"
+        ? tr("storage_reclaim.retired_reclaimed_on_your_confirmation") : tr("storage_reclaim.ownership_unknown_reclaimed_on_your_confirmation") });
     }
     await push(entry);
   }

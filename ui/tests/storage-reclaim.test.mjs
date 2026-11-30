@@ -87,14 +87,29 @@ async function fixture(t) {
 const byId = (result, prefix) => result.entries.filter(entry => entry.id.startsWith(prefix));
 
 /** A complete runtime the launch registry proves retired: the only installation that used it is gone. */
-async function retiredRuntime(f, version) {
+/** A complete runtime the launch registry shows retired (its only registered installation is gone). Evidence
+ * alone never deletes it (#141); unless `consent` is false, the user has confirmed reclaiming it in the storage
+ * page, which is the only way such a runtime is deleted. The deletion mechanics below run on that path. */
+async function retiredRuntime(f, version, { consent = true } = {}) {
   const runtime = await f.addOnlineRuntime(hex(64), version);
   const path = join(f.online, RUNTIME_REGISTRY);
   let registry = { schema: 1, installations: {} };
   try { registry = JSON.parse(await nativeFs.readFile(path, "utf8")); } catch { /* first entry */ }
   registry.installations[join(f.root, "removed", hex(8), target.resources)] = { key: basename(runtime), version };
   await writeFile(path, JSON.stringify(registry));
+  if (consent) await confirmInStoragePage(f, runtime);
   return runtime;
+}
+
+/** Journal the user's confirmation of exactly this directory, as the storage page's Reclaim does. */
+async function confirmInStoragePage(f, ...paths) {
+  const state = await f.store.read();
+  const records = [...(state.storageConfirmed || [])];
+  for (const path of paths) {
+    const info = await nativeFs.lstat(path);
+    records.push({ id: `online-runtime:${basename(path)}`, path, instance: `${info.ino}:${Math.round(info.birthtimeMs || 0)}` });
+  }
+  await f.store.update({ storageConfirmed: records });
 }
 
 /** What the storage page shows for a directory: its id and the instance the user confirms. */
@@ -883,11 +898,16 @@ test("a runtime whose registered installations all upgraded or vanished is retir
 
   const entries = (await f.inventory(options)).entries;
   const retired = entries.find(e => e.path === stale);
-  assert.equal(retired.action, "reclaim");
+  // Evidence is shown, not acted on: unregistered older installs may still share the runtime.
+  assert.equal(retired.action, "keep");
+  assert.equal(retired.confirmable, true);
   assert.equal(retired.ownership, "retired");
   assert.deepEqual(retired.evidence.map(e => e.kind).sort(), ["installation-removed", "installation-upgraded"]);
-  assert.match(retired.reason, /已退役/);
+  assert.match(retired.reason, /确认后回收/);
   assert.deepEqual(retired.owners, []);
+  assert.deepEqual((await reclaimStorage(options)).removed, []);
+  assert.equal(await exists(stale), true);
+  await confirmInStoragePage(f, stale);
   const kept = entries.find(e => e.path === unproven);
   assert.equal(kept.action, "keep");
   assert.equal(kept.ownership, "unknown");
@@ -914,7 +934,7 @@ test("history journaled by an in-place upgrade retires the runtime the installat
   const entries = (await f.inventory(options)).entries;
   const retired = entries.find(e => e.path === old);
   assert.equal(retired.ownership, "retired");
-  assert.equal(retired.action, "reclaim");
+  assert.equal(retired.action, "keep");
   assert.deepEqual(retired.evidence.map(e => e.kind), ["installation-upgraded"]);
   assert.equal(entries.find(e => e.path === options.currentBaseResources).ownership, "in-use");
   // Once the installation itself is gone, its history is evidence of removal instead.
@@ -924,6 +944,8 @@ test("history journaled by an in-place upgrade retires the runtime the installat
   const removed = (await f.inventory(options)).entries.find(e => e.path === old);
   assert.equal(removed.ownership, "retired");
   assert.deepEqual(removed.evidence.map(e => e.kind), ["installation-removed"]);
+  assert.deepEqual((await reclaimStorage(options)).removed, []);
+  await confirmInStoragePage(f, old);
   const result = await reclaimStorage(options);
   assert.ok(result.removed.includes(removed.id));
   assert.equal(await exists(old), false);
@@ -1060,31 +1082,30 @@ test("an installation upgraded in place but not started yet keeps the runtime it
   await reclaimStorage({ ...options, fs });
   assert.equal(removedPaths.includes(b), false);
   assert.equal(await exists(b), true);
-  // A is what the installation left behind; nothing else uses it.
-  assert.equal(await exists(a), false);
+  // A is what the installation left behind: retired by evidence, kept until the user confirms it.
+  const left = (await f.inventory(options)).entries.find(e => e.path === a);
+  assert.deepEqual([left.ownership, left.action, left.confirmable], ["retired", "keep", true]);
+  assert.equal(await exists(a), true);
 });
 
-test("retirement evidence that disappears before deletion keeps the runtime, and nothing treats the journal as consent", async t => {
+test("retirement evidence alone never deletes, and a deletion journal is never consent", async t => {
   const f = await fixture(t);
   const options = await healthyOnlineRuntime(f);
-  const runtime = await retiredRuntime(f, "0.10.1");
+  const runtime = await retiredRuntime(f, "0.10.1", { consent: false });
   const removedPaths = [];
   const fs = { ...nativeFs, rm: async (path, flags) => { removedPaths.push(path); return nativeFs.rm(path, flags); } };
-  const result = await reclaimStorage({ ...options, fs, runtimeInUse: async () => {
-    // The registry vanishes after the first scan journaled the deletion.
-    await rm(join(f.online, RUNTIME_REGISTRY));
-    return false;
-  } });
-  assert.equal(result.failed.length, 1);
+  // An earlier pass journaled this id (for example a program up to v0.15.1 did); that is not the user's consent.
+  await f.store.update({ storageCleanupPending: [`online-runtime:${basename(runtime)}`] });
+  const result = await reclaimStorage({ ...options, fs });
   assert.deepEqual(removedPaths, []);
-  assert.deepEqual((await f.store.read()).storageCleanupPending, [`online-runtime:${basename(runtime)}`]);
   assert.deepEqual((await f.store.read()).storageConfirmed ?? [], []);
-  // The journaled id is not a confirmation: the next automatic pass leaves the now-unknown runtime alone.
-  const again = await reclaimStorage({ ...options, fs });
+  let entry = result.inventory.entries.find(e => e.path === runtime);
+  assert.deepEqual([entry.ownership, entry.action, entry.confirmable], ["retired", "keep", true]);
+  // Without the evidence it is unknown, and still kept.
+  await rm(join(f.online, RUNTIME_REGISTRY));
+  entry = (await reclaimStorage({ ...options, fs })).inventory.entries.find(e => e.path === runtime);
+  assert.deepEqual([entry.ownership, entry.action], ["unknown", "keep"]);
   assert.deepEqual(removedPaths, []);
-  const entry = again.inventory.entries.find(e => e.path === runtime);
-  assert.deepEqual([entry.ownership, entry.action, entry.confirmable], ["unknown", "keep", true]);
-  assert.equal(await exists(join(runtime, "ready.json")), true);
 });
 
 test("a confirmation covers the instance the user saw: a runtime rebuilt under the same key needs a new one", async t => {
@@ -1605,4 +1626,31 @@ test("an expired record whose location provably plans another runtime is settled
   // Any start settles it: the location is readable and plans something else.
   findInstalledRuntime(staging, f.dataHome);
   assert.deepEqual(await nativeFs.readdir(join(f.online, "pending")), []);
+});
+
+test("a runtime an unregistered v0.10.3 custom install shares is kept even when a registered user of it is gone", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const legacy = await import("./fixtures/online-runtime-v0.10.3.mjs");
+  // A custom installation from before the launch registry: it finds B and records nothing.
+  const custom = await stagedPackage(f, "Legacy Custom");
+  const key = await planKey(custom);
+  const b = join(f.online, key);
+  await readyAt(b, key);
+  assert.equal(legacy.findInstalledRuntime(custom, f.dataHome), b);
+  assert.equal(await exists(join(f.online, RUNTIME_REGISTRY)), false);
+  let entry = (await f.inventory(options)).entries.find(e => e.path === b);
+  assert.deepEqual([entry.ownership, entry.action], ["unknown", "keep"]);
+  // A registered installation elsewhere also used B and is gone: proof about that installation only.
+  await writeFile(join(f.online, RUNTIME_REGISTRY), JSON.stringify({ schema: 1, installations: {
+    [join(f.root, "Gone", "resources")]: { key, version: "0.10.4", updatedAt: "2026-01-01T00:00:00Z" } } }));
+  const removedPaths = [];
+  const fs = { ...nativeFs, rm: async (path, flags) => { removedPaths.push(path); return nativeFs.rm(path, flags); } };
+  const result = await reclaimStorage({ ...options, fs });
+  await reclaimStorage({ ...options, fs, store: new ProgramStore(f.store.root, f.dataHome) });
+  assert.deepEqual(removedPaths, []);
+  entry = result.inventory.entries.find(e => e.path === b);
+  assert.deepEqual([entry.ownership, entry.action, entry.confirmable], ["retired", "keep", true]);
+  assert.ok(entry.evidence.some(item => item.kind === "installation-removed"), "the evidence is shown for the user to judge");
+  assert.equal(legacy.findInstalledRuntime(custom, f.dataHome), b, "the old installation still starts offline");
 });
