@@ -55,5 +55,6 @@
 | [0022](0022-switch-versions-without-copying-user-data.md) | 版本切换不再复制用户数据；旧快照由用户确认后清理 | Accepted |
 | [0023](0023-reuse-unchanged-runtime-layers.md) | 在线运行环境按层复用：复制未变的部分，只安装变化的包与 Cleo wheel | Accepted |
 | [0024](0024-reclaim-unknown-runtimes-on-confirmation.md) | 完整的在线运行环境从不自动删除：有引用必保留，退役证据只作展示，由用户逐项确认后回收 | Accepted |
+| [0025](0025-codex-single-writer-handoff-and-send-stages.md) | Codex 会话只在发送时由 Cleo 持有写者、空闲即释放；发送与启动按阶段计时 | Proposed |
 
 每个引入 ADR 的 PR 自己在此表追加对应行（并行 PR 之间的小冲突在合并时解决），这样任何一个 PR 合并后索引都是完整的。0001–0006 随同一个集成 PR 合入 `main`，状态在集成时改为 Accepted；0008–0009 随 v0.13.0 的集成 PR 合入；0010 随 v0.13.1、0011 随 v0.14.0、0012–0013 随 v0.14.1、0014–0016 随 v0.14.2、0017 随 v0.14.3、0018–0019 随 v0.14.4、0020–0021 随 v0.15.0、0022–0024 随 v0.15.2 合入。
