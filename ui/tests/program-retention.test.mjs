@@ -206,3 +206,31 @@ test("an unregistered failed copy is reclaimed but unrelated folders are not", a
   assert.equal(await exists(join(store.root, "builds", abandoned)), false);
   assert.ok(await exists(join(store.root, "builds/notes")));
 });
+
+test("on macOS-style profiles, where the control directory lives in the data home, retired programs are still removed", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "cleo-retention-test-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const home = join(root, "Cleo");
+  // userData and CLEO_HOME are the same directory on macOS: evolution sits beside memory and data.
+  const store = new ProgramStore(join(home, "evolution"), home);
+  await mkdir(join(home, "memory"), { recursive: true });
+  await writeFile(join(home, "memory", "MEMORY.md"), "personal memory");
+  const builds = ["baseline", "official-11111111-1111-1111-1111-111111111111", "official-22222222-2222-2222-2222-222222222222"]
+    .map(id => ({ id, kind: "official", executable: "Cleo/app" }));
+  for (const build of builds) {
+    await mkdir(join(store.root, "builds", build.id, "Cleo"), { recursive: true });
+    await writeFile(join(store.root, "builds", build.id, build.executable), build.id);
+  }
+  await store.update({ baseline: "baseline", active: builds[2].id, builds,
+    cleanupPending: [builds[1].id] });
+  const removed = await store.pruneBuilds();
+  assert.deepEqual(removed, [builds[1].id]);
+  assert.equal(await exists(join(store.root, "builds", builds[1].id)), false);
+  assert.deepEqual((await store.read()).cleanupPending, []);
+  assert.equal(await readFile(join(home, "memory", "MEMORY.md"), "utf8"), "personal memory");
+  // A program directory that would contain live data is still refused.
+  const intruder = new ProgramStore(join(home, "evolution"), join(store.root, "builds", builds[2].id, "Cleo"));
+  await intruder.update({ active: "baseline", cleanupPending: [builds[2].id] });
+  await intruder.pruneBuilds();
+  assert.equal(await exists(join(store.root, "builds", builds[2].id, "Cleo", "app")), true);
+});

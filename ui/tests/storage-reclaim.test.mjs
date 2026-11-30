@@ -867,3 +867,71 @@ test("a corrupt or foreign launch registry is no evidence either way", async t =
   }
   assert.equal(await exists(runtime), true);
 });
+
+test("a runtime of unknown ownership is reclaimed only after the user confirms it, under the same gates", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  // Newer than the running version and registered nowhere: no rule can prove it retired.
+  const unknown = await f.addOnlineRuntime(hex(64), "9.9.9");
+  const id = `online-runtime:${basename(unknown)}`;
+  let entry = (await f.inventory(options)).entries.find(e => e.id === id);
+  assert.deepEqual([entry.ownership, entry.action, entry.confirmable], ["unknown", "keep", true]);
+  await reclaimStorage(options);
+  await reclaimStorage(options, { manual: true });
+  assert.equal(await exists(unknown), true, "neither cleanup pass decides for the user");
+
+  // Without the health gate, or while a switch is in flight, there is nothing to confirm.
+  entry = (await f.inventory({ ...options, pruneOnlineRuntimes: false })).entries.find(e => e.id === id);
+  assert.equal(entry.confirmable, undefined);
+  await reclaimStorage({ ...options, pruneOnlineRuntimes: false }, { confirmed: [id] });
+  await f.store.update({ transaction: { id: "pending", to: "next" } });
+  await reclaimStorage(options, { confirmed: [id] });
+  assert.equal(await exists(unknown), true);
+  await f.store.update({ transaction: null });
+
+  // A running process still makes the confirmed deletion fail, and the confirmation is kept for the retry.
+  let running = true;
+  const busy = { ...options, runtimeInUse: async () => running };
+  const failed = await reclaimStorage(busy, { confirmed: [id] });
+  assert.deepEqual(failed.failed.map(item => item.id), [id]);
+  assert.equal(await exists(unknown), true);
+  entry = failed.inventory.entries.find(e => e.id === id);
+  assert.equal(entry.action, "reclaim");
+  running = false;
+  const retried = await reclaimStorage(busy);
+  assert.deepEqual(retried.removed, [id]);
+  assert.equal(await exists(unknown), false);
+  assert.equal(await exists(options.currentBaseResources), true);
+});
+
+test("confirming a runtime someone uses does not reclaim it", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const result = await reclaimStorage(options, { confirmed: [`online-runtime:${basename(options.currentBaseResources)}`] });
+  assert.equal(result.removed.length, 0);
+  assert.equal(await exists(options.currentBaseResources), true);
+  // An older runtime retired by version shows that evidence.
+  const old = await f.addOnlineRuntime(hex(64), "0.10.1");
+  const entry = (await f.inventory(options)).entries.find(e => e.path === old);
+  assert.deepEqual([entry.ownership, entry.evidence.map(item => item.kind)], ["retired", ["superseded-version"]]);
+  assert.match(entry.evidence[0].detail, /0\.10\.3.*0\.10\.1/);
+});
+
+test("a current runtime whose python3 is a link to python3.x still passes the health gate, a link outside it does not", { skip: process.platform === "win32" }, async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const python = join(options.currentBaseResources, "python", "bin", "python3");
+  await rm(python);
+  await writeFile(join(options.currentBaseResources, "python", "bin", "python3.12"), "python");
+  await symlink("python3.12", python);
+  const old = await f.addOnlineRuntime(hex(64), "0.10.2");
+  // A link that leaves the runtime is no proof the current runtime is complete.
+  const outside = join(f.root, "outside-python");
+  await writeFile(outside, "python");
+  await rm(python); await symlink(outside, python);
+  await reclaimStorage(options);
+  assert.equal(await exists(old), true);
+  await rm(python); await symlink("python3.12", python);
+  await reclaimStorage(options);
+  assert.equal(await exists(old), false);
+});

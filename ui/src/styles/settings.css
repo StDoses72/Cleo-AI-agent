@@ -107,6 +107,10 @@
 .storage-entries li.reclaim strong { color: var(--accent); }
 .storage-entries button { justify-self: start; padding: 0; color: var(--text-soft); text-align: left; text-decoration: underline; }
 .storage-entries code { font-size: inherit; overflow-wrap: anywhere; user-select: text; }
+.storage-reason b { color: var(--text-soft); font-weight: 500; }
+.storage-basis { display: grid; gap: 1px; margin-top: 2px; padding-left: 10px; overflow-wrap: anywhere; }
+.storage-entries button.storage-entry-reclaim { color: var(--accent); text-decoration: none; }
+.storage-entries button.storage-entry-reclaim:disabled { color: var(--muted); }
 
 .update-hero { padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .update-hero h3 { margin: 0; color: var(--text-soft); font-size: var(--font-size-dialog-title); }

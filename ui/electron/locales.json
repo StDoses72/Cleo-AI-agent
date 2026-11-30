@@ -7078,5 +7078,41 @@
   "overlays.runtime_ready": {
     "zh-CN": "运行环境已就绪",
     "en": "Runtime ready"
+  },
+  "storage_reclaim.superseded_by_cleo_value_which_started_successfully": {
+    "zh-CN": "已被成功启动的 Cleo {p0} 取代",
+    "en": "Superseded by Cleo {p0}, which started successfully"
+  },
+  "storage_reclaim.cleo_value_replaced_value_and_started_successfully": {
+    "zh-CN": "Cleo {p0} 已取代 {p1} 并成功启动",
+    "en": "Cleo {p0} replaced {p1} and started successfully"
+  },
+  "storage_reclaim.ownership_unknown_reclaimed_on_your_confirmation": {
+    "zh-CN": "归属未知，按你的确认回收",
+    "en": "Ownership unknown; reclaimed on your confirmation"
+  },
+  "overlays.ownership_in_use": {
+    "zh-CN": "在用",
+    "en": "In use"
+  },
+  "overlays.ownership_retired": {
+    "zh-CN": "已退役",
+    "en": "Retired"
+  },
+  "overlays.ownership_unknown": {
+    "zh-CN": "归属未知",
+    "en": "Ownership unknown"
+  },
+  "overlays.no_program_found_that_uses_it": {
+    "zh-CN": "未找到使用它的程序",
+    "en": "No program found that uses it"
+  },
+  "overlays.reclaim": {
+    "zh-CN": "回收",
+    "en": "Reclaim"
+  },
+  "overlays.reclaim_this_runtime_value_no_program_was_found_using_it_value": {
+    "zh-CN": "回收这套运行环境（{p0}）？未找到使用它的程序；若仍有程序依赖它，该程序需要重新安装。\n{p1}",
+    "en": "Reclaim this runtime ({p0})? No program was found using it; a program that still needs it will have to reinstall.\n{p1}"
   }
 }

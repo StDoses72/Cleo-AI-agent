@@ -31,6 +31,8 @@ async function withJsonFile(path, action) {
 }
 
 export const DATA_ENTRIES = ["config", "data", "memory", "skills", "PERSONA.md", "AGENTS.md"];
+/** Everything in the data home that program cleanup must never reach. */
+const LIVE_ENTRIES = [...DATA_ENTRIES, "models", "setup", "workspace", "workspaces", "runtimes"];
 /** The control directory inside the profile. Its name is an on-disk format shared with every retained program. */
 export const CONTROL_DIRECTORY = "evolution";
 /** Where the control directory keeps programs: `<control root>/builds/<build id>/<bundle>/<executable>`. */
@@ -276,10 +278,11 @@ export class ProgramStore {
       try {
         const parent = ownedPath(this.root, BUILDS_DIRECTORY);
         const directory = ownedPath(parent, id);
-        const dataRelation = relative(directory, this.dataHome);
-        const directoryRelation = relative(this.dataHome, directory);
-        if ((!dataRelation.startsWith("..") && !isAbsolute(dataRelation)) ||
-            (!directoryRelation.startsWith("..") && !isAbsolute(directoryRelation))) {
+        // macOS keeps the control directory inside the data home, so being below it is not a reason to refuse;
+        // containing the data home, or overlapping a live data entry, is.
+        const inside = (child, parent) => { const path = relative(parent, child); return path === "" || (!path.startsWith("..") && !isAbsolute(path)); };
+        if (inside(this.dataHome, directory) || LIVE_ENTRIES.map(name => join(this.dataHome, name))
+          .some(path => inside(path, directory) || inside(directory, path))) {
           throw new Error("Refusing to clean a user-data path.");
         }
         // Do not traverse a relocated builds directory or an externally linked bundle.

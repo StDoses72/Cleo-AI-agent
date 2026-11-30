@@ -958,6 +958,7 @@ export function App() {
         onInstallUpdate={() => runUpdateAction("install")}
         onStorageInventory={window.cleoDesktop?.storageInventory ? () => window.cleoDesktop!.storageInventory!() : undefined}
         onReclaimStorage={window.cleoDesktop?.reclaimStorage ? () => window.cleoDesktop!.reclaimStorage!() : undefined}
+        onReclaimStorageEntry={window.cleoDesktop?.reclaimStorageEntry ? (id: string) => window.cleoDesktop!.reclaimStorageEntry!(id) : undefined}
         storageBlocked={workspace.anyRunning ? tr("app.wait_for_running_tasks_to_finish_before_reclaiming_storage") : null}
         onRevealPath={(path) => void workspace.revealPath(path)}
         onCopyConfigTemplate={(kind) => {

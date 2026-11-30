@@ -267,7 +267,7 @@ export async function storageInventory({
   dataHome, store, currentResources = null, currentRuntimeNamespace = null, currentBaseResources = null,
   onlineRoots = [], installedExecutables = [], protectedVersions = [], currentVersion = null,
   siblings = [], downloadsBusy = () => false, cacheLimit = PACKAGE_CACHE_LIMIT, measure = "all",
-  pruneOnlineRuntimes = false,
+  pruneOnlineRuntimes = false, confirmed = [],
   target = desktopPlatform(), fs = filesystem(), signal, now = Date.now(),
 } = {}) {
   dataHome = resolve(dataHome);
@@ -454,10 +454,20 @@ export async function storageInventory({
   }
   const currentOnline = currentBaseResources && onlineRuntimes.find(entry =>
     resolve(entry.path) === resolve(currentBaseResources) && entry.completed && entry.version === currentVersion);
+  // python3 is a relative link to python3.x on macOS and Linux: follow it, but only within the runtime.
+  const runnable = async path => {
+    try {
+      const real = await fs.realpath(path);
+      return within(real, await fs.realpath(currentOnline.path)) && (await fs.stat(real)).isFile();
+    } catch { return false; }
+  };
   const pruneOnline = pruneOnlineRuntimes && currentOnline && !state.transaction && !installing && !downloadsBusy()
     && currentResources && await planKey(currentResources, fs) === basename(currentOnline.path)
-    && (await probe(fs, join(currentOnline.path, "python", target.platform === "win32" ? "python.exe" : "bin/python3")))?.isFile()
-    && (await probe(fs, join(currentOnline.path, "browser", target.platform === "win32" ? "node.exe" : "node")))?.isFile();
+    && await runnable(join(currentOnline.path, "python", target.platform === "win32" ? "python.exe" : "bin/python3"))
+    && await runnable(join(currentOnline.path, "browser", target.platform === "win32" ? "node.exe" : "node"));
+  // The user may reclaim a runtime whose ownership is unknown after seeing why it is kept (#141); a confirmed
+  // deletion that failed stays confirmed for the retry. Nothing is ever confirmed on the user's behalf.
+  const userConfirmed = new Set([...confirmed, ...(Array.isArray(state.storageCleanupPending) ? state.storageCleanupPending : [])]);
   for (const { completed, ...entry } of onlineRuntimes) {
     // A successful update replaces old online environments, including legacy custom installs.
     // Newer staged releases survive until they themselves acknowledge a healthy startup.
@@ -467,13 +477,21 @@ export async function storageInventory({
       let superseded = !completed;
       try { if (completed) superseded = compareVersions(entry.version, currentVersion) <= 0; }
       catch { /* Unknown versions are not evidence of an older runtime. */ }
-      if (superseded) Object.assign(entry, { action: "reclaim", ownership: "retired", reason: "更新已成功，只保留当前版本的在线运行环境" });
+      if (superseded) {
+        Object.assign(entry, { action: "reclaim", ownership: "retired", reason: tr("storage_reclaim.superseded_by_cleo_value_which_started_successfully", { p0: currentVersion }) });
+        if (completed) entry.evidence = [...entry.evidence, { kind: "superseded-version",
+          detail: tr("storage_reclaim.cleo_value_replaced_value_and_started_successfully", { p0: currentVersion, p1: entry.version }) }];
+      }
       // A newer or unversioned runtime nobody provably uses is retired only when the registry shows
       // every installation that launched with it has upgraded or is gone (#141).
       else if (entry.ownership === "unknown" && entry.evidence.length) {
         Object.assign(entry, { action: "reclaim", ownership: "retired", reason: tr(
           "storage_reclaim.retired_every_installation_registered_to_it_moved_on_value",
           { p0: entry.evidence.map(item => item.detail).join("; ") }) });
+      } else if (entry.ownership === "unknown") {
+        // Same gates as automatic retirement; only the proof of retirement comes from the user.
+        entry.confirmable = true;
+        if (userConfirmed.has(entry.id)) Object.assign(entry, { action: "reclaim", reason: tr("storage_reclaim.ownership_unknown_reclaimed_on_your_confirmation") });
       }
     }
     await push(entry);
@@ -550,7 +568,7 @@ export async function storageInventory({
   // the rest go when the user asks, or on the next pass once a confirmed deletion failed part way.
   const backupsRoot = join(store.root, "backups");
   const inFlight = new Set([state.transaction?.backup, state.transaction?.id && `apply-${state.transaction.id}`].filter(Boolean));
-  const confirmed = new Set([...(Array.isArray(state.storageCleanupPending) ? state.storageCleanupPending : []),
+  const copiesConfirmed = new Set([...(Array.isArray(state.storageCleanupPending) ? state.storageCleanupPending : []),
     ...(Array.isArray(state.backupCleanupPending) ? state.backupCleanupPending.map(id => `backup:${id}`) : [])]);
   const backupsOwned = await ownedBackups(fs, store.root);
   if (!backupsOwned && await probe(fs, backupsRoot)) {
@@ -560,7 +578,7 @@ export async function storageInventory({
     const path = join(backupsRoot, id);
     const info = await probe(fs, path);
     if (!info?.isDirectory() || info.isSymbolicLink()) continue;
-    const entry = { id: `backup:${id}`, kind: "backup", path, policy: confirmed.has(`backup:${id}`) ? "automatic" : "manual" };
+    const entry = { id: `backup:${id}`, kind: "backup", path, policy: copiesConfirmed.has(`backup:${id}`) ? "automatic" : "manual" };
     if (!BACKUP.test(id)) Object.assign(entry, { action: "keep", reason: tr("storage_reclaim.unknown_backup_directory_retaining_it_conservatively") });
     else if (inFlight.has(id)) Object.assign(entry, { action: "keep", reason: tr("storage_reclaim.a_version_switch_is_in_progress") });
     else Object.assign(entry, { action: "reclaim", reason: await completeSnapshot(fs, path)
@@ -594,13 +612,15 @@ export async function storageInventory({
 }
 
 /** Purpose: Remove reclaimable entries with deletion intent journaled first so Windows locks and crashes retry later.
- * Input: inventory options plus `manual` (also reclaim caches kept for convenience). Output: removed/failed ids and bytes.
+ * Input: inventory options plus `manual` (also reclaim caches kept for convenience) and `confirmed`: ids of
+ * runtimes of unknown ownership the user chose to reclaim; each is rechecked against every gate before deletion.
+ * Output: removed/failed ids and bytes.
  */
-export async function reclaimStorage(options, { manual = false } = {}) {
+export async function reclaimStorage(options, { manual = false, confirmed = [] } = {}) {
   const { store, fs = filesystem() } = options;
   const inUse = options.runtimeInUse || runtimeInUse;
   return store.exclusive(async () => {
-    const inventory = await storageInventory({ measure: manual ? "all" : "reclaim", ...options, fs });
+    const inventory = await storageInventory({ measure: manual ? "all" : "reclaim", ...options, confirmed, fs });
     const targets = inventory.entries.filter(entry => entry.action === "reclaim" && (manual || entry.policy === "automatic"));
     const previous = inventory.pending.filter(id => !targets.some(entry => entry.id === id));
     if (!targets.length) {

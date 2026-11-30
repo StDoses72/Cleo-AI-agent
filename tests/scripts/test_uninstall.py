@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -167,3 +168,45 @@ def test_uninstall_stops_retained_program_processes_only(desktop, managed: str) 
             process.wait(timeout=10)
             process.stdout.close()
             process.stderr.close()
+
+
+def test_uninstall_keeps_runtimes_another_existing_installation_uses(desktop) -> None:
+    """Purpose: The online runtime root is shared with the other channel and other script installs (#141).
+    Input: A registry naming this installation, a vanished one and the Alpha channel's retained program.
+    Output: Only the runtime and snapshot namespace of the installation that still exists survive.
+    """
+    install, roaming, local, files, env = desktop
+    alpha = roaming.parent / "Cleo Alpha" / "evolution" / "builds" / "official-a" / "Cleo" / "resources"
+    alpha.mkdir(parents=True)
+    online = local / "runtimes" / "online"
+    keys = {name: hashlib.sha256(name.encode()).hexdigest() for name in ("this", "alpha", "gone")}
+    for key in keys.values():
+        (online / key / "python").mkdir(parents=True)
+        (online / key / "ready.json").write_text(json.dumps({"key": key}), encoding="utf-8")
+    namespace = hashlib.sha256(str(alpha).encode("utf-8")).hexdigest()[:24]
+    (local / "runtimes" / namespace).mkdir(parents=True)
+    (online / "installations.json").write_text(json.dumps({"schema": 1, "installations": {
+        str(install / "resources"): {"key": keys["this"]},
+        str(alpha): {"key": keys["alpha"]},
+        str(install.parent / "Elsewhere" / "resources"): {"key": keys["gone"]},
+    }}), encoding="utf-8")
+    result = uninstall(install, env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (online / keys["alpha"] / "ready.json").exists()
+    assert (local / "runtimes" / namespace).is_dir()
+    assert (online / "installations.json").exists()
+    assert not (online / keys["this"]).exists()
+    assert not (online / keys["gone"]).exists()
+    assert not (local / "runtimes" / "old").exists()
+    assert not install.exists()
+    assert "another Cleo installation" in result.stdout
+
+
+def test_uninstall_with_an_unreadable_registry_removes_all_runtimes(desktop) -> None:
+    install, _, local, _, env = desktop
+    online = local / "runtimes" / "online"
+    online.mkdir(parents=True)
+    (online / "installations.json").write_text("{broken", encoding="utf-8")
+    result = uninstall(install, env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (local / "runtimes").exists()

@@ -57,6 +57,8 @@ export interface StorageEntry {
   owners?: { label: string; evidence: string }[];
   /** Observations behind a retirement, for example a registered installation that moved on. */
   evidence?: { kind: string; detail: string }[];
+  /** Online runtimes of unknown ownership that the user may reclaim after confirming (#141). */
+  confirmable?: boolean;
 }
 
 export interface StorageInventory {

@@ -52,6 +52,7 @@ import type {
   RuntimeProfile,
   RuntimeUpdate,
   UpdateState,
+  StorageEntry,
   StorageEntryKind,
   StorageInventory,
   StorageReclaimResult,
@@ -427,6 +428,7 @@ interface SettingsModalProps {
   onInstallUpdate: () => void;
   onStorageInventory?: () => Promise<StorageInventory>;
   onReclaimStorage?: () => Promise<StorageReclaimResult>;
+  onReclaimStorageEntry?: (id: string) => Promise<StorageReclaimResult>;
   /** Why cleanup cannot start right now (a running task); null when it can. */
   storageBlocked?: string | null;
   onRevealPath: (path: string) => void;
@@ -482,6 +484,7 @@ export function SettingsModal({
   onInstallUpdate,
   onStorageInventory,
   onReclaimStorage,
+  onReclaimStorageEntry,
   storageBlocked = null,
   onRevealPath,
   onCopyConfigTemplate,
@@ -589,7 +592,7 @@ export function SettingsModal({
             />
           ) : (
             <div className="settings-page">
-              {onStorageInventory ? <StorageSettings active={open} onInventory={onStorageInventory} onReclaim={onReclaimStorage}
+              {onStorageInventory ? <StorageSettings active={open} onInventory={onStorageInventory} onReclaim={onReclaimStorage} onReclaimEntry={onReclaimStorageEntry}
                 blocked={storageBlocked} onRevealPath={onRevealPath} />
                 // The explanation is the row's description: as a control it could not wrap and ran over the title.
                 : <div className="settings-row"><div><strong>{tr("overlays.storage_usage")}</strong>
@@ -668,11 +671,28 @@ const storageKindLabels: Record<StorageEntryKind, string> = {
 };
 const storageKindOrder = Object.keys(storageKindLabels) as StorageEntryKind[];
 
+const ownershipLabels = {
+  get "in-use"() { return tr("overlays.ownership_in_use"); }, get retired() { return tr("overlays.ownership_retired"); },
+  get unknown() { return tr("overlays.ownership_unknown"); },
+};
+
+/** Purpose: Say why an entry stays or goes; an online runtime also names its status and the programs or observations behind it. */
+function StorageEntryBasis({ entry }: { entry: StorageEntry }) {
+  if (entry.kind !== "online-runtime" || !entry.ownership) return <span className="storage-reason">{entry.reason}</span>;
+  const basis = entry.ownership === "in-use" ? (entry.owners ?? []).map(owner => owner.label)
+    : entry.ownership === "retired" ? (entry.evidence ?? []).map(item => item.detail) : [];
+  return <span className="storage-reason" data-ownership={entry.ownership}>
+    <b>{ownershipLabels[entry.ownership]}</b>{" · "}{entry.ownership === "unknown" ? tr("overlays.no_program_found_that_uses_it") : entry.reason}
+    {basis.length ? <span className="storage-basis">{basis.map(line => <span key={line}>{line}</span>)}</span> : null}
+  </span>;
+}
+
 /** Purpose: Show how much Cleo occupies, what can be reclaimed and why the rest stays; cleanup only on request. */
-function StorageSettings({ active, onInventory, onReclaim, blocked, onRevealPath }: {
+function StorageSettings({ active, onInventory, onReclaim, onReclaimEntry, blocked, onRevealPath }: {
   active: boolean;
   onInventory: () => Promise<StorageInventory>;
   onReclaim?: () => Promise<StorageReclaimResult>;
+  onReclaimEntry?: (id: string) => Promise<StorageReclaimResult>;
   blocked: string | null;
   onRevealPath: (path: string) => void;
 }) {
@@ -680,8 +700,8 @@ function StorageSettings({ active, onInventory, onReclaim, blocked, onRevealPath
   const [busy, setBusy] = useState<"inventory" | "reclaim" | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const current = useRef({ onInventory, onReclaim });
-  current.current = { onInventory, onReclaim };
+  const current = useRef({ onInventory, onReclaim, onReclaimEntry });
+  current.current = { onInventory, onReclaim, onReclaimEntry };
   const load = async () => {
     if (busy) return;
     setBusy("inventory"); setError("");
@@ -701,6 +721,19 @@ function StorageSettings({ active, onInventory, onReclaim, blocked, onRevealPath
       setNotice(result.failed.length
         ? tr("overlays.freed_value_value_items_were_in_use_and_could_not_be_deleted_they_will_be_retried_on_", { p0: formatStorage(result.freedBytes), p1: result.failed.length })
         : tr("overlays.freed_value", { p0: formatStorage(result.freedBytes) }));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : tr("overlays.cleanup_failed_try_again")); }
+    finally { setBusy(null); }
+  };
+  const reclaimEntry = async (entry: StorageEntry) => {
+    if (busy || !current.current.onReclaimEntry) return;
+    if (!window.confirm(tr("overlays.reclaim_this_runtime_value_no_program_was_found_using_it_value", { p0: formatStorage(entry.bytes), p1: entry.path }))) return;
+    setBusy("reclaim"); setError(""); setNotice("");
+    try {
+      const result = await current.current.onReclaimEntry(entry.id);
+      setInventory(result.inventory);
+      const failed = result.failed.find(item => item.id === entry.id);
+      if (failed) setError(failed.error);
+      else setNotice(tr("overlays.freed_value", { p0: formatStorage(result.freedBytes) }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : tr("overlays.cleanup_failed_try_again")); }
     finally { setBusy(null); }
   };
@@ -746,8 +779,11 @@ function StorageSettings({ active, onInventory, onReclaim, blocked, onRevealPath
             {listed.map(entry => (
               <li key={entry.id} className={entry.action}>
                 <strong>{entry.action === "reclaim" ? tr("overlays.reclaimable") : tr("overlays.retained")} · {storageKindLabels[entry.kind]}{entry.version ? ` ${entry.version}` : ""} · {formatStorage(entry.bytes)}</strong>
-                <span className="storage-reason">{entry.reason}</span>
+                <StorageEntryBasis entry={entry} />
                 <button type="button" onClick={() => onRevealPath(entry.path)}><code>{entry.path}</code></button>
+                {entry.confirmable && entry.action === "keep" && onReclaimEntry
+                  ? <button type="button" className="storage-entry-reclaim" disabled={Boolean(busy) || Boolean(blocked)}
+                    onClick={() => void reclaimEntry(entry)}>{tr("overlays.reclaim")}</button> : null}
               </li>
             ))}
           </ul>
