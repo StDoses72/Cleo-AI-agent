@@ -118,6 +118,9 @@
 .update-version-picker p { font-size: var(--font-size-control); overflow-wrap: anywhere; }
 .update-progress { height: 4px; margin-top: 15px; overflow: hidden; border-radius: 4px; background: var(--surface-active); }
 .update-progress i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 180ms ease; }
+.update-progress.indeterminate i { width: 30%; animation: update-progress-sweep 1.4s ease-in-out infinite; }
+@keyframes update-progress-sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .update-progress.indeterminate i { width: 100%; opacity: .45; animation: none; } }
 .update-actions { display: flex; gap: 7px; margin-top: 15px; }
 .update-actions button { height: 38px; padding: 0 13px; border: 1px solid var(--border); border-radius: 7px; color: var(--text-soft); background: var(--surface); font-size: var(--font-size-control); }
 .update-actions button:first-child:not(:disabled) { border-color: transparent; color: var(--canvas); background: var(--accent); font-weight: 600; }

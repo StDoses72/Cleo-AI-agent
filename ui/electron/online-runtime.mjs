@@ -1,6 +1,6 @@
 import { t as tr } from "./i18n.mjs";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -19,9 +19,11 @@ export const INSTALL_STAGES = Object.freeze({
   extract: "Extracting Cleo",
   "runtime-check": "Checking the Cleo runtime",
   "runtime-ready": "Using prepared runtime",
+  "runtime-reuse": "Reusing unchanged runtime parts",
   "python-download": "Downloading Python",
   "node-download": "Downloading Node.js",
   "python-packages": "Installing Python packages",
+  "cleo-package": "Installing Cleo",
   "browser-components": "Installing browser components",
   "backend-validation": "Validating the backend",
   done: "Runtime ready",
@@ -101,6 +103,104 @@ export function readRuntimePlan(resources) {
     if (new URL(artifact.url).protocol !== "https:") throw new Error("Runtime downloads require HTTPS.");
   }
   return { ...plan, key: digest(data) };
+}
+
+/** Purpose: Name what each part of a runtime is built from, so an unchanged part can be reused (#190).
+ * Input: a validated plan. Output: `{ python, packages, node }` digests. `python` is the interpreter
+ * distribution; `packages` adds the locked third-party set on top of it; `node` is the Node binary with
+ * the locked browser tools. The Cleo wheel is not a layer: every version installs its own.
+ * The runtime directory keeps the whole-plan key; layers only decide what a new runtime may copy.
+ */
+export function runtimeLayers(plan) {
+  const id = (...parts) => digest(JSON.stringify([plan.platform, ...parts]));
+  return {
+    python: id("python", plan.python.sha256),
+    packages: id("packages", plan.python.sha256, plan.files["requirements.txt"]),
+    node: id("node", plan.node.sha256, plan.files["package.json"], plan.files["package-lock.json"]),
+  };
+}
+
+/** Input: a hashed lock as `uv pip compile --generate-hashes` writes it. Output: Map of normalized name to
+ * `{ spec, hashes, text }`; `text` is the entry as pip reads it, so a subset can be installed on its own. */
+export function lockEntries(text) {
+  const entries = new Map();
+  let current = null;
+  for (const raw of String(text).split(/\r?\n/)) {
+    const line = raw.replace(/\\\s*$/, "").trim();
+    if (!line || line.startsWith("#")) continue;
+    if (/^[A-Za-z0-9]/.test(line)) {
+      const [spec, ...inline] = line.split(/\s+--hash=/);
+      const name = /^[A-Za-z0-9][A-Za-z0-9._-]*/.exec(spec)[0].toLowerCase().replace(/[-_.]+/g, "-");
+      current = { spec: spec.trim(), hashes: inline };
+      entries.set(name, current);
+    } else if (current && line.startsWith("--hash=")) current.hashes.push(line.slice(7));
+    else current = null;
+  }
+  for (const entry of entries.values()) {
+    entry.hashes.sort();
+    entry.text = [entry.spec, ...entry.hashes.map(hash => `    --hash=${hash}`)].join(" \\\n");
+  }
+  return entries;
+}
+
+/** Purpose: What changes when a copied environment built from `source` must match `target` exactly.
+ * Input: both lock texts. Output: names to uninstall first and the requirements text to install.
+ * An entry is reused only when its pin, environment marker and full set of allowed hashes are identical,
+ * which is exactly what a fresh installation would choose on the same interpreter and platform.
+ */
+export function lockDelta(source, target) {
+  const before = lockEntries(source), after = lockEntries(target);
+  const changed = [...after].filter(([name, entry]) => before.get(name)?.text !== entry.text).map(([name]) => name);
+  const removed = [...before.keys()].filter(name => !after.has(name));
+  return { changed, removed, reused: after.size - changed.length,
+    uninstall: [...removed, ...changed.filter(name => before.has(name))],
+    requirements: changed.map(name => after.get(name).text).join("\n") + (changed.length ? "\n" : "") };
+}
+
+/** Purpose: Completed runtimes under `root` whose parts match `layers`, each with the facts that prove it.
+ * Input: root, target key and layers, program locations whose plans may describe older runtimes, and the target lock.
+ * Output: `{ packages, python, node }`, each `{ directory, key, requirements }` or null.
+ * A runtime this program wrote records its layers and lock in ready.json and `requirements.txt`. An older
+ * one is described by a program whose runtime-plan.json digests to the runtime's key, and whose lock
+ * matches that plan; the launch registry names those programs. Anything unproven is not a source.
+ */
+export function reusableRuntimes(root, key, layers, { programs = [], requirements = "" } = {}) {
+  const found = { packages: null, python: null, node: null };
+  let names;
+  try { names = readdirSync(root).filter(name => /^[a-f0-9]{64}$/.test(name) && name !== key).sort(); }
+  catch { return found; }
+  const locations = [...new Set([...programs, ...Object.entries(readRuntimeRegistry(root).installations)
+    .filter(([, entry]) => names.includes(entry.key)).map(([path]) => path)].map(path => resolve(path)))];
+  const described = new Map();
+  for (const resources of locations) {
+    try {
+      const data = readFileSync(join(resources, "runtime-plan.json"));
+      const plan = JSON.parse(data);
+      const lock = readFileSync(join(resources, "runtime", "requirements.txt"));
+      if (digest(lock) !== plan.files?.["requirements.txt"]) continue;
+      described.set(digest(data), { layers: runtimeLayers(plan), requirements: lock.toString("utf8") });
+    } catch { /* Not a program with an online plan. */ }
+  }
+  for (const name of names) {
+    const directory = join(root, name);
+    let facts = described.get(name);
+    try {
+      if (lstatSync(directory).isSymbolicLink() || !ready(directory, name)) continue;
+      const marker = JSON.parse(readFileSync(join(directory, "ready.json"), "utf8"));
+      if (marker.layers && typeof marker.layers === "object") {
+        const lock = readFileSync(join(directory, "requirements.txt"));
+        if (digest(lock) === marker.requirements) facts = { layers: marker.layers, requirements: lock.toString("utf8") };
+      }
+    } catch { continue; }
+    if (!facts) continue;
+    const candidate = { directory, key: name, requirements: facts.requirements };
+    if (!found.packages && facts.layers.packages === layers.packages) found.packages = candidate;
+    // Among same-interpreter environments, prefer the one with the fewest packages to replace.
+    if (facts.layers.python === layers.python && (!found.python || lockDelta(facts.requirements, requirements).changed.length
+        < lockDelta(found.python.requirements, requirements).changed.length)) found.python = candidate;
+    if (!found.node && facts.layers.node === layers.node) found.node = candidate;
+  }
+  return found;
 }
 
 export function defaultRuntimeRoot(system = false) {
@@ -204,24 +304,62 @@ export function findInstalledRuntime(resources, dataHome) {
   throw new Error(tr("online_runtime.cleo_s_runtime_is_not_installed_run_the_installer_for_your_operating_system_again_fin"));
 }
 
-/** Install immutable runtimes outside the application bundle, then atomically mark them ready. */
-export async function installRuntime({ resources, root = defaultRuntimeRoot(), signal, log = () => {}, progress = () => {} }) {
+/** Purpose: Copy a completed runtime part into a new one. Links stay links, pointing where they did.
+ * macOS clones files on APFS, so the copy costs neither time nor space until one side changes.
+ */
+async function copyPart(source, destination) {
+  if (process.platform === "darwin") {
+    try { await execute("/bin/cp", ["-c", "-R", source, destination], { outputMode: "tail", timeout: 900000 }); return; }
+    catch { await rm(destination, { recursive: true, force: true }); }
+  }
+  await cp(source, destination, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
+}
+
+/** Install immutable runtimes outside the application bundle, then atomically mark them ready.
+ * Parts whose inputs did not change are copied from a completed runtime under the same root (#190):
+ * the interpreter with its third-party packages when the lock is the same, otherwise the interpreter
+ * with only the changed packages replaced; Node with the browser tools when their binary and locks are
+ * the same. The Cleo wheel is always installed. A failed reuse falls back to a full installation, and
+ * the result passes the same backend validation either way. `timings` receives per-stage milliseconds.
+ */
+export async function installRuntime({ resources, root = defaultRuntimeRoot(), signal, log = () => {}, progress = () => {},
+  programs = [], timings = {} }) {
   const plan = readRuntimePlan(resources);
   if (!plan) return resources;
-  const report = (stage, detail) => { try { progress(stage, detail); } catch { /* Progress is informational. */ } };
+  const started = Date.now();
+  let stage = null, stageStarted = started;
+  timings.stages = {};
+  const report = (next, detail) => {
+    if (next !== stage) {
+      const now = Date.now();
+      if (stage) timings.stages[stage] = (timings.stages[stage] || 0) + now - stageStarted;
+      stage = next; stageStarted = now;
+    }
+    try { progress(next, detail); } catch { /* Progress is informational. */ }
+  };
+  const finish = () => {
+    if (stage) timings.stages[stage] = (timings.stages[stage] || 0) + Date.now() - stageStarted;
+    timings.totalMs = Date.now() - started;
+  };
   report("runtime-check");
   root = resolve(root);
   const destination = join(root, plan.key);
   if (ready(destination, plan.key)) {
+    timings.reused = { runtime: plan.key };
     report("runtime-ready");
     report("done");
+    finish();
     return destination;
   }
   for (const [name, hash] of Object.entries(plan.files)) {
     if (!/^[\w.-]+$/.test(name) || digest(await readFile(join(resources, "runtime", name))) !== hash)
       throw new Error(`Invalid installation file: ${name}`);
   }
+  const requirements = join(resources, "runtime/requirements.txt");
+  const lock = await readFile(requirements, "utf8");
+  const layers = runtimeLayers(plan);
   await mkdir(root, { recursive: true });
+  // The scratch directory also holds storage cleanup off while parts are copied out of another runtime.
   const scratch = await mkdtemp(join(root, ".install-"));
   const candidate = join(scratch, "runtime");
   const downloads = new ReleaseDownloads({ root: join(root, "downloads") });
@@ -230,6 +368,7 @@ export async function installRuntime({ resources, root = defaultRuntimeRoot(), s
   try {
     signal?.throwIfAborted();
     await mkdir(candidate);
+    const sources = reusableRuntimes(root, plan.key, layers, { programs, requirements: lock });
     const tar = process.platform === "win32" ? join(process.env.SystemRoot, "System32/tar.exe") : "/usr/bin/tar";
     const env = { ...process.env, HOME: scratch, USERPROFILE: scratch, APPDATA: scratch,
       LOCALAPPDATA: scratch, XDG_CONFIG_HOME: scratch,
@@ -239,7 +378,15 @@ export async function installRuntime({ resources, root = defaultRuntimeRoot(), s
     delete env.PYTHONHOME; delete env.PYTHONPATH; delete env.ELECTRON_RUN_AS_NODE;
     const run = (command, args, cwd = scratch, output = log) => execute(command, args,
       { cwd, env, signal, log: output, timeout: 900000, outputMode: "tail" });
-    for (const name of ["python", "node"]) {
+    const python = join(candidate, "python", process.platform === "win32" ? "python.exe" : "bin/python3");
+    const browser = join(candidate, "browser");
+    const node = join(browser, process.platform === "win32" ? "node.exe" : "node");
+    for (const key of Object.keys(env)) if (key.toLowerCase() === "path") delete env[key];
+    env.PATH = [dirname(python), browser, process.env.PATH].join(process.platform === "win32" ? ";" : ":");
+    const pip = ["-I", "-m", "pip", "--disable-pip-version-check"];
+    const locked = ["install", "--break-system-packages", "--require-hashes", "--only-binary=:all:",
+      "--index-url", "https://pypi.org/simple"];
+    const fetchPart = async name => {
       log(`Downloading ${name} ${plan[name].version}…\n`);
       const artifact = { ...plan[name], platform: plan.platform };
       const archive = await downloads.get(artifact, { url: artifact.url,
@@ -247,44 +394,86 @@ export async function installRuntime({ resources, root = defaultRuntimeRoot(), s
       const extracted = join(scratch, name);
       await mkdir(extracted);
       await run(tar, ["-xf", archive, "-C", extracted]);
-      if (name === "python") await rename(join(extracted, "python"), join(candidate, "python"));
-      else {
-        const [folder] = await readdir(extracted);
-        const distribution = join(extracted, folder);
-        await mkdir(join(candidate, "browser"));
-        await cp(join(distribution, process.platform === "win32" ? "node.exe" : "bin/node"),
-          join(candidate, "browser", process.platform === "win32" ? "node.exe" : "node"));
-        await rename(distribution, join(scratch, "node-tools"));
+      return extracted;
+    };
+    const freshPython = async () => {
+      await rename(join(await fetchPart("python"), "python"), join(candidate, "python"));
+      log("Installing locked Python dependencies…\n");
+      report("python-packages");
+      await run(python, ["-I", "-m", "ensurepip"]);
+      const collected = pipProgress(lock, report);
+      await run(python, [...pip, ...locked, "-r", requirements], scratch, text => { log(text); collected(text); });
+      timings.reused = { ...timings.reused, python: null };
+    };
+    const reusedPython = async source => {
+      report("runtime-reuse");
+      log(`Reusing Python from runtime ${source.key.slice(0, 12)}…\n`);
+      await copyPart(join(source.directory, "python"), join(candidate, "python"));
+      const delta = lockDelta(source.requirements, lock);
+      if (delta.changed.length || delta.removed.length) {
+        log(`Replacing ${delta.changed.length} of ${delta.changed.length + delta.reused} locked Python packages…\n`);
+        report("python-packages", { done: 0, total: delta.changed.length });
+        if (delta.uninstall.length) await run(python, [...pip, "uninstall", "--break-system-packages", "-y", ...delta.uninstall]);
+        if (delta.changed.length) {
+          await writeFile(join(scratch, "changed-requirements.txt"), delta.requirements);
+          // The full lock pins every dependency, so the changed entries need no resolution of their own.
+          await run(python, [...pip, ...locked, "--no-deps", "-r", join(scratch, "changed-requirements.txt")]);
+        }
+        report("python-packages", { done: delta.changed.length, total: delta.changed.length });
+        await run(python, [...pip, "check"]);
       }
+      timings.reused = { ...timings.reused, python: source.key, replacedPackages: delta.changed.length,
+        removedPackages: delta.removed.length, reusedPackages: delta.reused };
+    };
+    const pythonSource = sources.packages || sources.python;
+    try {
+      if (pythonSource) await reusedPython(pythonSource);
+      else await freshPython();
+    } catch (error) {
+      if (!pythonSource || signal?.aborted) throw error;
+      log(`Reusing Python failed (${error.message}); installing it from scratch…\n`);
+      await rm(join(candidate, "python"), { recursive: true, force: true });
+      await freshPython();
     }
-    const python = join(candidate, "python", process.platform === "win32" ? "python.exe" : "bin/python3");
-    const browser = join(candidate, "browser");
-    const node = join(browser, process.platform === "win32" ? "node.exe" : "node");
-    for (const key of Object.keys(env)) if (key.toLowerCase() === "path") delete env[key];
-    env.PATH = [dirname(python), browser, process.env.PATH].join(process.platform === "win32" ? ";" : ":");
-    log("Installing locked Python dependencies…\n");
-    report("python-packages");
-    await run(python, ["-I", "-m", "ensurepip"]);
-    const requirements = join(resources, "runtime/requirements.txt");
-    const collected = pipProgress(await readFile(requirements, "utf8"), report);
-    await run(python, ["-I", "-m", "pip", "install", "--break-system-packages", "--disable-pip-version-check", "--require-hashes",
-      "--only-binary=:all:", "--index-url", "https://pypi.org/simple", "-r", requirements], scratch,
-    text => { log(text); collected(text); });
-    report("python-packages");
-    await run(python, ["-I", "-m", "pip", "install", "--break-system-packages", "--disable-pip-version-check", "--no-deps",
+    log("Installing Cleo…\n");
+    report("cleo-package");
+    // A copied interpreter still holds the earlier Cleo; replace it whatever its version.
+    await run(python, [...pip, "install", "--break-system-packages", "--no-deps", "--force-reinstall",
       join(resources, "runtime", plan.wheel.archive)]);
-    for (const name of ["package.json", "package-lock.json"])
-      await cp(join(resources, "runtime", name), join(browser, name));
-    const npm = join(scratch, "node-tools", process.platform === "win32" ? "node_modules/npm/bin/npm-cli.js" : "lib/node_modules/npm/bin/npm-cli.js");
-    log("Installing locked Node dependencies…\n");
-    report("browser-components");
-    await run(node, [npm, "ci", "--no-audit", "--no-fund", "--omit=dev"], browser);
+    const freshNode = async () => {
+      const distribution = join(await fetchPart("node"), (await readdir(join(scratch, "node")))[0]);
+      await mkdir(browser);
+      await cp(join(distribution, process.platform === "win32" ? "node.exe" : "bin/node"), node);
+      for (const name of ["package.json", "package-lock.json"])
+        await cp(join(resources, "runtime", name), join(browser, name));
+      const npm = join(distribution, process.platform === "win32" ? "node_modules/npm/bin/npm-cli.js" : "lib/node_modules/npm/bin/npm-cli.js");
+      log("Installing locked Node dependencies…\n");
+      report("browser-components");
+      await run(node, [npm, "ci", "--no-audit", "--no-fund", "--omit=dev"], browser);
+      timings.reused = { ...timings.reused, node: null };
+    };
+    try {
+      if (sources.node) {
+        report("runtime-reuse");
+        log(`Reusing Node.js and browser components from runtime ${sources.node.key.slice(0, 12)}…\n`);
+        await copyPart(join(sources.node.directory, "browser"), browser);
+        timings.reused = { ...timings.reused, node: sources.node.key };
+      } else await freshNode();
+    } catch (error) {
+      if (!sources.node || signal?.aborted) throw error;
+      log(`Reusing Node.js failed (${error.message}); installing it from scratch…\n`);
+      await rm(browser, { recursive: true, force: true });
+      await freshNode();
+    }
     await cp(join(resources, "defaults"), join(candidate, "defaults"), { recursive: true });
     await cp(join(resources, "installer-check.py"), join(candidate, "installer-check.py"));
+    await cp(requirements, join(candidate, "requirements.txt"));
     log("Verifying the installed backend…\n");
     report("backend-validation");
     await run(python, ["-I", "-B", join(candidate, "installer-check.py")]);
-    await writeFile(join(candidate, "ready.json"), JSON.stringify({ key: plan.key, version: plan.version }));
+    // Layers and the lock let a later version prove which parts it may copy from this runtime.
+    await writeFile(join(candidate, "ready.json"), JSON.stringify({ key: plan.key, version: plan.version,
+      layers, requirements: plan.files["requirements.txt"], reused: { python: timings.reused?.python ?? null, node: timings.reused?.node ?? null } }));
     signal?.throwIfAborted();
     for (let attempt = 0; ; attempt++) {
       try { await rename(candidate, destination); break; }
@@ -297,6 +486,8 @@ export async function installRuntime({ resources, root = defaultRuntimeRoot(), s
     }
     log("Cleo runtime installation complete.\n");
     report("done");
+    finish();
+    log(`Runtime timings: ${JSON.stringify(timings)}\n`);
     return destination;
   } finally {
     signal?.removeEventListener("abort", cancel);

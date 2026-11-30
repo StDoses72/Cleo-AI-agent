@@ -13,6 +13,40 @@ import { RELEASE_REPOSITORY as REPOSITORY, isAlphaVersion, releaseTagForVersion,
 
 const API = `https://api.github.com/repos/${REPOSITORY}`;
 
+/** Purpose: Time each stage of preparing a release and report it as it happens (#190).
+ * Input: store, log, `onStage(stage, detail)`, durations measured before (e.g. the release list) and the tag.
+ * Output: `stage(name, detail)`, `runtime(signal)` installer options that report and time the runtime
+ * installer's own stages as `runtime`, and `journal(id)` that saves everything as `lastPreparation`.
+ * Stages: preparing, verifying, downloading, extracting, runtime.
+ */
+export function preparationClock({ store, log = () => {}, onStage = () => {}, measured = {}, tag = null }) {
+  const started = Date.now();
+  const timings = { tag, startedAt: new Date(started).toISOString(), stages: { ...measured }, archive: "cached" };
+  let current = null, since = started;
+  const mark = (next) => {
+    const now = Date.now();
+    if (current) timings.stages[current] = (timings.stages[current] || 0) + now - since;
+    current = next; since = now;
+  };
+  const stage = (name, detail = null) => {
+    if (name !== current) mark(name);
+    if (name === "downloading") timings.archive = "downloaded";
+    try { onStage(name, detail); } catch { /* Stages are informational. */ }
+  };
+  const installer = {};
+  const runtime = signal => ({ root: join(store.dataHome, "runtimes/online"), signal, log,
+    progress: (name, detail) => stage("runtime", { stage: name, ...detail }),
+    // The running program's plan proves what its runtime holds, even one installed before layers.
+    programs: [process.resourcesPath].filter(Boolean), timings: installer });
+  const journal = async (id) => {
+    mark(null);
+    Object.assign(timings, { buildId: id, totalMs: Date.now() - started, runtime: installer });
+    await store.update({ lastPreparation: timings });
+    log(`Update preparation timings: ${JSON.stringify(timings)}\n`);
+  };
+  return { timings, stage, runtime, journal };
+}
+
 /** Purpose: Retain, download and select programs; only explicit UI actions activate one.
  * Earlier versions also built local programs here. Their registry fields are still read and
  * preserved so a retained program of that generation keeps working after a rollback.
@@ -179,9 +213,15 @@ export class ProgramVersions {
     });
   }
 
-  /** Input: published tag. Output: downloaded official build, including older releases, without activation. */
-  async downloadRelease(tag, { onProgress } = {}) {
+  /** Input: published tag; `onStage(stage, detail)` hears the preparation stages (see `preparationClock`).
+   * Output: downloaded official build, including older releases, without activation.
+   */
+  async downloadRelease(tag, { onProgress, onStage, measured } = {}) {
+    const clock = preparationClock({ store: this.store, log: text => this.log(text), onStage, measured, tag });
+    const { stage, journal } = clock;
     return this.operation("downloading", async (signal) => {
+      const runtime = clock.runtime(signal);
+      stage("preparing");
       await this.ensureBaseline();
       const releases = await readJson(join(this.store.root, "releases.json"), []);
       const release = releases.find((item) => item.tag === tag);
@@ -192,6 +232,7 @@ export class ProgramVersions {
       if (manifest.version !== versionForReleaseTag(tag)) throw new Error(tr("evolution.the_version_manifest_does_not_match_the_selected_release"));
       const archive = await this.downloads.get(manifest, {
         url: `https://github.com/${REPOSITORY}/releases/download/${encodeURIComponent(tag)}/${manifest.archive}`, onProgress,
+        onStage: name => stage(name),
       });
       signal.throwIfAborted();
       const state = await this.store.read();
@@ -200,23 +241,26 @@ export class ProgramVersions {
           const directory = ownedPath(this.store.root, BUILDS_DIRECTORY, build.id);
           if (!await exists(ownedPath(directory, build.executable))) continue;
           await this.store.build(build.id);
-          await installRuntime({ resources: join(directory, this.target.bundle, this.target.resources),
-            root: join(this.store.dataHome, "runtimes/online"), signal, log: text => this.log(text) });
+          clock.timings.program = "retained";
+          await installRuntime({ ...runtime, resources: join(directory, this.target.bundle, this.target.resources) });
           await this.store.update({ downloadedOfficial: build.id });
+          await journal(build.id);
           return build.id;
         }
       }
       const id = `official-${randomUUID()}`;
       const directory = ownedPath(this.store.root, BUILDS_DIRECTORY, id);
       try {
+        stage("extracting");
+        clock.timings.program = "extracted";
         await this.extractArchive(archive, directory, { signal });
-        await installRuntime({ resources: join(directory, this.target.bundle, this.target.resources),
-          root: join(this.store.dataHome, "runtimes/online"), signal, log: text => this.log(text) });
+        await installRuntime({ ...runtime, resources: join(directory, this.target.bundle, this.target.resources) });
         signal.throwIfAborted();
         const record = { id, kind: "official", version: manifest.version, baseTag: tag, sha256: manifest.sha256,
           executable: `${this.target.bundle}/${this.target.executable}`, createdAt: new Date().toISOString() };
         if (!await exists(join(directory, record.executable))) throw new Error(tr("evolution.the_official_release_package_has_an_incorrect_directory_structure"));
         await this.store.update({ downloadedOfficial: id, builds: [...state.builds, record] });
+        await journal(id);
         return id;
       } catch (error) {
         const filesystem = process.versions.electron

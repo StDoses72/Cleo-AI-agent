@@ -33,7 +33,7 @@ import { DependencyUpdater } from "./dependencies.mjs";
 import { acquireSingleInstance } from "./install-state.mjs";
 
 import { SetupManager } from "./setup-manager.mjs";
-import { CONTROL_DIRECTORY, readJson } from "./program-store.mjs";
+import { CONTROL_DIRECTORY, readJson, updateTimings } from "./program-store.mjs";
 import { createStorageQueue, defaultLauncherPaths, reclaimStorage, storageInventory } from "./storage-reclaim.mjs";
 import { defaultRuntimeRoot } from "./online-runtime.mjs";
 
@@ -113,6 +113,8 @@ app.on("cleo:healthy", (transactionId) => {
   }).catch(error => console.error("Storage cleanup:", error.message));
   void versions.store.read().then(state => {
     if (!transactionId || state.transaction || state.lastApplication?.id !== transactionId) return;
+    const timings = updateTimings(state);
+    if (timings) console.log(`Update timings: ${JSON.stringify(timings)}`);
     const build = state.builds.find(item => item.id === state.active);
     if (build?.kind === "official" && state.lastApplication.to === state.active) {
       updater.setState({ phase: "updated", latestVersion: build.version, installStage: null, error: null });

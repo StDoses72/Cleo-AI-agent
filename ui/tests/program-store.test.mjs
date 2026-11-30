@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, symlink } from "node:fs/promises";
 import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { ProgramStore, readJson, writeJson, ownedPath } from "../electron/program-store.mjs";
+import { ProgramStore, readJson, writeJson, ownedPath, updateTimings } from "../electron/program-store.mjs";
 // The registry writer as v0.12.2 shipped it: a retained program of that generation still starts,
 // saves and discards local iterations against the same state.json.
 import { EvolutionStore as LegacyStore } from "./fixtures/registry-writer-v0.12.2.mjs";
@@ -233,4 +233,23 @@ test("only one staged application can be outstanding", async (t) => {
   const { store } = await fixture(t);
   await store.stage("local");
   await assert.rejects(store.stage("baseline"), /尚未完成/);
+});
+
+test("a switch journals when it was activated and confirmed, so its phases can be timed", async (t) => {
+  const { store, legacy } = await fixture(t);
+  await store.update({ lastPreparation: { buildId: "local", totalMs: 1200 } });
+  const tx = await store.stage("local");
+  await store.activate();
+  assert.ok(Date.parse((await store.read()).transaction.activatedAt) >= Date.parse(tx.createdAt));
+  await store.healthy(tx.id);
+  const timings = updateTimings(await store.read());
+  assert.equal(timings.to, "local");
+  assert.equal(timings.preparation.totalMs, 1200);
+  assert.ok(timings.handoverMs >= 0 && timings.startupMs >= 0);
+  assert.equal(timings.switchMs, timings.handoverMs + timings.startupMs);
+  // A switch an earlier program completed has no timestamps to report.
+  const back = await legacy.stage("baseline");
+  await legacy.activate();
+  await legacy.healthy(back.id);
+  assert.equal(updateTimings(await store.read()), null);
 });

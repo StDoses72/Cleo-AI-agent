@@ -104,12 +104,31 @@ try {
   await settings.getByRole("button", { name: "重启并安装", exact: true }).waitFor();
   await page.evaluate(() => window.updateTest.advance());
   assert.equal(await page.evaluate(() => window.updateTest.checks.length), 6, "A verified download should remain ready");
+  // After the download, installing names each stage and keeps a progress bar moving (#190).
+  const stages = [
+    [{ installStage: "verifying" }, "正在校验更新…", null],
+    [{ installStage: "extracting" }, "正在解压更新…", null],
+    [{ installStage: "runtime", installDetail: { stage: "runtime-reuse" } }, "正在复用未变的运行环境…", null],
+    [{ installStage: "runtime", installDetail: { stage: "python-packages", done: 1, total: 4 } }, "正在安装 Python 依赖 1/4…", "25%"],
+    [{ installStage: "runtime", installDetail: { stage: "cleo-package" } }, "正在安装 Cleo…", null],
+    [{ installStage: "restarting", installDetail: null }, "正在启动新版本…", null],
+  ];
+  for (const [patch, text, width] of stages) {
+    await page.evaluate(state => window.updateTest.set({ phase: "installing", operationBusy: true, ...state }), patch);
+    await settings.getByText(text, { exact: true }).first().waitFor();
+    const bar = settings.locator(".update-progress");
+    assert.equal(await bar.count(), 1, text);
+    assert.equal(await bar.evaluate(node => node.classList.contains("indeterminate")), width === null, text);
+    if (width) assert.equal(await bar.locator("i").evaluate(node => node.style.width), width);
+  }
+  await page.evaluate(() => window.updateTest.set({ phase: "ready", operationBusy: false, installStage: null, installDetail: null }));
+  await settings.getByRole("button", { name: "重启并安装", exact: true }).waitFor();
   await page.evaluate(() => window.updateTest.set({ phase: "updated", checkedAt: undefined, releases: undefined }));
   await page.waitForFunction(() => window.updateTest.checks.length === 7);
   await download.and(page.locator(":enabled")).waitFor();
   assert.deepEqual(await page.evaluate(() => [window.updateTest.downloads, window.updateTest.installs]), [0, 0]);
   assert.deepEqual(errors, []);
-  console.log("PASS: automatic update freshness, deduplication, hidden/closed-page pause, selected version, failure backoff/retry and explicit installation");
+  console.log("PASS: automatic update freshness, deduplication, hidden/closed-page pause, selected version, failure backoff/retry, explicit installation and installation stages");
 } finally {
   await browser?.close(); await server.close();
   assert.equal(dirname(scratch), resolve(tmpdir()));

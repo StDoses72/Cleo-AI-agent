@@ -261,3 +261,25 @@ test("closing the coordinator prevents any new update, install or version operat
     assert.equal(updater.getState().phase, "ready");
   });
 });
+
+test("after the download each preparation stage reaches the window and its duration is journaled", async () => {
+  await fixture(async ({ manager, updater, program, hooks, install }) => {
+    assert.equal((await program.download()).phase, "ready");
+    const seen = [];
+    updater.onState = state => { if (state.phase === "installing") seen.push(state.installStage); };
+    hooks.ready = async () => {};
+    await install();
+    // A cached archive is verified again but never downloaded twice.
+    const stages = seen.filter((stage, index) => stage !== seen[index - 1]);
+    assert.deepEqual(stages, ["preparing", "verifying", "extracting", "restarting"]);
+    const { lastPreparation } = await manager.store.read();
+    assert.equal(lastPreparation.archive, "cached");
+    assert.equal(lastPreparation.program, "extracted");
+    assert.equal(lastPreparation.buildId, (await manager.store.read()).downloadedOfficial);
+    for (const stage of ["release-list", "preparing", "verifying", "extracting"]) {
+      assert.ok(Number.isFinite(lastPreparation.stages[stage]), stage);
+    }
+    assert.ok(lastPreparation.totalMs >= 0);
+    assert.equal(updater.getState().installDetail, null);
+  });
+});

@@ -30,7 +30,9 @@ export interface UpdateState {
   operationBusy?: boolean;
   blocksTasks?: boolean;
   installBlocked?: string | null;
-  installStage?: "preparing" | "restarting" | null;
+  /** What installing is doing after the download (#190); `runtime` carries the installer's own stage in `installDetail`. */
+  installStage?: "preparing" | "downloading" | "verifying" | "extracting" | "runtime" | "restarting" | null;
+  installDetail?: { stage?: string; done?: number | null; total?: number | null; bytes?: number | null; totalBytes?: number | null } | null;
   dependencies?: { phase: string; error: string | null };
 }
 

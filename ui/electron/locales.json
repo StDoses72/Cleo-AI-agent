@@ -2919,10 +2919,6 @@
     "zh-CN": "正在启动新版本…",
     "en": "Starting the new version…"
   },
-  "overlays.verifying_and_extracting_the_update": {
-    "zh-CN": "正在校验并解压更新…",
-    "en": "Verifying and extracting the update…"
-  },
   "overlays.cleo_value_updated_successfully": {
     "zh-CN": "Cleo {p0} 更新成功。",
     "en": "Cleo {p0} updated successfully."
@@ -7034,5 +7030,53 @@
   "overlays.delete_about_value_unused_snapshots_runtimes_installers_caches_and_old_data_copies": {
     "zh-CN": "将删除约 {p0}：已删除程序遗留的依赖快照、无人使用的运行环境、过期安装包、可重建的下载缓存，以及旧版切换前的数据副本。",
     "en": "Delete about {p0}: dependency snapshots left by deleted programs, unused runtimes, outdated installers, rebuildable download caches, and data copies from earlier switches."
+  },
+  "overlays.preparing_the_update": {
+    "zh-CN": "正在准备更新…",
+    "en": "Preparing the update…"
+  },
+  "overlays.verifying_the_update": {
+    "zh-CN": "正在校验更新…",
+    "en": "Verifying the update…"
+  },
+  "overlays.extracting_the_update": {
+    "zh-CN": "正在解压更新…",
+    "en": "Extracting the update…"
+  },
+  "overlays.checking_the_runtime": {
+    "zh-CN": "正在检查运行环境…",
+    "en": "Checking the runtime…"
+  },
+  "overlays.reusing_unchanged_runtime_parts": {
+    "zh-CN": "正在复用未变的运行环境…",
+    "en": "Reusing unchanged runtime parts…"
+  },
+  "overlays.downloading_python_value": {
+    "zh-CN": "正在下载 Python{p0}…",
+    "en": "Downloading Python{p0}…"
+  },
+  "overlays.downloading_node_js_value": {
+    "zh-CN": "正在下载 Node.js{p0}…",
+    "en": "Downloading Node.js{p0}…"
+  },
+  "overlays.installing_python_packages_value": {
+    "zh-CN": "正在安装 Python 依赖{p0}…",
+    "en": "Installing Python packages{p0}…"
+  },
+  "overlays.installing_cleo": {
+    "zh-CN": "正在安装 Cleo…",
+    "en": "Installing Cleo…"
+  },
+  "overlays.installing_browser_components": {
+    "zh-CN": "正在安装浏览器组件…",
+    "en": "Installing browser components…"
+  },
+  "overlays.validating_the_backend": {
+    "zh-CN": "正在验证后端…",
+    "en": "Validating the backend…"
+  },
+  "overlays.runtime_ready": {
+    "zh-CN": "运行环境已就绪",
+    "en": "Runtime ready"
   }
 }

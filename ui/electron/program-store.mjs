@@ -91,6 +91,18 @@ export async function fileHash(path) {
   return hash.digest("hex");
 }
 
+/** Purpose: One line per update for diagnosis (#190). Input: registry state. Output: milliseconds per phase,
+ * or null when the last application has no timestamps (an earlier program completed it).
+ */
+export function updateTimings(state) {
+  const tx = state?.lastApplication;
+  const at = value => (typeof value === "string" ? Date.parse(value) : NaN);
+  if (!tx || !Number.isFinite(at(tx.activatedAt)) || !Number.isFinite(at(tx.healthyAt))) return null;
+  const preparation = state.lastPreparation?.buildId === tx.to ? state.lastPreparation : null;
+  return { to: tx.to, preparation, handoverMs: at(tx.activatedAt) - at(tx.createdAt),
+    startupMs: at(tx.healthyAt) - at(tx.activatedAt), switchMs: at(tx.healthyAt) - at(tx.createdAt) };
+}
+
 /** Purpose: Persist retained programs and recoverable activation transactions in the control directory. */
 export class ProgramStore {
   constructor(root, dataHome) {
@@ -332,7 +344,9 @@ export class ProgramStore {
     }
     // Prepare while the old app is stopped and the controller holds the instance lock.
     // Older protocol-2 targets can complete this journal without knowing selection fields.
-    await this.update({ ...patch, active: tx.to, transaction: { ...tx, phase: "starting" }, lastRestartError: tx.restartError || null });
+    // activatedAt..healthyAt is the target's startup; createdAt..activatedAt covers the handover (#190).
+    await this.update({ ...patch, active: tx.to, transaction: { ...tx, phase: "starting", activatedAt: new Date().toISOString() },
+      lastRestartError: tx.restartError || null });
     return this.build(tx.to);
   }
 
@@ -364,7 +378,7 @@ export class ProgramStore {
     const state = await this.read();
     if (transactionId) {
       if (!state.transaction || state.transaction.id !== transactionId || state.transaction.phase !== "starting") return;
-      await this.update({ lastApplication: state.transaction, transaction: null });
+      await this.update({ lastApplication: { ...state.transaction, healthyAt: new Date().toISOString() }, transaction: null });
     } else if (state.transaction) return;
     if (state.pendingImport?.to === state.active) await this.update({ pendingImport: null });
     await this.pruneBuilds();

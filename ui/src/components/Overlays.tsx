@@ -763,6 +763,41 @@ function formatBytes(value: number) {
   return `${(value / (1024 * 1024)).toFixed(value >= 1024 * 1024 * 100 ? 0 : 1)} MB`;
 }
 
+/** The stage of an installation after its download, so 100% is never the last thing the window says (#190). */
+function installDescription(state: UpdateState) {
+  const detail = state.installDetail ?? {};
+  const counted = detail.total ? ` ${detail.done ?? 0}/${detail.total}` : "";
+  const sized = detail.totalBytes ? ` ${formatBytes(detail.bytes ?? 0)} / ${formatBytes(detail.totalBytes)}` : "";
+  switch (state.installStage) {
+    case "restarting": return tr("overlays.starting_the_new_version");
+    case "downloading": return tr("overlays.downloading_value_value", { p0: formatBytes(state.downloadedBytes), p1: formatBytes(state.totalBytes) });
+    case "verifying": return tr("overlays.verifying_the_update");
+    case "extracting": return tr("overlays.extracting_the_update");
+    case "runtime": switch (detail.stage) {
+      case "python-download": return tr("overlays.downloading_python_value", { p0: sized });
+      case "node-download": return tr("overlays.downloading_node_js_value", { p0: sized });
+      case "runtime-reuse": return tr("overlays.reusing_unchanged_runtime_parts");
+      case "python-packages": return tr("overlays.installing_python_packages_value", { p0: counted });
+      case "cleo-package": return tr("overlays.installing_cleo");
+      case "browser-components": return tr("overlays.installing_browser_components");
+      case "backend-validation": return tr("overlays.validating_the_backend");
+      case "runtime-ready": case "done": return tr("overlays.runtime_ready");
+      default: return tr("overlays.checking_the_runtime");
+    }
+    default: return tr("overlays.preparing_the_update");
+  }
+}
+
+/** Input: update state while installing. Output: completed fraction (0..100), or null when only the stage is known. */
+function installPercent(state: UpdateState) {
+  const detail = state.installDetail ?? {};
+  if (state.installStage === "downloading" && state.totalBytes) return Math.min(100, Math.round(state.downloadedBytes / state.totalBytes * 100));
+  if (state.installStage !== "runtime") return null;
+  if (detail.totalBytes) return Math.min(100, Math.round((detail.bytes ?? 0) / detail.totalBytes * 100));
+  if (detail.total) return Math.min(100, Math.round((detail.done ?? 0) / detail.total * 100));
+  return null;
+}
+
 function updateDescription(state: UpdateState) {
   if (state.phase === "ready" && state.installBlocked) return state.installBlocked;
   if (state.phase === "ready" && state.error) return state.error;
@@ -775,7 +810,7 @@ function updateDescription(state: UpdateState) {
     case "available": return `${state.selectedTag ? tr("overlays.selected") : tr("overlays.update_available")} ${state.latestVersion}${state.selectedPrerelease ? tr("overlays.pre_release") : ""}`;
     case "downloading": return tr("overlays.downloading_value_value", { p0: formatBytes(state.downloadedBytes), p1: formatBytes(state.totalBytes) });
     case "ready": return tr("overlays.cleo_value_is_ready_click_to_restart_and_install", { p0: state.latestVersion });
-    case "installing": return state.installStage === "restarting" ? tr("overlays.starting_the_new_version") : tr("overlays.verifying_and_extracting_the_update");
+    case "installing": return installDescription(state);
     case "updated": return tr("overlays.cleo_value_updated_successfully", { p0: state.currentVersion });
     case "install-failed": return state.error || tr("overlays.installation_did_not_complete_check_for_updates_again");
     case "error": return state.error || tr("overlays.could_not_check_for_or_download_updates");
@@ -855,6 +890,11 @@ function UpdateSettingsPage({
           <p role={checkError || ["error", "install-failed"].includes(state.phase) ? "alert" : "status"}>{checkError || updateDescription(state)}</p></div>
       </div>
       {state.phase === "downloading" ? <div className="update-progress" aria-label={tr("overlays.update_download_progress_value", { p0: percent })}><i style={{ width: `${percent}%` }} /></div> : null}
+      {state.phase === "installing" ? (() => {
+        const stepPercent = installPercent(state);
+        return <div className={`update-progress${stepPercent === null ? " indeterminate" : ""}`} aria-label={installDescription(state)}>
+          <i style={stepPercent === null ? undefined : { width: `${stepPercent}%` }} /></div>;
+      })() : null}
       {action && <div className="update-actions">
         <button type="button" disabled={busy || (state.phase === "ready" && Boolean(state.installBlocked))} onClick={action.run}>{action.label}</button>
       </div>}
