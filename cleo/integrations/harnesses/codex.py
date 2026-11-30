@@ -869,8 +869,11 @@ class CodexProvider:
         saved it yet. Only a read made after Cleo holds the session's writer again (a new
         app-server, so the old one has let go) settles it; see ``AgentAdapter.sync_native_history``.
         The broken connection is not used for this read. Nothing is resent here (#210).
+        ``running`` and ``connected`` tell the caller when the turn was taken and is still in
+        progress on a process that only answered late: that process is left to finish it.
         """
         native_turn = None
+        running = False
         if client_id:
             try:
                 async with self._client() as client:
@@ -882,14 +885,18 @@ class CodexProvider:
                            and item.get("clientId") == client_id
                            for item in data.get("items") or ()):
                         native_turn = str(data.get("id") or "") or None
+                        running = self._turn_status(data.get("status")) == "running"
                         break
             except Exception:
-                native_turn = None
+                native_turn, running = None, False
         found = native_turn is not None
         message = (tr("codex.message_reached_codex_reply_lost") if found
                    else tr("codex.message_delivery_unknown"))
+        # A late answer (a timeout) leaves the connection up; a closed transport does not.
+        connected = isinstance(lost, TimeoutError)
         return SubmissionUncertainError(f"{message} ({lost})", submitted=True if found else None,
-                                        native_turn_id=native_turn)
+                                        native_turn_id=native_turn, running=running,
+                                        connected=connected)
 
     async def account_status(self) -> HarnessAccount:
         """查询当前 Codex 账号的认证状态与套餐信息。

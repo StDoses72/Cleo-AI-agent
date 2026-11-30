@@ -69,10 +69,10 @@ class NativeCodex:
             self.unsaved.clear()
             self.writer = None
 
-    def run(self, owner, text, client_id=None, *, tools=(), saved_after=0):
+    def run(self, owner, text, client_id=None, *, tools=(), saved_after=0, status="completed"):
         assert self.writer == owner, "only the writer runs turns"
         turn = native_turn(f"n{len(self.executed) + 1}", text, f"answer to {text}",
-                           client_id=client_id, tools=tools)
+                           client_id=client_id, tools=tools, status=status)
         self.executed.append((owner, client_id, text))
         if saved_after:
             self.unsaved.append([turn, saved_after])
@@ -92,7 +92,8 @@ class NativeCodex:
 
 class CleoCodex:
     """Cleo's Codex provider against ``NativeCodex``; ``lose`` loses the next acknowledgement:
-    "saved-later" ran the turn but a first read misses it, "never-arrived" did not run it."""
+    "saved-later" ran the turn but a first read misses it, "never-arrived" did not run it,
+    "answer-late" started the turn, which is still running, and only answered too late."""
 
     name = "codex"
     provider_type = "codex_sdk"
@@ -121,6 +122,10 @@ class CleoCodex:
         lose, self.lose = self.lose, None
         if lose == "never-arrived":
             raise SubmissionUncertainError("connection lost", submitted=None)
+        if lose == "answer-late":
+            turn = self.world.run("cleo", prompt, tag, status="inProgress")
+            raise SubmissionUncertainError("answer late", submitted=True, running=True,
+                                           connected=True, native_turn_id=turn["id"])
         turn = self.world.run("cleo", prompt, tag, saved_after=1 if lose else 0)
         if lose == "saved-later":
             raise SubmissionUncertainError("connection lost", submitted=None)
@@ -412,6 +417,132 @@ def test_a_lost_request_is_settled_by_the_resume_and_sent_once(tmp_path):
     asyncio.run(scenario())
 
 
+def test_an_operation_that_reached_the_harness_is_never_run_again(tmp_path):
+    """Replaying a run id that arrived sends nothing: after a plain send, and after the resend
+    that followed a lost request, also once Cleo has let go and resumed in between."""
+    async def scenario():
+        service = _service(tmp_path)
+        world, provider = _world(service)
+        task = _task(service, tmp_path)
+        assert await _retry(service, task, run_id="op-0", prompt="hello") == ["received"]
+        for _ in range(2):
+            assert await _retry(service, task, run_id="op-0", prompt="hello") == [
+                "already-delivered"]
+        await _lose_once(service, world, provider, task, "never-arrived")
+        assert await _retry(service, task) == ["received"]
+        await service.release_idle_sessions()
+        assert await _retry(service, task) == ["already-delivered"]
+        assert [text for *_, text in world.executed] == ["hello", "ship it"]
+        # The same words under a new id are a new message.
+        assert await _retry(service, task, run_id="op-2") == ["received"]
+        assert len(world.executed) == 3
+
+    asyncio.run(scenario())
+
+
+def test_many_lost_acknowledgements_keep_the_first_operation(tmp_path):
+    async def scenario():
+        service = _service(tmp_path)
+        world, provider = _world(service)
+        task = _task(service, tmp_path)
+        for number in range(21):
+            await _lose_once(service, world, provider, task, "saved-later",
+                             run_id=f"op-{number}")
+        assert len(world.executed) == 21
+        assert await _retry(service, task, run_id="op-0") == ["already-delivered"]
+        assert len(world.executed) == 21
+
+    asyncio.run(scenario())
+
+
+def test_delivery_records_still_unknown_are_never_dropped():
+    from cleo.harnesses.service import SETTLED_DELIVERY_RECORDS, settled_tail
+
+    records = {"first": {"state": "unknown"}}
+    records.update({f"k{number}": {"state": "delivered"}
+                    for number in range(SETTLED_DELIVERY_RECORDS + 50)})
+    kept = settled_tail(records)
+    assert list(kept)[:2] == ["first", "k50"] and len(kept) == SETTLED_DELIVERY_RECORDS + 1
+
+
+def test_a_late_answer_leaves_the_running_turn_to_its_process(tmp_path):
+    """``turn/start`` answered too late and the history shows the turn in progress: its process
+    is not stopped under it. Cleo keeps the session, submits nothing behind the turn, and lets
+    go once the turn has ended and its reply is in the task."""
+    async def scenario():
+        service = _service(tmp_path)
+        world, provider = _world(service)
+        task = _task(service, tmp_path)
+        closes = []
+        close = provider.close
+
+        async def counted(session_id):
+            closes.append(session_id)
+            await close(session_id)
+
+        provider.close = counted
+        provider.lose = "answer-late"
+        events = []
+
+        async def emit(event):
+            events.append(event)
+
+        with pytest.raises(SubmissionUncertainError):
+            await service.stream_turn(thread_id=task, prompt="long job", attachments=[],
+                                      emit=emit, run_id="op-1")
+        assert {"type": "delivery", "status": "received"} in events
+        assert closes == [] and world.writer == "cleo"
+        assert await service.release_idle_sessions() == {"released": [], "failed": []}
+        with pytest.raises(RuntimeError, match="仍在"):
+            await service.stream_turn(thread_id=task, prompt="next", attachments=[],
+                                      emit=_ignore, run_id="op-2")
+        assert await _retry(service, task, prompt="long job") == ["already-delivered"]
+        assert closes == [] and len(world.executed) == 1 and _users(service, task) == [
+            "long job"]
+        world.turns[-1]["status"] = "completed"
+        assert (await service.sync_native_history(thread_id=task))["imported"] == 1
+        thread = await service.load_thread(thread_id=task)
+        assert _conversation(thread) == [("user", "long job"),
+                                         ("assistant", "answer to long job")]
+        assert await service.release_idle_sessions() == {"released": [task], "failed": []}
+        assert len(closes) == 1 and world.writer is None
+        await service.stream_turn(thread_id=task, prompt="next", attachments=[], emit=_ignore,
+                                  run_id="op-2")
+        assert [text for *_, text in world.executed] == ["long job", "next"]
+
+    asyncio.run(scenario())
+
+
+def test_a_process_left_with_a_turn_that_stops_answering_is_closed(tmp_path):
+    async def scenario():
+        service = _service(tmp_path)
+        world, provider = _world(service)
+        task = _task(service, tmp_path)
+        provider.lose = "answer-late"
+        with pytest.raises(SubmissionUncertainError):
+            await service.stream_turn(thread_id=task, prompt="long job", attachments=[],
+                                      emit=_ignore, run_id="op-1")
+        reads = provider.read_native_turns
+
+        async def dead(_native_id):
+            raise OSError("app-server gone")
+
+        provider.read_native_turns = dead
+        # Not stopped on a guess by a release; a send the user makes closes it.
+        assert await service.release_idle_sessions() == {"released": [], "failed": []}
+        with pytest.raises(RuntimeError, match="未发送"):
+            await service.stream_turn(thread_id=task, prompt="next", attachments=[],
+                                      emit=_ignore, run_id="op-2")
+        assert world.writer is None and task not in service._productivity_sessions
+        provider.read_native_turns = reads
+        world.turns[-1]["status"] = "completed"
+        await service.stream_turn(thread_id=task, prompt="next", attachments=[], emit=_ignore,
+                                  run_id="op-2")
+        assert [text for *_, text in world.executed] == ["long job", "next"]
+
+    asyncio.run(scenario())
+
+
 def test_the_same_words_with_other_files_are_another_message(tmp_path):
     async def scenario():
         service = _service(tmp_path)
@@ -675,6 +806,43 @@ def test_an_old_message_matches_one_native_turn_only(tmp_path):
     asyncio.run(scenario())
 
 
+def test_the_same_words_from_the_other_client_are_not_cleos_undelivered_message(tmp_path):
+    """Cleo's message never arrived; the other client then sends the same words itself. That
+    turn is the other client's and is added whole, Cleo's message stays as not delivered, and
+    refreshing again changes nothing."""
+    async def scenario():
+        service = _service(tmp_path)
+        world, provider = _world(service)
+        task = _task(service, tmp_path)
+        key = await _lose_once(service, world, provider, task, "never-arrived")
+        world.acquire("codex-desktop")
+        world.run("codex-desktop", "ship it", tools=("ls",))
+        world.release("codex-desktop")
+        first = await service.sync_native_history(thread_id=task)
+        assert first == {"imported": 1, "unconfirmed": {key: "unknown"}}
+        # Cleo resumes for another message: holding the writer, its own never arrived.
+        await service.stream_turn(thread_id=task, prompt="next", attachments=[], emit=_ignore,
+                                  run_id="op-9")
+        manifest = service.store.load_manifest(task)
+        assert manifest["unconfirmed_turns"][key] == {"state": "not_delivered"}
+        assert not manifest.get("native_legacy_turns")
+        await service.release_idle_sessions()
+        count = len(service.store.read_events(task))
+        assert (await service.sync_native_history(thread_id=task))["imported"] == 0
+        assert len(service.store.read_events(task)) == count
+        thread = await service.load_thread(thread_id=task)
+        assert _conversation(thread) == [
+            ("user", "ship it"),
+            ("user", "ship it"), ("tool", "ls"), ("assistant", "answer to ship it"),
+            ("user", "next"), ("assistant", "answer to next"),
+        ]
+        failed = [event for event in service.store.read_events(task)
+                  if (event.get("data") or {}).get("delivery") == "not_delivered"]
+        assert [event["data"]["turn_id"] for event in failed] == [key]
+
+    asyncio.run(scenario())
+
+
 def test_input_added_to_a_turn_elsewhere_is_kept_in_its_place(tmp_path):
     async def scenario():
         service = _service(tmp_path)
@@ -867,5 +1035,26 @@ def test_waiting_before_the_timing_starts_counts_from_the_click(tmp_path, monkey
         assert summary["client"]["backendBeforeTimingMs"] >= 290
         assert summary["fromClick"]["handedOff"] >= 100 + 300
         assert summary["marks"]["firstEvent"] - summary["marks"]["accepted"] >= 190
+
+    asyncio.run(scenario())
+
+
+def test_the_first_reply_is_marked_when_it_arrives_not_after_saving(tmp_path):
+    """A harness that only returns its finished reply: the mark is taken when the reply is in
+    hand. Time Cleo then spends saving and notifying the window does not move it."""
+    async def scenario():
+        service = _service(tmp_path)
+        _world(service)
+        task = _task(service, tmp_path)
+        events = []
+
+        async def emit(event):
+            events.append(event)
+            if event["type"] == "runtime":
+                await asyncio.sleep(0.4)
+
+        await service.stream_turn(thread_id=task, prompt="go", attachments=[], emit=emit)
+        marks = [event["timing"] for event in events if event["type"] == "timing"][-1]["marks"]
+        assert marks["firstEvent"] - marks["accepted"] < 200
 
     asyncio.run(scenario())

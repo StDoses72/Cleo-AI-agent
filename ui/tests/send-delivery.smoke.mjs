@@ -6,7 +6,11 @@
  *    returns to the queue with its attachment, and is delivered once when sent again.
  * 3. "unknown" delivery: the message waits at the head of the queue under its first send's id;
  *    sending it again reuses that id, and a backend answer "already-delivered" ends it there.
- * 4. A new task's first message that never reached the harness returns to that task's composer.
+ * 4. An unconfirmed message survives a window reload with its id and attachment, and sending it
+ *    again is the same operation.
+ * 5. A new task's first message that never reached the harness returns to that task's composer.
+ * 6. An unconfirmed message offers neither steer nor edit, and what is queued after it is not
+ *    sent on its own ahead of it; once it is settled the rest follows.
  */
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
@@ -26,8 +30,10 @@ try {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(server.resolvedUrls.local[0]);
-  await page.getByTestId("runtime-selector").waitFor();
-  await page.evaluate(async () => {
+  // The mock streams live in the page: a reload needs them installed again.
+  const install = async () => {
+    await page.getByTestId("runtime-selector").waitFor();
+    await page.evaluate(async () => {
     const { cleoClient } = await import("/src/services/cleoClient.ts");
     // Each send takes the next scripted outcome; every call is recorded with what it carried.
     window.delivery = { sent: [], outcomes: [], hold: null };
@@ -66,7 +72,9 @@ try {
       }
       yield { type: "done", summary: "done" };
     };
-  });
+    });
+  };
+  await install();
   const input = page.locator("textarea").first();
   const sent = () => page.evaluate(() => window.delivery.sent);
   const script = (...outcomes) => page.evaluate(list => { window.delivery.outcomes.push(...list); }, outcomes);
@@ -144,7 +152,33 @@ try {
   const again = (await sent()).at(-1);
   assert.notEqual(again.runId, attempts[0].runId);
 
-  // 4. A new task's first message that never reached the harness: back in that task's composer.
+  // 4. An unconfirmed message is kept across a window reload under its first send's id.
+  await script("unknown");
+  await page.getByRole("button", { name: "添加附件", exact: true }).click();
+  await input.fill("Kept across a reload");
+  await input.press("Enter");
+  await page.waitForFunction(() => window.delivery.sent.length === 9);
+  await idle();
+  await queue.waitFor();
+  const kept = (await sent()).at(-1);
+  await page.reload();
+  await install();
+  await queue.waitFor();
+  assert.equal(await queue.locator(".queued-message").count(), 1);
+  assert.equal(await queue.locator(".queued-text").innerText(), "Kept across a reload");
+  assert.equal(await queue.locator(".queued-attachments").innerText(), "1");
+  await queue.getByRole("button", { name: "发送", exact: true }).click();
+  await page.waitForFunction(() => window.delivery.sent.length === 1);
+  await idle();
+  const afterReload = (await sent())[0];
+  assert.equal(afterReload.runId, kept.runId, "after the reload it is still the same operation");
+  assert.equal(afterReload.threadId, kept.threadId);
+  assert.deepEqual(afterReload.attachments, ["mock-attachment://spec.txt"]);
+  assert.equal(await queue.count(), 0);
+  // Nothing stays saved once it is sent (the send returns a little after the run ends).
+  await page.waitForFunction(() => localStorage.getItem("cleo-unconfirmed-sends") === null);
+
+  // 5. A new task's first message that never reached the harness: back in that task's composer.
   await script("busy");
   await page.getByTestId("new-thread").click();
   await page.getByRole("button", { name: "添加附件", exact: true }).click();
@@ -157,15 +191,54 @@ try {
   assert.equal(await page.getByTestId("composer-attachments").locator(".attachment-chip").count(), 1);
   await idle();
   await input.press("Enter");
-  await page.waitForFunction(() => window.delivery.sent.length === 10);
+  await page.waitForFunction(() => window.delivery.sent.length === 3);
   await idle();
   const resent = (await sent()).at(-1);
   assert.equal(resent.threadId, newTask, "the retry goes to the same new task");
   assert.equal(resent.prompt, "First message of a new task");
   assert.deepEqual(resent.attachments, ["mock-attachment://spec.txt"]);
 
+  // 6. Nothing gets past an unconfirmed message: no steer, no edit, no automatic send.
+  await script("unknown", "held");
+  await input.fill("Unconfirmed U");
+  await input.press("Enter");
+  await page.waitForFunction(() => window.delivery.sent.length === 4);
+  await idle();
+  await queue.waitFor();
+  const unconfirmed = (await sent()).at(-1);
+  await input.fill("Run beside it");
+  await input.press("Enter");
+  await page.waitForFunction(() => Boolean(window.delivery.hold));
+  await input.fill("Queued after");
+  await input.press("Enter");
+  const rows = queue.locator(".queued-message");
+  await page.waitForFunction(() => document.querySelectorAll(".queued-message").length === 2);
+  assert.deepEqual(await rows.locator(".queued-text").allInnerTexts(), ["Unconfirmed U", "Queued after"]);
+  // The running task steers (the later message offers it); the unconfirmed one does not.
+  assert.equal(await rows.nth(1).getByTestId("steer-queued").count(), 1);
+  assert.equal(await rows.nth(1).getByRole("button", { name: "编辑", exact: true }).count(), 1);
+  assert.equal(await rows.nth(0).getByTestId("steer-queued").count(), 0);
+  assert.equal(await rows.nth(0).getByRole("button", { name: "编辑", exact: true }).count(), 0);
+  assert.equal(await rows.nth(0).getByRole("button", { name: "移除", exact: true }).count(), 1);
+  await page.evaluate(() => window.delivery.hold());
+  await idle();
+  await page.waitForTimeout(300);
+  assert.equal((await sent()).length, 5, "the later message is not sent ahead on its own");
+  assert.deepEqual(await rows.locator(".queued-text").allInnerTexts(), ["Unconfirmed U", "Queued after"]);
+  assert.equal(await rows.nth(0).getByRole("button", { name: "编辑", exact: true }).count(), 0);
+  // Sent again, it is the same operation; settled, the rest follows in order.
+  await rows.nth(0).getByRole("button", { name: "发送", exact: true }).click();
+  await page.waitForFunction(() => window.delivery.sent.length === 7);
+  await idle();
+  const [settled, followed] = (await sent()).slice(-2);
+  assert.equal(settled.prompt, "Unconfirmed U");
+  assert.equal(settled.runId, unconfirmed.runId, "the retry is the same operation");
+  assert.equal(followed.prompt, "Queued after");
+  assert.notEqual(followed.runId, unconfirmed.runId);
+  assert.equal(await queue.count(), 0);
+
   assert.deepEqual(errors, []);
-  console.log("PASS: failed sends keep A, its file and B in order; refused queue returns; unknown retries reuse the operation; a new task's first message returns to it (mock UI)");
+  console.log("PASS: failed sends keep A, its file and B in order; refused queue returns; unknown retries reuse the operation and survive a reload; a new task's first message returns to it; nothing passes an unconfirmed message (mock UI)");
 } finally {
   await browser?.close();
   await server.close();

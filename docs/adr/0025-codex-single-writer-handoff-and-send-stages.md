@@ -31,6 +31,7 @@ Issue #183（续 ADR 0015）：需要把每次发送拆成「打开会话 → �
     - SDK 会先丢掉进程句柄再关闭进程。Cleo 在关闭前自己拿住进程对象，关闭后确认它已退出，必要时 terminate、kill。
     - 只有确认退出才从 Cleo 和 provider 中移除。关闭失败会如实报告（`failed`），会话保留，下次再试。
     - 断线后关不掉的会话同样保留，下次发送或释放时先关闭。
+    - 应答迟到而原生轮次仍在运行的会话不关闭（见“丢应答”一条）。
   - 下一次发送按原 native ID 与保存的选项恢复。
 - **会话按保存的选项打开一次。** Codex 的 `create_session` / `resume_session` 接收 `launch_options`，按保存或请求的审批模式和沙箱启动；桌面端建任务时也把所选权限随建会话传入。
   - 以前打开后还要按审批模式重连：多一个 app-server，Cleo 的 MCP 服务也要再就绪一次。
@@ -43,16 +44,25 @@ Issue #183（续 ADR 0015）：需要把每次发送拆成「打开会话 → �
   - `already-delivered`：重试的操作此前已送达，不再发送。
 
   未送达时，界面把消息和附件放回它所属任务的输入框（新任务就是刚建的那个），排在期间新写的内容之前；队列中的消息回到队列。`unknown` 的消息放到队列最前，并带着这次发送的操作 ID：它不参与自动续发，由用户再次发送时沿用同一 ID。
+  - 它连同附件存入窗口的 `localStorage`（`cleo-unconfirmed-sends`），窗口重载后仍在原任务队首，重发仍用原 ID。
+  - 它不能被编辑回输入框或插入当前运行：那会让同一意图换一个 ID 再发一次。可以发送（先核对）或移除。
+  - 它还在队列里时，排在后面的消息也不自动续发。
 - **丢应答只核对、不重发，按操作身份去重。** 每条消息带 Cleo 的 turn key 作为 `clientUserMessageId`（原生历史中记为 `clientId`）。窗口每次发送的 `run_id` 就是操作身份：重试沿用它，新写的消息（哪怕同文、或同文不同附件）都是新的操作。
   - `turn/start` 的应答丢失时，用新的客户端（不用已断开的连接）读已保存历史。找到算已送达；找不到只算“未知”，不算未送达，因为接收它的 app-server 可能还没保存。
   - 任务记下 `operations[run_id] = turn key`，并在 `unconfirmed_turns` 中记录该轮的状态（`unknown` / `delivered` / `not_delivered`）。状态只会被核对推进，不会被刷新清除。
   - 会话只要被打开（发送、权限变更或其他途径），就记为“未核定”。发送前，用持有写者时的读取核定一次；读取失败就保持未核定，原地重试时会再读。这时 Cleo 已从新的 app-server 拿回写者，旧进程必然已放手，且已保存它所收的一切：
     - 找到：补齐该轮，记为 `delivered`。同一操作的重试不再发送，提示“此前已送达”，无论此前窗口刷新过几次；
     - 找不到：在原轮记下“已核对：未送达”，重试正常发送一次。
+  - 到达过 harness 的操作记入 `delivered_operations`：首发成功、补发成功，或应答丢失但历史中已有。之后重放同一 `run_id` 一律回 `already-delivered`，不再发送。同一次运行内追加的输入不是新的操作，不受此限。
+  - 记录有上限：已核定的保留最新 100 条，仍为 `unknown` 的不淘汰。
+  - 应答只是迟到（连接仍在）且历史显示该轮仍在运行时，不关闭进程：关闭会终止这一轮。会话记为 `detached` 并留在 Cleo：
+    - 读到该轮结束之前不释放，也不在它后面提交新消息（提示未发送，可稍后再发）；
+    - 窗口回到前台或释放时经会话自己的进程读取，该轮结束后按原 turn key 补齐；
+    - 该进程不再应答时，用户下一次发送会关闭它，之后从新进程恢复。
 - **同步：按原生 ID 补齐，不越过任何一轮。** 新增能力 `HISTORY_SYNC`（`read_native_turns`、`native_turn_events`）。`AgentAdapter.sync_native_history` 逐个处理已结束的原生轮次（遇到仍在运行的一轮即停）：
   - **本任务的轮次**（带本任务消息 ID 的 `clientId`）：本地缺回复、工具或终态时补齐，归在原 turn key 下。已记录与否按“item ID + 事件种类”判断，工具的开始和结果分开算；补齐最新一轮后，任务状态改为该轮的终态。
   - **已记录原生 ID 的轮次**：跳过。
-  - **没有消息 ID 的旧轮次**：按“原生文本以 Cleo 记录的原文结尾”匹配，写入 `native_legacy_turns`（原生 ID → Cleo 消息）。每条本地消息只匹配一次，之后另一端发出的同文消息照常导入。
+  - **没有消息 ID 的旧轮次**：按“原生文本以 Cleo 记录的原文结尾”匹配，写入 `native_legacy_turns`（原生 ID → Cleo 消息）。每条本地消息只匹配一次，之后另一端发出的同文消息照常导入。带消息 ID 发出的消息（日志中记 `tagged`）和待核对的消息不参与文本匹配：它没送达时，另一端发的同文消息仍是另一端的一轮。
   - **其余轮次**属于另一端，整轮导入：同轮追加的输入记为 `steer`，保持原生顺序。
 
   所有事件的 ID 都由原生 turn/item ID 派生，重复同步不新增。同步时机：
@@ -64,7 +74,7 @@ Issue #183（续 ADR 0015）：需要把每次发送拆成「打开会话 → �
   - 窗口在 `stream_turn` 的 `timing` 中报告点击时刻、请求发出时刻和先做的事（`createThreadMs`、`switchHarnessMs`）。
   - 后端记下收到请求的时刻，用与计时相同的单调时钟；计时开始前的等待（权限、后台任务等）记为 `backendBeforeTimingMs`，并计入 `fromClick`，所以从点击到各时点是连续的。
 
-  harness 重复用户消息的回显不算首个回复；只以最终返回值给出回复的 harness，在返回时记下首个回复。没有接收确认的 harness 列在 `unavailable` 中。
+  harness 重复用户消息的回显不算首个回复；只以最终返回值给出回复的 harness，在 provider 返回的那一刻记下首个回复，之后 Cleo 自己的保存和通知不计入。没有接收确认的 harness 列在 `unavailable` 中。
 - **启动分段、重试与检查缓存。**
   - Electron 主进程记录 `windowCreated`、`runtimeChecked`、`backendStarted`、`backendReady`、`workspaceLoaded`，渲染进程报告 `inputReady`。每次启动一行写入 `<userData>/startup-timings.jsonl`，按开机时刻判定 `firstSinceBoot`；读不到开机时长（如 `uv_uptime EPERM`）时照常启动，该值记为 null。
   - 加载页显示当前阶段；同一阶段超过 15 s 提供“重启后台并重试”（`retryStartup`）：

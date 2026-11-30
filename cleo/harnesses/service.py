@@ -48,6 +48,21 @@ from cleo.sessions.ports import SessionRepository
 # Streamed reply text is shown at once and reaches the session log this often at most: an
 # append also rewrites the manifest and the index, which is slower than deltas arrive.
 STREAMED_TEXT_SAVE_SECONDS = 0.25
+# Settled delivery records kept per task (#210); one still being checked is always kept.
+SETTLED_DELIVERY_RECORDS = 100
+
+
+def settled_tail(records: dict[str, Any], unknown: Any = None) -> dict[str, Any]:
+    """Purpose: Bound a task's delivery records without losing one that is still unknown.
+
+    Input: records, oldest first, and ``unknown(key, value)`` telling which are unsettled (by
+    default a ``{"state": "unknown"}`` value). Output: the unsettled ones and the newest
+    settled ones, in their order.
+    """
+    unknown = unknown or (lambda _key, value: value.get("state") == "unknown")
+    settled = [key for key, value in records.items() if not unknown(key, value)]
+    dropped = set(settled[:max(0, len(settled) - SETTLED_DELIVERY_RECORDS)])
+    return {key: value for key, value in records.items() if key not in dropped}
 
 
 @dataclass(slots=True)
@@ -498,6 +513,9 @@ class AgentService:
                     tr("service.this_input_exceeds_the_conservative_handoff_budg")
                 )
         turn_key = f"turn-{secrets.token_hex(12)}"
+        # A provider that names its messages in the native history (``tag_next_turn``) gets
+        # this message under ``turn_key``; the mark keeps it out of matching by text (#210).
+        tagged = callable(getattr(route.provider, "tag_next_turn", None))
         self._store.append_events(
             space=self._space,
             project=route.project,
@@ -505,6 +523,7 @@ class AgentService:
             events=[
                 {"id": turn_key, "type": "user_message", "actor": "agent", "content": prompt,
                  "data": {**({"steer_ids": steer_ids} if steer_ids else {}),
+                          **({"tagged": True} if tagged else {}),
                           **({"display_prompt": display_prompt} if display_prompt else {}),
                           **({"attachments": attachments} if attachments else {})}},
                 {"type": "session_running", "actor": "system"},
@@ -720,6 +739,10 @@ class AgentService:
                 context + "\n\nCurrent user request:\n" + prompt if context else prompt,
                 relay if consumer is not None else None,
             )
+            if turn.response:
+                # A harness that only returns the finished reply replies here; saving it below
+                # is Cleo's own time and comes after this mark (#183). A repeat keeps the first.
+                mark("firstEvent")
         except (Exception, asyncio.CancelledError) as exc:
             prompt_error = exc
 
@@ -845,7 +868,7 @@ class AgentService:
                                or {})
                 pending[turn_key] = {"state": "delivered" if exc.submitted else "unknown"}
                 self._store.update_manifest(
-                    session_id, unconfirmed_turns=dict(list(pending.items())[-20:]))
+                    session_id, unconfirmed_turns=settled_tail(pending))
             self._store.set_status(session_id, "failed", error=str(exc))
             raise
 
@@ -915,7 +938,8 @@ class AgentService:
         turns another client ran, added whole), ``completed`` (the task's own turns whose reply,
         tools or end were missing locally, filled in) and ``unconfirmed``: for each message whose
         delivery was unknown, ``delivered``, ``not_delivered`` or still ``unknown``. These states
-        are kept, so a later retry of the same operation can still be recognised.
+        are kept, so a later retry of the same operation can still be recognised. ``running``
+        tells whether the history ends in a turn that has not finished.
 
         Reads the saved history without resuming it. A native turn is the task's own when it
         carries one of the task's message ids (``clientId``) or its native id is logged; turns
@@ -933,11 +957,12 @@ class AgentService:
             manifest = self._store.load_manifest(session_id)
             native_id = manifest.get("native_session_id")
             if not native_id:
-                return {"imported": 0, "completed": 0, "unconfirmed": {}}
+                return {"imported": 0, "completed": 0, "unconfirmed": {}, "running": False}
             turns = list(await read(str(native_id)))
             events = self._store.read_events(session_id)
             known: set[str] = set()
             own: dict[str, str] = {}
+            tagged: set[str] = set()
             complete: set[str] = set()
             present: dict[str, set[tuple[str, str]]] = {}
             last_turn = None
@@ -952,6 +977,8 @@ class AgentService:
                     last_turn = str(event.get("id") or "")
                     if event.get("id") and not data.get("imported_from"):
                         own[str(event["id"])] = str(event.get("content") or "")
+                        if data.get("tagged"):
+                            tagged.add(str(event["id"]))
                 payload = data.get("payload") if isinstance(data.get("payload"), dict) else {}
                 item = payload.get("item") if isinstance(payload.get("item"), dict) else payload
                 if key and (item.get("id") or payload.get("itemId")):
@@ -969,17 +996,23 @@ class AgentService:
             sent = {item.get("clientId") for turn in turns for item in turn.get("items") or ()
                     if isinstance(item, dict) and item.get("type") == "userMessage"}
             # Messages from before Cleo sent message ids, oldest first; each matches one native
-            # turn by its text, once: a message already matched never matches again.
+            # turn by its text, once: a message already matched never matches again. A message
+            # sent with an id is found by that id or not at all: when it never arrived, the same
+            # words sent from another client are that client's turn, not this message.
             claimed = set(legacy_map.values())
+            pending = dict(manifest.get("unconfirmed_turns") or {})
             legacy = [key for key in own if key not in complete and key not in sent
-                      and key not in claimed and own[key].strip()]
+                      and key not in claimed and key not in tagged and key not in pending
+                      and own[key].strip()]
             matched: dict[str, str] = {}
             imported = completed = 0
             latest_status = None
+            running = False
             for turn in turns:
                 record = convert(turn)
                 if record is None:
                     # Still running: it, and anything after it, come next time.
+                    running = True
                     break
                 client_id = record.get("client_id")
                 if client_id in own:
@@ -1016,7 +1049,6 @@ class AgentService:
             updates: dict[str, Any] = {}
             if matched:
                 updates["native_legacy_turns"] = {**legacy_map, **matched}
-            pending = dict(manifest.get("unconfirmed_turns") or {})
             states: dict[str, str] = {}
             for key, entry in pending.items():
                 state = entry.get("state")
@@ -1047,7 +1079,8 @@ class AgentService:
             if imported or completed or "unconfirmed_turns" in updates:
                 await asyncio.to_thread(self._store.refresh_compact, session_id,
                                         materialize=False)
-            return {"imported": imported, "completed": completed, "unconfirmed": states}
+            return {"imported": imported, "completed": completed, "unconfirmed": states,
+                    "running": running}
 
     def _turn_events(self, key: str, record: dict[str, Any], skip: set[tuple[str, str]],
                      origin: dict[str, Any]) -> list[dict[str, Any]]:
