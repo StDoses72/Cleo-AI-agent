@@ -7130,5 +7130,9 @@
   "overlays.registered_users_retired": {
     "zh-CN": "已登记的使用者已退役",
     "en": "Registered users have retired"
+  },
+  "storage_reclaim.in_another_runtime_root_reclaim_it_from_a_cleo_that_runs_from_there": {
+    "zh-CN": "位于另一个运行环境目录，需在从该目录运行的 Cleo 中回收",
+    "en": "In another runtime folder; reclaim it from a Cleo that runs from there"
   }
 }

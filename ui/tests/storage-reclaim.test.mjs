@@ -1700,3 +1700,87 @@ for (const currentIn of ["user", "system"]) {
     assert.ok(result.inventory.entries.some(e => e.path === other));
   });
 }
+
+/** Only the system root first (the user's root may appear later); the current runtime and B both in the system root. */
+async function systemRootOnly(t, { userRootToo = false } = {}) {
+  const f = await fixture(t);
+  await rm(f.online, { recursive: true });
+  if (userRootToo) await mkdir(f.online);
+  const system = join(f.root, "system", "runtimes", "online");
+  await mkdir(system, { recursive: true });
+  const build = await f.addBuild("official", "0.10.5", { plan: "latest" });
+  const key = await planKey(build.resources);
+  const current = join(system, key);
+  await readyAt(current, key);
+  await writeFile(join(current, "ready.json"), JSON.stringify({ key, version: "0.10.5" }));
+  const b = join(system, hex(64));
+  await readyAt(b, basename(b));
+  const options = { dataHome: f.dataHome, store: f.store, currentResources: build.resources, currentBaseResources: current,
+    currentVersion: "0.10.5", pruneOnlineRuntimes: true, runtimeInUse: async () => false, onlineRoots: [system] };
+  return { f, options, b, system };
+}
+
+/** Confirm B as the page sends it, with the first deletion failing on a held file. */
+async function confirmAndFailOnce(f, options, b) {
+  const listed = (await f.inventory(options)).entries.find(e => e.path === b);
+  assert.equal(listed.confirmable, true);
+  const fs = { ...nativeFs, rm: async (path, flags) => {
+    if (path === b) throw Object.assign(new Error("held"), { code: "EBUSY" });
+    return nativeFs.rm(path, flags);
+  } };
+  const failed = await reclaimStorage({ ...options, fs }, { confirmed: [{ id: listed.id, instance: listed.instance }] });
+  assert.equal(failed.failed.length, 1);
+  assert.equal((await f.store.read()).storageConfirmed.length, 1);
+  return listed;
+}
+
+test("a confirmed copy is retried after a failed deletion even when the user's root appears meanwhile", async t => {
+  const { f, options, b } = await systemRootOnly(t);
+  const listed = await confirmAndFailOnce(f, options, b);
+  await mkdir(f.online);
+  const again = (await f.inventory(options)).entries.find(e => e.path === b);
+  assert.equal(again.id, listed.id, "the id of a copy does not depend on which other roots exist");
+  const retry = await reclaimStorage(options);
+  assert.deepEqual(retry.removed, [listed.id]);
+  assert.equal(await exists(b), false);
+  assert.deepEqual((await f.store.read()).storageConfirmed, []);
+  assert.equal(retry.inventory.entries.some(e => e.path === b), false);
+});
+
+test("a confirmed copy is retried after a failed deletion even when the user's root disappears meanwhile", async t => {
+  const { f, options, b } = await systemRootOnly(t, { userRootToo: true });
+  const listed = await confirmAndFailOnce(f, options, b);
+  await rm(f.online, { recursive: true });
+  const retry = await reclaimStorage(options);
+  assert.deepEqual(retry.removed, [listed.id]);
+  assert.equal(await exists(b), false);
+  assert.deepEqual((await f.store.read()).storageConfirmed, []);
+});
+
+test("a copy rebuilt under the same name while the user's root appears does not inherit the confirmation", async t => {
+  const { f, options, b } = await systemRootOnly(t);
+  await confirmAndFailOnce(f, options, b);
+  await mkdir(f.online);
+  await nativeFs.rm(b, { recursive: true });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await readyAt(b, basename(b));
+  const removedPaths = [];
+  const fs = { ...nativeFs, rm: async (path, flags) => { removedPaths.push(path); return nativeFs.rm(path, flags); } };
+  const result = await reclaimStorage({ ...options, fs });
+  await reclaimStorage({ ...options, fs, store: new ProgramStore(f.store.root, f.dataHome) });
+  assert.deepEqual(removedPaths, []);
+  const entry = result.inventory.entries.find(e => e.path === b);
+  assert.deepEqual([entry.ownership, entry.action, entry.confirmable], ["unknown", "keep", true]);
+  assert.deepEqual((await f.store.read()).storageConfirmed, []);
+});
+
+test("a copy in another root than the current runtime says where it can be reclaimed", async t => {
+  const { f, options, b, system } = await systemRootOnly(t, { userRootToo: true });
+  const userCopy = join(f.online, basename(b));
+  await readyAt(userCopy, basename(b));
+  const entry = (await f.inventory(options)).entries.find(e => e.path === userCopy);
+  assert.deepEqual([entry.ownership, entry.action, entry.confirmable], ["unknown", "keep", undefined]);
+  assert.match(entry.reason, /另一个运行环境目录/);
+  assert.notEqual(entry.id, (await f.inventory(options)).entries.find(e => e.path === b).id);
+  assert.ok(system);
+});

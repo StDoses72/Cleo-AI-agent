@@ -531,7 +531,8 @@ export async function storageInventory({
       // Until an update is healthy, preserve completed legacy installs even without discoverable owners.
       // The same plan key can be installed in more than one root (the user's and the system's): each copy is its own
       // entry. Copies outside the data home's root carry their root in the id, so every step acts on one of them.
-      const rootTag = root === onlineRootSet[0] ? "" : `${createHash("sha256").update(root).digest("hex").slice(0, 12)}/`;
+      // Fixed by the root's own path, not by which roots happen to exist: an id never changes between passes.
+      const rootTag = root === join(runtimesRoot, "online") ? "" : `${createHash("sha256").update(root).digest("hex").slice(0, 12)}/`;
       onlineRuntimes.push({ id: `online-runtime:${rootTag}${name}`, kind: "online-runtime", path, version, completed, policy: "automatic",
         ownership: owner ? "in-use" : completed ? "unknown" : "retired",
         owners: planOwners.get(name) || [], evidence: retirementEvidence.get(name) || [],
@@ -572,7 +573,8 @@ export async function storageInventory({
     const instance = await instanceOf(fs, entry.path);
     if (!instance) return null;
     const asked = confirmed.some(item => item?.id === entry.id && item.instance === instance)
-      || journaled.some(item => item.id === entry.id && item.path === entry.path && item.instance === instance);
+      // A journaled confirmation follows the exact directory and instance the user confirmed, whatever its id now.
+      || journaled.some(item => item.path === entry.path && item.instance === instance);
     return asked ? instance : null;
   };
   for (const { completed, ...entry } of onlineRuntimes) {
@@ -580,6 +582,10 @@ export async function storageInventory({
     // the installations it knows of have moved on; installations from before the registry, which never record
     // anything, may still share the runtime, so evidence is shown, not acted on. Under the health gates, in the
     // current runtime's root, the user may confirm the deletion of exactly the directory listed.
+    if (pruneOnline && completed && entry.ownership === "unknown" && dirname(entry.path) !== dirname(currentOnline.path)) {
+      // Only a Cleo running from that root can check and reclaim it.
+      entry.reason = tr("storage_reclaim.in_another_runtime_root_reclaim_it_from_a_cleo_that_runs_from_there");
+    }
     if (pruneOnline && completed && entry.ownership === "unknown" && entry.path !== currentOnline.path
         && dirname(entry.path) === dirname(currentOnline.path)) {
       // Evidence is about the registered users only; the runtime's ownership stays unknown, with that fact as basis.
