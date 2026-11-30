@@ -26,7 +26,7 @@ The control directory is `evolution` under Electron `userData`. The name is part
 | Entry | Purpose |
 | --- | --- |
 | `builds` | Fallback program, current program, downloaded official versions, and local versions saved by earlier Cleo versions |
-| `backups` | Data copies made before a switch by programs up to v0.15.1, at most three complete snapshots; newer programs write none |
+| `backups` | Data copies made before a switch by programs up to v0.15.1; newer programs neither write nor automatically delete them |
 | `downloads` | Verified package cache |
 | `handoffs` | Restart controller readiness handshake |
 | `state.json` | Program selection, registered builds, switch journal, cleanup queues, and launcher refresh records |
@@ -42,7 +42,7 @@ Normally Cleo retains the fallback program, the current program, and a freshly d
 
 The previous program stays until the new one confirms startup. Files still in use are queued for later cleanup. Program cleanup only touches `builds` in the control directory; user data, source archives, and tool caches are separate.
 
-Old data copies: a retained earlier program (v0.15.1 or older) still copies data when it controls a switch; a newer program cannot change what a published program does. After a successful startup, complete `apply-UUID` snapshots stay limited to three as before: copies named by a switch in progress or by the last switch come first, then the newest by the creation time in `snapshot.json`. The first start of a new version does not delete them all.
+Old data copies: a retained earlier program (v0.15.1 or older) still copies data and keeps three snapshots by its own rule when it controls a switch or starts; a newer program cannot change what a published program does. A newer program's startup no longer picks copies to delete by count; it only finishes deletions an earlier program already queued in `backupCleanupPending` and left partly done (except copies a switch in progress or the last switch names).
 
 Settings → Storage lists them as pre-switch data copies that rollback does not need, and deletes them only when the user cleans up and confirms. A copy named by a switch in progress is kept. `apply-UUID` directories without a finished `snapshot.json` (an interrupted copy) can be cleaned the same way. If a confirmed deletion hits a locked file, a permission failure, or removes only part of a copy, it is recorded and retried automatically at the next successful startup. Directories not named `apply-UUID` (such as manual backups), links, and a `backups` directory that points elsewhere are always kept. Cleanup never rewrites chats, configuration, or memory in the current `CLEO_HOME`.
 

@@ -150,10 +150,11 @@ export class ProgramStore {
     return { ...build, directory, executable };
   }
 
-  /** Keep at most three complete `apply-*` snapshots, including any a journal still names.
-   * Switching no longer writes them (#166); programs up to v0.15.1 still do when they control a switch,
-   * so the bound stays. Call after a healthy startup, while mutations are serialized.
-   * Partial deletions remain journaled for a later retry; unrelated data is never collected.
+  /** Finish deleting `apply-*` snapshots whose deletion was already decided: by an earlier program's
+   * three-snapshot rule (`backupCleanupPending`, written by programs up to v0.15.1) after a partial failure.
+   * This program never adds a snapshot to that queue (#166): old copies go only when the user confirms them
+   * in the storage page. Call after a healthy startup, while mutations are serialized. Ids a journal still
+   * names, links, relocated parents and anything overlapping live data are never removed.
    */
   async pruneBackups() {
     const state = await this.read();
@@ -202,27 +203,9 @@ export class ProgramStore {
       }
       return directory;
     };
-    const complete = [];
-    for (const id of folders.filter(id => managed.test(id))) {
-      try {
-        const directory = await backupPath(id);
-        const marker = join(directory, "snapshot.json");
-        const info = await filesystem.lstat(marker);
-        if (!info.isFile() || info.isSymbolicLink()) continue;
-        const snapshot = await readJson(marker);
-        if (typeof snapshot?.createdAt !== "string" || !Number.isFinite(Date.parse(snapshot.createdAt))
-            || !Array.isArray(snapshot.entries) || !snapshot.entries.every(name => DATA_ENTRIES.includes(name))) continue;
-        const entries = await Promise.all(snapshot.entries.map(name => filesystem.lstat(join(directory, name))));
-        if (entries.some(entry => entry.isSymbolicLink())) continue;
-        complete.push({ id, createdAt: Date.parse(snapshot.createdAt) });
-      } catch { /* An unreadable, incomplete or unsafe snapshot is not a cleanup candidate. */ }
-    }
-    complete.sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
-    const keep = new Set(complete.filter(item => protectedIds.has(item.id)).map(item => item.id));
-    for (const { id } of complete) if (keep.size < 3) keep.add(id);
     const previous = Array.isArray(state.backupCleanupPending) ? state.backupCleanupPending : [];
-    const pending = [...new Set([...previous, ...complete.map(item => item.id)])]
-      .filter(id => typeof id === "string" && managed.test(id) && !keep.has(id) && !protectedIds.has(id));
+    const pending = [...new Set(previous)]
+      .filter(id => typeof id === "string" && managed.test(id) && !protectedIds.has(id));
     if (!pending.length && !previous.length) return [];
     // Persist intent before removing anything: a partial rm may remove snapshot.json first.
     await this.update({ backupCleanupPending: pending });
