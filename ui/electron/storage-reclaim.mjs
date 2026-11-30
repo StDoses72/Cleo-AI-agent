@@ -529,7 +529,10 @@ export async function storageInventory({
       }
       const owner = livePlans.get(name);
       // Until an update is healthy, preserve completed legacy installs even without discoverable owners.
-      onlineRuntimes.push({ id: `online-runtime:${name}`, kind: "online-runtime", path, version, completed, policy: "automatic",
+      // The same plan key can be installed in more than one root (the user's and the system's): each copy is its own
+      // entry. Copies outside the data home's root carry their root in the id, so every step acts on one of them.
+      const rootTag = root === onlineRootSet[0] ? "" : `${createHash("sha256").update(root).digest("hex").slice(0, 12)}/`;
+      onlineRuntimes.push({ id: `online-runtime:${rootTag}${name}`, kind: "online-runtime", path, version, completed, policy: "automatic",
         ownership: owner ? "in-use" : completed ? "unknown" : "retired",
         owners: planOwners.get(name) || [], evidence: retirementEvidence.get(name) || [],
         action: owner || completed ? "keep" : "reclaim",
@@ -579,15 +582,15 @@ export async function storageInventory({
     // current runtime's root, the user may confirm the deletion of exactly the directory listed.
     if (pruneOnline && completed && entry.ownership === "unknown" && entry.path !== currentOnline.path
         && dirname(entry.path) === dirname(currentOnline.path)) {
+      // Evidence is about the registered users only; the runtime's ownership stays unknown, with that fact as basis.
       if (entry.evidence.length) {
-        Object.assign(entry, { ownership: "retired", reason: tr(
-          "storage_reclaim.retired_registered_installations_moved_on_value_confirm_to_reclaim",
-          { p0: entry.evidence.map(item => item.detail).join("; ") }) });
+        entry.reason = tr("storage_reclaim.registered_users_retired_value_unregistered_installs_may_still_use_it",
+          { p0: entry.evidence.map(item => item.detail).join("; ") });
       }
       Object.assign(entry, { confirmable: true, instance: await instanceOf(fs, entry.path) });
       const consent = await confirmedInstance(entry);
-      if (consent) Object.assign(entry, { action: "reclaim", confirmedInstance: consent, reason: entry.ownership === "retired"
-        ? tr("storage_reclaim.retired_reclaimed_on_your_confirmation") : tr("storage_reclaim.ownership_unknown_reclaimed_on_your_confirmation") });
+      if (consent) Object.assign(entry, { action: "reclaim", confirmedInstance: consent,
+        reason: tr("storage_reclaim.ownership_unknown_reclaimed_on_your_confirmation") });
     }
     await push(entry);
   }
@@ -750,7 +753,8 @@ export async function reclaimStorage(options, { manual = false, confirmed = [], 
   const { store, fs = filesystem() } = options;
   const inUse = options.runtimeInUse || runtimeInUse;
   return store.exclusive(async () => {
-    const inventory = await storageInventory({ measure: manual ? "all" : "reclaim", ...options, confirmed, fs });
+    // A pass the user asked for returns the inventory the storage page shows: measure all of it.
+    const inventory = await storageInventory({ measure: manual || confirmed.length ? "all" : "reclaim", ...options, confirmed, fs });
     const state0 = await store.read();
     // `copies`: the old data copies the user saw in the storage page when confirming a manual pass, with their
     // instances. A copy not among them, or replaced since, is not part of that confirmation.

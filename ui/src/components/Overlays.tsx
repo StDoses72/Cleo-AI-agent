@@ -686,10 +686,12 @@ const ownershipLabels = {
 /** Purpose: Say why an entry stays or goes; an online runtime also names its status and the programs or observations behind it. */
 function StorageEntryBasis({ entry }: { entry: StorageEntry }) {
   if (entry.kind !== "online-runtime" || !entry.ownership) return <span className="storage-reason">{entry.reason}</span>;
-  const basis = entry.ownership === "in-use" ? (entry.owners ?? []).map(owner => owner.label)
-    : entry.ownership === "retired" ? (entry.evidence ?? []).map(item => item.detail) : [];
+  const basis = entry.ownership === "in-use" ? (entry.owners ?? []).map(owner => owner.label) : (entry.evidence ?? []).map(item => item.detail);
+  // Unknown ownership may still carry facts about registered users: they are shown as such, not as retirement.
+  const summary = entry.ownership !== "unknown" ? entry.reason
+    : entry.evidence?.length ? tr("overlays.registered_users_retired") : tr("overlays.no_program_found_that_uses_it");
   return <span className="storage-reason" data-ownership={entry.ownership}>
-    <b>{ownershipLabels[entry.ownership]}</b>{" · "}{entry.ownership === "unknown" ? tr("overlays.no_program_found_that_uses_it") : entry.reason}
+    <b>{ownershipLabels[entry.ownership]}</b>{" · "}{summary}
     {basis.length ? <span className="storage-basis">{basis.map(line => <span key={line}>{line}</span>)}</span> : null}
   </span>;
 }

@@ -901,9 +901,9 @@ test("a runtime whose registered installations all upgraded or vanished is retir
   // Evidence is shown, not acted on: unregistered older installs may still share the runtime.
   assert.equal(retired.action, "keep");
   assert.equal(retired.confirmable, true);
-  assert.equal(retired.ownership, "retired");
+  assert.equal(retired.ownership, "unknown");
   assert.deepEqual(retired.evidence.map(e => e.kind).sort(), ["installation-removed", "installation-upgraded"]);
-  assert.match(retired.reason, /确认后回收/);
+  assert.match(retired.reason, /已登记的使用者已退役/);
   assert.deepEqual(retired.owners, []);
   assert.deepEqual((await reclaimStorage(options)).removed, []);
   assert.equal(await exists(stale), true);
@@ -933,7 +933,7 @@ test("history journaled by an in-place upgrade retires the runtime the installat
       history: [{ key: basename(old), version: null, leftAt: "2026-10-30T00:00:00Z" }] } } }));
   const entries = (await f.inventory(options)).entries;
   const retired = entries.find(e => e.path === old);
-  assert.equal(retired.ownership, "retired");
+  assert.equal(retired.ownership, "unknown");
   assert.equal(retired.action, "keep");
   assert.deepEqual(retired.evidence.map(e => e.kind), ["installation-upgraded"]);
   assert.equal(entries.find(e => e.path === options.currentBaseResources).ownership, "in-use");
@@ -942,7 +942,7 @@ test("history journaled by an in-place upgrade retires the runtime the installat
     [join(f.root, "gone", target.resources)]: { key: hex(64), version: "0.10.3",
       history: [{ key: basename(old), version: null, leftAt: "2026-10-30T00:00:00Z" }] } } }));
   const removed = (await f.inventory(options)).entries.find(e => e.path === old);
-  assert.equal(removed.ownership, "retired");
+  assert.equal(removed.ownership, "unknown");
   assert.deepEqual(removed.evidence.map(e => e.kind), ["installation-removed"]);
   assert.deepEqual((await reclaimStorage(options)).removed, []);
   await confirmInStoragePage(f, old);
@@ -1016,7 +1016,7 @@ test("confirming a runtime someone uses does not reclaim it", async t => {
   const entries = (await f.inventory(options)).entries;
   assert.deepEqual([entries.find(e => e.path === older).ownership, entries.find(e => e.path === older).confirmable], ["unknown", true]);
   const retired = entries.find(e => e.path === old);
-  assert.deepEqual([retired.ownership, retired.evidence.map(item => item.kind)], ["retired", ["installation-removed"]]);
+  assert.deepEqual([retired.ownership, retired.evidence.map(item => item.kind)], ["unknown", ["installation-removed"]]);
 });
 
 test("a current runtime whose python3 is a link to python3.x still passes the health gate, a link outside it does not", { skip: process.platform === "win32" }, async t => {
@@ -1084,7 +1084,7 @@ test("an installation upgraded in place but not started yet keeps the runtime it
   assert.equal(await exists(b), true);
   // A is what the installation left behind: retired by evidence, kept until the user confirms it.
   const left = (await f.inventory(options)).entries.find(e => e.path === a);
-  assert.deepEqual([left.ownership, left.action, left.confirmable], ["retired", "keep", true]);
+  assert.deepEqual([left.ownership, left.action, left.confirmable], ["unknown", "keep", true]);
   assert.equal(await exists(a), true);
 });
 
@@ -1100,7 +1100,7 @@ test("retirement evidence alone never deletes, and a deletion journal is never c
   assert.deepEqual(removedPaths, []);
   assert.deepEqual((await f.store.read()).storageConfirmed ?? [], []);
   let entry = result.inventory.entries.find(e => e.path === runtime);
-  assert.deepEqual([entry.ownership, entry.action, entry.confirmable], ["retired", "keep", true]);
+  assert.deepEqual([entry.ownership, entry.action, entry.confirmable], ["unknown", "keep", true]);
   // Without the evidence it is unknown, and still kept.
   await rm(join(f.online, RUNTIME_REGISTRY));
   entry = (await reclaimStorage({ ...options, fs })).inventory.entries.find(e => e.path === runtime);
@@ -1650,7 +1650,53 @@ test("a runtime an unregistered v0.10.3 custom install shares is kept even when 
   await reclaimStorage({ ...options, fs, store: new ProgramStore(f.store.root, f.dataHome) });
   assert.deepEqual(removedPaths, []);
   entry = result.inventory.entries.find(e => e.path === b);
-  assert.deepEqual([entry.ownership, entry.action, entry.confirmable], ["retired", "keep", true]);
+  assert.deepEqual([entry.ownership, entry.action, entry.confirmable], ["unknown", "keep", true]);
   assert.ok(entry.evidence.some(item => item.kind === "installation-removed"), "the evidence is shown for the user to judge");
   assert.equal(legacy.findInstalledRuntime(custom, f.dataHome), b, "the old installation still starts offline");
 });
+
+/** The user's and the system's online roots, the same plan key B complete in both, the current runtime in `currentIn`. */
+async function twoRoots(t, currentIn) {
+  const f = await fixture(t);
+  const system = join(f.root, "system", "runtimes", "online");
+  await mkdir(system, { recursive: true });
+  const build = await f.addBuild("official", "0.10.3", { plan: "latest" });
+  const key = await planKey(build.resources);
+  const current = join(currentIn === "system" ? system : f.online, key);
+  await readyAt(current, key);
+  const shared = hex(64);
+  const userCopy = join(f.online, shared), systemCopy = join(system, shared);
+  await readyAt(userCopy, shared);
+  await readyAt(systemCopy, shared);
+  const options = { dataHome: f.dataHome, store: f.store, currentResources: build.resources, currentBaseResources: current,
+    currentVersion: "0.10.5", pruneOnlineRuntimes: true, runtimeInUse: async () => false, onlineRoots: [system] };
+  // ready.json versions must match the current program for the health gate.
+  await writeFile(join(current, "ready.json"), JSON.stringify({ key, version: "0.10.5" }));
+  return { f, options, userCopy, systemCopy, current };
+}
+
+for (const currentIn of ["user", "system"]) {
+  test(`the same runtime in the user's and the system's root: confirming one copy deletes exactly that copy (current in ${currentIn} root)`, async t => {
+    const { f, options, userCopy, systemCopy } = await twoRoots(t, currentIn);
+    const target = currentIn === "user" ? userCopy : systemCopy;
+    const other = target === userCopy ? systemCopy : userCopy;
+    const before = await f.inventory(options);
+    const copies = before.entries.filter(e => e.kind === "online-runtime" && basename(e.path) === basename(target));
+    assert.equal(copies.length, 2);
+    assert.notEqual(copies[0].id, copies[1].id, "each copy is its own entry");
+    const listed = copies.find(e => e.path === target);
+    assert.equal(listed.confirmable, true);
+    assert.equal(copies.find(e => e.path === other).confirmable, undefined, "only the current root's copy is offered");
+    const result = await reclaimStorage(options, { confirmed: [{ id: listed.id, instance: listed.instance }] });
+    assert.deepEqual(result.removed, [listed.id]);
+    assert.deepEqual(result.failed, []);
+    assert.equal(await exists(target), false);
+    assert.equal(await exists(join(other, "ready.json")), true);
+    // What the page receives is what a fresh scan finds.
+    const rescan = await f.inventory(options);
+    const ids = inventory => inventory.entries.map(e => e.id).sort();
+    assert.deepEqual(ids(result.inventory), ids(rescan));
+    assert.equal(result.inventory.totalBytes, rescan.totalBytes);
+    assert.ok(result.inventory.entries.some(e => e.path === other));
+  });
+}

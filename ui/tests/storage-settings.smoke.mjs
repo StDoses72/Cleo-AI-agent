@@ -26,8 +26,9 @@ try {
     let entries = [
       runtime("a".repeat(64), { version: "0.15.1", action: "keep", ownership: "in-use", reason: "当前运行的 Cleo 使用的运行环境",
         owners: [{ label: "当前运行的 Cleo", evidence: "current-program" }, { label: "从 /Applications/Cleo.app 启动过的 Cleo 0.15.1", evidence: "launch-registry" }] }),
-      runtime("b".repeat(64), { version: "0.15.0", action: "reclaim", ownership: "retired", reason: "已退役",
-        evidence: [{ kind: "installation-removed", detail: "安装位置已不存在：/old/Cleo.app/Contents/Resources" }] }),
+      runtime("b".repeat(64), { version: "0.15.0", action: "keep", ownership: "unknown", confirmable: true, instance: "7:1700000000000",
+        reason: "已登记的使用者已退役（/old/Cleo.app/Contents/Resources 已不存在）；未登记的旧安装可能仍在使用",
+        evidence: [{ kind: "installation-removed", detail: "/old/Cleo.app/Contents/Resources 已不存在" }] }),
       runtime("c".repeat(64), { version: "9.9.9", action: "keep", ownership: "unknown", confirmable: true, instance: "42:1700000000000",
         reason: "已完成的运行环境；旧安装器支持自定义程序位置，无法确认无人使用" }),
       runtime("d".repeat(64), { version: null, action: "keep", ownership: "unknown", reason: "已完成的运行环境；旧安装器支持自定义程序位置，无法确认无人使用" }),
@@ -73,8 +74,12 @@ try {
   // Each online runtime names its status and the evidence for it (#141).
   await item("a").getByText("在用", { exact: true }).waitFor();
   await item("a").getByText("从 /Applications/Cleo.app 启动过的 Cleo 0.15.1", { exact: true }).waitFor();
-  await item("b").getByText("已退役", { exact: true }).waitFor();
-  await item("b").getByText("安装位置已不存在：/old/Cleo.app/Contents/Resources", { exact: true }).waitFor();
+  // Facts about registered users are shown as such; the runtime's ownership stays unknown.
+  await item("b").getByText("归属未知", { exact: true }).waitFor();
+  await item("b").getByText("已登记的使用者已退役", { exact: false }).first().waitFor();
+  await item("b").getByText("/old/Cleo.app/Contents/Resources 已不存在", { exact: true }).waitFor();
+  assert.equal(await item("b").getByText("已退役", { exact: true }).count(), 0);
+  assert.equal(await item("b").getByRole("button", { name: "回收", exact: true }).count(), 1);
   await item("c").getByText("归属未知", { exact: true }).waitFor();
   await item("c").getByText("未找到使用它的程序", { exact: false }).waitFor();
   // Old data copies say rollback does not need them (#166).
