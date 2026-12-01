@@ -951,7 +951,8 @@ class AgentService:
         once and for good. Every other finished turn is another client's and is added in native
         order. Event ids derive from native turn and item ids, and an item counts as logged per
         event kind (a tool's start and its result apart), so syncing again adds nothing.
-        Syncing stops at a turn still running.
+        Syncing stops at a turn still running, and, unless ``authoritative``, at a newest turn
+        that reads as interrupted: another process's running turn looks like that from outside.
         """
         implementation = self._provider(provider)
         read = self._capability(implementation, "read_native_turns")
@@ -1012,10 +1013,15 @@ class AgentService:
             imported = completed = 0
             latest_status = None
             running = False
-            for turn in turns:
+            for position, turn in enumerate(turns):
                 record = convert(turn)
-                if record is None:
-                    # Still running: it, and anything after it, come next time.
+                if record is None or (not authoritative and position == len(turns) - 1
+                                      and record["status"] == "cancelled"):
+                    # Still running: it, and anything after it, come next time. A reader that
+                    # is not the session's writer sees a turn in progress elsewhere as
+                    # interrupted (found on a real machine); taken then, it would stay
+                    # cancelled for good. The newest turn counts as interrupted only once it
+                    # is followed by another, or Cleo holds the writer.
                     running = True
                     break
                 client_id = record.get("client_id")
