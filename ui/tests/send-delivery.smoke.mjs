@@ -91,6 +91,8 @@ try {
   await page.waitForFunction(() => document.querySelector("textarea").value.startsWith("Message A"));
   assert.equal(await input.inputValue(), "Message A\n\nMessage B");
   assert.equal(await page.getByTestId("composer-attachments").locator(".attachment-chip").count(), 1);
+  // The reason stays at the composer, whatever the conversation shows after it is read again.
+  assert.match(await page.getByTestId("composer").getByRole("alert").innerText(), /另一个 Codex 客户端正在使用此会话/);
   const first = (await sent())[0];
   assert.deepEqual(first.attachments, ["mock-attachment://spec.txt"]);
   assert.ok(first.timing.clickedAt <= first.timing.requestedAt, "the send carries its click time");

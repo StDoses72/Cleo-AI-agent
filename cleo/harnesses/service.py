@@ -241,7 +241,11 @@ class AgentService:
                 )
             ):
                 raise
-            session = await implementation.create_session(resolved_path, selected_model)
+            # Opened with the task's saved options, like the resume it replaces (#183).
+            session = await implementation.create_session(
+                resolved_path, selected_model,
+                **self._launch_arguments(implementation.create_session, saved_options),
+            )
         restored = self._add_route(
             implementation,
             session.id,

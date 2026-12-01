@@ -231,6 +231,30 @@ def test_a_turn_taken_and_still_running_is_told_apart_from_a_closed_connection(
     asyncio.run(exercise())
 
 
+def test_a_thread_not_sent_to_yet_has_no_turns_to_read():
+    """Found on a real machine: a new task let go before its first message is opened as a new
+    thread, and the app-server cannot read a thread with nothing saved (``thread not loaded``).
+    Its history is empty; the first message must not fail on that read."""
+    async def exercise():
+        provider = CodexProvider("model")
+        reads = []
+
+        async def thread_read(thread_id, include_turns=False):
+            reads.append(thread_id)
+            raise JsonRpcError(-32600, f"thread not loaded: {thread_id}")
+
+        client = SimpleNamespace(_client=SimpleNamespace(thread_read=thread_read))
+        runtime = _runtime(provider, client)
+        assert await provider.read_native_turns("thread-1") == () and reads == []
+        # Once a turn has started (or for a resumed thread) the saved history is read.
+        runtime.has_started_turn = True
+        with pytest.raises(JsonRpcError):
+            await provider.read_native_turns("thread-1")
+        assert reads == ["thread-1"]
+
+    asyncio.run(exercise())
+
+
 def test_a_refused_turn_is_reported_as_not_started():
     async def exercise():
         provider = CodexProvider("model")

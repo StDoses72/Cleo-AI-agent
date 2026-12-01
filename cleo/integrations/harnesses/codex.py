@@ -791,7 +791,14 @@ class CodexProvider:
         """Purpose: The saved turns of a native thread, oldest first, without taking its writer.
 
         Input: native thread id. Output: each turn as the app-server's JSON (id, status, items).
+        A thread this process started and has not sent to yet has nothing saved, and the
+        app-server refuses to read it (``thread not loaded``, ``list_turns is not supported
+        yet``): it has no turns, and a first message must not wait on that read.
         """
+        live = next((runtime for runtime in self._sessions.values()
+                     if runtime.thread.id == native_session_id), None)
+        if live is not None and not live.has_started_turn:
+            return ()
         return (await self.read_native_session(native_session_id)).turns
 
     def native_turn_events(self, turn: dict[str, Any]) -> dict[str, Any] | None:
