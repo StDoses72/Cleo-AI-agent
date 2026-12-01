@@ -283,17 +283,27 @@ export function useCleoWorkspace() {
   const updateDraft = (key: string, update: (draft: ComposerDraft) => ComposerDraft) => {
     setDrafts((current) => ({ ...current, [key]: update(current[key] ?? emptyDraft) }));
   };
-  // Tasks whose harness session was asked to open while their message is being written.
-  const preparedThreads = useRef(new Set<string>());
+  // When each task's harness session was last asked to open ahead of a send. Asked again after a
+  // while, and at once after the window was in the back: the session may have been let go since.
+  const preparedThreads = useRef(new Map<string, number>());
+  /** Purpose: Open (resume) a development task's harness in the background, so the send is not
+   * the first call to it and does not wait for the harness process and its tools (#183). */
+  const prepareAhead = (thread: Thread | null | undefined) => {
+    if (thread?.space !== "productivity") return;
+    const now = Date.now();
+    if (now - (preparedThreads.current.get(thread.id) ?? 0) < 5000) return;
+    preparedThreads.current.set(thread.id, now);
+    void cleoClient.prepareThread(thread.id).catch(() => preparedThreads.current.delete(thread.id));
+  };
   const setPrompt = (prompt: string) => {
     updateDraft(draftKey, (current) => ({ ...current, prompt, error: undefined }));
-    // Starting a message in a development task opens (resumes) its harness in the background,
-    // so the send does not wait for the harness process and its tools to start (#183).
-    const thread = activeThread;
-    if (prompt.trim() && thread?.space === "productivity" && !preparedThreads.current.has(thread.id)) {
-      preparedThreads.current.add(thread.id);
-      void cleoClient.prepareThread(thread.id).catch(() => preparedThreads.current.delete(thread.id));
-    }
+    if (prompt.trim()) prepareAhead(activeThread);
+  };
+  // Coming back to a task with a message waiting (written, attached or queued): it is likely sent
+  // next, without another keystroke.
+  const prepareOnReturn = useRef(() => {});
+  prepareOnReturn.current = () => {
+    if (draft.prompt.trim() || draft.attachments.length || (activeThreadId && queues[activeThreadId]?.length)) prepareAhead(activeThread);
   };
   const appendAttachments = (selected: Attachment[], key = draftKey) => {
     updateDraft(key, (current) => ({ ...current, attachments: mergeAttachments(current.attachments, selected) }));
@@ -673,11 +683,14 @@ export function useCleoWorkspace() {
     window.addEventListener("focus", sync);
     return () => { active = false; window.removeEventListener("focus", sync); };
   }, [activeThreadId]);
-  // Going to the back lets go of idle Codex sessions, so another Codex client can resume them.
+  // Going to the back lets go of idle Codex sessions, so another Codex client can resume them;
+  // coming back opens the session of a task with a message waiting.
   useEffect(() => {
-    const release = () => { void cleoClient.releaseIdleSessions().catch(() => {}); };
+    const release = () => { preparedThreads.current.clear(); void cleoClient.releaseIdleSessions().catch(() => {}); };
+    const back = () => prepareOnReturn.current();
     window.addEventListener("blur", release);
-    return () => window.removeEventListener("blur", release);
+    window.addEventListener("focus", back);
+    return () => { window.removeEventListener("blur", release); window.removeEventListener("focus", back); };
   }, []);
 
   const selectSpace = (space: WorkspaceSpace) => {
