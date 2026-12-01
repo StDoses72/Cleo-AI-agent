@@ -199,15 +199,60 @@ def _users(service, task):
 # Writing, releasing and a held session (210-2)
 
 
-def test_writing_a_codex_message_does_not_resume_its_session(tmp_path):
+def test_writing_a_codex_message_opens_its_session_ahead_of_the_send(tmp_path, monkeypatch):
+    """The send is not the first call to the harness (#183): writing opens the session. Unused,
+    it is let go when the window goes to the back or after it stays idle; and when another client
+    holds the session, the early open fails quietly and the send reports it."""
     async def scenario():
         service = _service(tmp_path)
         world, _provider = _world(service)
-        world.acquire("codex-desktop")
         task = _task(service, tmp_path)
-        assert await service.prepare_thread(thread_id=task) == {"preparing": False}
-        await asyncio.sleep(0)
-        assert task not in service._session_openings and world.writer == "codex-desktop"
+        assert await service.prepare_thread(thread_id=task) == {"preparing": True}
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert task in service._productivity_sessions and world.writer == "cleo"
+        assert await service.release_idle_sessions() == {"released": [task], "failed": []}
+        # Written and left alone: released once idle.
+        monkeypatch.setattr("cleo.desktop.service.IDLE_RELEASE_SECONDS", 0)
+        await service.prepare_thread(thread_id=task)
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert world.writer is None and task not in service._productivity_sessions
+        world.acquire("codex-desktop")
+        assert await service.prepare_thread(thread_id=task) == {"preparing": True}
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert task not in service._productivity_sessions and world.writer == "codex-desktop"
+        with pytest.raises(NativeSessionBusyError):
+            await service.stream_turn(thread_id=task, prompt="from cleo", attachments=[],
+                                      emit=_ignore)
+        assert world.executed == [] and _users(service, task) == []
+
+    asyncio.run(scenario())
+
+
+def test_going_to_the_back_lets_go_of_a_session_that_is_still_opening(tmp_path):
+    """Left alone it would finish opening and stay held while the window is in the back."""
+    async def scenario():
+        service = _service(tmp_path)
+        world, provider = _world(service)
+        task = _task(service, tmp_path)
+        gate = asyncio.Event()
+        resume = provider.resume_session
+
+        async def slow(*args, **kwargs):
+            await gate.wait()
+            return await resume(*args, **kwargs)
+
+        provider.resume_session = slow
+        await service.prepare_thread(thread_id=task)
+        releasing = asyncio.create_task(service.release_idle_sessions())
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert not releasing.done()
+        gate.set()
+        assert await releasing == {"released": [task], "failed": []}
+        assert world.writer is None and task not in service._productivity_sessions
 
     asyncio.run(scenario())
 

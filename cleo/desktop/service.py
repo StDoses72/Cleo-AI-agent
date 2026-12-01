@@ -3414,23 +3414,23 @@ class DesktopService:
         harness starts its process and Cleo's MCP servers (several seconds), which otherwise
         all wait behind the first message after a restart (#183). A failure here is dropped;
         the send that follows opens the session again and reports it.
+
+        This holds for Codex too: the send is not the first call to the harness. Writing a
+        message therefore takes the session's writer; a session opened here and not used is
+        let go when the window goes to the back or after it stays idle (#210).
         """
         manifest = self.store.load_manifest(thread_id)
         if manifest["space"] != "productivity" or self._runs.is_running(thread_id):
             return {"preparing": False}
         if thread_id in self._productivity_sessions or thread_id in self._session_openings:
             return {"preparing": True}
-        if Capability.SINGLE_WRITER in self._session_capabilities(manifest):
-            # Writing a message must not take the session's only writer from another client
-            # that has it open (#210): the send resumes it. Only the saved history is read.
-            return {"preparing": False}
         task = asyncio.create_task(self._ensure_productivity_session(manifest))
         self._background.add(task)
 
         def settled(done: asyncio.Task) -> None:
             self._background.discard(done)
-            if not done.cancelled():
-                done.exception()
+            if not done.cancelled() and done.exception() is None:
+                self._schedule_release(thread_id)
 
         task.add_done_callback(settled)
         return {"preparing": True}
@@ -3474,9 +3474,14 @@ class DesktopService:
 
         Called when the Cleo window loses focus. Output: the tasks ``released`` and those whose
         close ``failed`` (with the error; they stay open and are tried again). A session that is
-        running, saving, switching, opening or waiting on an answer is kept; a released one is
-        resumed by the next send, with its saved options, history and native id unchanged.
+        running, saving, switching or waiting on an answer is kept; a released one is opened
+        again when the user next writes or sends, with its saved options, history and native id
+        unchanged. A session still opening for a message being written is waited for and let go
+        with the others: left alone it would stay held while the window is in the back.
         """
+        openings = list(self._session_openings.values())
+        if openings:
+            await asyncio.wait(openings)
         released, failed = [], []
         for thread_id in list(self._productivity_sessions):
             try:
