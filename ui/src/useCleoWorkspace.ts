@@ -1033,6 +1033,8 @@ export function useCleoWorkspace() {
     }));
 
     let failed = false;
+    // Why the send failed, as the backend put it; shown at the composer when nothing was delivered.
+    let failure = "";
     // Whether the backend took the message (it started a turn or sent anything back). A run that
     // fails before that delivered nothing, and callers keep what they sent (queued messages, notes).
     let accepted = false;
@@ -1147,6 +1149,7 @@ export function useCleoWorkspace() {
           markReplyFinished(threadId);
         } else if (event.type === "error") {
           failed = true;
+          failure = event.message;
           updateThread(threadId, (current) => ({
             ...current,
             status: "attention",
@@ -1167,6 +1170,8 @@ export function useCleoWorkspace() {
     } catch (error) {
       if (runLocks.current.get(threadId) !== token) return true;
       failed = true;
+      failure = error instanceof Error
+        ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : tr("usecleoworkspace.try_again_later");
       updateThread(threadId, (current) => ({
         ...current,
         status: "attention",
@@ -1201,10 +1206,15 @@ export function useCleoWorkspace() {
         // exists) with its attachments, ahead of anything typed meanwhile, so sending again
         // retries it once. Queued messages return to the queue (sendQueuedMessages).
         updateThread(threadId, current => ({ ...current, items: current.items.filter(item => item.id !== userItem.id) }));
-        if (fromDraft) updateDraft(threadId, current => ({
+        // The reason stays at the composer: nothing was logged for this send, so the notice
+        // above is gone as soon as the conversation is read again (found on a real machine).
+        updateDraft(threadId, current => ({
           ...current,
-          prompt: current.prompt.trim() ? `${prompt}\n\n${current.prompt}` : prompt,
-          attachments: mergeAttachments(pendingAttachments, current.attachments),
+          error: failure || undefined,
+          ...(fromDraft ? {
+            prompt: current.prompt.trim() ? `${prompt}\n\n${current.prompt}` : prompt,
+            attachments: mergeAttachments(pendingAttachments, current.attachments),
+          } : {}),
         }));
       }
       if (runLocks.current.get(threadId) === token) {
