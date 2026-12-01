@@ -843,6 +843,35 @@ def test_the_same_words_from_the_other_client_are_not_cleos_undelivered_message(
     asyncio.run(scenario())
 
 
+def test_a_turn_running_elsewhere_reads_as_interrupted_and_is_not_taken_yet(tmp_path):
+    """Found on a real machine: read from another process, a turn in progress (running a tool,
+    waiting on an approval) has the status "interrupted". Brought in then, it stayed cancelled
+    with no reply. It is taken once it has ended; holding the writer, an interrupted turn is
+    final."""
+    async def scenario():
+        service = _service(tmp_path)
+        task = _task(service, tmp_path)
+        _cleo_done(service, task)
+        turns = [native_turn("n1", "hi", "hello", client_id="turn-a"),
+                 native_turn("n2", "slow job", "", status="interrupted")]
+        adapter = _reader(service, turns)
+        for _ in range(2):
+            assert (await service.sync_native_history(thread_id=task))["imported"] == 0
+        assert _users(service, task) == ["hi"]
+        turns[1] = native_turn("n2", "slow job", "slow-done", tools=("sleep 25",))
+        assert (await service.sync_native_history(thread_id=task))["imported"] == 1
+        thread = await service.load_thread(thread_id=task)
+        assert _conversation(thread)[2:] == [("user", "slow job"), ("tool", "sleep 25"),
+                                             ("assistant", "slow-done")]
+        # Cleo holding the writer: nobody else can be running the newest turn.
+        turns.append(native_turn("n3", "stopped there", "", status="interrupted"))
+        assert (await service.sync_native_history(thread_id=task))["imported"] == 0
+        result = await adapter.sync_native_history("codex", task, authoritative=True)
+        assert result["imported"] == 1 and _users(service, task)[-1] == "stopped there"
+
+    asyncio.run(scenario())
+
+
 def test_input_added_to_a_turn_elsewhere_is_kept_in_its_place(tmp_path):
     async def scenario():
         service = _service(tmp_path)
