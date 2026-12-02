@@ -8,6 +8,7 @@ from cleo.desktop.projection import changes_from_diff
 from cleo.integrations.git import (
     create_git_checkpoint,
     finalize_git_checkpoint,
+    git_checkpoint_has_changes,
     inspect_git_status,
     read_git_checkpoint_diff,
     read_git_diff,
@@ -363,3 +364,165 @@ def test_undo_restores_line_endings_the_repository_keeps_as_written(tmp_path):
         (tmp_path / name).write_bytes(content.replace(b"two", b"TWO"))
     undo_git_checkpoint(finalize_git_checkpoint(checkpoint))
     assert {name: (tmp_path / name).read_bytes() for name in files} == files
+
+
+def _committed_repository(root) -> None:
+    _git(root, "init")
+    _git(root, "config", "user.email", "test@example.com")
+    _git(root, "config", "user.name", "Test")
+    (root / "tracked.txt").write_text("committed\n", encoding="utf-8")
+    (root / "other.txt").write_text("other\n", encoding="utf-8")
+    (root / "folder").mkdir()
+    (root / "folder" / "inner.txt").write_text("inner\n", encoding="utf-8")
+    (root / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    _git(root, "add", ".")
+    _git(root, "commit", "-m", "initial")
+
+
+def _record_git_commands(monkeypatch) -> list[tuple[str, ...]]:
+    import cleo.integrations.git as git_module
+
+    commands: list[tuple[str, ...]] = []
+    original = git_module._git
+
+    def record(cwd, *args, **kwargs):
+        commands.append(args)
+        return original(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(git_module, "_git", record)
+    return commands
+
+
+def _used_full_snapshot(commands: list[tuple[str, ...]]) -> bool:
+    return any(args[:1] in {("add",), ("write-tree",)} for args in commands)
+
+
+def test_clean_checkout_reuses_head_tree_and_undo_restores_it_exactly(
+    tmp_path, monkeypatch,
+) -> None:
+    _committed_repository(tmp_path)
+    (tmp_path / "debug.log").write_text("ignored\n", encoding="utf-8")
+    head_tree = _git_output(tmp_path, "rev-parse", "HEAD^{tree}").strip()
+    commands = _record_git_commands(monkeypatch)
+
+    checkpoint = create_git_checkpoint(str(tmp_path), "clean-turn")
+
+    assert checkpoint is not None
+    assert not _used_full_snapshot(commands)
+    for commit in (checkpoint.before_index, checkpoint.before_worktree):
+        assert _git_output(tmp_path, "rev-parse", f"{commit}^{{tree}}").strip() == head_tree
+    assert _git_output(
+        tmp_path, "rev-parse", f"{checkpoint.before_worktree}^",
+    ).strip() == checkpoint.before_index
+    assert _git_output(tmp_path, "rev-parse", checkpoint.ref).strip() == checkpoint.before_worktree
+
+    (tmp_path / "tracked.txt").write_text("agent edit\n", encoding="utf-8")
+    (tmp_path / "other.txt").write_text("agent staged\n", encoding="utf-8")
+    _git(tmp_path, "add", "other.txt")
+    (tmp_path / "folder" / "inner.txt").unlink()
+    (tmp_path / "created.txt").write_text("agent file\n", encoding="utf-8")
+    completed = finalize_git_checkpoint(checkpoint)
+    assert git_checkpoint_has_changes(completed.to_dict())
+
+    result = undo_git_checkpoint(completed.to_dict())
+
+    assert result.restored_count == 4
+    assert (tmp_path / "tracked.txt").read_text(encoding="utf-8") == "committed\n"
+    assert (tmp_path / "other.txt").read_text(encoding="utf-8") == "other\n"
+    assert (tmp_path / "folder" / "inner.txt").read_text(encoding="utf-8") == "inner\n"
+    assert not (tmp_path / "created.txt").exists()
+    assert (tmp_path / "debug.log").read_text(encoding="utf-8") == "ignored\n"
+    assert _git_output(tmp_path, "status", "--porcelain=v1", "-uall") == ""
+    assert _git_output(tmp_path, "write-tree").strip() == head_tree
+
+
+def test_turn_without_changes_on_a_clean_checkout_skips_both_full_snapshots(
+    tmp_path, monkeypatch,
+) -> None:
+    _committed_repository(tmp_path)
+    commands = _record_git_commands(monkeypatch)
+
+    completed = finalize_git_checkpoint(create_git_checkpoint(str(tmp_path), "idle-turn"))
+
+    assert not _used_full_snapshot(commands)
+    assert not git_checkpoint_has_changes(completed.to_dict())
+
+
+def test_dirty_checkout_keeps_the_full_snapshot_and_undo_restores_index_and_worktree(
+    tmp_path, monkeypatch,
+) -> None:
+    _committed_repository(tmp_path)
+    tracked = tmp_path / "tracked.txt"
+    tracked.write_text("user staged\n", encoding="utf-8")
+    _git(tmp_path, "add", "tracked.txt")
+    tracked.write_text("user unstaged\n", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("user notes\n", encoding="utf-8")
+    status_before = _git_output(tmp_path, "status", "--porcelain=v1", "-uall")
+    staged_before = _git_output(tmp_path, "diff", "--cached")
+    unstaged_before = _git_output(tmp_path, "diff")
+    commands = _record_git_commands(monkeypatch)
+
+    checkpoint = create_git_checkpoint(str(tmp_path), "dirty-turn")
+
+    assert checkpoint is not None
+    assert _used_full_snapshot(commands)
+    tracked.write_text("agent answer\n", encoding="utf-8")
+    _git(tmp_path, "add", "tracked.txt")
+    (tmp_path / "answer.txt").write_text("agent file\n", encoding="utf-8")
+    undo_git_checkpoint(finalize_git_checkpoint(checkpoint))
+
+    assert tracked.read_text(encoding="utf-8") == "user unstaged\n"
+    assert not (tmp_path / "answer.txt").exists()
+    assert _git_output(tmp_path, "status", "--porcelain=v1", "-uall") == status_before
+    assert _git_output(tmp_path, "diff", "--cached") == staged_before
+    assert _git_output(tmp_path, "diff") == unstaged_before
+
+
+@pytest.mark.parametrize("flag", ["--skip-worktree", "--assume-unchanged"])
+def test_hidden_index_entries_keep_the_full_snapshot(tmp_path, monkeypatch, flag) -> None:
+    _committed_repository(tmp_path)
+    _git(tmp_path, "update-index", flag, "tracked.txt")
+    # Git status does not report this edit, but the full snapshot records it.
+    (tmp_path / "tracked.txt").write_text("hidden user edit\n", encoding="utf-8")
+    assert _git_output(tmp_path, "status", "--porcelain=v1", "-uall") == ""
+    commands = _record_git_commands(monkeypatch)
+
+    checkpoint = create_git_checkpoint(str(tmp_path), "hidden-turn")
+
+    assert checkpoint is not None
+    assert _used_full_snapshot(commands)
+    assert _git_output(
+        tmp_path, "show", f"{checkpoint.before_worktree}:tracked.txt",
+    ) == "hidden user edit\n"
+
+
+def test_sparse_checkout_keeps_the_full_snapshot(tmp_path, monkeypatch) -> None:
+    _committed_repository(tmp_path)
+    _git(tmp_path, "sparse-checkout", "set", "--no-cone", "/*", "!/folder/")
+    commands = _record_git_commands(monkeypatch)
+
+    checkpoint = create_git_checkpoint(str(tmp_path), "sparse-turn")
+
+    assert checkpoint is not None
+    assert _used_full_snapshot(commands)
+
+
+def test_sparse_checkout_setting_alone_keeps_the_full_snapshot(tmp_path, monkeypatch) -> None:
+    _committed_repository(tmp_path)
+    _git(tmp_path, "sparse-checkout", "set", "--no-cone", "/*")
+    assert _git_output(tmp_path, "ls-files", "-v").count("S ") == 0
+    commands = _record_git_commands(monkeypatch)
+
+    create_git_checkpoint(str(tmp_path), "sparse-everything-turn")
+
+    assert _used_full_snapshot(commands)
+
+
+def test_split_index_keeps_the_full_snapshot(tmp_path, monkeypatch) -> None:
+    _committed_repository(tmp_path)
+    _git(tmp_path, "update-index", "--split-index")
+    commands = _record_git_commands(monkeypatch)
+
+    create_git_checkpoint(str(tmp_path), "split-turn")
+
+    assert _used_full_snapshot(commands)

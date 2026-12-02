@@ -226,18 +226,21 @@ def read_git_diff(cwd: str, *, textconv: bool = False) -> str | None:
 
 def create_git_checkpoint(cwd: str, checkpoint_id: str) -> GitCheckpoint | None:
     """Capture the index and working tree before one agent turn."""
-    status = inspect_git_status(cwd)
-    if status is None:
+    workspace = _read_workspace(cwd)
+    if workspace is None:
         return None
+    repo_root = workspace.repo_root
 
-    head = _git(status.repo_root, "rev-parse", "--verify", "HEAD")
-    if head.returncode != 0:
-        raise ValueError(tr("git.the_git_repository_has_no_commits_so_a_revert_re"))
-    head_id = head.stdout.strip()
-    before_index_tree, before_worktree_tree = _snapshot_trees(status.repo_root, head_id)
-    before_index = _commit_tree(status.repo_root, before_index_tree, None, "before index")
+    head_id = workspace.head
+    if head_id is None:
+        head = _git(repo_root, "rev-parse", "--verify", "HEAD")
+        if head.returncode != 0:
+            raise ValueError(tr("git.the_git_repository_has_no_commits_so_a_revert_re"))
+        head_id = head.stdout.strip()
+    before_index_tree, before_worktree_tree = _snapshot_trees(repo_root, head_id, workspace)
+    before_index = _commit_tree(repo_root, before_index_tree, None, "before index")
     before_worktree = _commit_tree(
-        status.repo_root,
+        repo_root,
         before_worktree_tree,
         before_index,
         "before worktree",
@@ -246,11 +249,11 @@ def create_git_checkpoint(cwd: str, checkpoint_id: str) -> GitCheckpoint | None:
     # pushed ".git/refs/cleo/undo/<ref>.lock" past Windows' 260-character limit (Q12).
     digest = hashlib.sha256(checkpoint_id.encode("utf-8")).hexdigest()[:16]
     ref = f"refs/cleo/undo/{digest}"
-    updated = _git(status.repo_root, "update-ref", ref, before_worktree)
+    updated = _git(repo_root, "update-ref", ref, before_worktree)
     if updated.returncode != 0:
         raise RuntimeError(_git_error(updated, tr("git.git_could_not_save_the_revert_record")))
     return GitCheckpoint(
-        repo_root=status.repo_root,
+        repo_root=repo_root,
         ref=ref,
         head=head_id,
         before_worktree=before_worktree,
@@ -260,10 +263,11 @@ def create_git_checkpoint(cwd: str, checkpoint_id: str) -> GitCheckpoint | None:
 
 def finalize_git_checkpoint(checkpoint: GitCheckpoint) -> GitCheckpoint:
     """Capture the index and working tree after the same agent turn."""
-    _validate_checkpoint_repository(checkpoint)
+    workspace = _validate_checkpoint_repository(checkpoint)
     after_index_tree, after_worktree_tree = _snapshot_trees(
         checkpoint.repo_root,
         checkpoint.head,
+        workspace,
     )
     after_index = _commit_tree(
         checkpoint.repo_root,
@@ -340,11 +344,12 @@ def undo_git_checkpoint(value: dict[str, Any] | GitCheckpoint) -> GitUndoResult:
     checkpoint = value if isinstance(value, GitCheckpoint) else GitCheckpoint.from_dict(value)
     if checkpoint.after_worktree is None or checkpoint.after_index is None:
         raise ValueError(tr("git.the_latest_reply_s_git_revert_record_is_incomple"))
-    _validate_checkpoint_repository(checkpoint)
+    workspace = _validate_checkpoint_repository(checkpoint)
 
     current_index_tree, current_worktree_tree = _snapshot_trees(
         checkpoint.repo_root,
         checkpoint.head,
+        workspace,
     )
     after_index_tree = _tree_for_commit(checkpoint.repo_root, checkpoint.after_index)
     after_worktree_tree = _tree_for_commit(checkpoint.repo_root, checkpoint.after_worktree)
@@ -406,7 +411,117 @@ def discard_git_checkpoint(value: dict[str, Any] | GitCheckpoint) -> None:
     _git(checkpoint.repo_root, "update-ref", "-d", checkpoint.ref)
 
 
-def _snapshot_trees(repo_root: str, head: str) -> tuple[str, str]:
+# The status that decides whether a snapshot may reuse HEAD's tree. Untracked files are
+# listed one by one and filtered by the same exclude rules ``git add -A`` uses; submodule
+# changes count whatever .gitmodules or diff.ignoreSubmodules say; and Git looks at every
+# file itself instead of trusting a file-system monitor or the untracked-file cache.
+_STATUS_ARGUMENTS = (
+    "-c", "core.fsmonitor=false",
+    "-c", "core.untrackedCache=false",
+    "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none", "-z",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _Workspace:
+    """What one checkpoint step learns about the repository before it snapshots.
+
+    ``head`` and ``head_tree`` are None when the combined lookup failed (for example
+    before the first commit); ``status`` is the NUL-separated porcelain status.
+    """
+
+    repo_root: str
+    status: str
+    head: str | None = None
+    head_tree: str | None = None
+    index_file: Path | None = None
+    sparse_checkout_file: Path | None = None
+
+
+def _read_workspace(cwd: str) -> _Workspace | None:
+    """Purpose: Find the repository, HEAD and status with as few Git processes as possible.
+
+    Input: Any directory. Output: A ``_Workspace``; None outside a repository or when Git
+    cannot read the status, as ``inspect_git_status`` answers.
+    """
+    located = _git(
+        cwd, "rev-parse", "--show-toplevel", "--git-path", "index",
+        "--git-path", "info/sparse-checkout", "HEAD", "HEAD^{tree}", "--",
+    )
+    lines = located.stdout.splitlines()
+    if (
+        located.returncode == 0
+        and len(lines) == 6
+        and lines[5] == "--"
+        and all(_OBJECT_ID.fullmatch(line) for line in lines[3:5])
+    ):
+        # --git-path answers relative to the directory Git ran in.
+        repo_root, index_file, sparse_file, head, head_tree = lines[:5]
+        found = {
+            "head": head,
+            "head_tree": head_tree,
+            "index_file": Path(cwd) / index_file,
+            "sparse_checkout_file": Path(cwd) / sparse_file,
+        }
+    else:
+        root = _git(cwd, "rev-parse", "--show-toplevel")
+        if root.returncode != 0:
+            return None
+        repo_root, found = root.stdout.strip(), {}
+    status = _git(repo_root, *_STATUS_ARGUMENTS, timeout=30)
+    if status.returncode != 0:
+        return None
+    return _Workspace(str(Path(repo_root).resolve()), status.stdout, **found)
+
+
+def _clean_head_tree(workspace: _Workspace | None, head: str) -> str | None:
+    """Purpose: Confirm that HEAD's tree already is both the index and the working tree.
+
+    Input: The workspace read just before, and the HEAD commit the snapshot is for.
+    Output: HEAD's tree when the status is empty and no index entry hides files from that
+    status (sparse checkout, split index, skip-worktree or assume-unchanged); otherwise
+    None, and the caller records both trees in full.
+    """
+    if (
+        workspace is None
+        or workspace.status != ""
+        or workspace.head != head
+        or workspace.head_tree is None
+        or workspace.index_file is None
+        or workspace.sparse_checkout_file is None
+    ):
+        return None
+    try:
+        # Any sparse-checkout pattern file, even one left after "disable", and the shared
+        # files of a split index send the snapshot down the full path.
+        if workspace.sparse_checkout_file.exists() or any(
+            workspace.index_file.parent.glob("sharedindex.*")
+        ):
+            return None
+    except OSError:
+        return None
+    # "H" marks an ordinary entry; "S" is skip-worktree and lowercase is assume-unchanged.
+    entries = _git(workspace.repo_root, "ls-files", "-v", "-z", timeout=30)
+    if entries.returncode != 0:
+        return None
+    if any(entry[:2] != "H " for entry in entries.stdout.split("\0") if entry):
+        return None
+    return workspace.head_tree
+
+
+def _snapshot_trees(
+    repo_root: str, head: str, workspace: _Workspace | None = None,
+) -> tuple[str, str]:
+    """Purpose: Record the index and the working tree as two Git trees.
+
+    Input: Repository root, the HEAD commit, and the workspace from ``_read_workspace``
+    when the caller has it. Output: ``(index tree, working tree)``. A confirmed clean
+    checkout returns HEAD's tree twice, which is what the full path writes for it.
+    """
+    clean_tree = _clean_head_tree(workspace, head)
+    if clean_tree is not None:
+        return clean_tree, clean_tree
+
     index = _git(repo_root, "write-tree")
     if index.returncode != 0:
         raise RuntimeError(_git_error(index, tr("git.git_could_not_read_the_staging_area")))
@@ -464,15 +579,23 @@ def _changed_paths(repo_root: str, before: str, after: str) -> set[str]:
     return {line for line in result.stdout.splitlines() if line}
 
 
-def _validate_checkpoint_repository(checkpoint: GitCheckpoint) -> None:
-    status = inspect_git_status(checkpoint.repo_root)
-    if status is None:
+def _validate_checkpoint_repository(checkpoint: GitCheckpoint) -> _Workspace:
+    """Purpose: Refuse a checkpoint whose repository or HEAD is no longer the same.
+
+    Input: The checkpoint. Output: The workspace read for ``_snapshot_trees``.
+    """
+    workspace = _read_workspace(checkpoint.repo_root)
+    if workspace is None:
         raise ValueError(tr("service.the_working_directory_is_not_a_git_repository_so"))
-    if os.path.normcase(status.repo_root) != os.path.normcase(checkpoint.repo_root):
+    if os.path.normcase(workspace.repo_root) != os.path.normcase(checkpoint.repo_root):
         raise ValueError(tr("git.the_git_revert_record_does_not_belong_to_the_cur"))
-    head = _git(checkpoint.repo_root, "rev-parse", "--verify", "HEAD")
-    if head.returncode != 0 or head.stdout.strip() != checkpoint.head:
+    head = workspace.head
+    if head is None:
+        verified = _git(checkpoint.repo_root, "rev-parse", "--verify", "HEAD")
+        head = verified.stdout.strip() if verified.returncode == 0 else None
+    if head != checkpoint.head:
         raise ValueError(tr("git.git_head_changed_during_this_reply_automatic_rev"))
+    return workspace
 
 
 def _restore_after_worktree(checkpoint: GitCheckpoint) -> None:
