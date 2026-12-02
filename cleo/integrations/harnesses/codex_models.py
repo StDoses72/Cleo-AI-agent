@@ -6,6 +6,35 @@ import tomllib
 import httpx
 
 
+def cached_model_metadata(model: str | None) -> dict:
+    """Read a model from the native Codex catalog cache."""
+    if not model:
+        return {}
+    from cleo.integrations.harness_home import harness_home
+
+    try:
+        cache = json.loads((harness_home("codex", create=False)
+                            / "models_cache.json").read_text(encoding="utf-8"))
+        models = cache.get("models")
+        if isinstance(models, list):
+            for item in models:
+                if isinstance(item, dict) and item.get("slug") == model:
+                    return item
+    except (OSError, ValueError, AttributeError):
+        pass
+    return {}
+
+
+def max_context_override(model: str | None) -> int | None:
+    """Request a larger window only when the native catalog advertises one."""
+    metadata = cached_model_metadata(model)
+    default = metadata.get("context_window")
+    maximum = metadata.get("max_context_window")
+    if type(default) is int and type(maximum) is int and 0 < default < maximum:
+        return maximum
+    return None
+
+
 async def account_model_ids() -> frozenset[str] | None:
     """Purpose: Distinguish an authenticated account catalog from bundled CLI model names.
 

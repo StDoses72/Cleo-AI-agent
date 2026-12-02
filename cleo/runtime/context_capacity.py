@@ -12,21 +12,14 @@ def context_capacity(settings, model, backend=None, connection=None):
     """
     backend = {"codex_sdk": "codex", "claude_sdk": "claude_code"}.get(backend, backend)
     if backend == "codex":
-        from cleo.integrations.harness_home import harness_home
+        from cleo.integrations.harnesses.codex_models import cached_model_metadata
 
-        try:
-            cache = json.loads((harness_home("codex", create=False)
-                                / "models_cache.json").read_text(encoding="utf-8"))
-            for item in cache.get("models", []):
-                if item.get("slug") != model:
-                    continue
-                window = item.get("context_window")
-                percent = item.get("effective_context_window_percent", 100)
-                if (type(window) is int and window > 0 and type(percent) is int
-                        and 0 < percent <= 100):
-                    return window * percent // 100
-        except (OSError, ValueError, TypeError):
-            pass
+        item = cached_model_metadata(model)
+        window = item.get("context_window")
+        percent = item.get("effective_context_window_percent", 100)
+        if (type(window) is int and window > 0 and type(percent) is int
+                and 0 < percent <= 100):
+            return window * percent // 100
     try:
         root = Path(settings.MEMORY_DIR) / ".routing"
         catalog = json.loads((root / "catalog.json").read_text(encoding="utf-8"))

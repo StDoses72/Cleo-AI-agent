@@ -1,12 +1,14 @@
 """Context occupancy and account usage as each harness reports them; no model or network calls."""
 
 import asyncio
+import json
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from acp.schema import UsageUpdate
 from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock
+from openai_codex.generated.v2_all import ConfigReadResponse
 
 from cleo.desktop.presenters import usage_from_events
 from cleo.harnesses import AgentAdapter, SessionOptions
@@ -14,13 +16,58 @@ from cleo.harnesses.events import CONTEXT_USAGE_EVENT
 from cleo.integrations.harnesses.acp import _AcpClientHost
 from cleo.integrations.harnesses.claude import ClaudeProvider, _ClaudeRuntime
 from cleo.integrations.harnesses.claude_usage import usage_windows
-from cleo.integrations.harnesses.codex import CodexProvider
+from cleo.integrations.harnesses.codex import CodexProvider, _CodexRuntime
 from cleo.runtime.usage import RateLimitWindowUsage
 
 
 def _readings(events):
     return [event.data["payload"]["contextUsage"] for event in events
             if event.data.get("provider_event_type") == CONTEXT_USAGE_EVENT]
+
+
+def test_codex_requests_catalog_maximum_for_the_selected_model(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    monkeypatch.setattr(
+        "cleo.integrations.harness_home.harness_home", lambda *args, **kwargs: tmp_path,
+    )
+    (tmp_path / "models_cache.json").write_text(json.dumps({"models": [
+        {"slug": "large", "context_window": 272000, "max_context_window": 872000},
+        {"slug": "small", "context_window": 128000, "max_context_window": 128000},
+    ]}), encoding="utf-8")
+    request = AsyncMock(return_value=ConfigReadResponse(config={}, origins={}))
+    client = SimpleNamespace(
+        _client=SimpleNamespace(request=request), _ensure_initialized=AsyncMock(),
+        thread_start=AsyncMock(), thread_resume=AsyncMock(), thread_fork=AsyncMock(),
+    )
+    provider = CodexProvider("large")
+
+    async def scenario():
+        large = provider._launch("large", None)
+        small = provider._launch("small", None)
+        await provider._open_thread(client, "thread_start", str(tmp_path), large)
+        assert client.thread_start.call_args.kwargs["config"] == {"model_context_window": 872000}
+        await provider._open_thread(client, "thread_resume", str(tmp_path), large, "existing")
+        assert client.thread_resume.call_args.kwargs["config"] == {"model_context_window": 872000}
+        await provider._open_thread(client, "thread_fork", str(tmp_path), large, "existing")
+        assert client.thread_fork.call_args.kwargs["config"] == {"model_context_window": 872000}
+
+        thread = SimpleNamespace(id="existing")
+        client.close = AsyncMock()
+        replacement = SimpleNamespace(
+            __aenter__=AsyncMock(), thread_resume=AsyncMock(return_value=thread),
+        )
+        provider._client_with_approvals = lambda *args, **kwargs: replacement
+        provider._sessions[thread.id] = _CodexRuntime(client, thread, large, str(tmp_path))
+        await provider.update_session_options(thread.id, model=small.model)
+        assert replacement.thread_resume.call_args.args == (thread.id,)
+        assert replacement.thread_resume.call_args.kwargs["model"] == "small"
+        assert "config" not in replacement.thread_resume.call_args.kwargs
+
+        request.return_value = ConfigReadResponse(config={"model_context_window": 200000}, origins={})
+        await provider._open_thread(client, "thread_start", str(tmp_path), large)
+        assert "config" not in client.thread_start.call_args.kwargs
+
+    asyncio.run(scenario())
 
 
 def test_claude_publishes_each_request_once_and_follows_the_reported_window(tmp_path, monkeypatch):

@@ -26,6 +26,7 @@ from openai_codex.api import (
 )
 from openai_codex.errors import JsonRpcError, TransportClosedError
 from openai_codex.generated.v2_all import (
+    ConfigReadResponse,
     ConfigRequirementsReadResponse,
     GetAccountRateLimitsResponse,
     ThreadRevertResponse,
@@ -56,6 +57,7 @@ from cleo.harnesses.rewind import locate_turn
 from cleo.i18n import tr
 from cleo.integrations.codex_home import isolated_codex_config
 from cleo.integrations.harnesses.codex_approvals import CodexApprovalBroker
+from cleo.integrations.harnesses.codex_models import max_context_override
 from cleo.integrations.harnesses.memory import MemoryMcp
 from cleo.runtime.usage import RateLimitWindowUsage
 
@@ -201,14 +203,46 @@ class CodexProvider:
         return self._client_with_approvals(approvals, **kwargs)
 
     async def _open_thread(self, client, operation, project_path, options, thread_id=None):
+        config = await self._context_config(client, project_path, options.model)
         if options.approval_mode == "user":
-            return await self._manual_thread(client, operation, project_path, options, thread_id)
+            return await self._manual_thread(
+                client, operation, project_path, options, thread_id, config=config,
+            )
         method = getattr(client, operation)
         return await method(
             *([thread_id] if thread_id else []),
-            approval_mode=self._sdk_approval_mode(options.approval_mode),
-            cwd=project_path, model=options.model, sandbox=Sandbox(options.sandbox),
+            approval_mode=(self._sdk_approval_mode(options.approval_mode)
+                           if options.approval_mode else None),
+            cwd=project_path, model=options.model,
+            sandbox=Sandbox(options.sandbox) if options.sandbox else None,
+            **({"config": config} if config else {}),
         )
+
+    @staticmethod
+    async def _context_config(client, cwd: str, model: str | None) -> dict[str, int]:
+        """Use the advertised maximum when native settings leave capacity to the model."""
+        if os.environ.get("OPENAI_BASE_URL"):
+            return {}
+        maximum = max_context_override(model) if model else None
+        if model and maximum is None:
+            return {}
+        initialize = getattr(client, "_ensure_initialized", None)
+        request = getattr(getattr(client, "_client", None), "request", None)
+        if not callable(initialize) or not callable(request):
+            return {}
+        try:
+            await initialize()
+            response = await request("config/read", {"cwd": cwd}, response_model=ConfigReadResponse)
+        except (JsonRpcError, TransportClosedError, OSError, ValueError):
+            return {}
+        native = response.config
+        if (native.model_context_window is not None
+                or native.model_provider not in (None, "openai")
+                or (native.model_extra or {}).get("model_catalog_json")):
+            return {}
+        if not model:
+            maximum = max_context_override(native.model)
+        return {"model_context_window": maximum} if maximum is not None else {}
 
     async def create_session(
         self,
@@ -497,7 +531,11 @@ class CodexProvider:
             sandbox=current.sandbox if sandbox is None else sandbox,
             service_tier=current.service_tier if service_tier is None else service_tier,
         )
-        if approval_mode is not None and approval_mode != current.approval_mode:
+        if desired.approval_mode != current.approval_mode or (
+            desired.model != current.model
+            and (not current.model
+                 or max_context_override(desired.model) != max_context_override(current.model))
+        ):
             await self._reconnect_computer_permissions(runtime, desired)
         runtime.options = desired
         return runtime.options
@@ -507,16 +545,22 @@ class CodexProvider:
         return self._sessions[session_id].thread.id
 
     async def _reconnect_computer_permissions(self, runtime, options):
-        """Purpose: Replace process-local MCP grants when the session reviewer changes.
+        """Purpose: Reopen an idle thread when its MCP grants or context config change.
 
         Input: Idle runtime and validated next options. Output: Connected replacement retaining
         history. Only a brand-new, never-run thread may be recreated before its rollout exists.
         """
-        if self._memory_mcp is None:
-            return
-        before = self._memory_mcp.codex_config(approval_mode=runtime.options.approval_mode)
-        after = self._memory_mcp.codex_config(approval_mode=options.approval_mode)
-        if before.config_overrides == after.config_overrides:
+        context_changed = (
+            options.model != runtime.options.model
+            and await self._context_config(runtime.client, runtime.cwd, options.model)
+            != await self._context_config(runtime.client, runtime.cwd, runtime.options.model)
+        )
+        mcp_changed = False
+        if self._memory_mcp is not None:
+            before = self._memory_mcp.codex_config(approval_mode=runtime.options.approval_mode)
+            after = self._memory_mcp.codex_config(approval_mode=options.approval_mode)
+            mcp_changed = before.config_overrides != after.config_overrides
+        if not context_changed and not mcp_changed:
             return
         if runtime.active_turn is not None:
             raise ValueError(tr("codex.wait_for_the_current_run_to_finish_before_changi"))
@@ -528,21 +572,14 @@ class CodexProvider:
         await client.__aenter__()
         async def connect(target, selected):
             """Purpose: Resume native history or replace a never-run thread; return its handle."""
-            async def open_thread(operation, thread_id=None):
-                if selected.approval_mode == "user":
-                    return await self._manual_thread(target, operation, runtime.cwd,
-                                                     selected, thread_id)
-                method = getattr(target, operation)
-                return await method(*([thread_id] if thread_id else []),
-                                    approval_mode=self._sdk_approval_mode(selected.approval_mode),
-                                    cwd=runtime.cwd, model=selected.model,
-                                    sandbox=Sandbox(selected.sandbox))
             try:
-                return await open_thread("thread_resume", runtime.thread.id)
+                return await self._open_thread(
+                    target, "thread_resume", runtime.cwd, selected, runtime.thread.id,
+                )
             except JsonRpcError as error:
                 if runtime.has_started_turn or "no rollout found" not in error.message.lower():
                     raise
-                return await open_thread("thread_start")
+                return await self._open_thread(target, "thread_start", runtime.cwd, selected)
 
         # The native rollout permits only one writer, including between turns.
         # Keep the old policy available to restore if the new native resume is rejected.
@@ -992,18 +1029,9 @@ class CodexProvider:
         )
         await client.__aenter__()
         try:
-            if options.approval_mode == "user":
-                thread = await self._manual_thread(
-                    client, "thread_fork", source.cwd, options, source.thread.id,
-                )
-            else:
-                thread = await client.thread_fork(
-                    source.thread.id,
-                    approval_mode=(self._sdk_approval_mode(options.approval_mode)
-                                   if options.approval_mode else None),
-                    cwd=source.cwd or None, model=options.model,
-                    sandbox=Sandbox(options.sandbox) if options.sandbox else None,
-                )
+            thread = await self._open_thread(
+                client, "thread_fork", source.cwd, options, source.thread.id,
+            )
         except BaseException:
             await client.close()
             raise
@@ -1293,7 +1321,9 @@ class CodexProvider:
         return ApprovalMode(value)
 
     @staticmethod
-    async def _manual_thread(client, operation, cwd, options, thread_id=None) -> AsyncThread:
+    async def _manual_thread(
+        client, operation, cwd, options, thread_id=None, *, config=None,
+    ) -> AsyncThread:
         # The high-level SDK only exposes automatic review and deny-all presets.
         await client._ensure_initialized()
         params = {
@@ -1302,6 +1332,8 @@ class CodexProvider:
             "sandbox": ("danger-full-access"
                         if options.sandbox == "full-access" else options.sandbox),
         }
+        if config:
+            params["config"] = config
         method = getattr(client._client, operation)
         result = await method(thread_id, params) if thread_id else await method(params)
         return AsyncThread(client, result.thread.id)
