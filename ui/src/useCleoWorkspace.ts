@@ -525,22 +525,33 @@ export function useCleoWorkspace() {
   // A node receives its threadId after its first "running" event. Fetch just that
   // child and ignore an older load if the same child has since finished.
   const workflowSessions = useRef(new Map<string, string>());
+  // What each node session at work has shown in its current turn, as the workflow's run carried
+  // it, kept while the session is not on screen: part of it is saved only when the turn ends.
+  const nodeLive = useRef(new Map<string, Map<string, TimelineItem>>());
   const noteWorkflowRun = (item: TimelineItem) => {
     if (item.type !== "workflow") return;
     for (const session of item.run.sessions) {
       const id = session.threadId;
       if (!id || workflowSessions.current.get(id) === session.status) continue;
       workflowSessions.current.set(id, session.status);
+      // Its turn has ended and is saved as a whole.
+      if (session.status !== "running") nodeLive.current.delete(id);
       void cleoClient.loadThread(id, false).then(loaded => {
         if (workflowSessions.current.get(id) !== session.status) return;
         threadVersions.current.set(id, (threadVersions.current.get(id) ?? 0) + 1);
+        // The session may be read before its turn has begun: the run says whether it is at work.
+        const status = session.status === "running" ? "running" : loaded.status;
         setSnapshot(current => {
           if (!current) return current;
           const exists = current.threads.some(thread => thread.id === id);
           return { ...current, threads: exists ? current.threads.map(thread => thread.id === id
-            ? { ...thread, status: loaded.status, title: loaded.title, workflowSession: loaded.workflowSession }
-            : thread) : [...current.threads, loaded] };
+            ? { ...thread, status, title: loaded.title, workflowSession: loaded.workflowSession }
+            : thread) : [...current.threads, { ...loaded, status }] };
         });
+        // A node that ended on screen is shown as saved, as it reads when opened again.
+        if (session.status !== "running" && history.isActive(id)) {
+          void history.load("latest", { keepPosition: !history.isPinned(id) });
+        }
       }).catch(() => {
         if (workflowSessions.current.get(id) === session.status) workflowSessions.current.delete(id);
       });
@@ -598,7 +609,9 @@ export function useCleoWorkspace() {
       if (previous?.type === "message" && previous.steer && projected.type === "message"
           && projected.steer && previous.steer.revision > projected.steer.revision) return current;
       const items = [...current.items];
-      if (index >= 0) items[index] = projected;
+      // An item shown live before it was saved keeps the place a page has given it since.
+      if (index >= 0) items[index] = projected.order === undefined && previous.order !== undefined
+        ? { ...projected, order: previous.order, cursor: previous.cursor } : projected;
       else if (following && (projected.order === undefined || items[0]?.order === undefined
           || projected.order >= items[0].order)) items.push(projected);
       items.sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
@@ -659,11 +672,21 @@ export function useCleoWorkspace() {
     void refresh();
     return () => { active = false; window.clearTimeout(timer); };
   }, [restoredRuns]);
+  const openedThread = useRef<string | null>(null);
   useEffect(() => {
     setSnapshot(current => current && { ...current, threads: current.threads.map(thread =>
       thread.id === activeThreadId || runLocks.current.has(thread.id)
         ? thread : { ...thread, items: [] }) });
-    if (activeThread?.history?.total && !activeThread.items.length) void history.load("latest");
+    // A workflow node's session follows its node only while it is on screen, so what this window
+    // still holds of it may be behind: it is read anew when opened. What the node has shown of its
+    // current turn goes on top once the page is asked for, and output that arrives meanwhile as
+    // well: both are newer than the page and stay when it arrives (mergeTimelinePage).
+    const opened = openedThread.current !== activeThreadId;
+    openedThread.current = activeThreadId;
+    if ((opened && activeThread?.workflowSession)
+        || (activeThread?.history?.total && !activeThread.items.length)) void history.load("latest");
+    const live = opened && activeThreadId ? nodeLive.current.get(activeThreadId) : undefined;
+    for (const item of live?.values() ?? []) upsertTimelineItem(activeThreadId!, item);
   }, [activeThreadId, runs]);
   // A Codex task may have run turns in another Codex client meanwhile (#210). Its saved history
   // is read, never resumed, when the task is opened and whenever Cleo comes back to the front.
@@ -1063,6 +1086,8 @@ export function useCleoWorkspace() {
       void refreshWorkspace(() => cleoClient.loadWorkspace()).catch(() => {});
     };
     const subtaskPoll = window.setInterval(() => { if (delegating && Date.now() - lastListRefresh > 4000) refreshSubtasks(); }, 4000);
+    // The workflow node sessions this run carried live output for.
+    const nodeThreads = new Set<string>();
     try {
       const timing = { clickedAt, requestedAt: Date.now(), stages: windowStages };
       for await (const event of cleoClient.streamTurn(threadId, prompt, pendingAttachments, token, timing)) {
@@ -1085,6 +1110,15 @@ export function useCleoWorkspace() {
             delegating = true;
             if (Date.now() - lastListRefresh > 1500) refreshSubtasks();
           }
+        } else if (event.type === "node-event") {
+          // A node's session follows along while it is on screen; opened later, it shows what it
+          // kept of the turn so far over what was saved (see openedThread).
+          const { item } = event.event;
+          const live = event.event.type === "turn-started" ? new Map<string, TimelineItem>()
+            : nodeLive.current.get(event.threadId) ?? new Map<string, TimelineItem>();
+          nodeLive.current.set(event.threadId, live.set(item.id, item));
+          nodeThreads.add(event.threadId);
+          if (history.isActive(event.threadId)) upsertTimelineItem(event.threadId, item);
         } else if (event.type === "timing") {
           if (event.timing.sessionId !== threadId) continue;
           updateThread(threadId, current => {
@@ -1201,6 +1235,8 @@ export function useCleoWorkspace() {
       }));
     } finally {
       window.clearInterval(subtaskPoll);
+      // Nothing of theirs comes live any more; what they did is read as saved.
+      for (const id of nodeThreads) nodeLive.current.delete(id);
       // The final states of this turn's subtasks.
       if (delegating) refreshSubtasks();
       if (delivery === "not-received") accepted = false;

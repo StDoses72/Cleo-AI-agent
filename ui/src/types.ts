@@ -790,6 +790,9 @@ export type StreamEvent =
   | { type: "request-attachment" }
   | { type: "approval-request"; request: ApprovalRequest }
   | { type: "approval-resolved"; response: { id: string; decision: ApprovalDecision } }
+  /** What a workflow node says and does, carried by the run of the conversation the workflow
+   * runs in and addressed to the node's own session. */
+  | { type: "node-event"; threadId: string; event: { type: "upsert-item" | "turn-started"; item: TimelineItem } }
   | { type: "done"; summary: string }
   /** Whether the harness got this message (#183, #210): "not-received" means nothing ran and the
    * message may be sent again; "unknown" means it must not be resent before Cleo checks. */
