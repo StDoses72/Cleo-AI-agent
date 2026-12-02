@@ -11,42 +11,62 @@ interface HarnessView {
   permissions: WorkflowPermission[];
 }
 
+type ModelRead = { models: RuntimeModelOption[]; reason: string | null };
+
 /** How long a harness's model list is reused: reading one starts the harness. */
 const MODELS_FRESH_MS = 5 * 60_000;
 
 /** Purpose: The workflow library over the desktop protocol. A workflow is run by sending
  * `/workflow` in a conversation, so nothing here starts one. */
 export class IpcWorkflowClient implements WorkflowClient {
-  private readonly models = new Map<string, { at: number; read: Promise<{ models: RuntimeModelOption[]; reason: string | null }> }>();
+  /** `known` is set once the read settles, so a caller that does not wait can still use it. */
+  private readonly models = new Map<string, { at: number; read: Promise<ModelRead>; known?: ModelRead }>();
 
   constructor(private readonly request: Request) {}
 
   /** A harness's models, or why they could not be read (signed out, not installed). */
   private modelsOf(harness: string) {
-    const known = this.models.get(harness);
-    if (known && Date.now() - known.at < MODELS_FRESH_MS) return known.read;
-    const read = this.request<ProductivityModelCatalog>("get_productivity_models", { provider: harness })
+    const cached = this.models.get(harness);
+    if (cached && Date.now() - cached.at < MODELS_FRESH_MS) return cached.read;
+    const entry: { at: number; read: Promise<ModelRead>; known?: ModelRead } = { at: Date.now(), read: Promise.resolve({ models: [], reason: null }) };
+    entry.read = this.request<ProductivityModelCatalog>("get_productivity_models", { provider: harness })
       .then((catalog) => ({ models: catalog.models, reason: null }),
         (error: unknown) => {
           // A failed read is tried again the next time it is needed.
-          this.models.delete(harness);
+          if (this.models.get(harness) === entry) this.models.delete(harness);
           return { models: [], reason: error instanceof Error ? error.message : String(error) };
-        });
-    this.models.set(harness, { at: Date.now(), read });
-    return read;
+        })
+      .then((read) => { entry.known = read; return read; });
+    this.models.set(harness, entry);
+    return entry.read;
+  }
+
+  /** What is known of a harness now. An earlier read stands in while a fresh one is under way. */
+  private harnessView(harness: HarnessView, read: ModelRead | undefined): WorkflowHarness {
+    return { ...harness, label: harness.id, models: read?.models ?? [],
+      available: !read?.reason, reason: read?.reason ?? null, ...(read ? {} : { pending: true }) };
   }
 
   /** With `models`, every harness's models are read first: the canvas needs them to offer and to
-   * check a node's choices. Without, the answer is immediate and holds only models already read. */
-  async library(options: { models?: boolean } = {}): Promise<WorkflowLibrary> {
+   * check a node's choices. Without, the answer is immediate and holds only models already read:
+   * a harness not read yet is marked `pending`. `onProgress` is told as each harness's models arrive. */
+  async library(options: { models?: boolean; onProgress?: (library: WorkflowLibrary) => void } = {}): Promise<WorkflowLibrary> {
     const view = await this.request<{ workflows: WorkflowDefinition[]; roles: WorkflowRole[]; harnesses: HarnessView[] }>("get_workflow_library");
-    const harnesses = await Promise.all(view.harnesses.map(async (harness): Promise<WorkflowHarness> => {
-      const known = options.models ? await this.modelsOf(harness.id) : await Promise.race([
-        this.models.get(harness.id)?.read ?? Promise.resolve(null), Promise.resolve(null)]);
-      return { ...harness, label: harness.id, models: known?.models ?? [],
-        available: !known?.reason, reason: known?.reason ?? null };
+    const last = new Map<string, ModelRead>();
+    for (const harness of view.harnesses) {
+      const known = this.models.get(harness.id)?.known;
+      if (known) last.set(harness.id, known);
+    }
+    const compose = (): WorkflowLibrary => ({ workflows: view.workflows, roles: view.roles,
+      harnesses: view.harnesses.map((harness) => this.harnessView(harness, last.get(harness.id))) });
+    if (!options.models) return compose();
+    await Promise.all(view.harnesses.map(async (harness) => {
+      const read = await this.modelsOf(harness.id);
+      const changed = last.get(harness.id) !== read;
+      last.set(harness.id, read);
+      if (changed) options.onProgress?.(compose());
     }));
-    return { workflows: view.workflows, roles: view.roles, harnesses };
+    return compose();
   }
 
   save(definition: WorkflowDefinition): Promise<WorkflowDefinition> {

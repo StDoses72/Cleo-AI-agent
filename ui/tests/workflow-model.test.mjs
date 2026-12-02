@@ -87,6 +87,43 @@ test("a nameless node is reported once; a named one for each gap it has", () => 
   assert.deepEqual(codes(definition), ["instructions_missing", "runtime_unknown", "runtime_unavailable", "runtime_unknown"]);
 });
 
+test("a harness whose models are still being read flags none of its nodes until they arrive", () => {
+  const definition = graph([agent("gone", { harness: "codex", model: "removed" }), agent("offline", { harness: "claude", model: "b" })],
+    ["start>gone", "gone>offline", "offline>end"]);
+  const pending = harnesses.map((harness) => ({ ...harness, models: [], available: true, reason: null, pending: true }));
+  assert.deepEqual(workflowIssues(definition, pending).map((issue) => issue.code), []);
+  assert.deepEqual(codes(definition), ["runtime_unknown", "runtime_unavailable"]);
+});
+
+test("the library shows at once and fills in each harness's models as they arrive", async () => {
+  const { IpcWorkflowClient } = await server.ssrLoadModule("/src/services/ipcWorkflows.ts");
+  const answers = new Map();
+  const reads = [];
+  const view = { workflows: [], roles: [], harnesses: ["fast", "slow"].map((id) => ({ id, readOnly: true, tools: true, permissions: [] })) };
+  const request = async (method, params) => {
+    if (method === "get_workflow_library") return view;
+    reads.push(params.provider);
+    return new Promise((resolve, reject) => answers.set(params.provider, { resolve, reject }));
+  };
+  const client = new IpcWorkflowClient(request);
+  const first = await client.library();
+  assert.deepEqual(first.harnesses.map((harness) => harness.pending), [true, true]);
+  assert.deepEqual(reads, []);
+  const progress = [];
+  const full = client.library({ models: true, onProgress: (library) => progress.push(library.harnesses.map((harness) => harness.pending ?? false)) });
+  await new Promise((resolve) => setImmediate(resolve));
+  answers.get("fast").resolve({ models: [{ id: "m", label: "M", isDefault: true, supportedEfforts: [], defaultEffort: null }] });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(progress, [[false, true]]);
+  answers.get("slow").reject(new Error("signed out"));
+  const loaded = await full;
+  assert.deepEqual(loaded.harnesses.map((harness) => [harness.models.length, harness.available, harness.reason, harness.pending ?? false]),
+    [[1, true, null, false], [0, false, "signed out", false]]);
+  // A later immediate read keeps what was learnt: read models stay, a failed read is tried again.
+  const again = await client.library();
+  assert.deepEqual(again.harnesses.map((harness) => [harness.models.length, harness.pending ?? false]), [[1, false], [0, true]]);
+});
+
 test("a harness that cannot hold a node to reading makes it one that may edit", () => {
   const node = agent("worker");
   assert.equal(node.access, "read");

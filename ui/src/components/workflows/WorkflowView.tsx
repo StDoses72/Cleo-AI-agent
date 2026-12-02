@@ -50,9 +50,12 @@ export function WorkflowView({ client, screen, onScreenChange, onRun, onAsk, onL
   const requests = useRef(0);
   const refresh = useCallback(async () => {
     const request = ++requests.current;
+    const show = (loaded: WorkflowLibrary) => { if (request === requests.current) { setLibrary(loaded); setLoadError(null); } };
     try {
-      const loaded = await client.library({ models: true });
-      if (request === requests.current) { setLibrary(loaded); setLoadError(null); }
+      // The saved workflows show at once; each harness's models fill in as they are read, since
+      // reading them starts the harness and the slowest would otherwise hold the whole page.
+      show(await client.library());
+      show(await client.library({ models: true, onProgress: show }));
     } catch (error) {
       if (request === requests.current) setLoadError(message(error));
     }
