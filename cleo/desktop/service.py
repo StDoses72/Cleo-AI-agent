@@ -2277,6 +2277,31 @@ class DesktopService:
             except Exception:
                 pass
 
+    async def _place_live_item(self, manifest: dict[str, Any], state: dict[str, Any],
+                               event: Any, projected: dict[str, Any]) -> None:
+        """Purpose: Give a live timeline item the place its saved form has in the history.
+
+        Input: The session, the stream's projection state, the harness event and one event
+        ``stream_event_item`` made of it. Output: None; a shown item or question gets the
+        ``cursor`` and ``order`` of the saved item with its id, once it is saved. The lookup is
+        made once per item and stream.
+        """
+        visible = (projected.get("item")
+                   if projected["type"] in {"upsert-item", "turn-started"}
+                   else projected.get("request")
+                   if projected["type"] == "question-request" else None)
+        if visible is None or not (
+            event.data.get("turn_id") or projected["type"] == "turn-started"
+        ):
+            return
+        key = f"cursor:{visible['id']}"
+        if key not in state:
+            state[key] = await asyncio.to_thread(
+                TimelineIndex(self.store, manifest).location_for, visible["id"],
+            )
+        if state[key]:
+            visible.update(state[key])
+
     async def _stream_productivity(
         self,
         manifest: dict[str, Any],
@@ -2361,20 +2386,7 @@ class DesktopService:
                     self._runs.drop_approval(manifest["id"], projected["response"]["id"])
                 if projected.get("type") == "changes":
                     state["changes:emitted"] = projected.get("changes")
-                visible = (projected.get("item")
-                           if projected["type"] in {"upsert-item", "turn-started"}
-                           else projected.get("request")
-                           if projected["type"] == "question-request" else None)
-                if visible is not None and (
-                    event.data.get("turn_id") or projected["type"] == "turn-started"
-                ):
-                    key = f"cursor:{visible['id']}"
-                    if key not in state:
-                        state[key] = await asyncio.to_thread(
-                            TimelineIndex(self.store, manifest).location_for, visible["id"],
-                        )
-                    if state[key]:
-                        visible.update(state[key])
+                await self._place_live_item(manifest, state, event, projected)
                 await emit(projected)
             if provider_type == "acp" and event.type == "tool_result":
                 payload = event.data.get("payload")
@@ -2768,11 +2780,13 @@ class DesktopService:
         )
         can_undo = await asyncio.to_thread(self._can_undo, manifest)
         thread_id = manifest["id"]
-        # A subtask delegated by subtask routing runs inside the run of the conversation that
-        # started the delegation, not in the desktop's run registry: it is running while its own
-        # session says so and some ancestor's run is live (routing nests a few levels deep).
+        # A subtask delegated by subtask routing, and a workflow node's session, runs inside the
+        # run of the conversation that started it, not in the desktop's run registry: it is
+        # running while its own session says so and some ancestor's run is live (routing nests a
+        # few levels deep). The run stays the ancestor's: such a session has no run id of its own.
         running = self._runs.is_running(thread_id) or bool(
-            manifest.get("routing_task_id") and manifest.get("status") == "running"
+            (manifest.get("routing_task_id") or manifest.get("workflow_session"))
+            and manifest.get("status") == "running"
             and self._ancestor_run_live(manifest)
         )
         active_run_id = self._runs.run_id(thread_id)

@@ -12,6 +12,8 @@ run unchanged. Behaviour is selected by markers in the user's request:
 - ``[[slow]]``     streams one chunk and waits until the client cancels
 - ``[[delay]]``    waits ~1.5 s, then answers normally
 - ``[[refuse]]``   ends the turn with ``stopReason: refusal``
+- ``[[live]]``     writes one reply in three steps around a tool, asking for permission after
+                   each; the tool finishes ``LIVE_PAUSE`` s into the second step
 - ``[[workflow-review]]``  a workflow judge: submits a passing verdict through the node's tools
 - ``[[workflow-revise-once]]``  a workflow judge: sends the work back in round 1, passes after
 
@@ -66,6 +68,8 @@ from acp.schema import (
 REQUEST_MARKER = "Current user request:\n"
 PACE = float(os.environ.get("CHAR_ACP_PACE", "0.25"))
 TOOL_PACE = float(os.environ.get("CHAR_ACP_TOOL_PACE", "1.0"))
+# Long enough for a viewer to see the tool of a ``[[live]]`` reply at work after it goes on.
+LIVE_PAUSE = float(os.environ.get("CHAR_ACP_LIVE_PAUSE", "1.0"))
 
 
 def _log(entry: dict[str, Any]) -> None:
@@ -156,6 +160,17 @@ class ScriptedAgent:
         await self._conn.session_update(session_id=session_id, update=update)
         await asyncio.sleep(pause)
 
+    async def _ask(self, session_id: str, tool_call_id: str) -> None:
+        await self._conn.request_permission(
+            session_id=session_id,
+            tool_call=ToolCallUpdate(tool_call_id=tool_call_id, title="Go on writing",
+                                     raw_input={"command": "fixture --go-on"}),
+            options=[
+                PermissionOption(option_id="allow", name="Allow once", kind="allow_once"),
+                PermissionOption(option_id="reject", name="Reject", kind="reject_once"),
+            ],
+        )
+
     async def _start_tool(self, session_id: str, update: Any) -> None:
         # Keeps a tool's file write and Cleo's refresh after it in a fixed order, so the
         # snapshots see the same intermediate changes on every run.
@@ -223,6 +238,25 @@ class ScriptedAgent:
             )
             selected = response.outcome
             outcome = getattr(selected, "option_id", None) or getattr(selected, "outcome", None)
+        if "[[live]]" in request:
+            # A reply written in three steps around a tool, each step held until the user
+            # answers a question about it; the second step finishes the tool.
+            await self._start_tool(session_id, start_tool_call(
+                "tool-live-1", "Read notes.txt", kind="read", status="in_progress",
+                raw_input={"path": "notes.txt"},
+            ))
+            await self._send(session_id, update_agent_message_text("First half. "))
+            await self._ask(session_id, "tool-live-ask-1")
+            await self._send(session_id, update_agent_message_text("Second half. "),
+                             pause=LIVE_PAUSE)
+            await self._send(session_id, update_tool_call(
+                "tool-live-1", status="completed",
+                content=[tool_content(text_block("# Fixture workspace"))],
+            ))
+            await self._ask(session_id, "tool-live-ask-2")
+            await self._send(session_id, update_agent_message_text("All done."))
+            await self._ask(session_id, "tool-live-ask-3")
+            return PromptResponse(stop_reason="end_turn")
         if "[[slow]]" in request:
             await self._send(session_id, update_agent_message_text("Working"))
             try:

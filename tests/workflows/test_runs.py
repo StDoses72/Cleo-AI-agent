@@ -426,3 +426,76 @@ def test_missing_model_or_unsupported_inherited_handoff_stops_before_the_first_n
     with pytest.raises(ValueError):
         turn(desk, "/workflow wf verify")
     assert desk.harnesses.count == 0
+
+
+def test_what_each_node_says_reaches_its_own_session_while_it_runs(desk) -> None:
+    """Two nodes side by side: each one's turn, streamed reply and tool reach the conversation's
+    stream addressed to its own session, as they happen; an approval stays the conversation's."""
+    from cleo.harnesses.models import AgentEvent
+
+    save(desk, graph([agent("a", access="write", permission="ask"), agent("b")],
+                     ["start>a", "start>b", "a>end", "b>end"]))
+    both = asyncio.Event()
+    started: set[str] = set()
+    seen: list[dict] = []
+
+    async def prompt(session_id, text, on_event=None):
+        turn_id = f"turn-{session_id}"
+
+        async def say(kind, text=None, **data):
+            await on_event(AgentEvent(provider="codex", type=kind, text=text,
+                                      data={**data, "turn_id": turn_id}))
+
+        await say("turn_started", text, turnId=turn_id)
+        started.add(session_id)
+        if len(started) == 2:
+            both.set()
+        # Neither goes on until both are under way, so their events interleave.
+        await asyncio.wait_for(both.wait(), timeout=5)
+        reply = f"{turn_id}:message:1"
+        await say("assistant_message_chunk", "Reading ", stream="message", timeline_id=reply)
+        await asyncio.sleep(0)
+        await say("tool_call", payload={"item": {"id": "t1", "type": "commandExecution",
+                                                 "command": "ls"}})
+        await asyncio.sleep(0)
+        if session_id == "node-1":
+            await say("permission_request", payload={"id": "ask-1", "kind": "command"})
+        await say("tool_result", payload={"item": {"id": "t1", "type": "commandExecution",
+                                                   "status": "completed",
+                                                   "aggregatedOutput": "notes.txt"}})
+        await say("agent_message", f"done in {session_id}", timeline_id=reply)
+        return SimpleNamespace(status="completed", response=f"done in {session_id}", error=None)
+
+    async def emit(event):
+        seen.append(json.loads(json.dumps(event)))
+
+    desk.harnesses.prompt = prompt
+    workflow_turn = desk.service._workflow_runs.turn(desk.store.load_manifest("talk"),
+                                                     "/workflow wf look around", emit)
+    asyncio.run(asyncio.wait_for(workflow_turn, timeout=5))
+
+    sessions = {session["nodeId"]: session["threadId"] for session in card(desk)["sessions"]}
+    assert sessions == {"a": "node-1", "b": "node-2"}
+    live = [event for event in seen if event["type"] == "node-event"]
+    for node, thread in sessions.items():
+        mine = [event["event"] for event in live if event["threadId"] == thread]
+        assert mine[0]["type"] == "turn-started"
+        assert mine[0]["item"]["turnId"] == f"turn-{thread}"
+        items = [event["item"] for event in mine[1:]]
+        assert {event["type"] for event in mine[1:]} == {"upsert-item"}
+        # Only this node's turn, and every update of its reply under one id.
+        assert {item["turnId"] for item in items} == {f"turn-{thread}"}
+        replies = [item["content"] for item in items if item["type"] == "message"]
+        assert replies == ["Reading ", f"done in {thread}"]
+        # The reply goes by the id it is saved under, so a page read meanwhile merges with it.
+        assert {item["id"] for item in items if item["type"] == "message"} == {
+            f"turn-{thread}:message:1"}
+        tools = [item for item in items if item["type"] == "tool"]
+        assert [tool["status"] for tool in tools] == ["running", "done"]
+        assert tools[-1]["output"] == "notes.txt"
+    order = [event["threadId"] for event in live]
+    assert order != sorted(order), "the two nodes ran side by side"
+    # The node's question for the user is the conversation's, never the node session's.
+    asked = [event for event in seen if event["type"] == "approval-request"]
+    assert [event["request"]["threadId"] for event in asked] == ["talk"]
+    assert not any(event["event"]["type"].startswith("approval") for event in live)

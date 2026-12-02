@@ -35,6 +35,9 @@ from cleo.workflows.validation import workflow_issues
 
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
 RUN_ID = re.compile(r"[0-9a-f]{16}")
+# The live events of a node session that its own timeline shows. Its approvals are the
+# conversation's to answer and travel apart; the rest (changes, usage) the run card sums up.
+NODE_EVENTS = {"turn-started", "upsert-item"}
 # What holds a node to reading, per harness type; a type that is not here cannot be held.
 READ_ONLY = {
     "codex_sdk": {"sandbox": "read-only", "approval_mode": "deny_all"},
@@ -398,9 +401,24 @@ class WorkflowRuns:
                     self.approval_resolved(manifest["id"], event["response"]["id"])
                     await emit(event)
 
+            shown = service.store.load_manifest(session.id)
+
             async def on_event(event: Any) -> None:
                 for projected in stream_event_item(event, state):
-                    await forward_approval(projected)
+                    if projected["type"] in NODE_EVENTS:
+                        # What the node says and does goes to its own conversation, as an
+                        # ordinary turn's items go to theirs; the conversation that runs the
+                        # workflow only carries it, so a node open beside it follows along.
+                        item = projected["item"]
+                        if item["type"] == "message" and event.data.get("timeline_id"):
+                            # A reply goes by the id it is saved under, so a page of the session
+                            # read while it streams holds the same item, not a second copy.
+                            item["id"] = event.data["timeline_id"]
+                        await service._place_live_item(shown, state, event, projected)
+                        await emit({"type": "node-event", "threadId": session.id,
+                                    "event": projected})
+                    else:
+                        await forward_approval(projected)
 
             service._productivity_sessions[session.id] = session
             async with watch_worker_approvals(service.store, session.id, forward_approval):

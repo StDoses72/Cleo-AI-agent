@@ -779,6 +779,9 @@ export type StreamEvent =
   | { type: "request-attachment" }
   | { type: "approval-request"; request: ApprovalRequest }
   | { type: "approval-resolved"; response: { id: string; decision: ApprovalDecision } }
+  /** What a workflow node says and does, carried by the run of the conversation the workflow
+   * runs in and addressed to the node's own session. */
+  | { type: "node-event"; threadId: string; event: { type: "upsert-item" | "turn-started"; item: TimelineItem } }
   | { type: "done"; summary: string }
   | { type: "error"; message: string };
 
