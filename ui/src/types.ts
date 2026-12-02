@@ -805,6 +805,9 @@ export interface CleoClient {
   getTiming(timingId: string): Promise<TimingDetails>;
   /** Open a development task's harness session in the background while a message is written. */
   prepareThread(threadId: string): Promise<{ preparing: boolean }>;
+  /** Open the session a new development task would start with, while it is still a draft.
+   * Takes what `createThread` will be given; nothing is created until that is called. */
+  prepareDraft(projectId: string, options: CreateThreadOptions): Promise<{ preparing: boolean }>;
   /** Add turns another client ran in the task's native session; reads it without resuming. */
   syncNativeHistory(threadId: string): Promise<{ imported: number; error?: string }>;
   /** Let go of idle harness sessions only one process may write (Codex), for other clients. */

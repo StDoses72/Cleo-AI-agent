@@ -1167,42 +1167,9 @@ class DesktopService:
             )
         else:
             adapter = self._adapter()
-            provider_name = provider or self.settings.productivity.default_provider
-            root_path = str(self.settings.active_directory_profile.root_path)
-            root_name = path_name(root_path, "workspace")
-            project_path = self._project_paths.get(project_id_value)
-            if project_path is None:
-                project_path = self.runtime.project_path("productivity", project)
-            if project_path is None and project == root_name:
-                project_path = root_path
-            if project_path is None and project == GENERAL_PROJECT:
-                # No folder bound: the managed general directory, never a user folder.
-                project_path = self._general_workspace()
-            if project_path is None:
-                raise ValueError(tr(
-                    "service.project_value_has_no_valid_working_directory_ope",
-                    p0=project,
-                ))
-            if not Path(project_path).is_dir():
-                raise ValueError(tr(
-                    "service.the_working_directory_does_not_exist_or_is_not_a",
-                    p0=project_path,
-                ))
-            provider_settings = self._productivity_provider(provider_name)
-            if not provider_settings.enabled or provider_name not in adapter.providers:
-                raise ValueError(tr(
-                    "service.harness_value_is_disabled_or_unavailable",
-                    p0=repr(provider_name),
-                ))
-            if service_tier is not None:
-                self._validate_service_tier(
-                    self._capabilities(provider_settings.type), service_tier,
-                )
-            if permissions:
-                from cleo.desktop.runtime_permissions import validate_permissions
-
-                validate_permissions(provider_settings.type, permissions)
-            selected_model = model or provider_settings.model
+            provider_name, project_path, provider_settings, selected_model, launch = (
+                self._task_launch(project_id_value, project, provider, model, effort,
+                                  service_tier, permissions))
             if provider_name not in self.settings.productivity.providers:
                 from cleo.config.settings import HARNESSES_CONFIG_PATH
                 from cleo.desktop.task_harnesses import register_task_provider
@@ -1213,15 +1180,6 @@ class DesktopService:
                     provider_settings,
                 )
                 self.settings.productivity.providers[provider_name] = provider_settings
-            # The session opens with the options applied right after, so a harness that fixes
-            # them at launch (Claude's effort, Codex's approval tools) is not opened twice.
-            launch = {
-                **({"effort": effort} if effort is not None else {}),
-                **({"sandbox": str(permissions["access"])} if permissions
-                   and permissions.get("access") else {}),
-                **({"approval_mode": str(permissions["approval"])} if permissions
-                   and permissions.get("approval") else {}),
-            }
             session = await adapter.create_session(
                 provider_name,
                 project_path=project_path,
@@ -1247,6 +1205,108 @@ class DesktopService:
             manifest = self.store.load_manifest(manifest["id"])
         self._activate(manifest)
         return await self._thread(manifest)
+
+    def _task_launch(self, project_id_value, project, provider, model, effort, service_tier,
+                     permissions, *, folder=None):
+        """Purpose: Resolve where and how a new development task's session opens.
+
+        Input: The draft's project and runtime choices. Output: provider name, folder, provider
+        settings, model and launch options. ``create_thread`` and ``prepare_draft`` share it, so
+        a session opened ahead is opened with exactly what creating the task would use.
+        ``folder`` is a folder chosen in the draft, which creating the task binds to the project.
+        """
+        adapter = self._adapter()
+        provider_name = provider or self.settings.productivity.default_provider
+        root_path = str(self.settings.active_directory_profile.root_path)
+        root_name = path_name(root_path, "workspace")
+        project_path = folder or self._project_paths.get(project_id_value)
+        if project_path is None:
+            project_path = self.runtime.project_path("productivity", project)
+        if project_path is None and project == root_name:
+            project_path = root_path
+        if project_path is None and project == GENERAL_PROJECT:
+            # No folder bound: the managed general directory, never a user folder.
+            project_path = self._general_workspace()
+        if project_path is None:
+            raise ValueError(tr(
+                "service.project_value_has_no_valid_working_directory_ope",
+                p0=project,
+            ))
+        if not Path(project_path).is_dir():
+            raise ValueError(tr(
+                "service.the_working_directory_does_not_exist_or_is_not_a",
+                p0=project_path,
+            ))
+        provider_settings = self._productivity_provider(provider_name)
+        if not provider_settings.enabled or provider_name not in adapter.providers:
+            raise ValueError(tr(
+                "service.harness_value_is_disabled_or_unavailable",
+                p0=repr(provider_name),
+            ))
+        if service_tier is not None:
+            self._validate_service_tier(
+                self._capabilities(provider_settings.type), service_tier,
+            )
+        if permissions:
+            from cleo.desktop.runtime_permissions import validate_permissions
+
+            validate_permissions(provider_settings.type, permissions)
+        selected_model = model or provider_settings.model
+        # The session opens with the options applied right after, so a harness that fixes
+        # them at launch (Claude's effort, Codex's approval tools) is not opened twice.
+        launch = {
+            **({"effort": effort} if effort is not None else {}),
+            **({"sandbox": str(permissions["access"])} if permissions
+               and permissions.get("access") else {}),
+            **({"approval_mode": str(permissions["approval"])} if permissions
+               and permissions.get("approval") else {}),
+        }
+        return provider_name, project_path, provider_settings, selected_model, launch
+
+    async def prepare_draft(
+        self,
+        *,
+        project_id_value: str,
+        provider: str | None = None,
+        model: str | None = None,
+        effort: str | None = None,
+        service_tier: str | None = None,
+        project_path: str | None = None,
+        access: str | None = None,
+        approval: str | None = None,
+    ) -> dict[str, bool]:
+        """Purpose: Open the session a new development task would start with, while it is
+        still a draft, so sending it does not wait for the harness and its tools (#183).
+
+        Input: The arguments ``create_thread`` will receive for it. Output: ``preparing``
+        is True once a session was opened for it. Nothing is created or registered: no
+        task, no project; a draft never sent leaves no trace.
+        """
+        permissions = {
+            key: value for key, value in (("access", access), ("approval", approval))
+            if value is not None
+        }
+        project = project_name_from_id(project_id_value)
+        folder = None
+        if project_path is not None and project != GENERAL_PROJECT:
+            path = Path(project_path).expanduser().resolve()
+            if not path.is_dir():
+                return {"preparing": False}
+            folder = str(path)
+            project = project or path_name(folder, "workspace")
+            project_id_value = project_id("productivity", project)
+        provider_name, folder, provider_settings, selected_model, launch = self._task_launch(
+            project_id_value, project, provider, model, effort, service_tier, permissions,
+            folder=folder)
+        if provider_name not in self.settings.productivity.providers:
+            return {"preparing": False}  # Its first task registers it; nothing to open ahead.
+        await self._adapter().prepare_session(
+            provider_name,
+            project_path=folder,
+            model=selected_model,
+            **({"options": SessionOptions(model=selected_model, **launch)} if launch else {}),
+        )
+        return {"preparing": True}
 
     async def stream_turn(
         self,

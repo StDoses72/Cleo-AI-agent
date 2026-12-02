@@ -2780,6 +2780,60 @@ def test_prepare_thread_and_a_send_share_one_harness_open(tmp_path):
     asyncio.run(scenario())
 
 
+def test_a_draft_prepares_the_session_its_task_is_created_with(tmp_path):
+    """A new task's harness opens while its first message is written (#183): the draft asks
+    with exactly the arguments creating the task passes, and nothing is created meanwhile."""
+    async def scenario():
+        service = _service(tmp_path)
+        adapter = FakeAdapter(service.store)
+        prepared = []
+
+        async def prepare_session(provider, project_path=".", model=None, *, options=None):
+            prepared.append({"provider": provider, "project_path": project_path, "model": model,
+                             **({"options": options} if options is not None else {})})
+            return True
+
+        adapter.prepare_session = prepare_session
+        service._adapter_instance = adapter
+        folder = tmp_path / "workspace"
+        choices = dict(provider="codex", model="gpt-test", effort="high",
+                       access="workspace-write", approval="auto_review")
+        projects = await service.load_workspace()
+        prepared_draft = await service.prepare_draft(
+            project_id_value="productivity:workspace", project_path=str(folder), **choices)
+        assert prepared_draft == {"preparing": True}
+        assert adapter.created_with is None
+        assert (await service.load_workspace())["projects"] == projects["projects"]
+        await service.create_thread(space="productivity", project_id_value="productivity:workspace",
+                                    project_path=str(folder), **choices)
+        created = {key: value for key, value in adapter.created_with.items() if key != "project"}
+        assert prepared == [created]
+
+    asyncio.run(scenario())
+
+
+def test_a_general_draft_prepares_in_the_folder_its_task_uses(tmp_path):
+    """The general project binds no folder: both open in its managed directory."""
+    async def scenario():
+        service = _service(tmp_path)
+        adapter = FakeAdapter(service.store)
+        prepared = []
+
+        async def prepare_session(provider, project_path=".", model=None, *, options=None):
+            prepared.append({"provider": provider, "project_path": project_path, "model": model})
+            return True
+
+        adapter.prepare_session = prepare_session
+        service._adapter_instance = adapter
+        await service.prepare_draft(project_id_value="productivity:general", provider="codex")
+        await service.create_thread(space="productivity", project_id_value="productivity:general",
+                                    provider="codex")
+        created = {key: value for key, value in adapter.created_with.items() if key != "project"}
+        assert prepared == [created]
+
+    asyncio.run(scenario())
+
+
 def test_runtime_catalog_does_not_build_the_harness_adapter(tmp_path):
     """The first screen waits on the catalog; building the adapter imported every harness SDK."""
     async def scenario():

@@ -328,6 +328,10 @@ export class MockCleoClient implements CleoClient {
     return { preparing: false };
   }
 
+  async prepareDraft(_projectId: string, _options: CreateThreadOptions): Promise<{ preparing: boolean }> {
+    return { preparing: false };
+  }
+
   async syncNativeHistory(_threadId: string): Promise<{ imported: number }> {
     return { imported: 0 };
   }

@@ -184,6 +184,7 @@ const allowedMethods = new Set([
   "read_timeline_content",
   "get_timing",
   "prepare_thread",
+  "prepare_draft",
   "sync_native_history",
   "release_idle_sessions",
   "update_runtime",

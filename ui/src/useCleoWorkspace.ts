@@ -15,6 +15,7 @@ import type {
   ApprovalRequest,
   Attachment,
   ApplyModelSettings,
+  CreateThreadOptions,
   ModelSettings,
   MemoryReviewSource,
   ProductivityModelCatalog,
@@ -297,13 +298,18 @@ export function useCleoWorkspace() {
   };
   const setPrompt = (prompt: string) => {
     updateDraft(draftKey, (current) => ({ ...current, prompt, error: undefined }));
-    if (prompt.trim()) prepareAhead(activeThread);
+    if (prompt.trim()) {
+      if (activeThread) prepareAhead(activeThread);
+      else prepareDraftAhead();
+    }
   };
   // Coming back to a task with a message waiting (written, attached or queued): it is likely sent
   // next, without another keystroke.
   const prepareOnReturn = useRef(() => {});
   prepareOnReturn.current = () => {
-    if (draft.prompt.trim() || draft.attachments.length || (activeThreadId && queues[activeThreadId]?.length)) prepareAhead(activeThread);
+    if (!(draft.prompt.trim() || draft.attachments.length || (activeThreadId && queues[activeThreadId]?.length))) return;
+    if (activeThread) prepareAhead(activeThread);
+    else prepareDraftAhead();
   };
   const appendAttachments = (selected: Attachment[], key = draftKey) => {
     updateDraft(key, (current) => ({ ...current, attachments: mergeAttachments(current.attachments, selected) }));
@@ -850,8 +856,9 @@ export function useCleoWorkspace() {
     setActiveThreadId(null);
   };
 
-  const createThread = async () => {
-    const selection = ++selectionRef.current;
+  /** What creating a task from the draft on screen asks for. `prepareDraftAhead` asks for the
+   * same, so the session it opens is the one creating the task takes. */
+  const newThreadRequest = () => {
     const space: ThreadSpace = activeSpace === "chat" ? "chat" : "productivity";
     const project = snapshot?.projects.find(
       (candidate) => candidate.id === activeProjectId && candidate.space === space,
@@ -859,25 +866,51 @@ export function useCleoWorkspace() {
       ? snapshot?.projects.find((candidate) => candidate.id === GENERAL_PRODUCTIVITY_PROJECT)
       : undefined)
       ?? snapshot?.projects.find((candidate) => candidate.space === space);
-    if (!project && space === "chat") throw new Error(tr("usecleoworkspace.open_a_working_directory_first"));
     // Development work binds no folder by default: it belongs to the general project.
-    const thread = await cleoClient.createThread(
-      space,
-      project?.id ?? GENERAL_PRODUCTIVITY_PROJECT,
-      space === "chat"
-        ? {
-            projectPath: project?.path,
-            profileId: draftProfileId || runtimeCatalog?.defaultNonProductivityProfile,
-          }
-        : {
-            projectPath: project?.managed ? undefined : project?.path,
-            provider: draftProvider || runtimeCatalog?.defaultProductivityProvider,
-            model: draftModel || undefined,
-            effort: draftEffort ?? undefined,
-            serviceTier: draftRuntime.supportsFastMode ? draftServiceTier : undefined,
-            ...draftPermissionUpdate,
-          },
-    );
+    const options: CreateThreadOptions = space === "chat"
+      ? {
+          projectPath: project?.path,
+          profileId: draftProfileId || runtimeCatalog?.defaultNonProductivityProfile,
+        }
+      : {
+          projectPath: project?.managed ? undefined : project?.path,
+          provider: draftProvider || runtimeCatalog?.defaultProductivityProvider,
+          model: draftModel || undefined,
+          effort: draftEffort ?? undefined,
+          serviceTier: draftRuntime.supportsFastMode ? draftServiceTier : undefined,
+          ...draftPermissionUpdate,
+        };
+    return { space, project, projectId: project?.id ?? GENERAL_PRODUCTIVITY_PROJECT, options };
+  };
+  // The draft request last prepared, and when: asked again after a while, or once it changes.
+  const preparedDraft = useRef({ key: "", at: 0 });
+  /** Purpose: Open the session a new development task would start with while its first message
+   * is written, so sending does not wait for the harness and its tools to start (#183). */
+  const prepareDraftAhead = () => {
+    if (activeThreadId !== null || activeSpace === "chat" || activeSpace === "memory" || !snapshot || !runtimeCatalog) return;
+    const { space, projectId, options } = newThreadRequest();
+    if (space !== "productivity" || !options.provider) return;
+    const key = JSON.stringify([projectId, options]);
+    const now = Date.now();
+    if (preparedDraft.current.key === key && now - preparedDraft.current.at < 5000) return;
+    preparedDraft.current = { key, at: now };
+    void cleoClient.prepareDraft(projectId, options).catch(() => {
+      if (preparedDraft.current.key === key) preparedDraft.current = { key: "", at: 0 };
+    });
+  };
+
+  // A draft with a message whose harness, model, permissions or folder change is prepared again:
+  // the session opened before no longer matches what sending would create.
+  const prepareChangedDraft = useRef(() => {});
+  prepareChangedDraft.current = () => { if (draft.prompt.trim() || draft.attachments.length) prepareDraftAhead(); };
+  const draftRequestKey = activeThreadId === null && snapshot && runtimeCatalog ? JSON.stringify(newThreadRequest().options) : "";
+  useEffect(() => { if (draftRequestKey) prepareChangedDraft.current(); }, [draftRequestKey, activeProjectId]);
+
+  const createThread = async () => {
+    const selection = ++selectionRef.current;
+    const { space, project, projectId, options } = newThreadRequest();
+    if (!project && space === "chat") throw new Error(tr("usecleoworkspace.open_a_working_directory_first"));
+    const thread = await cleoClient.createThread(space, projectId, options);
     if (space !== "chat") {
       rememberPermissions(draftProvider || runtimeCatalog?.defaultProductivityProvider,
         draftPermissionUpdate.access, draftPermissionUpdate.approval);
