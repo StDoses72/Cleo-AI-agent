@@ -1,6 +1,6 @@
-# 0025. Codex 会话只在发送时由 Cleo 持有写者、空闲即释放；发送与启动按阶段计时
+# 0025. Codex 会话读取不取写者，空闲或失焦即释放；发送与启动按阶段计时
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-11-30
 
 ## Context
