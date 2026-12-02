@@ -2733,7 +2733,11 @@ def test_model_catalog_carries_speeds_only_when_the_harness_reports_them():
 
 
 def test_prepare_thread_and_a_send_share_one_harness_open(tmp_path):
-    """Writing a message resumes the harness in the background; the send reuses that open."""
+    """Writing a message resumes the harness in the background; the send reuses that open.
+
+    Claude's sessions may be resumed by several processes; Codex's may not (see
+    ``tests/desktop/test_native_handoff.py``).
+    """
     async def scenario():
         service = _service(tmp_path)
         adapter = FakeAdapter(service.store)
@@ -2742,7 +2746,8 @@ def test_prepare_thread_and_a_send_share_one_harness_open(tmp_path):
             space="productivity", project_id_value="productivity:workspace",
             project_path=str(tmp_path / "workspace"),
         )
-        service.store.update_manifest(thread["id"], native_session_id="native-1")
+        service.store.update_manifest(thread["id"], native_session_id="native-1",
+                                      provider="claude")
         service._productivity_sessions.clear()
         release = asyncio.Event()
         opened = []

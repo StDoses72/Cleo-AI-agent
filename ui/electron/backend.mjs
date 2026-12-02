@@ -31,6 +31,9 @@ export class BackendBridge {
     this.preparing = null;
     // Set from load_workspace: the running backend applies configuration changes live.
     this.hotReload = false;
+    // Launch timing (#183): called when a backend process is spawned and on its first reply.
+    this.onStarted = null;
+    this.onReply = null;
   }
 
   request(method, params = {}, onEvent = null) {
@@ -44,7 +47,7 @@ export class BackendBridge {
     const id = randomUUID();
     this.debug(`request ${method} ${id}`);
     return new Promise((resolveRequest, rejectRequest) => {
-      this.pending.set(id, { resolve: resolveRequest, reject: rejectRequest, onEvent });
+      this.pending.set(id, { resolve: resolveRequest, reject: rejectRequest, onEvent, method });
       child.stdin.write(`${JSON.stringify({ id, method, params })}\n`, "utf8", (error) => {
         if (!error) return;
         this.pending.delete(id);
@@ -83,6 +86,7 @@ export class BackendBridge {
       },
     });
     this.process = child;
+    this.onStarted?.();
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
     createInterface({ input: child.stdout }).on("line", (line) => this.handleLine(line));
@@ -120,6 +124,7 @@ export class BackendBridge {
     }
     const pending = this.pending.get(message.id);
     if (!pending) return;
+    if (message.type !== "event") this.onReply?.();
     if (message.type === "event") {
       pending.onEvent?.(message.event);
       return;
@@ -284,6 +289,20 @@ export class BackendBridge {
       clearTimeout(timer);
       active.removeListener("exit", onExit);
     }
+  }
+
+  /** Whether a turn (and so possibly an approval or a question) is under way. */
+  hasRunningTurns() {
+    return [...this.pending.values()].some(request => request.method === "stream_turn");
+  }
+
+  /**
+   * Purpose: Restart once no turn is running, so a runtime change found late (#183) never cuts
+   * a send, an approval or a question short. Requests made meanwhile still go to this process.
+   */
+  async restartWhenIdle({ interval = 500 } = {}) {
+    while (!this.stopped && this.hasRunningTurns()) await new Promise(resolve => setTimeout(resolve, interval));
+    await this.restart();
   }
 
   async restart() {

@@ -24,7 +24,7 @@ from openai_codex.api import (
     _normalize_run_input,
     _to_wire_input,
 )
-from openai_codex.errors import JsonRpcError
+from openai_codex.errors import JsonRpcError, TransportClosedError
 from openai_codex.generated.v2_all import (
     ConfigRequirementsReadResponse,
     GetAccountRateLimitsResponse,
@@ -44,7 +44,14 @@ from cleo.harnesses.control import (
     SteerRejected,
 )
 from cleo.harnesses.models import AgentEvent, EventCallback, emit_event
-from cleo.harnesses.provider import NativeSessionNotFoundError, ProviderSession, ProviderTurn
+from cleo.harnesses.provider import (
+    NativeSessionBusyError,
+    NativeSessionNotFoundError,
+    ProviderSession,
+    ProviderTurn,
+    SubmissionUncertainError,
+    TurnRejectedError,
+)
 from cleo.harnesses.rewind import locate_turn
 from cleo.i18n import tr
 from cleo.integrations.codex_home import isolated_codex_config
@@ -58,6 +65,20 @@ CODEX_SERVICE_TIERS = ("default", "fast", "ultrafast")
 # app-servers listed it as "fast" in additionalSpeedTiers.
 _NATIVE_SERVICE_TIERS = {"priority": "fast", "fast": "fast", "ultrafast": "ultrafast"}
 _SERVICE_TIER_LABELS = {"fast": "Fast", "ultrafast": "Ultrafast"}
+# Item types that run as tools in a Codex turn.
+_TOOL_ITEM_TYPES = {
+    "commandExecution", "mcpToolCall", "dynamicToolCall", "collabAgentToolCall", "serverRequest",
+}
+
+
+def writer_busy(error: BaseException) -> bool:
+    """Purpose: Whether a resume failed because another process holds the session's writer.
+
+    Input: the error ``thread/resume`` raised. Output: True for Codex's ``-32600 ... already
+    has an active writer``, which the app-server returns before any model call (#210).
+    """
+    return (isinstance(error, JsonRpcError) and error.code == -32600
+            and "active writer" in str(error.message).lower())
 
 
 def _catalog_service_tiers(model: Any) -> tuple[HarnessServiceTier, ...]:
@@ -103,6 +124,11 @@ class _CodexRuntime:
     legacy_home: bool = False
     permission_support: dict = field(default_factory=dict)
     has_started_turn: bool = False
+    # Cleo's id for the next user message; sent as ``clientUserMessageId`` so the native history
+    # can tell whether a turn whose acknowledgement was lost was submitted (#210).
+    next_client_message_id: str | None = None
+    # The app-server process, kept from the first close attempt until it has exited.
+    app_server: Any = None
 
 
 class CodexProvider:
@@ -150,12 +176,47 @@ class CodexProvider:
         # Models a turn already read the catalog for, so a model it lacks is not read again.
         self._tier_reads: set[str] = set()
 
+    def _launch(self, model: str | None, launch_options: SessionOptions | None) -> SessionOptions:
+        """Purpose: The options a session opens with: the saved or requested ones where given.
+
+        Input: model and the options the caller will apply (``launch_options``). Output: the
+        options to launch with. Opening with them spares the reconnect a later approval change
+        would need (a second app-server and a second wait for Cleo's MCP servers, #183).
+        """
+        launch = launch_options or SessionOptions()
+        approval = (launch.approval_mode if launch.approval_mode in CODEX_APPROVAL_MODES
+                    else self._approval_mode)
+        sandbox = self._sandbox.value
+        if launch.sandbox:
+            try:
+                sandbox = Sandbox(launch.sandbox).value
+            except ValueError:
+                pass
+        return SessionOptions(model=model or launch.model or self._default_model,
+                              approval_mode=approval, sandbox=sandbox)
+
+    def _launch_client(self, approvals, options: SessionOptions, **kwargs) -> AsyncCodex:
+        if options.approval_mode != self._approval_mode:
+            kwargs["approval_mode"] = options.approval_mode
+        return self._client_with_approvals(approvals, **kwargs)
+
+    async def _open_thread(self, client, operation, project_path, options, thread_id=None):
+        if options.approval_mode == "user":
+            return await self._manual_thread(client, operation, project_path, options, thread_id)
+        method = getattr(client, operation)
+        return await method(
+            *([thread_id] if thread_id else []),
+            approval_mode=self._sdk_approval_mode(options.approval_mode),
+            cwd=project_path, model=options.model, sandbox=Sandbox(options.sandbox),
+        )
+
     async def create_session(
         self,
         project_path: str,
         model: str | None = None,
         *,
         context=None,
+        launch_options: SessionOptions | None = None,
     ) -> ProviderSession:
         """创建 AsyncCodex client 并启动新 thread。
 
@@ -170,25 +231,12 @@ class CodexProvider:
             client 并向上抛出异常。
         """
         approvals = CodexApprovalBroker(self.name)
-        client = (
-            self._client_with_approvals(approvals, context=context)
-            if context
-            else self._client_with_approvals(approvals)
-        )
+        options = self._launch(model, launch_options)
+        client = self._launch_client(approvals, options,
+                                     **({"context": context} if context else {}))
         await client.__aenter__()
         try:
-            options = SessionOptions(
-                model=model or self._default_model,
-                approval_mode=self._approval_mode,
-                sandbox=self._sandbox.value,
-            )
-            if options.approval_mode == "user":
-                thread = await self._manual_thread(client, "thread_start", project_path, options)
-            else:
-                thread = await client.thread_start(
-                    approval_mode=self._sdk_approval_mode(self._approval_mode),
-                    cwd=project_path, model=options.model, sandbox=self._sandbox,
-                )
+            thread = await self._open_thread(client, "thread_start", project_path, options)
         except BaseException:
             await client.close()
             raise
@@ -215,6 +263,7 @@ class CodexProvider:
         *,
         context=None,
         _legacy: bool = False,
+        launch_options: SessionOptions | None = None,
     ) -> ProviderSession:
         """创建 client 并通过 ``thread_resume`` 恢复既有 thread。
 
@@ -232,26 +281,16 @@ class CodexProvider:
 
         check_resume_migration("codex", native_session_id)
         approvals = CodexApprovalBroker(self.name)
-        client = self._client_with_approvals(
-            approvals, **({"context": context} if context else {}),
+        options = self._launch(model, launch_options)
+        client = self._launch_client(
+            approvals, options, **({"context": context} if context else {}),
             **({"legacy": True} if _legacy else {}),
         )
         await client.__aenter__()
         try:
-            options = SessionOptions(
-                model=model or self._default_model,
-                approval_mode=self._approval_mode,
-                sandbox=self._sandbox.value,
+            thread = await self._open_thread(
+                client, "thread_resume", project_path, options, native_session_id,
             )
-            if options.approval_mode == "user":
-                thread = await self._manual_thread(
-                    client, "thread_resume", project_path, options, native_session_id,
-                )
-            else:
-                thread = await client.thread_resume(
-                    native_session_id, approval_mode=self._sdk_approval_mode(self._approval_mode),
-                    cwd=project_path, model=options.model, sandbox=self._sandbox,
-                )
         except JsonRpcError as error:
             await client.close()
             if (
@@ -259,6 +298,8 @@ class CodexProvider:
                 and error.message == f"no rollout found for thread id {native_session_id}"
             ):
                 raise NativeSessionNotFoundError(str(error)) from error
+            if writer_busy(error):
+                raise NativeSessionBusyError(tr("codex.session_in_use_elsewhere")) from error
             raise
         except BaseException:
             await client.close()
@@ -313,8 +354,15 @@ class CodexProvider:
 
             async def run_turn() -> AsyncTurnHandle:
                 nonlocal final_response, status, error
+                client_id, runtime.next_client_message_id = runtime.next_client_message_id, None
                 try:
-                    turn = await self._start_turn(runtime, prompt)
+                    turn = await self._start_turn(runtime, prompt, client_id)
+                except JsonRpcError as refused:
+                    # The app-server answered with an error: no turn was started.
+                    raise TurnRejectedError(str(refused)) from refused
+                except (TransportClosedError, OSError, TimeoutError) as lost:
+                    # The request may have reached the app-server before the connection broke.
+                    raise await self._uncertain_submission(runtime, client_id, lost) from lost
                 finally:
                     turn_started.set()
                 runtime.active_turn = turn
@@ -722,15 +770,140 @@ class CodexProvider:
         from cleo.integrations.harness_migration import check_resume_migration
 
         check_resume_migration("codex", native_session_id)
-        async with self._client() as client:
-            thread = await client.thread_resume(native_session_id)
-            response = await thread.read(include_turns=True)
+        # Reading never resumes: ``thread/read`` takes no writer lock, so another client that is
+        # using this session keeps it (#210). A session this provider has open is read through
+        # its own app-server, which also sees what has not reached the rollout yet.
+        live = next((runtime for runtime in self._sessions.values()
+                     if runtime.thread.id == native_session_id), None)
+        if live is not None:
+            response = await live.client._client.thread_read(native_session_id, include_turns=True)
+        else:
+            async with self._client() as client:
+                response = await client._client.thread_read(native_session_id, include_turns=True)
         native = self._native_session(response.thread)
         turns = tuple(
             turn.model_dump(mode="json", by_alias=True, exclude_none=True)
             for turn in response.thread.turns
         )
         return NativeSessionDetail(session=native, turns=turns)
+
+    async def read_native_turns(self, native_session_id: str) -> tuple[dict[str, Any], ...]:
+        """Purpose: The saved turns of a native thread, oldest first, without taking its writer.
+
+        Input: native thread id. Output: each turn as the app-server's JSON (id, status, items).
+        A thread this process started and has not sent to yet has nothing saved, and the
+        app-server refuses to read it (``thread not loaded``, ``list_turns is not supported
+        yet``): it has no turns, and a first message must not wait on that read.
+        """
+        live = next((runtime for runtime in self._sessions.values()
+                     if runtime.thread.id == native_session_id), None)
+        if live is not None and not live.has_started_turn:
+            return ()
+        return (await self.read_native_session(native_session_id)).turns
+
+    def native_turn_events(self, turn: dict[str, Any]) -> dict[str, Any] | None:
+        """Purpose: What one saved native turn holds, in the shape a live turn reports it.
+
+        Input: a turn from ``read_native_turns``. Output: ``None`` while the turn still runs;
+        otherwise its ``id``, ``status``, ``error``, the first user message (``prompt`` and its
+        ``client_id``, Cleo's id when Cleo sent it), the final ``response``, and ``entries`` in
+        native order: ``{"kind": "input", "id", "text", "client_id"}`` for each later user
+        message (input added while the turn ran) and ``{"kind": "event", "id", "event"}`` for
+        each other item, as ``item/completed`` would have reported it. ``events`` lists the
+        events alone.
+        """
+        status = self._turn_status(turn.get("status"))
+        if status == "running":
+            return None
+        prompt, client_id, response = None, None, None
+        entries: list[dict[str, Any]] = []
+        for number, item in enumerate(turn.get("items") or ()):
+            if not isinstance(item, dict):
+                continue
+            kind = item.get("type")
+            item_id = str(item.get("id") or number)
+            if kind == "userMessage":
+                text = "\n".join(
+                    str(part.get("text") or "") for part in item.get("content") or ()
+                    if isinstance(part, dict) and part.get("type") == "text"
+                )
+                if prompt is None:
+                    prompt, client_id = text, item.get("clientId")
+                else:
+                    entries.append({"kind": "input", "id": item_id, "text": text,
+                                    "client_id": item.get("clientId")})
+                continue
+            if kind == "agentMessage" and item.get("phase") in {None, "final_answer"}:
+                response = str(item.get("text") or "") or response
+                continue
+            data = {"item": item, "turnId": turn.get("id")}
+            if kind in _TOOL_ITEM_TYPES:
+                started = self._event_from_notification("item/started", data)
+                if started is not None:
+                    entries.append({"kind": "event", "id": item_id, "event": started})
+            event = self._event_from_notification("item/completed", data)
+            if event is not None and kind == "reasoning" and not event.text:
+                summary = item.get("summary") or item.get("content") or ()
+                text = "\n".join(str(part) for part in summary if part)
+                event = event.model_copy(update={"text": text or None})
+            if event is not None:
+                entries.append({"kind": "event", "id": item_id, "event": event})
+        error = turn.get("error")
+        return {
+            "id": str(turn.get("id") or ""), "status": status, "prompt": prompt or "",
+            "client_id": client_id, "response": response, "entries": tuple(entries),
+            "events": tuple(entry["event"] for entry in entries if entry["kind"] == "event"),
+            "error": str(error.get("message") or "") or None if isinstance(error, dict) else None,
+        }
+
+    def tag_next_turn(self, session_id: str, client_message_id: str) -> None:
+        """Purpose: Name the next user message so it can be found in the native history.
+
+        Input: session and Cleo's id for the message (its turn key). Output: none.
+        """
+        runtime = self._sessions.get(session_id)
+        if runtime is not None:
+            runtime.next_client_message_id = client_message_id
+
+    async def _uncertain_submission(
+        self, runtime: _CodexRuntime, client_id: str | None, lost: BaseException,
+    ) -> SubmissionUncertainError:
+        """Purpose: After ``turn/start`` lost its answer, look for the message in saved history.
+
+        Input: the runtime, the id the message was sent with and the transport error. Output: the
+        error to raise: ``submitted`` True when the saved history already holds the message,
+        otherwise None. Absence is not proof: the app-server that took the request may not have
+        saved it yet. Only a read made after Cleo holds the session's writer again (a new
+        app-server, so the old one has let go) settles it; see ``AgentAdapter.sync_native_history``.
+        The broken connection is not used for this read. Nothing is resent here (#210).
+        ``running`` and ``connected`` tell the caller when the turn was taken and is still in
+        progress on a process that only answered late: that process is left to finish it.
+        """
+        native_turn = None
+        running = False
+        if client_id:
+            try:
+                async with self._client() as client:
+                    response = await client._client.thread_read(
+                        runtime.thread.id, include_turns=True)
+                for turn in response.thread.turns:
+                    data = turn.model_dump(mode="json", by_alias=True, exclude_none=True)
+                    if any(isinstance(item, dict) and item.get("type") == "userMessage"
+                           and item.get("clientId") == client_id
+                           for item in data.get("items") or ()):
+                        native_turn = str(data.get("id") or "") or None
+                        running = self._turn_status(data.get("status")) == "running"
+                        break
+            except Exception:
+                native_turn, running = None, False
+        found = native_turn is not None
+        message = (tr("codex.message_reached_codex_reply_lost") if found
+                   else tr("codex.message_delivery_unknown"))
+        # A late answer (a timeout) leaves the connection up; a closed transport does not.
+        connected = isinstance(lost, TimeoutError)
+        return SubmissionUncertainError(f"{message} ({lost})", submitted=True if found else None,
+                                        native_turn_id=native_turn, running=running,
+                                        connected=connected)
 
     async def account_status(self) -> HarnessAccount:
         """查询当前 Codex 账号的认证状态与套餐信息。
@@ -957,19 +1130,60 @@ class CodexProvider:
         参数:
             session_id: 目标 session id; 不存在则静默返回。
         """
-        runtime = self._sessions.pop(session_id, None)
+        runtime = self._sessions.get(session_id)
         if runtime is None:
             return
         await runtime.approvals.questions.cancel_all()
         await runtime.approvals.cancel_pending()
         if runtime.active_turn is not None:
             await runtime.active_turn.interrupt()
-        await runtime.client.close()
+        # Forget the session only once its app-server has exited: until then that process
+        # holds the native writer, and a failed close must stay retryable (#210). The SDK
+        # forgets its process before stopping it, so Cleo keeps hold of it here and checks.
+        if runtime.app_server is None:
+            runtime.app_server = self._app_server(runtime)
+        close_error = None
+        try:
+            await runtime.client.close()
+        except Exception as error:
+            close_error = error
+        if not await asyncio.to_thread(self._stop_app_server, runtime.app_server):
+            raise RuntimeError(
+                f"Codex app-server {getattr(runtime.app_server, 'pid', '?')} is still running"
+            ) from close_error
+        if self._sessions.get(session_id) is runtime:
+            self._sessions.pop(session_id, None)
+
+    @staticmethod
+    def _app_server(runtime: _CodexRuntime) -> Any:
+        """Purpose: The session's app-server process, or None when it has none (yet)."""
+        sync = getattr(getattr(runtime.client, "_client", None), "_sync", None)
+        return getattr(sync, "_proc", None)
+
+    @staticmethod
+    def _stop_app_server(process: Any) -> bool:
+        """Purpose: Make sure an app-server has exited. Output: True once it has.
+
+        Waits briefly for the close to finish, then terminates, then kills.
+        """
+        if process is None:
+            return True
+        for stop in (None, "terminate", "kill"):
+            if process.poll() is not None:
+                return True
+            try:
+                if stop:
+                    getattr(process, stop)()
+                process.wait(timeout=2)
+            except Exception:
+                pass
+        return process.poll() is not None
 
     async def _start_turn(
         self,
         runtime: _CodexRuntime,
         prompt: str | Input,
+        client_id: str | None = None,
     ) -> AsyncTurnHandle:
         runtime.has_started_turn = True
         options = runtime.options
@@ -979,7 +1193,9 @@ class CodexProvider:
                       else [TextInput(guidance), *(prompt if isinstance(prompt, list)
                                                    else [prompt])])
         service_tier = await self._effective_service_tier(runtime)
-        if options.approval_mode != "user" and service_tier != "default":
+        # The high-level SDK call cannot carry ``clientUserMessageId``; a tagged message is sent
+        # through the request below, which builds the same parameters.
+        if options.approval_mode != "user" and service_tier != "default" and not client_id:
             return await runtime.thread.turn(
                 prompt,
                 approval_mode=(
@@ -1010,6 +1226,8 @@ class CodexProvider:
         if service_tier is not None:
             # Explicit null clears Fast and Ultrafast; the high-level SDK omits None values.
             params["serviceTier"] = None if service_tier == "default" else service_tier
+        if client_id:
+            params["clientUserMessageId"] = client_id
         started = await runtime.client._client.turn_start(
             runtime.thread.id,
             prompt if isinstance(prompt, str) else _to_wire_input(_normalize_run_input(prompt)),

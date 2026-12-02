@@ -265,3 +265,81 @@ test("requests made while the launch check runs wait for it and keep their order
   assert.deepEqual(await first, { ready: true });
   assert.deepEqual(await second, { catalog: true });
 });
+
+test("retry from the loading screen restarts a backend that never answered and loads again (#183)", async t => {
+  const { StartupTimeline, retryStartup } = await import("./startup-timing.mjs");
+  const { bridge, children } = mockBackend(t);
+  const startup = new StartupTimeline({ path: null });
+  bridge.onStarted = () => startup.mark("backendStarted");
+  bridge.onReply = () => startup.mark("backendReady");
+  startup.mark("windowCreated"); startup.mark("runtimeChecked");
+  const stuck = bridge.request("load_workspace");
+  stuck.catch(() => {});
+  assert.equal(children.length, 1);
+  assert.equal(startup.state().stage, "backend");
+  const retrying = retryStartup({ startup, backend: bridge });
+  await new Promise(setImmediate);
+  assert.deepEqual(children[0].messages.map(message => message.method), ["load_workspace", "shutdown"]);
+  children[0].finish();
+  await retrying;
+  await assert.rejects(stuck);
+  const loading = bridge.request("load_workspace");
+  assert.equal(children.length, 2, "the next request starts a new backend process");
+  children[1].reply(0, { threads: [] });
+  assert.deepEqual(await loading, { threads: [] });
+  startup.mark("workspaceLoaded"); startup.mark("inputReady");
+  const state = startup.state();
+  assert.equal(state.attempts, 2);
+  assert.equal(state.stage, "ready");
+  for (const mark of ["windowCreated", "backendStarted", "backendReady", "workspaceLoaded", "inputReady"]) {
+    assert.ok(mark in state.marks, mark);
+  }
+});
+
+test("retry while the runtime check hangs starts the backend with the runtime being checked", async t => {
+  const { StartupTimeline, retryStartup } = await import("./startup-timing.mjs");
+  const { bridge, children } = mockBackend(t);
+  const startup = new StartupTimeline({ path: null });
+  bridge.preparing = new Promise(() => {});
+  const waiting = bridge.request("load_workspace");
+  waiting.catch(() => {});
+  await new Promise(setImmediate);
+  assert.equal(children.length, 0, "requests wait for the runtime check");
+  assert.equal(startup.state().stage, "runtime");
+  const runtime = { python: "checked-python" };
+  await retryStartup({ startup, backend: bridge, runtime });
+  assert.equal(bridge.preparing, null);
+  assert.equal(bridge.runtime, runtime);
+  assert.equal(children.length, 1, "the backend starts without waiting for the check");
+  assert.ok("runtimeChecked" in startup.state().marks);
+  const loading = bridge.request("load_workspace");
+  children[0].reply(0, { ok: true });
+  assert.deepEqual(await loading, { ok: true });
+});
+
+test("retry after the composer is shown changes nothing", async t => {
+  const { StartupTimeline, retryStartup } = await import("./startup-timing.mjs");
+  const { bridge, children } = mockBackend(t);
+  const startup = new StartupTimeline({ path: null });
+  startup.mark("inputReady");
+  await retryStartup({ startup, backend: bridge });
+  assert.equal(children.length, 0);
+  assert.equal(startup.state().attempts, 1);
+});
+
+test("a runtime change found late restarts the backend only after the running turn ends", async t => {
+  const { bridge, children } = mockBackend(t);
+  const turn = bridge.request("stream_turn", { thread_id: "t" });
+  const restarting = bridge.restartWhenIdle({ interval: 5 });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.deepEqual(children[0].messages.map(message => message.method), ["stream_turn"],
+    "no shutdown while the turn runs");
+  children[0].reply(0, null);
+  await turn;
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.deepEqual(children[0].messages.map(message => message.method), ["stream_turn", "shutdown"]);
+  children[0].reply(1);
+  children[0].finish();
+  await restarting;
+  assert.equal(bridge.process, null);
+});

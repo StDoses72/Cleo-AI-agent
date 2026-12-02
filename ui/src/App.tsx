@@ -612,6 +612,14 @@ export function App() {
     });
   }, [workspace.snapshot?.threads, workspace.snapshot?.projects, workspace.selectThread, language]);
 
+  // Recorded once per launch, when the workspace and its composer are on screen (#183).
+  const inputReported = useRef(false);
+  useEffect(() => {
+    if (!workspace.snapshot || inputReported.current) return;
+    inputReported.current = true;
+    requestAnimationFrame(() => void window.cleoDesktop?.startup?.("input-ready").catch(() => {}));
+  }, [workspace.snapshot]);
+
   if (!workspace.snapshot) return <><DependencySetup /><LoadingScreen error={workspace.loadingError} onRetry={workspace.retryLoading} /></>;
 
   const activeRuntime = workspace.activeThreadRuntime ?? workspace.draftRuntime;

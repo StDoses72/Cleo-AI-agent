@@ -74,6 +74,10 @@ class Normalizer:
 
     def value(self, value: Any, key: str | None = None) -> Any:
         if isinstance(value, dict):
+            if key == "marks":
+                # Timing marks: which points a send reached is behaviour, their times are not.
+                return {name: "<number>" if isinstance(item, (int, float)) else item
+                        for name, item in value.items()}
             # Keys can embed identifiers too (e.g. memory_state source ids).
             return {self.text(name): self.value(item, name) for name, item in value.items()}
         if isinstance(value, list):

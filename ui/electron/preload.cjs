@@ -40,6 +40,7 @@ if (!process.argv.includes("--cleo-desktop-mock")) {
     git: (op, params = {}) => ipcRenderer.invoke("cleo:git", op, params),
     request: (method, params = {}, streamId = null) =>
       ipcRenderer.invoke("cleo:request", { method, params, streamId }),
+    startup: (action = "state") => ipcRenderer.invoke("cleo:startup", action),
     onStreamEvent: (listener) => {
       const handler = (_event, payload) => listener(payload);
       ipcRenderer.on("cleo:stream-event", handler);

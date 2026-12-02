@@ -1590,5 +1590,45 @@
   "workflows.intent_required": {
     "zh-CN": "需要一句描述。",
     "en": "A sentence is needed."
+  },
+  "codex.session_in_use_elsewhere": {
+    "zh-CN": "另一个 Codex 客户端正在使用此会话。在那边结束或关闭后重试。",
+    "en": "Another Codex client is using this session. Finish or close it there, then retry."
+  },
+  "codex.message_reached_codex_reply_lost": {
+    "zh-CN": "消息已送达 Codex，但连接中断，未收到回复。不会自动重发。",
+    "en": "The message reached Codex, but the connection dropped before the reply. It is not resent."
+  },
+  "codex.message_not_sent_connection_lost": {
+    "zh-CN": "已核对：这条消息没有送达 Codex，可以重新发送。",
+    "en": "Checked: this message did not reach Codex. You can send it again."
+  },
+  "codex.message_delivery_unknown": {
+    "zh-CN": "连接中断，暂时无法确认 Codex 是否收到消息。重新连接后会自动核对，核对前不要重发。",
+    "en": "The connection dropped and Codex's receipt is not known yet. Cleo checks again after reconnecting; do not resend before then."
+  },
+  "service.open_harness_session": {
+    "zh-CN": "打开 harness 会话",
+    "en": "Open harness session"
+  },
+  "service.harness_acceptance_signal": {
+    "zh-CN": "harness 接收确认",
+    "en": "Harness acceptance"
+  },
+  "service.could_not_read_native_history": {
+    "zh-CN": "读取 Codex 会话历史失败，消息未发送：{p0}",
+    "en": "Could not read the Codex session history; the message was not sent: {p0}"
+  },
+  "service.message_already_delivered": {
+    "zh-CN": "这条消息此前已送达 Codex，回复已补入会话，未重复发送。如需再发一次，请再次发送。",
+    "en": "This message had already reached Codex; its reply is now in the conversation and it was not sent twice. Send again to repeat it."
+  },
+  "service.delivery_still_unknown": {
+    "zh-CN": "这条消息是否送达仍在核对，暂不重发。稍后再试。",
+    "en": "Whether this message arrived is still being checked; it is not resent yet. Try again shortly."
+  },
+  "service.previous_turn_still_running": {
+    "zh-CN": "上一条消息仍在 Codex 中运行，消息未发送。结束后再发送。",
+    "en": "The previous message is still running in Codex; this one was not sent. Send it once that turn ends."
   }
 }

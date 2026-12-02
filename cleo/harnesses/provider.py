@@ -10,6 +10,37 @@ class NativeSessionNotFoundError(RuntimeError):
     """The provider explicitly reports that a persisted native session is absent."""
 
 
+class NativeSessionBusyError(RuntimeError):
+    """Another native client holds this session's writer, so it cannot be resumed for now.
+
+    Raised before any turn is submitted: retrying only repeats the resume (#210).
+    """
+
+
+class TurnRejectedError(RuntimeError):
+    """The harness answered the turn request with an error: nothing ran, resending is safe."""
+
+
+class SubmissionUncertainError(RuntimeError):
+    """A turn request may or may not have reached the harness.
+
+    ``submitted`` is True when the native history shows the message, None while that is not
+    known. A caller must not resend the message on its own (#210). ``running`` is True when
+    that history shows the message's turn still in progress, and ``connected`` when only the
+    answer was late and the harness process is still reachable: such a turn is the harness's
+    to finish, and its process must not be stopped under it.
+    """
+
+    def __init__(self, message: str, *, submitted: bool | None = None,
+                 native_turn_id: str | None = None, running: bool = False,
+                 connected: bool = False) -> None:
+        super().__init__(message)
+        self.submitted = submitted
+        self.native_turn_id = native_turn_id
+        self.running = running
+        self.connected = connected
+
+
 @dataclass(frozen=True, slots=True)
 class ProviderSession:
     """provider 侧会话句柄(create/resume/fork 的返回)。

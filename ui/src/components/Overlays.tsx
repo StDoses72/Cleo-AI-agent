@@ -1088,11 +1088,39 @@ function SettingsRow({ title, description, children }: { title: string; descript
   return <div className="settings-row"><div><strong>{title}</strong>{description && <p>{description}</p>}</div><div className="settings-control">{children}</div></div>;
 }
 
+// A launch stage this long without progress offers to restart the backend (#183, #162).
+const STARTUP_SLOW_MS = 15_000;
+const STARTUP_STAGES = {
+  runtime: "overlays.startup_runtime", backend: "overlays.startup_backend",
+  workspace: "overlays.startup_workspace", interface: "overlays.startup_interface",
+} as const;
+
 export function LoadingScreen({ error, onRetry }: { error: string | null; onRetry?: () => void }) {
+  type Startup = Awaited<ReturnType<NonNullable<NonNullable<Window["cleoDesktop"]>["startup"]>>>;
+  const [startup, setStartup] = useState<Startup | null>(null);
+  const [restarting, setRestarting] = useState(false);
+  useEffect(() => {
+    const read = window.cleoDesktop?.startup;
+    if (error || !read) return;
+    let active = true;
+    const poll = () => void read("state").then(state => { if (active) setStartup(state); }).catch(() => {});
+    poll();
+    const timer = window.setInterval(poll, 500);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [error]);
+  const stage = startup && startup.stage !== "ready" ? tr(STARTUP_STAGES[startup.stage]) : tr("overlays.opening_the_local_workspace");
+  const slow = Boolean(startup && startup.stage !== "ready" && startup.stageMs >= STARTUP_SLOW_MS);
+  const restart = () => {
+    setRestarting(true);
+    void window.cleoDesktop?.startup?.("retry").catch(() => {}).finally(() => { setRestarting(false); onRetry?.(); });
+  };
   return (
     <div className="loading-screen">
       <div className="loading-brand" role="img" aria-label="Cleo" />
-      {error ? <><strong>{tr("overlays.could_not_open_the_workspace")}</strong><p>{error}</p><button onClick={onRetry}>{tr("app.retry")}</button></> : <><div className="loading-line"><i /></div><span>{tr("overlays.opening_the_local_workspace")}</span></>}
+      {error ? <><strong>{tr("overlays.could_not_open_the_workspace")}</strong><p>{error}</p><button onClick={onRetry}>{tr("app.retry")}</button></>
+        : <><div className="loading-line"><i /></div><span>{stage}</span>
+          {slow && <><p>{tr("overlays.startup_slow", { p0: Math.floor(startup!.stageMs / 1000) })}</p>
+            <button disabled={restarting} onClick={restart}>{tr("overlays.restart_and_retry")}</button></>}</>}
     </div>
   );
 }

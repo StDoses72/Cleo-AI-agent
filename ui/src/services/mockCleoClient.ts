@@ -328,6 +328,14 @@ export class MockCleoClient implements CleoClient {
     return { preparing: false };
   }
 
+  async syncNativeHistory(_threadId: string): Promise<{ imported: number }> {
+    return { imported: 0 };
+  }
+
+  async releaseIdleSessions(): Promise<{ released: string[] }> {
+    return { released: [] };
+  }
+
   async getTiming(_timingId: string): Promise<import("../types").TimingDetails> {
     throw new Error("此示例没有计时记录。");
   }

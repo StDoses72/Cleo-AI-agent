@@ -2,7 +2,7 @@ import { t as tr } from "./i18n.mjs";
 import { createHash } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { bundledPython } from "./platform.mjs";
@@ -58,10 +58,29 @@ export class DependencyUpdater {
     this.checkTimer = null;
   }
 
+  /**
+   * Purpose: The runtime a previous launch checked, so this launch need not wait for the check
+   * (two Python processes before the backend may start, #183). Output: the runtime, with its Codex
+   * binary, when the same runtime is selected and its files are still there; otherwise null.
+   */
+  checkedRuntime() {
+    if (!this.app.isPackaged || process.env.CLEO_PYTHON || process.env.CLEO_DESKTOP_MOCK === "1") return null;
+    try {
+      const saved = JSON.parse(readFileSync(join(this.root, "checked-runtime.json"), "utf8"));
+      const runtime = selectRuntime(this.root, findInstalledRuntime(this.resourcesPath, this.cleoHome));
+      if (saved.current !== runtime.current || saved.python !== runtime.python
+          || typeof saved.codexBin !== "string" || !existsSync(saved.codexBin) || !existsSync(runtime.python)) return null;
+      return { ...runtime, codexBin: saved.codexBin };
+    } catch {
+      return null;
+    }
+  }
+
   async prepare() {
     if (!this.app.isPackaged || process.env.CLEO_PYTHON || process.env.CLEO_DESKTOP_MOCK === "1") return null;
     this.baseResources = findInstalledRuntime(this.resourcesPath, this.cleoHome);
     this.runtime = selectRuntime(this.root, this.baseResources);
+    const record = join(this.root, "checked-runtime.json");
     if (this.runtime.current) {
       try {
         await execute(this.runtime.python, ["-I", "-c", "from cleo.desktop.server import main"], {
@@ -69,12 +88,17 @@ export class DependencyUpdater {
         });
         await this.resolveCodexBinary();
       } catch (error) {
+        await rm(record, { force: true });
         const state = { ...readDependencyState(this.root), active: null, phase: "error", error: tr("dependencies.dependency_startup_checks_failed_restored_the_version_bundled_with_the_application_va", { p0: error.message }) };
         await writeFile(join(this.root, "state.json"), JSON.stringify(state));
         this.runtime = selectRuntime(this.root, this.baseResources);
       }
     }
     if (!this.runtime.codexBin) await this.resolveCodexBinary();
+    await mkdir(this.root, { recursive: true });
+    await writeFile(record, JSON.stringify({
+      current: this.runtime.current, python: this.runtime.python, codexBin: this.runtime.codexBin,
+    }));
     this.publish();
     return this.runtime;
   }

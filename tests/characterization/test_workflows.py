@@ -85,6 +85,59 @@ def test_a_saved_workflow_runs_in_a_conversation(backend: Backend, cleo_home: Cl
                               attachments=None).name == "ValueError"
 
 
+def test_a_node_session_follows_its_node_live_and_keeps_it(
+    backend: Backend, cleo_home: CleoHome,
+) -> None:
+    """While a node works, its turn, tool and reply reach the conversation's stream addressed to
+    the node's session; after the run, that session's saved history holds the same items."""
+    definition = _workflow()
+    definition["nodes"][0]["instructions"] = "Look first. [[tool]]"
+    backend.call("save_workflow", definition=definition)
+    task = _task(backend, cleo_home)
+    stream = backend.stream_turn(task["id"], "/workflow wf-two-steps ship the export")
+    # The planner's tool is shown running before the planner has finished.
+    running = stream.wait_for(lambda event: event["type"] == "node-event"
+                              and event["event"].get("item", {}).get("type") == "tool")
+    planner = running["threadId"]
+    opened = backend.call("load_thread", thread_id=planner, activate=False)
+    assert opened["workflowSession"]["nodeId"] == "plan" and opened["status"] == "running"
+    assert opened["activeRunId"] is None, "the run is the conversation's, not the node's"
+    assert stream.result(timeout=120) is None
+
+    live: dict[str, list[dict[str, Any]]] = {}
+    for event in stream.events:
+        if event["type"] == "node-event":
+            live.setdefault(event["threadId"], []).append(event["event"])
+    run = _items(backend.call("load_thread", thread_id=task["id"]), "workflow")[0]["run"]
+    assert list(live) == [session["threadId"] for session in run["sessions"]]
+    for session in run["sessions"]:
+        events = live[session["threadId"]]
+        assert events[0]["type"] == "turn-started"
+        shown: dict[str, dict[str, Any]] = {}
+        for event in events:
+            shown[event["item"]["id"]] = event["item"]
+        saved = {item["id"]: item for item in
+                 backend.call("load_thread", thread_id=session["threadId"])["items"]}
+        reply = [item for item in shown.values() if item["type"] == "message"
+                 and item["role"] == "assistant"][-1]
+        # The reply streamed live is the saved one: reopening shows it once, as it was shown.
+        assert saved[reply["id"]]["content"] == reply["content"] == session["output"]
+        told = saved[events[0]["item"]["id"]]
+        assert (told["role"], told["content"]) == ("user", events[0]["item"]["content"])
+    tools = [item for item in (event.get("item", {}) for event in live[planner])
+             if item.get("type") == "tool"]
+    assert [tool["status"] for tool in tools] == ["running", "done"]
+    (kept,) = [item for item in backend.call("load_thread", thread_id=planner)["items"]
+               if item["type"] == "tool"]
+    # Shown live where its saved form sits, so a page read later merges with it in place.
+    assert {key: kept[key] for key in ("id", "name", "status", "cursor", "order")} == {
+        key: tools[-1][key] for key in ("id", "name", "status", "cursor", "order")}
+    # Nothing a node said went into the conversation's own timeline.
+    parent = backend.call("load_thread", thread_id=task["id"])
+    assert not any(item["id"] in {event["item"]["id"] for events in live.values()
+                                  for event in events} for item in parent["items"])
+
+
 def test_create_workflow_hands_back_a_card(backend: Backend, cleo_home: CleoHome) -> None:
     task = _task(backend, cleo_home)
     request = "/create-workflow fix the editor losing new edits during a save"

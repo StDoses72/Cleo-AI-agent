@@ -58,6 +58,24 @@ const emptyDraft: ComposerDraft = { prompt: "", attachments: [] };
 /** The development project that binds no folder; chosen when nothing else is selected. */
 const GENERAL_PRODUCTIVITY_PROJECT = "productivity:general";
 const LAST_PERMISSIONS_KEY = "cleo-last-permissions";
+// Messages whose delivery is unknown, by task, kept across a window reload under their first
+// send's id: sending one again is then still checked instead of run twice (#210).
+const UNCONFIRMED_SENDS_KEY = "cleo-unconfirmed-sends";
+
+const readUnconfirmedSends = (): Record<string, QueuedMessage[]> => {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(UNCONFIRMED_SENDS_KEY) ?? "{}");
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
+    const queues: Record<string, QueuedMessage[]> = {};
+    for (const [threadId, items] of Object.entries(saved)) {
+      const kept = (Array.isArray(items) ? items : []).filter((item): item is QueuedMessage => Boolean(item)
+        && typeof item.id === "string" && typeof item.text === "string" && Array.isArray(item.attachments)
+        && typeof item.deliveryId === "string" && Boolean(item.deliveryId));
+      if (kept.length) queues[threadId] = kept;
+    }
+    return queues;
+  } catch { return {}; }
+};
 
 /** Purpose: Compare folder paths across separators and, on Windows drives, letter case. */
 function normalizedPath(path: string) {
@@ -230,9 +248,25 @@ export function useCleoWorkspace() {
   const steeringRequests = useRef(new Map<string, { id: string; runId: string; text: string }>());
   const steeringLocks = useRef(new Set<string>());
   const [steeringThreads, setSteeringThreads] = useState<string[]>([]);
-  const [queues, setQueues] = useState<Record<string, QueuedMessage[]>>({});
+  const [queues, setQueues] = useState<Record<string, QueuedMessage[]>>(readUnconfirmedSends);
   const queuesRef = useRef(queues);
   queuesRef.current = queues;
+  // An unconfirmed message being sent again: out of the queue, its outcome not known yet.
+  const [retrying, setRetrying] = useState<Record<string, QueuedMessage>>({});
+  useEffect(() => {
+    const unconfirmed: Record<string, QueuedMessage[]> = {};
+    for (const threadId of new Set([...Object.keys(retrying), ...Object.keys(queues)])) {
+      const waiting = (queues[threadId] ?? []).filter(item => item.deliveryId);
+      const sending = retrying[threadId];
+      const kept = sending && !waiting.some(item => item.deliveryId === sending.deliveryId) ? [sending, ...waiting] : waiting;
+      if (kept.length) unconfirmed[threadId] = kept.map(item => ({ ...item,
+        attachments: item.attachments.map(({ base64, ...chip }) => chip.path ? chip : { ...chip, base64 }) }));
+    }
+    try {
+      if (Object.keys(unconfirmed).length) localStorage.setItem(UNCONFIRMED_SENDS_KEY, JSON.stringify(unconfirmed));
+      else localStorage.removeItem(UNCONFIRMED_SENDS_KEY);
+    } catch { /* the queue still holds them until the window reloads */ }
+  }, [queues, retrying]);
   const selectionRef = useRef(0);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
@@ -249,17 +283,27 @@ export function useCleoWorkspace() {
   const updateDraft = (key: string, update: (draft: ComposerDraft) => ComposerDraft) => {
     setDrafts((current) => ({ ...current, [key]: update(current[key] ?? emptyDraft) }));
   };
-  // Tasks whose harness session was asked to open while their message is being written.
-  const preparedThreads = useRef(new Set<string>());
+  // When each task's harness session was last asked to open ahead of a send. Asked again after a
+  // while, and at once after the window was in the back: the session may have been let go since.
+  const preparedThreads = useRef(new Map<string, number>());
+  /** Purpose: Open (resume) a development task's harness in the background, so the send is not
+   * the first call to it and does not wait for the harness process and its tools (#183). */
+  const prepareAhead = (thread: Thread | null | undefined) => {
+    if (thread?.space !== "productivity") return;
+    const now = Date.now();
+    if (now - (preparedThreads.current.get(thread.id) ?? 0) < 5000) return;
+    preparedThreads.current.set(thread.id, now);
+    void cleoClient.prepareThread(thread.id).catch(() => preparedThreads.current.delete(thread.id));
+  };
   const setPrompt = (prompt: string) => {
     updateDraft(draftKey, (current) => ({ ...current, prompt, error: undefined }));
-    // Starting a message in a development task opens (resumes) its harness in the background,
-    // so the send does not wait for the harness process and its tools to start (#183).
-    const thread = activeThread;
-    if (prompt.trim() && thread?.space === "productivity" && !preparedThreads.current.has(thread.id)) {
-      preparedThreads.current.add(thread.id);
-      void cleoClient.prepareThread(thread.id).catch(() => preparedThreads.current.delete(thread.id));
-    }
+    if (prompt.trim()) prepareAhead(activeThread);
+  };
+  // Coming back to a task with a message waiting (written, attached or queued): it is likely sent
+  // next, without another keystroke.
+  const prepareOnReturn = useRef(() => {});
+  prepareOnReturn.current = () => {
+    if (draft.prompt.trim() || draft.attachments.length || (activeThreadId && queues[activeThreadId]?.length)) prepareAhead(activeThread);
   };
   const appendAttachments = (selected: Attachment[], key = draftKey) => {
     updateDraft(key, (current) => ({ ...current, attachments: mergeAttachments(current.attachments, selected) }));
@@ -481,22 +525,33 @@ export function useCleoWorkspace() {
   // A node receives its threadId after its first "running" event. Fetch just that
   // child and ignore an older load if the same child has since finished.
   const workflowSessions = useRef(new Map<string, string>());
+  // What each node session at work has shown in its current turn, as the workflow's run carried
+  // it, kept while the session is not on screen: part of it is saved only when the turn ends.
+  const nodeLive = useRef(new Map<string, Map<string, TimelineItem>>());
   const noteWorkflowRun = (item: TimelineItem) => {
     if (item.type !== "workflow") return;
     for (const session of item.run.sessions) {
       const id = session.threadId;
       if (!id || workflowSessions.current.get(id) === session.status) continue;
       workflowSessions.current.set(id, session.status);
+      // Its turn has ended and is saved as a whole.
+      if (session.status !== "running") nodeLive.current.delete(id);
       void cleoClient.loadThread(id, false).then(loaded => {
         if (workflowSessions.current.get(id) !== session.status) return;
         threadVersions.current.set(id, (threadVersions.current.get(id) ?? 0) + 1);
+        // The session may be read before its turn has begun: the run says whether it is at work.
+        const status = session.status === "running" ? "running" : loaded.status;
         setSnapshot(current => {
           if (!current) return current;
           const exists = current.threads.some(thread => thread.id === id);
           return { ...current, threads: exists ? current.threads.map(thread => thread.id === id
-            ? { ...thread, status: loaded.status, title: loaded.title, workflowSession: loaded.workflowSession }
-            : thread) : [...current.threads, loaded] };
+            ? { ...thread, status, title: loaded.title, workflowSession: loaded.workflowSession }
+            : thread) : [...current.threads, { ...loaded, status }] };
         });
+        // A node that ended on screen is shown as saved, as it reads when opened again.
+        if (session.status !== "running" && history.isActive(id)) {
+          void history.load("latest", { keepPosition: !history.isPinned(id) });
+        }
       }).catch(() => {
         if (workflowSessions.current.get(id) === session.status) workflowSessions.current.delete(id);
       });
@@ -554,7 +609,9 @@ export function useCleoWorkspace() {
       if (previous?.type === "message" && previous.steer && projected.type === "message"
           && projected.steer && previous.steer.revision > projected.steer.revision) return current;
       const items = [...current.items];
-      if (index >= 0) items[index] = projected;
+      // An item shown live before it was saved keeps the place a page has given it since.
+      if (index >= 0) items[index] = projected.order === undefined && previous.order !== undefined
+        ? { ...projected, order: previous.order, cursor: previous.cursor } : projected;
       else if (following && (projected.order === undefined || items[0]?.order === undefined
           || projected.order >= items[0].order)) items.push(projected);
       items.sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
@@ -615,12 +672,49 @@ export function useCleoWorkspace() {
     void refresh();
     return () => { active = false; window.clearTimeout(timer); };
   }, [restoredRuns]);
+  const openedThread = useRef<string | null>(null);
   useEffect(() => {
     setSnapshot(current => current && { ...current, threads: current.threads.map(thread =>
       thread.id === activeThreadId || runLocks.current.has(thread.id)
         ? thread : { ...thread, items: [] }) });
-    if (activeThread?.history?.total && !activeThread.items.length) void history.load("latest");
+    // A workflow node's session follows its node only while it is on screen, so what this window
+    // still holds of it may be behind: it is read anew when opened. What the node has shown of its
+    // current turn goes on top once the page is asked for, and output that arrives meanwhile as
+    // well: both are newer than the page and stay when it arrives (mergeTimelinePage).
+    const opened = openedThread.current !== activeThreadId;
+    openedThread.current = activeThreadId;
+    if ((opened && activeThread?.workflowSession)
+        || (activeThread?.history?.total && !activeThread.items.length)) void history.load("latest");
+    const live = opened && activeThreadId ? nodeLive.current.get(activeThreadId) : undefined;
+    for (const item of live?.values() ?? []) upsertTimelineItem(activeThreadId!, item);
   }, [activeThreadId, runs]);
+  // A Codex task may have run turns in another Codex client meanwhile (#210). Its saved history
+  // is read, never resumed, when the task is opened and whenever Cleo comes back to the front.
+  useEffect(() => {
+    const thread = activeThread;
+    if (!thread || thread.space !== "productivity") return;
+    let active = true;
+    const sync = () => {
+      if (document.hidden || runLocks.current.has(thread.id)) return;
+      void cleoClient.syncNativeHistory(thread.id).then(result => {
+        if (!active || !result.imported || runLocks.current.has(thread.id)) return;
+        if (history.isActive(thread.id) && history.isFollowing(thread.id)) void history.load("latest", { keepPosition: true });
+        else history.notify(thread.id);
+      }).catch(() => {});
+    };
+    sync();
+    window.addEventListener("focus", sync);
+    return () => { active = false; window.removeEventListener("focus", sync); };
+  }, [activeThreadId]);
+  // Going to the back lets go of idle Codex sessions, so another Codex client can resume them;
+  // coming back opens the session of a task with a message waiting.
+  useEffect(() => {
+    const release = () => { preparedThreads.current.clear(); void cleoClient.releaseIdleSessions().catch(() => {}); };
+    const back = () => prepareOnReturn.current();
+    window.addEventListener("blur", release);
+    window.addEventListener("focus", back);
+    return () => { window.removeEventListener("blur", release); window.removeEventListener("focus", back); };
+  }, []);
 
   const selectSpace = (space: WorkspaceSpace) => {
     clearLoadingError();
@@ -849,6 +943,9 @@ export function useCleoWorkspace() {
     if (!prompt || runLocks.current.has(lockKey)
       || harnessSwitchRef.current.has(targetThread?.id ?? activeThreadId ?? "")) return false;
     const token = deliveryId || crypto.randomUUID();
+    // The send's own timing starts at the click (#183); the backend adds its stages to it.
+    const clickedAt = Date.now();
+    const windowStages: Record<string, number> = {};
     runLocks.current.set(lockKey, token);
     setStartingKeys(keys => [...keys, lockKey]);
     // A commit, revert or push is changing this checkout: the agent must not start editing it now.
@@ -870,7 +967,11 @@ export function useCleoWorkspace() {
     let thread = targetThread ?? activeThread;
     const selection = selectionRef.current + (thread ? 0 : 1);
     try {
-      if (!thread) thread = await createThread();
+      if (!thread) {
+        const creating = Date.now();
+        thread = await createThread();
+        windowStages.createThreadMs = Date.now() - creating;
+      }
       if (!preserveDraft && history.isActive(thread.id)) {
         if (thread.history?.hasAfter && !await history.load("latest")) {
           throw new Error(tr("usecleoworkspace.could_not_load_the_latest_conversation_retry_sending"));
@@ -895,9 +996,11 @@ export function useCleoWorkspace() {
       harnessSwitchRef.current.add(threadId);
       setHarnessSwitches(current => ({ ...current, [threadId]: pendingSwitch.provider }));
       try {
+        const switching = Date.now();
         let runtime = await cleoClient.switchHarness(
           threadId, pendingSwitch.provider, pendingSwitch.model, pendingSwitch.effort ?? undefined,
         );
+        windowStages.switchHarnessMs = Date.now() - switching;
         updateThread(threadId, current => ({ ...current, runtime, skills: [] }));
         void refreshSkills(thread, pendingSwitch.provider);
         if (pendingSwitch.serviceTier && runtime.supportsFastMode) {
@@ -966,9 +1069,14 @@ export function useCleoWorkspace() {
     }));
 
     let failed = false;
+    // Why the send failed, as the backend put it; shown at the composer when nothing was delivered.
+    let failure = "";
     // Whether the backend took the message (it started a turn or sent anything back). A run that
     // fails before that delivered nothing, and callers keep what they sent (queued messages, notes).
     let accepted = false;
+    // The backend's word on whether the harness got the message; "not-received" overrides the
+    // events above (the task logs the message before the harness is asked).
+    let delivery: "received" | "not-received" | "unknown" | "already-delivered" | null = null;
     // Subtask routing creates and runs child sessions during this turn. While it delegates, the
     // task list is reloaded every few seconds so new subtasks and their states appear as they happen.
     let delegating = false;
@@ -978,14 +1086,19 @@ export function useCleoWorkspace() {
       void refreshWorkspace(() => cleoClient.loadWorkspace()).catch(() => {});
     };
     const subtaskPoll = window.setInterval(() => { if (delegating && Date.now() - lastListRefresh > 4000) refreshSubtasks(); }, 4000);
+    // The workflow node sessions this run carried live output for.
+    const nodeThreads = new Set<string>();
     try {
-      for await (const event of cleoClient.streamTurn(threadId, prompt, pendingAttachments, token)) {
+      const timing = { clickedAt, requestedAt: Date.now(), stages: windowStages };
+      for await (const event of cleoClient.streamTurn(threadId, prompt, pendingAttachments, token, timing)) {
         if (runLocks.current.get(threadId) !== token) return true;
         // Only the turn itself acknowledges the message; runtime or usage updates can precede a
         // failure to start, and do not mean the message was delivered.
         if (event.type === "turn-started" || event.type === "upsert-item" || event.type === "done"
           || event.type === "approval-request" || event.type === "question-request") accepted = true;
-        if (event.type === "turn-started") {
+        if (event.type === "delivery") {
+          delivery = event.status;
+        } else if (event.type === "turn-started") {
           turnId = event.item.turnId ?? event.item.id;
           updateThread(threadId, current => ({ ...current, steerReady: true,
             items: current.items.map(item => item.id === userItem.id ? event.item : item) }));
@@ -997,6 +1110,15 @@ export function useCleoWorkspace() {
             delegating = true;
             if (Date.now() - lastListRefresh > 1500) refreshSubtasks();
           }
+        } else if (event.type === "node-event") {
+          // A node's session follows along while it is on screen; opened later, it shows what it
+          // kept of the turn so far over what was saved (see openedThread).
+          const { item } = event.event;
+          const live = event.event.type === "turn-started" ? new Map<string, TimelineItem>()
+            : nodeLive.current.get(event.threadId) ?? new Map<string, TimelineItem>();
+          nodeLive.current.set(event.threadId, live.set(item.id, item));
+          nodeThreads.add(event.threadId);
+          if (history.isActive(event.threadId)) upsertTimelineItem(event.threadId, item);
         } else if (event.type === "timing") {
           if (event.timing.sessionId !== threadId) continue;
           updateThread(threadId, current => {
@@ -1074,6 +1196,7 @@ export function useCleoWorkspace() {
           markReplyFinished(threadId);
         } else if (event.type === "error") {
           failed = true;
+          failure = event.message;
           updateThread(threadId, (current) => ({
             ...current,
             status: "attention",
@@ -1094,6 +1217,8 @@ export function useCleoWorkspace() {
     } catch (error) {
       if (runLocks.current.get(threadId) !== token) return true;
       failed = true;
+      failure = error instanceof Error
+        ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : tr("usecleoworkspace.try_again_later");
       updateThread(threadId, (current) => ({
         ...current,
         status: "attention",
@@ -1110,8 +1235,37 @@ export function useCleoWorkspace() {
       }));
     } finally {
       window.clearInterval(subtaskPoll);
+      // Nothing of theirs comes live any more; what they did is read as saved.
+      for (const id of nodeThreads) nodeLive.current.delete(id);
       // The final states of this turn's subtasks.
       if (delegating) refreshSubtasks();
+      if (delivery === "not-received") accepted = false;
+      // A retry of a message that had arrived after all: nothing to send again; its reply is in
+      // the conversation now.
+      if (delivery === "already-delivered") accepted = true;
+      if (delivery === "unknown" && runLocks.current.get(threadId) === token) {
+        // Whether the harness got it is not known yet: it waits at the head of the queue under
+        // this send's id, so sending it again is checked instead of run twice (#210).
+        updateQueue(threadId, current => [{ id: crypto.randomUUID(), text: prompt,
+          attachments: pendingAttachments, deliveryId: token }, ...current]);
+      }
+      if (failed && !accepted && runLocks.current.get(threadId) === token) {
+        // Nothing reached the harness (another client holds the session, or the harness refused
+        // the turn): the message goes back to the composer of its task (a new task's, once it
+        // exists) with its attachments, ahead of anything typed meanwhile, so sending again
+        // retries it once. Queued messages return to the queue (sendQueuedMessages).
+        updateThread(threadId, current => ({ ...current, items: current.items.filter(item => item.id !== userItem.id) }));
+        // The reason stays at the composer: nothing was logged for this send, so the notice
+        // above is gone as soon as the conversation is read again (found on a real machine).
+        updateDraft(threadId, current => ({
+          ...current,
+          error: failure || undefined,
+          ...(fromDraft ? {
+            prompt: current.prompt.trim() ? `${prompt}\n\n${current.prompt}` : prompt,
+            attachments: mergeAttachments(pendingAttachments, current.attachments),
+          } : {}),
+        }));
+      }
       if (runLocks.current.get(threadId) === token) {
         if (!failed) {
           updateThread(threadId, (current) =>
@@ -1141,11 +1295,13 @@ export function useCleoWorkspace() {
         }
         if (history.isActive(threadId) && history.isFollowing(threadId) && thread.history) await history.load("latest", { keepPosition: true });
         // Messages queued during a run go next; a stopped or failed run keeps them for the user.
-        if (!failed && !cancellingRuns.current.has(token) && queuesRef.current[threadId]?.length
-            && !runLocks.current.has(threadId)) {
-          const queued = queuesRef.current[threadId];
+        // A message whose delivery is unknown waits for the user to send it again, and the
+        // messages queued with it wait too: none is sent ahead of it on its own (#210).
+        const waiting = queuesRef.current[threadId] ?? [];
+        if (!failed && !cancellingRuns.current.has(token) && waiting.length
+            && !waiting.some(item => item.deliveryId) && !runLocks.current.has(threadId)) {
           setQueues(current => ({ ...current, [threadId]: [] }));
-          void sendQueuedMessages(thread, queued);
+          void sendQueuedMessages(thread, waiting);
         }
       }
     }
@@ -1153,6 +1309,30 @@ export function useCleoWorkspace() {
   };
 
   const sendQueuedMessages = async (thread: Thread, queued: QueuedMessage[]) => {
+    const retry = queued.find(item => item.deliveryId);
+    if (retry) {
+      // A message whose delivery was unknown goes alone, under its first send's id. Until its
+      // outcome is known it stays saved, so a window reload brings it back to the queue.
+      const rest = queued.filter(item => item !== retry);
+      setRetrying(current => ({ ...current, [thread.id]: retry }));
+      let submitted = false;
+      try {
+        submitted = await sendPrompt(retry.text || tr("conversation.please_analyze_these_attachments"), thread, {
+          attachments: retry.attachments, deliveryId: retry.deliveryId,
+        });
+      } finally {
+        // Batched with the queue update below: the saved copy never misses the message.
+        setRetrying(current => {
+          const { [thread.id]: _sent, ...others } = current;
+          return others;
+        });
+        if (!submitted) updateQueue(thread.id, current => [...queued, ...current]);
+        // Still unconfirmed after this try, it keeps its place ahead of the rest.
+        else if (rest.length) updateQueue(thread.id, current => [
+          ...current.filter(item => item.deliveryId), ...rest, ...current.filter(item => !item.deliveryId)]);
+      }
+      return;
+    }
     const submitted = await sendPrompt(queued.map(item => item.text).filter(Boolean).join("\n\n") || tr("conversation.please_analyze_these_attachments"), thread, {
       attachments: queued.flatMap(item => item.attachments),
     });
@@ -1325,6 +1505,8 @@ export function useCleoWorkspace() {
 
   /** Purpose: Return a queued message to the composer for further editing. */
   const editQueued = (id: string) => {
+    // An unconfirmed message keeps its send's id: as a new draft it could run twice (#210).
+    if (queuesRef.current[activeThreadId ?? ""]?.find(item => item.id === id)?.deliveryId) return;
     const taken = takeQueued(id);
     if (!taken) return;
     updateDraft(taken.threadId, current => ({ ...current, error: undefined,
@@ -1337,7 +1519,9 @@ export function useCleoWorkspace() {
     const threadId = activeThreadId;
     const queue = threadId ? queuesRef.current[threadId] ?? [] : [];
     const position = queue.findIndex(item => item.id === id);
-    if (!threadId || position < 0 || queue[position].attachments.length || steeringLocks.current.has(threadId)) return;
+    // An unconfirmed message is not steered in: that would send it under a new id (#210).
+    if (!threadId || position < 0 || queue[position].attachments.length || queue[position].deliveryId
+      || steeringLocks.current.has(threadId)) return;
     const queued = queue[position];
     updateQueue(threadId, current => current.filter(item => item.id !== id));
     if (!await sendSteer(queued.text)) {
@@ -1801,6 +1985,11 @@ export function useCleoWorkspace() {
     selectionRef.current += 1;
     const refreshed = await refreshWorkspace(() => cleoClient.deleteThread(threadId));
     setPendingSwitch(threadId, null);
+    // Its queued messages go with it, the saved unconfirmed ones included.
+    setQueues(current => {
+      const { [threadId]: _deleted, ...others } = current;
+      return others;
+    });
     if (deletedWasActive) {
       const replacement = refreshed.threads.find(
         (thread) =>

@@ -129,6 +129,8 @@ class TimingRecorder:
         }
         self.spans, self.dirty = {}, set()
         self.phase_id = None
+        # ms between the user's click and this attempt's start, when the window reported it.
+        self.lead_ms = None
         self.stopped = asyncio.Event()
         self.writer = asyncio.Lock()
         self.elapsed = None
@@ -149,6 +151,22 @@ class TimingRecorder:
             span["elapsedMs"] = max(0, (self.clock() - span["started"]) * 1000)
             span["status"] = status
             self.dirty.add(identifier)
+
+    def mark(self, name):
+        """Record when a named point of the attempt was first reached, in ms from its start.
+
+        Marks split one send (#183): ``sessionReady`` (the harness session is open),
+        ``handedOff`` (Cleo hands the message to the harness), ``accepted`` (the harness
+        acknowledged it) and ``firstEvent`` (the first reply event). A repeat keeps the first.
+        """
+        marks = self.summary.get("marks") or {}
+        if name not in marks:
+            value = round(max(0, (self.clock() - self.started) * 1000), 1)
+            # A new dict: a snapshot being saved in a worker thread may hold the old one.
+            self.summary["marks"] = {**marks, name: value}
+            if self.lead_ms is not None:
+                self.summary["fromClick"] = {**(self.summary.get("fromClick") or {}),
+                                             name: round(self.lead_ms + value, 1)}
 
     def phase(self, label, *, previous_status="completed"):
         self.end(self.phase_id, previous_status)
@@ -265,3 +283,9 @@ def phase(label, *, previous_status="completed"):
     recorder = current_timing.get()
     if recorder is not None:
         recorder.phase(label, previous_status=previous_status)
+
+
+def mark(name):
+    recorder = current_timing.get()
+    if recorder is not None:
+        recorder.mark(name)

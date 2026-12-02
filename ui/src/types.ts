@@ -383,10 +383,21 @@ export interface Attachment {
 }
 
 /** A message typed while a run is active; sent next unless steered into the run first. */
+/** When a send began in the window (#183): epoch ms of the click and of the request, and what the
+ * window did in between (for example creating the task), in ms. */
+export interface SendTiming {
+  clickedAt: number;
+  requestedAt: number;
+  stages?: Record<string, number>;
+}
+
 export interface QueuedMessage {
   id: string;
   text: string;
   attachments: Attachment[];
+  /** The operation a retry belongs to: a message whose delivery was unknown keeps its first
+   * send's id, so the backend runs it at most once (#210). */
+  deliveryId?: string;
 }
 
 export type ApprovalDecision = "accept" | "acceptForSession" | "decline" | "cancel";
@@ -779,7 +790,13 @@ export type StreamEvent =
   | { type: "request-attachment" }
   | { type: "approval-request"; request: ApprovalRequest }
   | { type: "approval-resolved"; response: { id: string; decision: ApprovalDecision } }
+  /** What a workflow node says and does, carried by the run of the conversation the workflow
+   * runs in and addressed to the node's own session. */
+  | { type: "node-event"; threadId: string; event: { type: "upsert-item" | "turn-started"; item: TimelineItem } }
   | { type: "done"; summary: string }
+  /** Whether the harness got this message (#183, #210): "not-received" means nothing ran and the
+   * message may be sent again; "unknown" means it must not be resent before Cleo checks. */
+  | { type: "delivery"; status: "received" | "not-received" | "unknown" | "already-delivered" }
   | { type: "error"; message: string };
 
 export interface CleoClient {
@@ -788,6 +805,10 @@ export interface CleoClient {
   getTiming(timingId: string): Promise<TimingDetails>;
   /** Open a development task's harness session in the background while a message is written. */
   prepareThread(threadId: string): Promise<{ preparing: boolean }>;
+  /** Add turns another client ran in the task's native session; reads it without resuming. */
+  syncNativeHistory(threadId: string): Promise<{ imported: number; error?: string }>;
+  /** Let go of idle harness sessions only one process may write (Codex), for other clients. */
+  releaseIdleSessions(): Promise<{ released: string[] }>;
   loadWorkspace(): Promise<WorkspaceSnapshot>;
   loadMemory(): Promise<Pick<WorkspaceSnapshot, "memories" | "memoryOverview">>;
   loadThread(threadId: string, activate?: boolean): Promise<Thread>;
@@ -806,7 +827,7 @@ export interface CleoClient {
   addProject(space: ThreadSpace, projectPath: string): Promise<WorkspaceSnapshot>;
   removeProject(projectId: string): Promise<WorkspaceSnapshot>;
   restoreChatBackups(): Promise<WorkspaceSnapshot>;
-  streamTurn(threadId: string, prompt: string, attachments?: Attachment[], runId?: string): AsyncGenerator<StreamEvent>;
+  streamTurn(threadId: string, prompt: string, attachments?: Attachment[], runId?: string, timing?: SendTiming): AsyncGenerator<StreamEvent>;
   cancelRun(threadId: string, runId?: string): Promise<boolean>;
   steerRun(threadId: string, runId: string, requestId: string, text: string, retry?: boolean): Promise<TimelineItem>;
   rewindThread(threadId: string, itemId: string): Promise<Thread>;
