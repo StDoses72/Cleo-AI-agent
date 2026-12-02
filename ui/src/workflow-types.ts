@@ -24,6 +24,8 @@ export interface WorkflowHarness {
   /** The permission presets a session on it offers, as the composer lists them; none when it has only its own. */
   permissions: WorkflowPermission[];
   models: import("./types").RuntimeModelOption[];
+  /** Its models are still being read: until then a node on it is neither offered models nor flagged. */
+  pending?: boolean;
 }
 
 export type WorkflowAccess = "read" | "write";
@@ -160,8 +162,9 @@ export interface WorkflowLibrary {
  * the `/workflow` command, and its run arrives there as a timeline item; nothing here runs one. */
 export interface WorkflowClient {
   /** `models` asks for every harness's models too, which the canvas needs and which can take a
-   * while; without it the answer is immediate. */
-  library(options?: { models?: boolean }): Promise<WorkflowLibrary>;
+   * while; without it the answer is immediate. `onProgress` receives the library each time one
+   * harness's models arrive, so a page can show what is known instead of waiting for the slowest. */
+  library(options?: { models?: boolean; onProgress?: (library: WorkflowLibrary) => void }): Promise<WorkflowLibrary>;
   save(definition: WorkflowDefinition): Promise<WorkflowDefinition>;
   remove(workflowId: string): Promise<void>;
   /** Have Cleo write one node's definition from a sentence. It is shown the workflow the node

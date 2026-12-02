@@ -223,6 +223,19 @@ export class IpcCleoClient implements CleoClient {
     return this.bridge.request("prepare_thread", { thread_id: threadId });
   }
 
+  prepareDraft(projectId: string, options: CreateThreadOptions): Promise<{ preparing: boolean }> {
+    return this.bridge.request("prepare_draft", {
+      project_id_value: projectId,
+      project_path: options.projectPath,
+      provider: options.provider,
+      model: options.model,
+      effort: options.effort,
+      service_tier: options.serviceTier,
+      access: options.access,
+      approval: options.approval,
+    });
+  }
+
   syncNativeHistory(threadId: string): Promise<{ imported: number; error?: string }> {
     return this.bridge.request("sync_native_history", { thread_id: threadId });
   }

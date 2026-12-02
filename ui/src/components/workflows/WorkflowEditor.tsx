@@ -274,14 +274,16 @@ function NodeCard({ node, harnesses, busy, looped, issues, onChange, onRedraft, 
           <option value="">{tr("workflows.runtime_inherit")}</option>
           {node.harness && !harness ? <option value={node.harness}>{node.harness}</option> : null}
           {harnesses.map((item) => (
-            <option key={item.id} value={item.id} disabled={!item.available}>
-              {item.label}{item.available ? "" : `${tr("punctuation.openParen")}${item.reason || tr("workflows.runtime_unavailable")}${tr("punctuation.closeParen")}`}
+            <option key={item.id} value={item.id} disabled={!item.available || item.pending}>
+              {item.label}{item.pending ? `${tr("punctuation.openParen")}${tr("overlays.loading")}${tr("punctuation.closeParen")}`
+                : item.available ? "" : `${tr("punctuation.openParen")}${item.reason || tr("workflows.runtime_unavailable")}${tr("punctuation.closeParen")}`}
             </option>
           ))}
         </select>
         {harness ? (
           <select value={node.model ?? ""} aria-label={tr("workflows.model")} title={tr("workflows.model")} data-field="model"
-            onChange={(event) => runtime({ model: event.target.value }, "model")}>
+            disabled={harness.pending} onChange={(event) => runtime({ model: event.target.value }, "model")}>
+            {harness.pending ? <option value={node.model ?? ""}>{node.model ?? tr("overlays.loading")}</option> : null}
             {harness.models.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         ) : null}

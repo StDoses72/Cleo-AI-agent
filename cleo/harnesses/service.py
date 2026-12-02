@@ -6,7 +6,7 @@ import asyncio
 import os
 import secrets
 from collections.abc import Awaitable, Callable
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -38,6 +38,7 @@ from cleo.harnesses.models import (
 from cleo.harnesses.provider import (
     AgentProvider,
     NativeSessionNotFoundError,
+    ProviderSession,
     SubmissionUncertainError,
 )
 from cleo.i18n import tr
@@ -79,6 +80,25 @@ class _SessionRoute:
     context_binding: ContextBinding | None = None
 
 
+# A native session opened ahead of a new task is kept this long, and only this many at once:
+# each may hold a harness process and its tool servers.
+PREPARED_SESSION_SECONDS = 600.0
+PREPARED_SESSION_LIMIT = 2
+
+
+@dataclass(slots=True)
+class _PreparedSession:
+    """A native session opened for a task not created yet (#183).
+
+    ``key`` holds every argument the opening depended on, so it is handed only to a
+    ``create_session`` that would have opened the same session.
+    """
+
+    key: tuple
+    implementation: AgentProvider
+    opening: asyncio.Task[ProviderSession]
+
+
 class AgentService:
     """Coordinate harness sessions through provider and persistence ports."""
 
@@ -104,6 +124,8 @@ class AgentService:
         self._owner_type = owner_type
         self._memory_context = memory_context
         self._context = ConversationContext(session_store)
+        self._prepared: list[_PreparedSession] = []
+        self._releasing: set[asyncio.Task[None]] = set()
 
     def _context_lease(self, session_id):
         return (
@@ -151,12 +173,17 @@ class AgentService:
         """
         implementation = self._provider(provider)
         resolved_path = self._project_directory(project_path)
-        launch = self._launch_arguments(implementation.create_session, options)
-        session = await observed_turn(
-            availability_store(self, self._project_root / "memory/.routing"),
-            provider_scope(implementation), model, None,
-            lambda: implementation.create_session(resolved_path, model, **launch),
+        session = None
+        prepared = self._take_prepared(
+            self._prepared_key(provider, implementation, resolved_path, model, options)
         )
+        if prepared is not None:
+            try:
+                session = await prepared.opening
+            except Exception:
+                session = None  # Opened ahead and failed: open it now, as without one.
+        if session is None:
+            session = await self._open_session(implementation, resolved_path, model, options)
         return self._add_route(
             implementation,
             session.id,
@@ -164,6 +191,93 @@ class AgentService:
             session.native_id,
             project=project,
         )
+
+    async def prepare_session(
+        self,
+        provider: str,
+        project_path: str = ".",
+        model: str | None = None,
+        *,
+        options: SessionOptions | None = None,
+    ) -> bool:
+        """Purpose: Open a new task's native session before the task is created (#183).
+
+        Input: The arguments the coming ``create_session`` will receive. Output: True once a
+        matching session is open, False when one was already open or opening. Nothing is
+        persisted: the session becomes a task only when ``create_session`` takes it, and is
+        closed when it is not taken in time or other arguments push it out.
+        """
+        implementation = self._provider(provider)
+        resolved_path = self._project_directory(project_path)
+        key = self._prepared_key(provider, implementation, resolved_path, model, options)
+        known = next((item for item in self._prepared if item.key == key), None)
+        if known is not None:
+            await asyncio.shield(known.opening)
+            return False
+        prepared = _PreparedSession(key, implementation, asyncio.create_task(
+            self._open_session(implementation, resolved_path, model, options)))
+        self._prepared.append(prepared)
+        # The draft changed: what was opened for the earlier one is the first to go.
+        while len(self._prepared) > PREPARED_SESSION_LIMIT:
+            self._release_prepared(self._prepared.pop(0))
+        def forget_failed(opening: asyncio.Task[ProviderSession]) -> None:
+            # A failed opening holds nothing; a caller that gave up waiting leaves it running.
+            if (opening.cancelled() or opening.exception() is not None) \
+                    and prepared in self._prepared:
+                self._prepared.remove(prepared)
+
+        prepared.opening.add_done_callback(forget_failed)
+        asyncio.get_running_loop().call_later(
+            PREPARED_SESSION_SECONDS, self._expire_prepared, prepared)
+        await asyncio.shield(prepared.opening)
+        return True
+
+    async def release_prepared_sessions(self) -> None:
+        """Close every session opened ahead and not taken by a task."""
+        while self._prepared:
+            self._release_prepared(self._prepared.pop())
+        if self._releasing:
+            await asyncio.gather(*tuple(self._releasing), return_exceptions=True)
+
+    async def _open_session(self, implementation, resolved_path, model, options) -> ProviderSession:
+        launch = self._launch_arguments(implementation.create_session, options)
+        return await observed_turn(
+            availability_store(self, self._project_root / "memory/.routing"),
+            provider_scope(implementation), model, None,
+            lambda: implementation.create_session(resolved_path, model, **launch),
+        )
+
+    @staticmethod
+    def _prepared_key(provider, implementation, resolved_path, model, options) -> tuple:
+        # The instance counts too: a provider replaced since (new settings) opens differently.
+        return (provider, id(implementation), resolved_path, model,
+                tuple(sorted(options.as_dict().items())) if options is not None else None)
+
+    def _take_prepared(self, key: tuple) -> _PreparedSession | None:
+        for prepared in self._prepared:
+            if prepared.key == key:
+                self._prepared.remove(prepared)
+                return prepared
+        return None
+
+    def _expire_prepared(self, prepared: _PreparedSession) -> None:
+        if prepared in self._prepared:
+            self._prepared.remove(prepared)
+            self._release_prepared(prepared)
+
+    def _release_prepared(self, prepared: _PreparedSession) -> None:
+        """Close a session opened ahead once its opening ends; nothing else holds it."""
+        async def release() -> None:
+            try:
+                session = await prepared.opening
+            except BaseException:
+                return
+            with suppress(Exception):
+                await prepared.implementation.close(session.id)
+
+        task = asyncio.create_task(release())
+        self._releasing.add(task)
+        task.add_done_callback(self._releasing.discard)
 
     async def resume_session(
         self,
@@ -1391,7 +1505,8 @@ class AgentService:
             self._sessions.pop(session_id, None)
 
     async def aclose(self) -> None:
-        """关闭所有活跃会话。"""
+        """关闭所有活跃会话,以及为新任务提前打开、未被取用的会话。"""
+        await self.release_prepared_sessions()
         for session_id in tuple(self._sessions):
             await self.close(session_id)
 

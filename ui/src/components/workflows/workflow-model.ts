@@ -247,8 +247,11 @@ export function workflowIssues(definition: WorkflowDefinition, harnesses: readon
     if (!node.instructions.trim()) issues.push({ code: "instructions_missing", nodeId: node.id, subject });
     if (node.harness !== null) {
       const harness = known.get(node.harness);
-      if (!harness || !harness.models.some((model) => model.id === node.model)) issues.push({ code: "runtime_unknown", nodeId: node.id, subject });
-      else if (!harness.available) issues.push({ code: "runtime_unavailable", nodeId: node.id, subject });
+      // Models still being read cannot judge the node yet; the run checks it again when it starts.
+      if (!harness?.pending) {
+        if (!harness || !harness.models.some((model) => model.id === node.model)) issues.push({ code: "runtime_unknown", nodeId: node.id, subject });
+        else if (!harness.available) issues.push({ code: "runtime_unavailable", nodeId: node.id, subject });
+      }
       if (harness && !harness.readOnly && node.access === "read") issues.push({ code: "read_only_unavailable", nodeId: node.id, subject });
     }
     // A verdict or a list comes back through a tool; a node that follows the conversation is checked when it starts.
