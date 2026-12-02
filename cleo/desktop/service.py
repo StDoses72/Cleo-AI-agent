@@ -101,6 +101,9 @@ MAX_CHAT_ATTACHMENT_COUNT = 20
 # A single-writer harness session (Codex) idle this long after its last turn is released, so
 # another client can resume it; leaving the Cleo window releases it at once (#210).
 IDLE_RELEASE_SECONDS = 300
+# Whether a finished undo checkpoint changed anything, by its commits: commits never change.
+UNDO_CHANGES_KEPT = 512
+_UNDO_CHANGES: dict[tuple[str, ...], bool] = {}
 
 
 def input_echo(event: Any) -> bool:
@@ -311,18 +314,21 @@ class DesktopService:
             records.append(manifest)
             previews[manifest["id"]] = page
         manifests = records
-        self._debug("load projects")
-        projects = await self._projects(manifests)
-        self._debug("load threads")
+        self._debug("load projects, threads and overview")
         selected = next((m["id"] for m in manifests if m["id"] == self.runtime.current_thread_id),
                         manifests[0]["id"] if manifests else None)
-        threads = [
-            await self._thread(m) if m["id"] == selected
-            else await self._thread(m, include_history=False, preview=previews[m["id"]])
-            for m in manifests
-        ]
-        self._debug("load overview")
-        memory = await self.load_memory()
+        # Each part waits on files and Git processes of its own: they are read side by side
+        # (#162). Only the open conversation reads its Git diff and undo record.
+        projects, threads, memory = await asyncio.gather(
+            self._projects(manifests),
+            asyncio.gather(*(
+                self._thread(m) if m["id"] == selected
+                else self._thread(m, include_history=False, preview=previews[m["id"]])
+                for m in manifests
+            )),
+            self.load_memory(),
+        )
+        threads = list(threads)
         self._debug("load result")
         active_manifest = next(
             (
@@ -2938,7 +2944,12 @@ class DesktopService:
         self._project_paths = {
             identifier: path for identifier, (_space, _name, path) in candidates.items()
         }
-        return project_list(candidates, inspect_git_status)
+        # One Git status per project folder, read side by side rather than one after another.
+        folders = sorted({path for space, name, path in candidates.values()
+                          if space == "productivity" and name != GENERAL_PROJECT})
+        statuses = dict(zip(folders, await asyncio.gather(
+            *(asyncio.to_thread(inspect_git_status, folder) for folder in folders)), strict=True))
+        return project_list(candidates, statuses.get)
 
     @staticmethod
     def _has_chat_history(events: list[dict[str, Any]]) -> bool:
@@ -3036,7 +3047,7 @@ class DesktopService:
                 TimelineIndex(self.store, manifest).page, limit=1, rebuild=False)
         changes = []
         if include_history and manifest["space"] == "productivity" and manifest.get("cwd"):
-            diff = read_git_diff(manifest["cwd"])
+            diff = await asyncio.to_thread(read_git_diff, manifest["cwd"])
             changes = (
                 latest_turn_changes(events)
                 if diff is None
@@ -3046,7 +3057,8 @@ class DesktopService:
         timings, timing_error = await self._timing_summaries(
             session_id=manifest["id"], kind="reply", limit=1,
         )
-        can_undo = await asyncio.to_thread(self._can_undo, manifest)
+        # Undo is offered in the open conversation; a sidebar row does not run Git for it (#162).
+        can_undo = await asyncio.to_thread(self._can_undo, manifest) if include_history else False
         thread_id = manifest["id"]
         # A subtask delegated by subtask routing, and a workflow node's session, runs inside the
         # run of the conversation that started it, not in the desktop's run registry: it is
@@ -3109,17 +3121,29 @@ class DesktopService:
     def _can_undo(manifest: dict) -> bool:
         """Purpose: Show project undo only for a completed, unshared Git change.
 
-        Input: Session manifest. Output: Whether the saved turn changed Git trees.
+        Input: Session manifest. Output: Whether the saved turn changed Git trees. The answer
+        compares commits, which never change, so it is kept per checkpoint for the process.
         """
         checkpoint = manifest.get("undo_checkpoint")
         if not isinstance(checkpoint, dict) or manifest.get("undo_checkpoint_shared"):
             return False
         from cleo.integrations.git import git_checkpoint_has_changes
 
+        key = tuple(str(checkpoint.get(field)) for field in (
+            "repo_root", "before_index", "before_worktree", "after_index", "after_worktree"))
+        # Only a finished checkpoint names all its commits; an unfinished one is not kept.
+        finished = bool(checkpoint.get("after_index") and checkpoint.get("after_worktree"))
+        if finished and key in _UNDO_CHANGES:
+            return _UNDO_CHANGES[key]
         try:
-            return git_checkpoint_has_changes(checkpoint)
+            changed = git_checkpoint_has_changes(checkpoint)
         except (OSError, RuntimeError, ValueError):
-            return False
+            return False  # Not kept: the objects may be readable again later.
+        if finished:
+            if len(_UNDO_CHANGES) >= UNDO_CHANGES_KEPT:
+                _UNDO_CHANGES.pop(next(iter(_UNDO_CHANGES)))
+            _UNDO_CHANGES[key] = changed
+        return changed
 
     @staticmethod
     def _validate_service_tier(capabilities: frozenset[Capability], value: Any) -> None:
