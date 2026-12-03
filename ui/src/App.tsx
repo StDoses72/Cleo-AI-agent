@@ -888,6 +888,8 @@ export function App() {
               notify(error instanceof Error ? error.message : tr("app.could_not_open_the_local_file"), "error");
             });
           }}
+          onLinkMenu={workspace.showLinkMenu && ((href, workspacePath) => void workspace.showLinkMenu!(href, workspacePath)
+            .catch((error: unknown) => notify(error instanceof Error ? error.message : tr("app.could_not_open_the_local_file"), "error")))}
           onThreadCommand={(command) => void workspace.sendPrompt(command)}
           commands={workspace.snapshot.backend?.commands[workspace.activeSpace === "chat" ? "chat" : "productivity"] ?? []}
           workflows={workflowChoices}

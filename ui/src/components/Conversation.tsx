@@ -10,6 +10,8 @@ import type { WorkflowDefinition } from "../workflow-types";
 import { WorkflowProposalCard } from "./workflows/WorkflowProposal";
 import { WorkflowRunCard } from "./workflows/WorkflowRun";
 import {
+  createContext,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -20,6 +22,7 @@ import {
   type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
+  type MouseEvent,
 } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -185,6 +188,8 @@ interface ConversationProps {
   changesVisible?: boolean;
   onRevealPath: (path: string) => void;
   onOpenPath: (href: string, workspacePath: string) => void;
+  /** A link in a message was right-clicked: offer what the system can do with it (#216). */
+  onLinkMenu?: (href: string, workspacePath: string) => void;
   onThreadCommand: (command: string) => void;
   commands: string[];
   skills?: LocalSkill[];
@@ -274,6 +279,7 @@ export function Conversation({
   changesVisible = false,
   onRevealPath,
   onOpenPath,
+  onLinkMenu,
   onThreadCommand,
   commands,
   skills,
@@ -703,6 +709,7 @@ export function Conversation({
   };
 
   return (
+    <LinkMenu.Provider value={onLinkMenu}>
     <main className="conversation-shell" data-testid="conversation" data-cache-count={thread?.items.length ?? 0} data-cache-first={thread?.items[0]?.id ?? ""} data-cache-last={thread?.items.at(-1)?.id ?? ""}>
       <div className="conversation-chrome"><ConversationHeader
         thread={thread}
@@ -835,6 +842,7 @@ export function Conversation({
       </div>
       </div>
     </main>
+    </LinkMenu.Provider>
   );
 }
 
@@ -1337,6 +1345,9 @@ function MessageText({ item, threadId, projectPath, onOpenPath, onEdit, onReveal
   </div>;
 }
 
+/** What right-clicking a message link does; given once for the whole conversation. */
+const LinkMenu = createContext<ConversationProps["onLinkMenu"]>(undefined);
+
 function MarkdownContent({
   content,
   projectPath,
@@ -1346,6 +1357,11 @@ function MarkdownContent({
   projectPath: string | null;
   onOpenPath: ConversationProps["onOpenPath"];
 }) {
+  const onLinkMenu = useContext(LinkMenu);
+  const linkMenu = (href: string) => onLinkMenu ? (event: MouseEvent) => {
+    event.preventDefault();
+    onLinkMenu(href, projectPath || "");
+  } : undefined;
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkMath]}
@@ -1358,7 +1374,8 @@ function MarkdownContent({
           if (!href) return <span>{children}</span>;
           if (/^(https?:|mailto:)/i.test(href)) {
             return (
-              <a {...props} className="markdown-link external-link" href={href} target="_blank" rel="noreferrer">
+              <a {...props} className="markdown-link external-link" href={href} target="_blank" rel="noreferrer"
+                onContextMenu={linkMenu(href)}>
                 <span>{children}</span>
                 <ExternalLink aria-hidden="true" size={11} />
               </a>
@@ -1390,6 +1407,7 @@ function MarkdownContent({
                 event.preventDefault();
                 onOpenPath(href, projectPath || "");
               }}
+              onContextMenu={linkMenu(href)}
             >
               <span>{children}</span>
               <FileCode2 aria-hidden="true" size={11} />
