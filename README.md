@@ -54,11 +54,11 @@ General assistants and coding agents usually keep separate histories, permission
 
 ### Download the desktop app
 
-Open the **[Cleo download page](https://stdoses72.github.io/Cleo-AI-agent/)** to select a package using the system and architecture information available to your browser. You can also choose Windows x64, macOS Apple Silicon / Intel, Linux x64, or the Debian / Ubuntu deb package manually.
+Open the **[Cleo website](https://stdoses72.github.io/Cleo-AI-agent/)**. It offers the installer for the system and architecture your browser reports, and its download section lists every platform: macOS Apple Silicon / Intel, Windows x64, and the Debian / Ubuntu deb package.
 
-When available, the page prefers double-click installers: Windows EXE, macOS PKG, and Debian/Ubuntu DEB. These download the program and a tested dependency snapshot, verifying them before opening the app. Older releases remain explicitly labeled as portable packages.
+The downloads are double-click installers: Windows EXE, macOS PKG, and Debian/Ubuntu DEB. These download the program and a tested dependency snapshot, verifying them before opening the app.
 
-When a browser cannot identify a Mac's chip, the page asks you to select it and offers a native detection script. The scripts need no Python or Node.js; they download the matching package to your Downloads directory, verify SHA-256, and leave installation to you. macOS packages currently use development signing without Apple notarization. See [platform and installation details](docs/PLATFORMS.en.md).
+When a browser cannot identify a Mac's chip, the page shows the Apple silicon and Intel installers side by side. Native detection scripts are also available; they need no Python or Node.js, download the matching program package to your Downloads directory, verify SHA-256, and leave installation to you. The commands are in the platform and installation details. macOS packages currently use development signing without Apple notarization. See [platform and installation details](docs/PLATFORMS.en.md).
 
 Direct downloads remain available on [GitHub Releases](https://github.com/StDoses72/Cleo-AI-agent/releases/latest). Windows users can also run the existing verified installer from a source checkout:
 

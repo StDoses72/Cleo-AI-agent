@@ -3,45 +3,433 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Cleo 是面向 agent harness 编排的集成平台：在同一个桌面工作区里运行 Codex、Claude Code 和 ACP agent。下载 Windows、macOS 或 Linux 安装包。">
-  <title>下载 Cleo</title>
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f7f7f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Cleo 把 Codex、Claude Code 和 ACP agent 放进同一个桌面工作区，共用会话、记忆和子任务路由。提供 macOS、Windows 与 Linux 版本。">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Cleo">
+  <meta property="og:description" content="所有 agent，一个工作区。">
+  <meta property="og:image" content="https://stdoses72.github.io/Cleo-AI-agent/cleo.png">
+  <title>Cleo · 所有 agent，一个工作区</title>
   <link rel="icon" href="./cleo.png">
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.mjs"></script>
 </head>
 <body>
-  <header><a class="brand" href="https://github.com/StDoses72/Cleo-AI-agent"><img src="./cleo.png" width="36" height="36" alt="">Cleo</a><a href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest">版本说明 ↗</a></header>
-  <main>
-    <section class="download" aria-labelledby="title">
-      <p class="eyebrow">DESKTOP</p>
-      <h1 id="title">下载 <span>Cleo</span></h1>
-      <p class="lede">面向 agent harness 编排的集成平台：在同一个桌面工作区里运行 Codex、Claude Code 和 ACP agent，共用会话、记忆和子任务路由。</p>
-      <p class="intro">下载对应系统的安装器，双击安装，自动下载所需运行环境。</p>
-      <p id="detection" class="detection" role="status">正在识别系统与架构…</p>
-      <div class="selector"><label for="target">选择安装包</label><select id="target">
-        <option value="">请选择系统与架构</option>
-        <option value="windows-x64">Windows · x64</option>
-        <option value="macos-arm64">macOS · Apple Silicon（M 系列）</option>
-        <option value="macos-x64">macOS · Intel</option>
-        <option value="linux-deb">Debian / Ubuntu · x64（deb）</option>
-        <option value="linux-x64">Linux · x64 程序包（已有运行环境）</option>
-      </select></div>
-      <a id="download" class="primary" aria-disabled="true">请选择安装包 <span aria-hidden="true">↓</span></a>
-      <div class="release-meta"><span id="version">最新稳定版</span><a id="checksum" hidden>SHA-256 校验文件</a></div>
-      <p id="release-status" class="muted" role="status"></p>
-      <p id="install-note" class="install-note" hidden></p>
-      <noscript><p>浏览器未启用 JavaScript，请在 <a href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest">GitHub Release</a> 中选择对应平台的安装包。</p></noscript>
-    </section>
-    <section class="terminal" aria-labelledby="terminal-title">
-      <div><p class="eyebrow">高级下载</p><h2 id="terminal-title">已有运行环境？</h2><p class="muted">终端脚本可自动识别架构，下载并校验程序更新包。首次使用请下载上方安装器；运行环境需要联网准备。</p></div>
-      <div class="commands">
-        <label for="shell">终端类型</label><select id="shell"><option value="posix">macOS / Linux</option><option value="windows">Windows PowerShell</option></select>
-        <div class="command"><code id="command"></code><button id="copy" type="button">复制</button></div>
-        <p class="muted">保存到「下载」目录，不自动安装。<a id="script">查看脚本 ↗</a></p>
-        <p id="copy-status" role="status"></p>
+  <!-- Icons: Lucide (ISC License), the set the desktop app uses. -->
+  <svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="cleo-plate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b3b41"/><stop offset="1" stop-color="#222225"/></linearGradient>
+      <linearGradient id="cleo-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".1"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    </defs>
+    <symbol id="cleo-icon" viewBox="0 0 1024 1024">
+      <rect width="1024" height="1024" rx="232" fill="url(#cleo-plate)"/>
+      <rect width="1024" height="1024" rx="232" fill="url(#cleo-sheen)"/>
+      <rect x="5" y="5" width="1014" height="1014" rx="228" fill="none" stroke="#fff" stroke-opacity=".14" stroke-width="10"/>
+      <path d="M701.5 322.5A268 268 0 1 0 701.5 701.5" fill="none" stroke="#f4f4f2" stroke-width="120" stroke-linecap="round"/>
+      <circle cx="712" cy="512" r="68" fill="#f4f4f2"/>
+    </symbol>
+    <symbol id="i-square-pen" viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+    <symbol id="i-brain" viewBox="0 0 24 24"><path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"/><path d="M17.707 6.294A3 3 0 1 0 12 5a3 3 0 1 0-5.707 1.294"/><path d="M17.996 5.125a4 4 0 0 1 2.526 5.77"/><path d="M18 18a4 4 0 0 0 2-7.465"/><path d="M19.967 17.482a4 4 0 1 1-7.967.517 4 4 0 1 1-7.967-.517"/><path d="M6 18a4 4 0 0 1-2-7.465"/><path d="M6.004 5.125a4 4 0 0 0-2.526 5.77"/></symbol>
+    <symbol id="i-workflow" viewBox="0 0 24 24"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></symbol>
+    <symbol id="i-settings-2" viewBox="0 0 24 24"><path d="M14 17H5"/><path d="M19 7h-9"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></symbol>
+    <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-git-branch" viewBox="0 0 24 24"><path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+    <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-corner-down-right" viewBox="0 0 24 24"><path d="m15 10 5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></symbol>
+    <symbol id="i-file-diff" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M9 10h6"/><path d="M12 13V7"/><path d="M9 17h6"/></symbol>
+    <symbol id="i-git-fork" viewBox="0 0 24 24"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+    <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
+    <symbol id="i-mouse-pointer-2" viewBox="0 0 24 24"><path d="M13.97 15.76a3 3 0 0 1 1.8-1.8l5.71-2.08a1 1 0 0 0-.1-1.8l-17-7a1 1 0 0 0-1.3 1.3l7 17a1 1 0 0 0 1.86-.04z"/></symbol>
+    <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+    <symbol id="i-loader-circle" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></symbol>
+    <symbol id="i-panel-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+    <symbol id="i-panel-right" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></symbol>
+    <symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+    <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="i-hard-drive" viewBox="0 0 24 24"><path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/></symbol>
+  </svg>
+
+  <header class="nav">
+    <div class="wrap nav-row">
+      <a class="brand" href="#top"><span class="mark" aria-hidden="true"></span>Cleo</a>
+      <nav class="nav-links" aria-label="站点" data-en-label="Site">
+        <a href="#features" data-en="Features">功能</a>
+        <a id="docs-link" href="https://github.com/StDoses72/Cleo-AI-agent/blob/main/docs/README.md" data-en="Docs">文档</a>
+        <a href="https://github.com/StDoses72/Cleo-AI-agent">GitHub</a>
+      </nav>
+      <div class="nav-end">
+        <button id="language" class="nav-language" type="button" lang="en" aria-label="Switch to English">EN</button>
+        <a class="button compact primary" href="#download" data-en="Download">下载</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="wrap hero-copy">
+        <svg class="hero-icon" viewBox="0 0 1024 1024" role="img" aria-label="Cleo"><use href="#cleo-icon"/></svg>
+        <h1 data-en="Every agent. One workspace.">所有 agent，一个工作区。</h1>
+        <p class="lede" data-en="Codex, Claude Code and ACP agents, sharing sessions, memory and subtask routing.">Codex、Claude Code 与 ACP agent，共用会话、记忆和子任务路由。</p>
+        <div class="cta" id="cta">
+          <a class="button large primary" href="#download" data-en="Download">下载</a>
+        </div>
+        <p class="cta-meta" id="cta-meta">macOS · Windows · Linux</p>
+      </div>
+
+      <div class="stage">
+        <div class="segmented" id="scenes" role="tablist" aria-label="界面" data-en-label="Views" style="--index: 0">
+          <span class="segmented-thumb" aria-hidden="true"></span>
+          <button type="button" role="tab" id="tab-code" aria-controls="scene-code" aria-selected="true" data-scene="code" data-en="Development">开发</button>
+          <button type="button" role="tab" id="tab-chat" aria-controls="scene-chat" aria-selected="false" tabindex="-1" data-scene="chat" data-en="Chat">对话</button>
+          <button type="button" role="tab" id="tab-memory" aria-controls="scene-memory" aria-selected="false" tabindex="-1" data-scene="memory" data-en="Memory">记忆</button>
+          <button type="button" role="tab" id="tab-workflows" aria-controls="scene-workflows" aria-selected="false" tabindex="-1" data-scene="workflows" data-en="Workflows">工作流</button>
+        </div>
+
+        <div class="window" id="window" data-scene="code">
+          <div class="titlebar">
+            <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="titlebar-name">Cleo</span>
+          </div>
+          <div class="app">
+            <aside class="sidebar">
+              <div class="side-group">
+                <div class="side-row"><svg class="i"><use href="#i-square-pen"/></svg><span data-en="New task">新任务</span></div>
+                <div class="side-row"><svg class="i"><use href="#i-search"/></svg><span data-en="Search">搜索</span></div>
+                <button type="button" class="side-row" data-scene="memory"><svg class="i"><use href="#i-brain"/></svg><span data-en="Memory">记忆</span><small class="count">2</small></button>
+                <button type="button" class="side-row" data-scene="workflows"><svg class="i"><use href="#i-workflow"/></svg><span data-en="Workflows">工作流</span></button>
+              </div>
+
+              <div class="side-label"><svg class="i"><use href="#i-chevron-down"/></svg><span data-en="Development">开发</span><small>4</small></div>
+              <div class="side-row project"><svg class="i"><use href="#i-folder-open"/></svg><span>Orbit Notes</span><small class="mono">feat/export</small></div>
+              <button type="button" class="side-row thread" data-scene="code"><span data-en="Paginate the export endpoint">为导出接口补充分页</span><small class="mono">Codex</small></button>
+              <div class="side-row thread child"><svg class="i"><use href="#i-corner-down-right"/></svg><span data-en="Refactor the query layer">重构查询层</span><small class="mono">Claude</small></div>
+              <div class="side-row thread child"><svg class="i"><use href="#i-corner-down-right"/></svg><span data-en="Add regression tests">补充回归测试</span><i class="running-dot" aria-hidden="true"></i><small class="mono">Codex</small></div>
+              <div class="side-row thread"><span data-en="Fix the sync conflict notice">修正同步冲突提示</span><small class="mono">Claude</small></div>
+              <div class="side-row project"><svg class="i"><use href="#i-folder"/></svg><span>Atlas API</span><small class="mono">main</small></div>
+              <div class="side-row thread"><span data-en="Unify session recovery">统一会话恢复路径</span><small class="mono">Codex</small></div>
+
+              <div class="side-label"><svg class="i"><use href="#i-chevron-down"/></svg><span data-en="Chat">对话</span><small>2</small></div>
+              <button type="button" class="side-row thread flush" data-scene="chat"><span data-en="The three things that matter this week">这周真正重要的三件事</span></button>
+              <div class="side-row thread flush"><span data-en="Tone for the release notes">发布说明的语气</span></div>
+
+              <div class="side-foot"><div class="side-row"><svg class="i"><use href="#i-settings-2"/></svg><span data-en="Settings">设置</span></div></div>
+            </aside>
+
+            <div class="scenes">
+              <!-- Development -->
+              <section class="scene scene-code" id="scene-code" role="tabpanel" aria-labelledby="tab-code">
+                <div class="conversation">
+                  <header class="pane-head">
+                    <svg class="i dim"><use href="#i-panel-left"/></svg>
+                    <span class="crumb"><span>Orbit Notes</span><svg class="i"><use href="#i-chevron-right"/></svg><strong data-en="Paginate the export endpoint">为导出接口补充分页</strong></span>
+                    <span class="branch mono"><svg class="i"><use href="#i-git-branch"/></svg>feat/export</span>
+                    <svg class="i dim"><use href="#i-ellipsis"/></svg>
+                  </header>
+                  <div class="timeline">
+                    <p class="bubble" data-en="Add pagination to the notes export endpoint. Requests without parameters keep today's behaviour.">给笔记导出接口加上分页，不带参数的请求保持现有行为。</p>
+                    <p class="worked"><svg class="i"><use href="#i-circle-check"/></svg><strong data-en="Worked">已处理</strong><span data-en="ran 6 commands · 1 memory lookup · 48 s">运行 6 条命令 · 查阅记忆 1 次 · 48 秒</span><svg class="i"><use href="#i-chevron-right"/></svg></p>
+                    <div class="reply">
+                      <p class="reply-meta"><span class="mark" aria-hidden="true"></span><strong>Cleo</strong><time>16:47</time></p>
+                      <p data-en="The export endpoint now takes cursor and limit, and a request without them still returns the full list. Claude Code refactored the query layer; Codex is adding the regression tests.">导出接口现在支持 cursor 与 limit，不带参数的请求仍返回完整列表。查询层由 Claude Code 重构，回归测试交给 Codex 补齐。</p>
+                    </div>
+                    <div class="subtasks">
+                      <p class="subtasks-head"><svg class="i"><use href="#i-git-fork"/></svg><span data-en="Subtasks">子任务</span><small>2</small></p>
+                      <p class="subtask"><svg class="i ok"><use href="#i-circle-check"/></svg><span data-en="Refactor the query layer">重构查询层</span><small>Claude Code</small><small data-en="Done">已完成</small><svg class="i dim"><use href="#i-chevron-right"/></svg></p>
+                      <p class="subtask"><svg class="i spin"><use href="#i-loader-circle"/></svg><span data-en="Add regression tests">补充回归测试</span><small>Codex</small><small data-en="Running">运行中</small><svg class="i dim"><use href="#i-chevron-right"/></svg></p>
+                    </div>
+                    <p class="changed"><svg class="i"><use href="#i-file-diff"/></svg><span data-en="4 files changed">4 个文件有改动</span><span class="mono add">+186</span><span class="mono del">−24</span></p>
+                  </div>
+                  <div class="composer">
+                    <p class="composer-input" data-en="Describe what you want to accomplish">描述你想完成的事情</p>
+                    <div class="composer-bar">
+                      <svg class="i"><use href="#i-paperclip"/></svg>
+                      <span class="pick">Codex<svg class="i"><use href="#i-chevron-down"/></svg></span>
+                      <span class="pick"><span data-en="Medium">中</span><svg class="i"><use href="#i-chevron-down"/></svg></span>
+                      <span class="pick wide-only"><svg class="i"><use href="#i-shield-check"/></svg><span data-en="Request approval">请求批准</span><svg class="i"><use href="#i-chevron-down"/></svg></span>
+                      <span class="meter"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><circle cx="10" cy="10" r="7.5" pathLength="100" stroke-dasharray="30 100"/></svg>30%</span>
+                      <span class="send"><svg class="i"><use href="#i-arrow-up"/></svg></span>
+                    </div>
+                  </div>
+                </div>
+                <aside class="inspector">
+                  <header class="pane-head">
+                    <span class="tab on"><span data-en="Changes">变更</span><small>4</small></span>
+                    <span class="tab" data-en="Details">概况</span>
+                  </header>
+                  <div class="review">
+                    <span class="branch mono"><svg class="i"><use href="#i-git-branch"/></svg>feat/export</span>
+                    <span class="mini-button" data-en="Commit">提交</span>
+                    <span class="mini-button off" data-en="Push">推送</span>
+                  </div>
+                  <ul class="files">
+                    <li class="on"><b class="mono">M</b><span>export.py</span><small>api/notes</small><span class="mono add">+64</span><span class="mono del">−12</span></li>
+                    <li><b class="mono">M</b><span>query.py</span><small>api/notes</small><span class="mono add">+88</span><span class="mono del">−12</span></li>
+                    <li><b class="mono">A</b><span>test_export_paging.py</span><small>tests</small><span class="mono add">+30</span><span class="mono del">−0</span></li>
+                    <li><b class="mono">M</b><span>CHANGELOG.md</span><small></small><span class="mono add">+4</span><span class="mono del">−0</span></li>
+                  </ul>
+                  <p class="diff-path mono"><svg class="i"><use href="#i-file-text"/></svg>api/notes/export.py</p>
+                  <pre class="diff mono"><span class="hunk">@@ -41,6 +41,11 @@</span>
+<span> def export_notes(request):</span>
+<span class="del">-    notes = Note.objects.for_user(request.user)</span>
+<span class="del">-    return serialize(notes)</span>
+<span class="add">+    page = paginate(</span>
+<span class="add">+        Note.objects.for_user(request.user),</span>
+<span class="add">+        cursor=request.query.get("cursor"),</span>
+<span class="add">+        limit=request.query.get("limit"),</span>
+<span class="add">+    )</span>
+<span class="add">+    return serialize(page.items, next=page.cursor)</span></pre>
+                </aside>
+              </section>
+
+              <!-- Chat -->
+              <section class="scene scene-chat" id="scene-chat" role="tabpanel" aria-labelledby="tab-chat" hidden>
+                <div class="conversation">
+                  <header class="pane-head">
+                    <svg class="i dim"><use href="#i-panel-left"/></svg>
+                    <span class="crumb"><span>Cleo</span><svg class="i"><use href="#i-chevron-right"/></svg><strong data-en="The three things that matter this week">这周真正重要的三件事</strong></span>
+                    <svg class="i dim"><use href="#i-ellipsis"/></svg>
+                  </header>
+                  <div class="timeline">
+                    <p class="bubble" data-en="This week is packed. Help me pull my attention back.">我这周事情很多，帮我把注意力收回来。</p>
+                    <div class="reply">
+                      <p class="reply-meta"><span class="mark" aria-hidden="true"></span><strong>Cleo</strong><time>09:10</time></p>
+                      <p data-en="Hold on to three things:">先只守住三件事：</p>
+                      <ol>
+                        <li data-en="Merge and ship export pagination.">把导出分页合并上线。</li>
+                        <li data-en="Answer the two emails that have waited three days.">回复那两封等了三天的邮件。</li>
+                        <li data-en="Keep two uninterrupted hours on Thursday afternoon.">周四下午留出两小时，不被打断。</li>
+                      </ol>
+                      <p data-en="Everything else goes to the parking lot.">其他事情先放进停车场。</p>
+                    </div>
+                  </div>
+                  <div class="composer">
+                    <p class="composer-input" data-en="Send a message to Cleo…">向 Cleo 发送消息…</p>
+                    <div class="composer-bar">
+                      <svg class="i"><use href="#i-paperclip"/></svg>
+                      <span class="pick">claude-opus-5-5<svg class="i"><use href="#i-chevron-down"/></svg></span>
+                      <span class="meter"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><circle cx="10" cy="10" r="7.5" pathLength="100" stroke-dasharray="4 100"/></svg>4%</span>
+                      <span class="send"><svg class="i"><use href="#i-arrow-up"/></svg></span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- Memory -->
+              <section class="scene scene-memory" id="scene-memory" role="tabpanel" aria-labelledby="tab-memory" hidden>
+                <div class="page">
+                  <header class="page-head">
+                    <h2 data-en="Memory">记忆</h2>
+                    <span class="search"><svg class="i"><use href="#i-search"/></svg><span data-en="Search memories">搜索记忆</span></span>
+                  </header>
+                  <div class="page-tabs">
+                    <span class="tab on"><span data-en="All memories">全部记忆</span><small>3</small></span>
+                    <span class="tab"><span data-en="Project memories">项目记忆</span><small>2</small></span>
+                    <span class="tab"><span data-en="Consolidation queue">整理队列</span><small>2</small></span>
+                  </div>
+                  <p class="list-head"><svg class="i"><use href="#i-brain"/></svg><span data-en="Recently updated">最近更新</span></p>
+                  <ul class="memories">
+                    <li>
+                      <span class="kind" data-en="Preference">偏好</span>
+                      <div><strong data-en="List changed files after an edit">修改后列出变更文件</strong><p data-en="In this project, follow every edit with a short list of changed files and how they were verified.">在这个项目中，每次修改后简短列出变更文件和验证结果。</p><small><span data-en="Development space">开发空间</span> / Orbit-Notes</small></div>
+                      <time data-en="8 min ago">8 分钟前</time>
+                    </li>
+                    <li>
+                      <span class="kind" data-en="Preference">偏好</span>
+                      <div><strong data-en="Conclusion first">解释先给结论</strong><p data-en="When explaining an implementation, give the conclusion, then the evidence.">解释这个项目的实现时，先给结论再说明依据。</p><small><span data-en="Development space">开发空间</span> / Orbit-Notes</small></div>
+                      <time data-en="1 day ago">1 天前</time>
+                    </li>
+                    <li>
+                      <span class="kind" data-en="Preference">偏好</span>
+                      <div><strong data-en="Keep replies short">回复保持简短</strong><p data-en="Everyday answers stay within three sentences unless asked for more.">日常对话默认三句话以内，需要时再展开。</p><small><span data-en="Chat space">对话空间</span> / general</small></div>
+                      <time data-en="3 days ago">3 天前</time>
+                    </li>
+                  </ul>
+                </div>
+              </section>
+
+              <!-- Workflows -->
+              <section class="scene scene-workflows" id="scene-workflows" role="tabpanel" aria-labelledby="tab-workflows" hidden>
+                <div class="canvas">
+                  <header class="page-head">
+                    <h2 data-en="Plan · Review · Build">规划 · 评审 · 执行</h2>
+                    <span class="mini-button primary"><svg class="i"><use href="#i-play"/></svg><span data-en="Run">运行</span></span>
+                  </header>
+                  <div class="graph">
+                    <span class="terminal" data-en="Start">开始</span>
+                    <div class="node"><strong data-en="Plan">规划</strong><small>Claude Code</small></div>
+                    <div class="node selected"><strong data-en="Review">评审</strong><small>Codex</small><span class="loop" aria-hidden="true"></span><em class="loop-label" data-en="Revise">退回修改</em></div>
+                    <div class="node"><strong data-en="Build">执行</strong><small>Codex</small></div>
+                    <div class="node"><strong data-en="Verify">验证</strong><small data-en="Conversation model">对话模型</small></div>
+                    <span class="terminal" data-en="End">结束</span>
+                  </div>
+                </div>
+                <aside class="inspector step">
+                  <header class="pane-head"><strong data-en="Review">评审</strong></header>
+                  <dl>
+                    <dt data-en="Runs on">执行者</dt><dd>Codex</dd>
+                    <dt data-en="Passes when">通过条件</dt><dd data-en="Every test passes and each interface change is explained.">测试全部通过，接口变更都有说明。</dd>
+                    <dt data-en="On revise">未通过</dt><dd data-en="Back to Plan, 3 rounds at most">退回规划，最多 3 轮</dd>
+                  </dl>
+                </aside>
+              </section>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
-    <footer><span>Windows x64 · macOS Apple Silicon / Intel · Linux x64</span><a href="https://github.com/StDoses72/Cleo-AI-agent/blob/main/docs/PLATFORMS.md">安装帮助 ↗</a></footer>
+
+    <section class="features" id="features">
+      <div class="wrap">
+        <h2 class="section-title" data-en="One layer above your agents.">在你的 agent 之上，再加一层。</h2>
+        <div class="grid">
+          <article class="cell">
+            <div class="art art-harness" aria-hidden="true">
+              <div class="menu">
+                <p class="on"><span>Codex</span><svg class="i"><use href="#i-check"/></svg></p>
+                <p><span>Claude Code</span></p>
+                <p><span>ACP agent</span></p>
+              </div>
+            </div>
+            <h3 data-en="One entry, every harness">一个入口，多个 harness</h3>
+            <p data-en="Start and switch between Codex, Claude Code and ACP agents in one place.">Codex、Claude Code 与 ACP agent 在同一处启动和切换。</p>
+          </article>
+
+          <article class="cell">
+            <div class="art art-routing" aria-hidden="true">
+              <div class="route">
+                <span class="chip strong" data-en="Main · Codex">主任务 · Codex</span>
+                <div class="branches">
+                  <span class="chip"><svg class="i ok"><use href="#i-circle-check"/></svg>Claude Code</span>
+                  <span class="chip"><svg class="i spin"><use href="#i-loader-circle"/></svg>Codex</span>
+                </div>
+              </div>
+            </div>
+            <h3 data-en="Subtask routing">子任务路由</h3>
+            <p data-en="The conversation's model coordinates and hands subtasks to the harnesses you have connected.">当前模型负责协调，把子任务委派给已连接的 harness。</p>
+          </article>
+
+          <article class="cell">
+            <div class="art art-memory" aria-hidden="true">
+              <div class="doc mono">
+                <p class="doc-name"><svg class="i"><use href="#i-file-text"/></svg>MEMORY.md</p>
+                <p># Orbit Notes</p>
+                <p data-en="- Conclusion first, then evidence">- 解释先给结论</p>
+                <p class="add" data-en="+ List changed files after an edit">+ 修改后列出变更文件</p>
+                <p class="commit"><svg class="i"><use href="#i-git-branch"/></svg>a3f9c21</p>
+              </div>
+            </div>
+            <h3 data-en="Memory with boundaries">有边界的记忆</h3>
+            <p data-en="Preferences are kept per project as Markdown, and Git records every change.">偏好按项目保存为 Markdown，每次变更由 Git 记录。</p>
+          </article>
+
+          <article class="cell">
+            <div class="art art-computer" aria-hidden="true">
+              <div class="browser">
+                <p class="browser-bar"><i></i><i></i><i></i><span class="mono">localhost:5173</span></p>
+                <div class="browser-page"><b></b><b></b><b></b><span class="primary-block"></span><svg class="i cursor"><use href="#i-mouse-pointer-2"/></svg></div>
+              </div>
+            </div>
+            <h3 data-en="Computer use">电脑使用</h3>
+            <p data-en="A built-in browser per conversation, your own Chrome or Edge, or the Windows desktop.">每个会话独立的内置浏览器、你的 Chrome / Edge，或 Windows 桌面。</p>
+          </article>
+
+          <article class="cell">
+            <div class="art art-workflow" aria-hidden="true">
+              <div class="flow">
+                <span class="box"></span><span class="box back"></span><span class="box"></span>
+              </div>
+            </div>
+            <h3 data-en="Workflows">工作流</h3>
+            <p data-en="Connect steps, who runs them and what counts as passing review on one canvas.">在画布上把步骤、执行者和评审标准连成一张图。</p>
+          </article>
+
+          <article class="cell">
+            <div class="art art-local" aria-hidden="true">
+              <ul class="tree mono">
+                <li><svg class="i"><use href="#i-hard-drive"/></svg>Cleo</li>
+                <li><svg class="i"><use href="#i-folder"/></svg>sessions<small>events.jsonl</small></li>
+                <li><svg class="i"><use href="#i-folder"/></svg>memory<small>MEMORY.md</small></li>
+                <li><svg class="i"><use href="#i-folder"/></svg>config<small>cleo.json</small></li>
+              </ul>
+            </div>
+            <h3 data-en="Local first">本地优先</h3>
+            <p data-en="Configuration, sessions, tool logs and memory stay on your device.">配置、会话、工具日志和记忆都留在你的设备上。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="download" id="download">
+      <div class="wrap download-row">
+        <div>
+          <h2 class="download-title" data-en="Download Cleo">下载 Cleo</h2>
+          <p class="release" id="version"></p>
+          <p class="download-more">
+            <a id="notes" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest"><span data-en="Release notes">发行说明</span><svg class="i"><use href="#i-arrow-up-right"/></svg></a>
+            <a id="all-files" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest"><span data-en="All files">全部文件</span><svg class="i"><use href="#i-arrow-up-right"/></svg></a>
+            <a id="install-guide" href="https://github.com/StDoses72/Cleo-AI-agent/blob/main/docs/PLATFORMS.md"><span data-en="Install guide">安装指南</span><svg class="i"><use href="#i-arrow-up-right"/></svg></a>
+          </p>
+        </div>
+        <ul class="platforms">
+          <li>
+            <span class="os">macOS</span>
+            <span class="installers">
+              <a class="get" data-target="macos-arm64" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-macos-arm64.pkg"><span data-en="Apple silicon">Apple 芯片</span><svg class="i"><use href="#i-arrow-down"/></svg></a>
+              <a class="get" data-target="macos-x64" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-macos-x64.pkg"><span>Intel</span><svg class="i"><use href="#i-arrow-down"/></svg></a>
+            </span>
+          </li>
+          <li>
+            <span class="os">Windows</span>
+            <span class="installers">
+              <a class="get" data-target="windows-x64" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-windows-x64-setup.exe"><span>x64</span><svg class="i"><use href="#i-arrow-down"/></svg></a>
+            </span>
+          </li>
+          <li>
+            <span class="os">Linux</span>
+            <span class="installers">
+              <a class="get" data-target="linux-deb" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-linux-x64.deb"><span>Debian / Ubuntu</span><svg class="i"><use href="#i-arrow-down"/></svg></a>
+            </span>
+          </li>
+        </ul>
+      </div>
+    </section>
   </main>
+
+  <footer class="footer">
+    <div class="wrap footer-row">
+      <p><span class="mark" aria-hidden="true"></span>Cleo<small>MIT License</small></p>
+      <nav aria-label="页脚" data-en-label="Footer">
+        <a href="https://github.com/StDoses72/Cleo-AI-agent">GitHub</a>
+        <a id="docs-link-footer" href="https://github.com/StDoses72/Cleo-AI-agent/blob/main/docs/README.md" data-en="Docs">文档</a>
+        <a href="https://github.com/StDoses72/Cleo-AI-agent/releases" data-en="Releases">版本</a>
+      </nav>
+    </div>
+  </footer>
+  <script>
+    // Before the first paint: English for browsers that do not ask for Chinese. app.mjs owns the switch afterwards.
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem("cleo-site-language"); } catch (error) { /* Storage can be unavailable. */ }
+      if (saved ? saved !== "en" : /^zh\b/i.test(navigator.language)) return;
+      document.documentElement.lang = "en";
+      document.querySelectorAll("[data-en]").forEach(function (node) {
+        node.dataset.zh = node.textContent;
+        node.textContent = node.dataset.en;
+      });
+    })();
+  </script>
 </body>
 </html>

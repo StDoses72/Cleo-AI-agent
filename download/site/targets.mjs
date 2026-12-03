@@ -34,15 +34,19 @@ export function detectTarget({ userAgent = "", platform = "", maxTouchPoints = 0
 export function releaseInfo(value) {
   if (!value || value.draft || value.prerelease || !/^v\d+\.\d+\.\d+$/.test(value.tag_name)
       || !Array.isArray(value.assets)) throw new Error("Invalid stable release.");
-  return { tag: value.tag_name, assets: new Map(value.assets.map((asset) => [asset.name, asset.size])) };
+  return { tag: value.tag_name, published: typeof value.published_at === "string" ? value.published_at : null,
+    assets: new Map(value.assets.map((asset) => [asset.name, asset.size])) };
 }
 
+/**
+ * Where a target downloads from. With a release, links stay pinned to it and need the package
+ * with its checksum; without one, they follow GitHub's "latest" redirect to the same file names.
+ */
 export function downloadLinks(target, release = null) {
   const selected = TARGETS[target];
   if (!selected) return null;
-  if (!release) return { archive: `${REPOSITORY}/releases/latest`, checksum: null, kind: "release" };
-  const installer = selected.installer && release?.assets.has(selected.installer)
-    && release.assets.has(`${selected.installer}.sha256`);
+  const installer = selected.installer && (!release
+    || (release.assets.has(selected.installer) && release.assets.has(`${selected.installer}.sha256`)));
   const file = installer ? selected.installer : selected.file;
   const checksum = installer ? `${file}.sha256` : selected.checksum;
   if (release && (!release.assets.has(file) || !release.assets.has(checksum))) return null;
