@@ -39,7 +39,7 @@ import type {
 } from "../types";
 import { mockThumbnail, permissionPresets, snapshot, uiChanges } from "./mockData";
 import { MockWorkflowClient } from "./mockWorkflows";
-import { CREATE_WORKFLOW_SKILL, workflowCommand, workflowNeeds } from "../workflow-command";
+import { workflowCommand, workflowNeeds } from "../workflow-command";
 import type { WorkflowRun } from "../workflow-types";
 import type { LocalSkill } from "../types";
 
@@ -940,9 +940,8 @@ export class MockCleoClient implements CleoClient {
     };
   }
 
-  // The demo's one skill stands in for the one that writes a workflow from a description.
   async getLocalSkills(): Promise<LocalSkill[]> {
-    return [{ name: CREATE_WORKFLOW_SKILL.slice(1), command: CREATE_WORKFLOW_SKILL, source: "Cleo", path: "skills/create-workflow/SKILL.md" }];
+    return [];
   }
 
   async getHarnessUsage(provider: string): Promise<HarnessUsage> {
