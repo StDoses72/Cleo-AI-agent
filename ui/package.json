@@ -29,6 +29,7 @@
     "smoke:steering": "node tests/steering.smoke.mjs",
     "smoke:delivery": "node tests/send-delivery.smoke.mjs",
     "smoke:timing": "node tests/timing.smoke.mjs",
+    "smoke:capabilities": "node tests/runtime-capabilities.smoke.mjs",
     "smoke:composer-slash": "node tests/composer-slash.smoke.mjs",
     "smoke:layout": "node scripts/smoke-layout.mjs",
     "smoke:computer": "node tests/computer-panel.smoke.mjs",

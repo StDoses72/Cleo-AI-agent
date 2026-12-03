@@ -46,6 +46,7 @@ export function RuntimePicker({
   supportsFastMode = false,
   serviceTiers,
   onServiceTierChange,
+  modelsPending = false,
 }: {
   runtime: RuntimeProfile;
   catalog: RuntimeCatalog | null;
@@ -65,6 +66,8 @@ export function RuntimePicker({
   /** The current model's speeds beyond standard; absent when the harness catalog does not say. */
   serviceTiers?: ServiceTierOption[];
   onServiceTierChange?: (tier: ServiceTier) => void;
+  /** The current harness's models have not been read yet: its efforts and speeds are unknown. */
+  modelsPending?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<"models" | "harnesses">("models");
@@ -268,9 +271,15 @@ export function RuntimePicker({
           </div>
         ) : null}
       </div>
-      {supportedEfforts.length > 0 || speed ? (
+      {/* Only what the task's own harness and model offer (#221): nothing is guessed while their
+          models load, and a model that leaves the effort to itself reads "Default", not a speed. */}
+      {modelsPending ? (
+        <EffortChip label={tr("filespanel.loading")} locked disabled levels={[]} value="" onChoose={() => {}}
+          canReset={false} onReset={() => {}} model={modelLabel(runtime.provider, runtime.model)} speed={null} onSpeedChange={() => {}} />
+      ) : supportedEfforts.length > 0 || speed ? (
         <EffortChip label={shownEffort ? effortLabels[shownEffort] ?? shownEffort
-          : speed?.mode === "list" ? tierLabel(speed.effective) : tr("conversation.fast_mode")}
+          : supportedEfforts.length ? tr("conversation.determined_by_the_model")
+            : speed?.mode === "list" ? tierLabel(speed.effective) : tr("conversation.fast_mode")}
           locked={locked} disabled={switching} levels={supportedEfforts} value={shownEffort} onChoose={chooseEffort}
           canReset={canReset} onReset={reset} model={modelLabel(runtime.provider, runtime.model)}
           speed={speed} onSpeedChange={(tier) => onServiceTierChange?.(tier)} />

@@ -2263,6 +2263,7 @@ function Composer({
               supportsFastMode={Boolean(runtime.supportsFastMode)}
               serviceTiers={selectedModel?.serviceTiers}
               onServiceTierChange={onServiceTierChange}
+              modelsPending={!productivityModels[runtime.provider] && !runtimeModelsError}
             /> : <ChatModelSelector runtime={runtime} catalog={runtimeCatalog} running={running}
               onSelectProfile={onSelectNonProductivityProfile} />}
             {space === "productivity" && <PermissionSelector key={runtime.provider} runtime={runtime}

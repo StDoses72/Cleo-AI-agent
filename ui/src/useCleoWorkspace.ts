@@ -1687,7 +1687,12 @@ export function useCleoWorkspace() {
     try {
       const loaded = await cleoClient.getProductivityModels(provider, projectPath);
       modelCacheRef.current.set(cacheKey, loaded);
-      if (modelRequestRef.current !== request) return loaded;
+      if (modelRequestRef.current !== request) {
+        // A newer request owns loading and errors, but a harness whose models are still unknown
+        // gets them: its effort control waits for them (#221).
+        setProductivityModels((current) => current[provider] ? current : { ...current, [provider]: loaded });
+        return loaded;
+      }
       setProductivityModels((current) => ({ ...current, [provider]: loaded }));
       if (provider === draftProvider) {
         const selectedModel = loaded.models.find((candidate) => candidate.id === draftModel);
