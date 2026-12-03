@@ -311,6 +311,20 @@ test("a page that loads but never starts its interface says so, reloads on reque
   assert.equal(window.loads, 2, "a window that shows its interface is not reloaded");
 });
 
+test("a window that never reports its interface (the demo window) is not called blank, and still recovers from a crash", async () => {
+  const window = blankWindow();
+  const asked = [];
+  const dialog = { showMessageBox: async (_window, options) => { asked.push(options.detail); return { response: 0 }; } };
+  await loadWorkspaceWindow(window, { index: "workspace", dialog, isQuitting: () => false, interfaceTimeoutMs: null });
+  window.webContents.emit("did-finish-load");
+  await wait(40);
+  assert.deepEqual(asked, []);
+  window.webContents.emit("render-process-gone", {}, { reason: "crashed" });
+  await wait(10);
+  assert.deepEqual(asked, ["crashed"]);
+  assert.equal(window.loads, 2);
+});
+
 test("a window that stops responding is replaced on request, without reporting its own end as a crash", async () => {
   const window = blankWindow();
   const asked = [];

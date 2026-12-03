@@ -312,6 +312,8 @@ function createWindow() {
   loadWorkspaceWindow(window, {
     index: join(here, "../dist/index.html"), dialog, isQuitting: desktopTray.isQuitting,
     timeline: { mark: name => startup?.mark(name), failed: (reason, detail) => startup?.failed(reason, detail) },
+    // The demo window (CLEO_DESKTOP_MOCK) gets no desktop bridge, so its interface never reports in.
+    ...(process.env.CLEO_DESKTOP_MOCK === "1" ? { interfaceTimeoutMs: null } : {}),
   });
   return window;
 }

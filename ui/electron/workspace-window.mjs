@@ -22,7 +22,8 @@ export function workspaceWindowState(window) {
 
 /** Reload the local workspace only on request; repeated failures must not start a crash loop.
  * A page that loads but never starts its interface (a blank window, #195) and a window that stops
- * responding get the same visible message and reload as a page that fails to load. */
+ * responding get the same visible message and reload as a page that fails to load.
+ * `interfaceTimeoutMs: null` leaves out the wait for the interface, for a window that never reports it. */
 export function loadWorkspaceWindow(window, { index, dialog, isQuitting, timeline = null, interfaceTimeoutMs = 20000 }) {
   let prompting = false;
   // Set from a failure until the next load starts: a dismissed message leaves the window empty.
@@ -79,7 +80,7 @@ export function loadWorkspaceWindow(window, { index, dialog, isQuitting, timelin
     pageLoaded = true;
     timeline?.mark("pageLoaded");
     clearTimeout(watchdog);
-    if (started) return;
+    if (started || interfaceTimeoutMs === null) return;
     watchdog = setTimeout(() => {
       if (!started) void recover("interface-not-started", lastError ?? tr("main.workspace_interface_did_not_start"));
     }, interfaceTimeoutMs);
