@@ -903,13 +903,19 @@ export interface TimingSummary {
   status: "running" | "completed" | "failed" | "cancelled" | "unconfirmed" | "skipped" | "needs_clarification" | "pending";
   elapsedMs: number;
   phase: string | null;
+  /** The phase in each interface language; absent in records written before #163. */
+  phaseLabels?: Record<string, string> | null;
   unavailable: string[];
+  unavailableLabels?: Record<string, string>[];
+  /** Where and why the attempt failed (#163); absent in older records and in other outcomes. */
+  failure?: { kind: string; reason: string; spanId: string | null; stage: string | null;
+    stageLabels?: Record<string, string> };
   persistenceError: string | null;
 }
 
 export interface TimingDetails extends TimingSummary {
   accumulatedMs: number;
   attempts: TimingSummary[];
-  spans: { id: string; ordinal: number; label: string; category: string; parentId: string | null;
-    elapsedMs: number; status: TimingSummary["status"] }[];
+  spans: { id: string; ordinal: number; label: string; labels?: Record<string, string>; category: string;
+    parentId: string | null; elapsedMs: number; status: TimingSummary["status"] }[];
 }

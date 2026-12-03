@@ -54,6 +54,7 @@
         },
         "persistenceError": null,
         "phase": null,
+        "phaseLabels": null,
         "project": "workspace",
         "sessionId": "<agent:1>",
         "sessionOpen": "reused",
@@ -63,6 +64,16 @@
         "unavailable": [
           "模型服务内部阶段",
           "harness 接收确认"
+        ],
+        "unavailableLabels": [
+          {
+            "en": "Internal model service stage",
+            "zh-CN": "模型服务内部阶段"
+          },
+          {
+            "en": "Harness acceptance",
+            "zh-CN": "harness 接收确认"
+          }
         ],
         "updatedAt": "<time>"
       },
@@ -364,6 +375,7 @@
         },
         "persistenceError": null,
         "phase": null,
+        "phaseLabels": null,
         "project": "workspace",
         "sessionId": "<agent:1>",
         "sessionOpen": "reused",
@@ -373,6 +385,16 @@
         "unavailable": [
           "模型服务内部阶段",
           "harness 接收确认"
+        ],
+        "unavailableLabels": [
+          {
+            "en": "Internal model service stage",
+            "zh-CN": "模型服务内部阶段"
+          },
+          {
+            "en": "Harness acceptance",
+            "zh-CN": "harness 接收确认"
+          }
         ],
         "updatedAt": "<time>"
       },

@@ -41,7 +41,7 @@ from cleo.harnesses.provider import (
     ProviderSession,
     SubmissionUncertainError,
 )
-from cleo.i18n import tr
+from cleo.i18n import tr, tr_all
 from cleo.memory.provenance import MEMORY_CONTEXT_EVENT
 from cleo.runtime.usage import RateLimitWindowUsage
 from cleo.sessions.ports import SessionRepository
@@ -794,7 +794,7 @@ class AgentService:
         try:
             from cleo.runtime.timing import phase
 
-            phase(tr("service.prepare_model_context"))
+            phase(tr_all("service.prepare_model_context"))
             context = (
                 self._memory_context(self._space, route.project) if self._memory_context else ""
             )
@@ -839,7 +839,7 @@ class AgentService:
                         },
                     },
                 )
-            phase(tr("service.model_run_including_tools_and_waiting"))
+            phase(tr_all("service.model_run_including_tools_and_waiting"))
             # Without a listener the events are logged once, when the turn returns; a
             # provider that declares LIVE_LOG has them logged as they arrive instead.
             if on_event is not None or Capability.LIVE_LOG in capabilities_of(route.provider):
@@ -877,7 +877,7 @@ class AgentService:
                 raise delivery_error
             if prompt_error is not None:
                 raise prompt_error
-            phase(tr("chat_runtime.save_reply_and_session_state"), previous_status=(
+            phase(tr_all("chat_runtime.save_reply_and_session_state"), previous_status=(
                 "cancelled" if turn.status == "cancelled"
                 else "failed" if turn.error else "completed"
             ))

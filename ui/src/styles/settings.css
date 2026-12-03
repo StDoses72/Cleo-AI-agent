@@ -212,6 +212,9 @@
 .timing-stages li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .timing-stages li > span:last-child { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .timing-stages small { margin-left: 8px; font-size: inherit; color: var(--text-soft); }
+.timing-stages li.timing-failure-row { display: block; padding-top: 0; }
+.timing-failure { margin: 0; color: var(--text-soft); overflow-wrap: anywhere; }
+.timing-failure small { margin-left: 8px; font-size: inherit; color: var(--muted); font-variant-numeric: tabular-nums; }
 .memory-timing-history { margin-bottom: 18px; color: var(--text-soft); font-size: 12px; }
 .memory-timing-history > div { padding: 10px 0; border-bottom: 1px solid var(--border); }
 

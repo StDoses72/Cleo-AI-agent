@@ -55,9 +55,17 @@ def test_timed_reply_records_phases_and_forwards_every_event(monkeypatch) -> Non
         def phase(self, name):
             calls.append(("phase", name))
 
+        def unavailable(self, label):
+            calls.append(("unavailable", label["en"]))
+
         def start(self, name, *, category):
-            calls.append(("start", name, category))
-            return name
+            # Stages carry every interface language; a tool is named as the harness names it.
+            label = name["zh-CN"] if isinstance(name, dict) else name
+            calls.append(("start", label, category))
+            return label
+
+        def relabel(self, token, name):
+            calls.append(("relabel", token, name))
 
         def end(self, token, status="completed"):
             calls.append(("end", token, status))
@@ -93,7 +101,8 @@ def test_timed_reply_records_phases_and_forwards_every_event(monkeypatch) -> Non
     assert forwarded == [event["type"] for event in events]
     assert calls == [
         ("measure", "memory", "t", "reply"),
-        ("phase", "准备上下文与任务"),
+        ("phase", {"zh-CN": "准备上下文与任务", "en": "Prepare context and task"}),
+        ("unavailable", "Internal model service stage"),
         ("start", "read", "tool"),
         ("end", "read", "failed"),
         ("start", "等待审批", "wait"),

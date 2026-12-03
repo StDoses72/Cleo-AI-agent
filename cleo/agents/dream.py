@@ -219,7 +219,9 @@ class DreamAgent:
             return {"status": "skipped", "reason": "automatic memory consolidation is disabled"}
         async with measure(settings.MEMORY_DIR, session_id=session_id, space=space,
                            project=project, kind="dream") as timing:
-            timing.summary["unavailable"] = ["模型服务内部阶段"]
+            from cleo.i18n import tr_all
+
+            timing.unavailable(tr_all("turn_hooks.internal_model_service_stage"))
             phase("校验整理状态")
             validate_dream_state(settings.MEMORY_DIR, space)
             directory = project_directory(settings.MEMORY_DIR, space, project)

@@ -27,8 +27,21 @@ def language_context(language: str | Callable[[], str]) -> Iterator[None]:
         _language.reset(token)
 
 
-def tr(key: str, **params: object) -> str:
-    entry = _messages[key]
-    text = entry.get(get_language(), entry["en"])
+def _format(text: str, params: dict[str, object]) -> str:
     return re.sub(r"\{(\w+)\}", lambda match: str(params[match[1]])
                   if match[1] in params else match[0], text)
+
+
+def tr(key: str, **params: object) -> str:
+    entry = _messages[key]
+    return _format(entry.get(get_language(), entry["en"]), params)
+
+
+def tr_all(key: str, **params: object) -> dict[str, str]:
+    """Purpose: A message in every interface language, for a record read later in either one.
+
+    Input: Message key and parameters. Output: ``{"zh-CN": ..., "en": ...}``.
+    """
+    entry = _messages[key]
+    return {language: _format(entry.get(language, entry["en"]), params)
+            for language in ("zh-CN", "en")}

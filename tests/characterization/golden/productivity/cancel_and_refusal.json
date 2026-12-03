@@ -101,6 +101,7 @@
         },
         "persistenceError": null,
         "phase": null,
+        "phaseLabels": null,
         "project": "workspace",
         "sessionId": "<agent:1>",
         "sessionOpen": "reused",
@@ -110,6 +111,16 @@
         "unavailable": [
           "模型服务内部阶段",
           "harness 接收确认"
+        ],
+        "unavailableLabels": [
+          {
+            "en": "Internal model service stage",
+            "zh-CN": "模型服务内部阶段"
+          },
+          {
+            "en": "Harness acceptance",
+            "zh-CN": "harness 接收确认"
+          }
         ],
         "updatedAt": "<time>"
       },
@@ -307,6 +318,16 @@
       "timing": {
         "createdAt": "<time>",
         "elapsedMs": "<number>",
+        "failure": {
+          "kind": "error",
+          "reason": "运行状态：refusal",
+          "spanId": "<hex:3>",
+          "stage": "整理文件改动与保存结果",
+          "stageLabels": {
+            "en": "Collect file changes and save results",
+            "zh-CN": "整理文件改动与保存结果"
+          }
+        },
         "id": "<hex:2>",
         "kind": "reply",
         "marks": {
@@ -316,6 +337,7 @@
         },
         "persistenceError": null,
         "phase": null,
+        "phaseLabels": null,
         "project": "workspace",
         "sessionId": "<agent:1>",
         "sessionOpen": "reused",
@@ -325,6 +347,16 @@
         "unavailable": [
           "模型服务内部阶段",
           "harness 接收确认"
+        ],
+        "unavailableLabels": [
+          {
+            "en": "Internal model service stage",
+            "zh-CN": "模型服务内部阶段"
+          },
+          {
+            "en": "Harness acceptance",
+            "zh-CN": "harness 接收确认"
+          }
         ],
         "updatedAt": "<time>"
       },
