@@ -292,6 +292,9 @@ class ConversationContext:
         # Do not guess the meaning of later writes from a different writer.
         if any(e["type"] != "session_completed" for e in events[commit["seq"] :]):
             raise ValueError(tr("context.unconfirmed_writes_occurred_after_handoff_submis"))
+        if (manifest.get("pending_runtime_permissions") and "provider" in updates
+                and updates["provider"] != manifest.get("provider")):
+            updates = {**updates, "pending_runtime_permissions": None}
         self.store.update_manifest(session_id, **updates, last_event_seq=len(events))
 
     def prepare(

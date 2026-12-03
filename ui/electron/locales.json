@@ -3067,6 +3067,10 @@
     "zh-CN": "权限设置未保存，请重试。",
     "en": "Permissions were not saved. Try again."
   },
+  "permissionselector.handoff_first_turn": {
+    "zh-CN": "{p0} 首轮权限",
+    "en": "Permissions for the first turn with {p0}"
+  },
   "permissionselector.session_permissions": {
     "zh-CN": "会话权限",
     "en": "Session permissions"

@@ -1721,7 +1721,8 @@ class DesktopService:
             raise ValueError(tr("service.the_connection_expired_and_the_old_question_can"))
         return await self._adapter().resolve_question(thread_id, question_id, answers)
 
-    async def _prepare_harness(self, manifest, provider, implementation, session_id, effort=None):
+    async def _prepare_harness(self, manifest, provider, implementation, session_id, effort=None,
+                               *, access=None, approval=None):
         """Purpose: Prepare a main harness handoff before publishing its route.
 
         Input: Host manifest, connected provider and effort. Output: Validated native controls.
@@ -1735,8 +1736,6 @@ class DesktopService:
         options = {}
         if effort is not None:
             options["effort"] = effort
-        if options:
-            await implementation.update_session_options(session_id, **options)
         questions = getattr(implementation, "enable_questions", None)
         if callable(questions):
             await questions(session_id)
@@ -1744,15 +1743,21 @@ class DesktopService:
             await implementation.enable_user_approvals(session_id)
         preset = self._routing_permission_setting(manifest)
         if preset != "inherit":
+            if approval is not None or access is not None:
+                raise ValueError("子任务路由使用统一权限，请在设置 → 子任务路由中修改。")
             from cleo.routing.permissions import native_permissions
 
-            await implementation.update_session_options(
-                session_id, **native_permissions(implementation.provider_type, preset),
-            )
+            options.update(native_permissions(implementation.provider_type, preset))
+        if approval is not None:
+            options["approval_mode"] = approval
+        if access is not None:
+            options["sandbox"] = access
+        if options:
+            await implementation.update_session_options(session_id, **options)
 
     async def switch_harness(
         self, *, thread_id: str, provider: str, model: str | None = None,
-        effort: str | None = None,
+        effort: str | None = None, access: str | None = None, approval: str | None = None,
     ) -> dict[str, Any]:
         """Wait for the entire current turn, then switch without submitting a user message."""
         manifest = self.store.load_manifest(thread_id)
@@ -1772,8 +1777,19 @@ class DesktopService:
                 await asyncio.gather(asyncio.shield(active), return_exceptions=True)
             async with self._runtime_lock(thread_id):
                 manifest = self.store.load_manifest(thread_id)
+                permissions = {}
+                if access is not None:
+                    permissions["access"] = access
+                if approval is not None:
+                    permissions["approval"] = approval
+                if permissions:
+                    from cleo.desktop.runtime_permissions import validate_permissions
+
+                    validate_permissions(selected.type, permissions)
                 if provider == manifest["provider"]:
-                    update = {"model": model} if model else {}
+                    update = dict(permissions)
+                    if model:
+                        update["model"] = model
                     if effort is not None:
                         update["effort"] = effort
                     return await self._update_runtime(thread_id=thread_id, update=update)
@@ -1781,6 +1797,7 @@ class DesktopService:
                 async def prepare(implementation, session_id):
                     await self._prepare_harness(
                         manifest, provider, implementation, session_id, effort,
+                        access=access, approval=approval,
                     )
                     # Existing-schema registration keeps the name usable by older versions.
                     if provider not in self.settings.productivity.providers:
@@ -2012,7 +2029,7 @@ class DesktopService:
             }
             for name, profile in sorted(self._agent_profiles().items())
         ]
-        from cleo.desktop.runtime_permissions import permission_choices
+        from cleo.desktop.runtime_permissions import default_permissions, permission_choices
 
         providers = []
         for name, provider in task_providers(self.settings.productivity).items():
@@ -2027,6 +2044,7 @@ class DesktopService:
                     # The presets a draft can pick before its session exists; a live session
                     # may later narrow them with the harness's own restrictions.
                     "permissionOptions": permission_choices(provider.type),
+                    "defaultPermissions": default_permissions(provider.options, provider.type),
                 }
             )
         return {
@@ -3168,7 +3186,9 @@ class DesktopService:
         leaves out the harness-switch status, which only the open conversation shows.
         Output: the runtime profile the desktop renders.
         """
+        from cleo.desktop.runtime_permissions import default_permissions
         from cleo.runtime.context_capacity import context_capacity
+
         if manifest is None or manifest.get("space") == "non_productivity":
             options = (
                 manifest.get("runtime_options")
@@ -3219,6 +3239,7 @@ class DesktopService:
         )
         model = str(options.get("model") or default_model or "default")
         capabilities = self._session_capabilities(manifest)
+        permissions = default_permissions(defaults, provider_type)
         permission_preset = self._routing_permission_setting(manifest)
         return {
             "provider": provider,
@@ -3233,17 +3254,8 @@ class DesktopService:
             "serviceTier": options.get("service_tier")
             if Capability.SERVICE_TIER in capabilities else None,
             "supportsFastMode": Capability.SERVICE_TIER in capabilities,
-            "access": str(
-                options.get("sandbox") or getattr(defaults, "sandbox", "default")
-            ),
-            "approval": str(
-                options.get("approval_mode")
-                or getattr(defaults, "approval_mode", None)
-                or getattr(defaults, "permission_mode", None)
-                or ("auto_allow" if getattr(defaults, "auto_approve", False)
-                    # ACP tasks ask the user once the desktop enables approvals (Q6).
-                    else "user" if provider_type == "acp" else "default")
-            ),
+            "access": str(options.get("sandbox") or permissions["access"]),
+            "approval": str(options.get("approval_mode") or permissions["approval"]),
             "contextWindow": context_capacity(self.settings, model, provider_type, provider),
             "handoffStatus": self._handoff_status(manifest) if detail else None,
             "editable": True,

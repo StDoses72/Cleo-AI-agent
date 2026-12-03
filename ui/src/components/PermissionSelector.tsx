@@ -15,10 +15,11 @@ const MENU_WIDTH = 300;
  * the pill's tooltip names the current preset and save errors show beside it. In a panel
  * with room below, `placement="down"` opens the menu underneath instead.
  */
-export function PermissionSelector({ runtime, onChange, disabled = false, placement = "up" }: {
+export function PermissionSelector({ runtime, onChange, disabled = false, pendingHandoff = false, placement = "up" }: {
   runtime: RuntimeProfile;
   onChange?: (update: RuntimeUpdate) => Promise<void>;
   disabled?: boolean;
+  pendingHandoff?: boolean;
   placement?: "up" | "down";
 }) {
   const [saving, setSaving] = useState(false);
@@ -122,12 +123,12 @@ export function PermissionSelector({ runtime, onChange, disabled = false, placem
       title={current?.label ?? actual}
       disabled={disabled || saving} onClick={() => setOpen(value => !value)}>
       <ShieldCheck size={14} />
-      <span className="permission-selector-label">{current?.label ?? tr("permissionselector.custom_permissions")}</span>
+      <span className="permission-selector-label">{current?.label ?? (pendingHandoff ? actual : tr("permissionselector.custom_permissions"))}</span>
       <ChevronDown size={13} />
     </button>
     {open && <div className={`permission-menu surface-popover ${placement} ${align}`} role="menu" aria-label={tr("permissionselector.choose_session_permissions")}
       data-testid="permission-menu" onKeyDown={moveFocus}>
-      <div className="permission-menu-heading">{tr("permissionselector.session_permissions")}</div>
+      <div className="permission-menu-heading">{pendingHandoff ? tr("permissionselector.handoff_first_turn", { p0: runtime.provider }) : tr("permissionselector.session_permissions")}</div>
       <div className="permission-menu-list" ref={listRef} style={maxHeight ? { maxHeight } : undefined}>
         {presets.map(preset => {
           const checked = preset.value === current?.value;

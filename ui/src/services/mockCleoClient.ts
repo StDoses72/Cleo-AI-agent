@@ -24,6 +24,7 @@ import type {
   MemoryReviewDetails,
   MemoryReviewSource,
   RuntimeProfile,
+  HarnessPermissions,
   RuntimeUpdate,
   StreamEvent,
   TaskUsage,
@@ -38,6 +39,7 @@ import type {
   QuestionRequest,
 } from "../types";
 import { mockThumbnail, permissionPresets, snapshot, uiChanges } from "./mockData";
+import { runtimeWithPendingSwitch } from "../harness-handoff";
 import { MockWorkflowClient } from "./mockWorkflows";
 import { CREATE_WORKFLOW_SKILL, workflowCommand, workflowNeeds } from "../workflow-command";
 import type { WorkflowRun } from "../workflow-types";
@@ -860,13 +862,13 @@ export class MockCleoClient implements CleoClient {
     return clone(runtime);
   }
 
-  async switchHarness(threadId: string, provider: string, model: string, effort?: RuntimeProfile["effort"]): Promise<RuntimeProfile> {
+  async switchHarness(threadId: string, provider: string, model: string, effort?: RuntimeProfile["effort"], permissions?: HarnessPermissions): Promise<RuntimeProfile> {
     const thread = snapshot.threads.find((item) => item.id === threadId);
     if (!thread) throw new Error("Unknown thread");
     const current = thread.runtime ?? snapshot.runtime;
-    const serviceTier = current.provider === provider ? current.serviceTier ?? "default" : "default";
-    const runtime = { ...current, provider, model, effort: effort ?? null,
-      supportsFastMode: provider === "codex", serviceTier: provider === "codex" ? serviceTier : null };
+    const runtime = runtimeWithPendingSwitch(current, {
+      provider, model, effort: effort ?? null, permissions,
+    }, await this.getRuntimeCatalog());
     thread.runtime = runtime;
     return runtime;
   }
@@ -932,8 +934,8 @@ export class MockCleoClient implements CleoClient {
     return {
       nonProductivityProfiles: this.modelSettings.profiles.map(p => ({ id: p.name, label: p.displayName || p.name, provider: p.provider, model: p.model, maxTokens: p.maxTokens, active: p.name === this.modelSettings.activeAgent })),
       productivityProviders: [
-        { id: "codex", type: "codex_sdk", defaultModel: "gpt-5.6-sol", modelSource: "dynamic", permissionOptions: permissionPresets.codex },
-        { id: "claude", type: "claude_sdk", defaultModel: "claude-opus-5", modelSource: "dynamic", permissionOptions: permissionPresets.claude },
+        { id: "codex", type: "codex_sdk", defaultModel: "gpt-5.6-sol", modelSource: "dynamic", permissionOptions: permissionPresets.codex, defaultPermissions: { access: "workspace-write", approval: "user" } },
+        { id: "claude", type: "claude_sdk", defaultModel: "claude-opus-5", modelSource: "dynamic", permissionOptions: permissionPresets.claude, defaultPermissions: { approval: "default" } },
       ],
       defaultNonProductivityProfile: this.modelSettings.activeAgent,
       defaultProductivityProvider: "codex",

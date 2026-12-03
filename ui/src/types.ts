@@ -455,6 +455,8 @@ export interface MemoryEntry {
   updatedAt: string;
 }
 
+export interface HarnessPermissions { approval: string; access?: string }
+
 export interface RuntimeProfile {
   routingMode?: "manual" | "auto";
   routingPermissionPreset?: "inherit" | "ask" | "review" | "full";
@@ -464,7 +466,7 @@ export interface RuntimeProfile {
     access: { value: string; label: string; description: string; disabledReason?: string | null }[];
     approval: { value: string; label: string; description: string; disabledReason?: string | null }[];
     presets?: { value: string; label: string; description: string;
-      update: { approval: string; access?: string }; disabledReason?: string | null }[];
+      update: HarnessPermissions; disabledReason?: string | null }[];
     reason?: string;
   };
   pendingPermissions?: { provider: string; access?: string | null; approval?: string | null } | null;
@@ -515,6 +517,7 @@ export interface ProductivityProviderOption {
   type: ProductivityProviderType;
   defaultModel: string | null;
   modelSource: "dynamic" | "config";
+  defaultPermissions?: HarnessPermissions;
   /** The permission presets a draft can pick before its session exists. */
   permissionOptions?: RuntimeProfile["permissionOptions"];
 }
@@ -840,7 +843,7 @@ export interface CleoClient {
   rewindThread(threadId: string, itemId: string): Promise<Thread>;
   resolveApproval(threadId: string, approvalId: string, decision: ApprovalDecision): Promise<void>;
   updateRuntime(threadId: string, update: RuntimeUpdate): Promise<RuntimeProfile>;
-  switchHarness(threadId: string, provider: string, model: string, effort?: RuntimeProfile["effort"]): Promise<RuntimeProfile>;
+  switchHarness(threadId: string, provider: string, model: string, effort?: RuntimeProfile["effort"], permissions?: HarnessPermissions): Promise<RuntimeProfile>;
   pickAttachments(): Promise<Attachment[]>;
   prepareAttachments(files: File[]): Promise<Attachment[]>;
   pickWorkspace(): Promise<string | null>;

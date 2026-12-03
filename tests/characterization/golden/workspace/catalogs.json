@@ -103,6 +103,10 @@
     "productivityProviders": [
       {
         "defaultModel": null,
+        "defaultPermissions": {
+          "access": "default",
+          "approval": "user"
+        },
         "id": "scripted",
         "modelSource": "dynamic",
         "permissionOptions": {
@@ -130,6 +134,10 @@
       },
       {
         "defaultModel": null,
+        "defaultPermissions": {
+          "access": "default",
+          "approval": "acceptEdits"
+        },
         "id": "claude",
         "modelSource": "dynamic",
         "permissionOptions": {
@@ -207,6 +215,10 @@
       },
       {
         "defaultModel": null,
+        "defaultPermissions": {
+          "access": "default",
+          "approval": "user"
+        },
         "id": "gemini",
         "modelSource": "dynamic",
         "permissionOptions": {
@@ -234,6 +246,10 @@
       },
       {
         "defaultModel": null,
+        "defaultPermissions": {
+          "access": "default",
+          "approval": "user"
+        },
         "id": "copilot",
         "modelSource": "dynamic",
         "permissionOptions": {
@@ -261,6 +277,10 @@
       },
       {
         "defaultModel": null,
+        "defaultPermissions": {
+          "access": "default",
+          "approval": "user"
+        },
         "id": "grok",
         "modelSource": "dynamic",
         "permissionOptions": {
@@ -288,6 +308,10 @@
       },
       {
         "defaultModel": null,
+        "defaultPermissions": {
+          "access": "default",
+          "approval": "user"
+        },
         "id": "opencode",
         "modelSource": "dynamic",
         "permissionOptions": {
@@ -315,6 +339,10 @@
       },
       {
         "defaultModel": null,
+        "defaultPermissions": {
+          "access": "default",
+          "approval": "user"
+        },
         "id": "antigravity",
         "modelSource": "dynamic",
         "permissionOptions": {
@@ -342,6 +370,10 @@
       },
       {
         "defaultModel": null,
+        "defaultPermissions": {
+          "access": "default",
+          "approval": "user"
+        },
         "id": "antigravity-sdk",
         "modelSource": "dynamic",
         "permissionOptions": {

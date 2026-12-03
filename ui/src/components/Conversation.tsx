@@ -2285,7 +2285,7 @@ function Composer({
             /> : <ChatModelSelector runtime={runtime} catalog={runtimeCatalog} running={running}
               onSelectProfile={onSelectNonProductivityProfile} />}
             {space === "productivity" && <PermissionSelector key={runtime.provider} runtime={runtime}
-              onChange={onPermissionChange} disabled={Boolean(harnessSwitchStatus) || Boolean(pendingHarnessSwitch)} />}
+              onChange={onPermissionChange} disabled={Boolean(harnessSwitchStatus)} pendingHandoff={Boolean(pendingHarnessSwitch)} />}
           </div>
           <div className="composer-send-actions">
           <ContextMeter usage={usage} provider={space === "productivity" ? runtime.provider : undefined}

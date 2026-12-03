@@ -479,9 +479,13 @@ class AgentService:
             )
             if self._store.read_events(session_id) != events:
                 raise ValueError(tr("service.history_changed_while_preparing_the_handoff_retr"))
+            # Applying a permission preset can reopen a never-run Codex thread with a new ID.
+            get_native_id = getattr(implementation, "session_native_id", None)
+            native_id = (get_native_id(candidate.id) if callable(get_native_id)
+                         else candidate.native_id)
             updates = {
                 "provider": provider,
-                "native_session_id": candidate.native_id,
+                "native_session_id": native_id,
                 "runtime_options": runtime,
             }
             self._store.append_events(
@@ -499,7 +503,7 @@ class AgentService:
                                 "version": 1,
                                 "provider": provider,
                                 "from_provider": manifest["provider"],
-                                "native_session_id": candidate.native_id,
+                                "native_session_id": native_id,
                                 "history_seq": manifest["last_event_seq"],
                                 "context_version": 1,
                                 "snapshot_id": prepared.binding.snapshot_id,
@@ -510,7 +514,8 @@ class AgentService:
                         },
                     }
                 ],
-                manifest_updates=updates,
+                manifest_updates={**updates, "pending_runtime_permissions": None}
+                if manifest.get("pending_runtime_permissions") else updates,
             )
         except BaseException:
             await implementation.close(candidate.id)
@@ -525,7 +530,7 @@ class AgentService:
             implementation,
             candidate.id,
             cwd,
-            candidate.native_id,
+            native_id,
             project,
             context,
             handoff_id,
@@ -544,7 +549,7 @@ class AgentService:
             id=session_id,
             provider=provider,
             project_path=cwd,
-            native_session_id=candidate.native_id,
+            native_session_id=native_id,
             space=self._space,
             project=project,
         )
