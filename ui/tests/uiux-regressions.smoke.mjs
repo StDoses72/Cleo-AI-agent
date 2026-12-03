@@ -614,6 +614,37 @@ try {
     assert.equal(await current.isVisible(), true);
     assert.deepEqual(await page.evaluate(() => window.messageReads), ["desktop-ui"]);
   });
+  await check("right-clicking a message link asks the desktop for its menu (#216)", async page => {
+    await page.evaluate(async () => {
+      const { cleoClient } = await import("/src/services/cleoClient.ts");
+      const original = cleoClient.loadThread.bind(cleoClient);
+      window.linkMenus = []; window.openedPaths = []; window.contextMenus = [];
+      cleoClient.showLinkMenu = async (href, workspacePath) => { window.linkMenus.push([href, workspacePath]); };
+      cleoClient.openLocalPath = async (href) => { window.openedPaths.push(href); };
+      const timeline = cleoClient.loadTimeline.bind(cleoClient);
+      const item = { id: "link-message", type: "message", role: "assistant", time: "", turnId: "link-turn", cursor: "0", order: 1,
+        content: "See [the site](https://example.com/a), [the notes](docs/notes.md:3) and [the folder](/tmp/reports)." };
+      const history = { before: "0", after: "0", total: 1, hasBefore: false, hasAfter: false, revision: "1" };
+      cleoClient.loadThread = async id => id !== "session-hub" ? original(id) : ({ ...await original(id), items: [item], history });
+      cleoClient.loadTimeline = async (id, ...rest) => id !== "session-hub" ? timeline(id, ...rest)
+        : ({ ...await timeline(id, ...rest), ...history, items: [item] });
+      document.addEventListener("contextmenu", event => window.contextMenus.push(event.defaultPrevented));
+    });
+    await page.getByRole("button", { name: /^统一 managed/ }).click();
+    const reply = page.getByRole("article", { name: "Cleo 的回复" }).filter({ hasText: "See the site" });
+    await reply.waitFor();
+    for (const name of ["the site", "the notes", "the folder"]) {
+      await reply.getByRole("link", { name }).click({ button: "right" });
+    }
+    assert.deepEqual(await page.evaluate(() => window.linkMenus), [
+      ["https://example.com/a", "C:\\Projects\\Cleo-AI-agent"],
+      ["docs/notes.md:3", "C:\\Projects\\Cleo-AI-agent"],
+      ["/tmp/reports", "C:\\Projects\\Cleo-AI-agent"],
+    ]);
+    // The browser's own menu does not open over it, and a right-click opens nothing by itself.
+    assert.deepEqual(await page.evaluate(() => window.contextMenus), [true, true, true]);
+    assert.deepEqual(await page.evaluate(() => window.openedPaths), []);
+  });
   await check("instruction and connection drafts survive settings navigation", async page => {
     await page.getByRole("button", { name: "设置", exact: true }).click();
     await page.getByRole("button", { name: "对话指令", exact: true }).click();
