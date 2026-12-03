@@ -164,6 +164,7 @@
       "productivity": []
     },
     "schema_version": 3,
-    "ui_language": "zh-CN"
+    "ui_language": "zh-CN",
+    "ui_theme": null
   }
 }

@@ -26,6 +26,9 @@ import time
 ROOT = tempfile.mkdtemp(prefix="cleo-codex-handoff-")
 os.environ["CODEX_HOME"] = HOME = os.path.join(ROOT, "codex")
 os.environ["CLEO_HOME"] = os.path.join(ROOT, "cleo")
+# Run from inside Cleo, the desktop's absolute configuration paths would be inherited (#231).
+os.environ["CLEO_CONFIG_PATH"] = os.path.join(ROOT, "cleo", "config", "cleo.json")
+os.environ["CLEO_HARNESSES_CONFIG_PATH"] = os.path.join(ROOT, "cleo", "config", "harnesses.json")
 os.makedirs(HOME)
 sys.path.insert(0, os.getcwd())
 BIN = os.environ["CLEO_CODEX_BIN"]

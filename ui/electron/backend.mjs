@@ -10,9 +10,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createInterface } from "node:readline";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { bundledPython, desktopDataHome, harnessPath } from "./platform.mjs";
+
+/** Purpose: Name a file of the data home relative to it. Input: home and path. Output: relative path, or the path. */
+export function withinHome(home, path) {
+  if (!home || !path) return path;
+  const inside = relative(home, path);
+  return inside && !inside.startsWith("..") && !isAbsolute(inside) ? inside : path;
+}
 
 export class BackendBridge {
   constructor({ app, here, spawnImpl = spawn }) {
@@ -79,8 +86,11 @@ export class BackendBridge {
         PYTHONPATH: pythonPath,
         PATH: runtimePath,
         CLEO_HOME: process.env.CLEO_HOME || paths.cleoHome,
-        CLEO_CONFIG_PATH: process.env.CLEO_CONFIG_PATH || paths.configPath,
-        CLEO_HARNESSES_CONFIG_PATH: process.env.CLEO_HARNESSES_CONFIG_PATH || paths.harnessesPath,
+        // Relative to CLEO_HOME: a process started below the backend (a test or benchmark run by
+        // an agent) that points CLEO_HOME elsewhere then uses that home's configuration, not this one.
+        CLEO_CONFIG_PATH: process.env.CLEO_CONFIG_PATH || withinHome(paths.cleoHome, paths.configPath),
+        CLEO_HARNESSES_CONFIG_PATH: process.env.CLEO_HARNESSES_CONFIG_PATH
+          || withinHome(paths.cleoHome, paths.harnessesPath),
         HF_HOME: process.env.HF_HOME || paths.modelsRoot,
         ...(paths.codexBin ? { CLEO_CODEX_BIN: paths.codexBin } : {}),
       },

@@ -25,11 +25,18 @@ try {
     const summary = { id: "measured", sessionId: "desktop-ui", turnId: "turn-1", space: "productivity",
       project: "Cleo", kind: "reply", status: "completed", elapsedMs: 12500, phase: null,
       createdAt: now, updatedAt: now, unavailable: ["模型服务内部阶段"], persistenceError: null };
+    // Written after #163, while the backend spoke English: labels in both languages, and the failure.
+    const failed = { ...summary, id: "5e1f09ab4c7d4e2f9a1b3c5d7e9f0a12", turnId: "turn-2", status: "failed", elapsedMs: 3800,
+      unavailable: ["Internal model service stage"], unavailableLabels: [{ "zh-CN": "模型服务内部阶段", en: "Internal model service stage" }],
+      failure: { kind: "error", reason: "Could not read form.pdf", spanId: "p1", stage: "Prepare context and task",
+        stageLabels: { "zh-CN": "准备上下文与任务", en: "Prepare context and task" } } };
     const thread = fixture.threads.find(item => item.id === "desktop-ui");
     thread.items = [
       { id: "old", turnId: "old", type: "message", role: "assistant", content: "旧回复", time: "" },
       { id: "turn-1", turnId: "turn-1", type: "message", role: "user", content: "检查界面", time: "" },
       { id: "answer", turnId: "turn-1", type: "message", role: "assistant", content: "已整理当前界面。", time: "", timing: summary },
+      { id: "turn-2", turnId: "turn-2", type: "message", role: "user", content: "填写表格", time: "" },
+      { id: "answer-2", turnId: "turn-2", type: "message", role: "assistant", content: "没有完成。", time: "", timing: failed },
     ];
     thread.currentTiming = summary;
     fixture.activeThreadId = thread.id;
@@ -45,6 +52,9 @@ try {
         if (method === "get_timing") {
           state.requests.push(params.timing_id);
           if (state.fail) { state.fail = false; throw new Error("计时读取暂时失败"); }
+          if (params.timing_id === failed.id) return { ...failed, accumulatedMs: 3800, attempts: [failed],
+            spans: [{ id: "p1", label: "Prepare context and task", labels: { "zh-CN": "准备上下文与任务", en: "Prepare context and task" },
+              category: "stage", parentId: null, status: "failed", elapsedMs: 3800 }] };
           const value = params.timing_id === "dream" ? fixture.memoryOverview.timings[0]
             : params.timing_id === "old-attempt" ? { ...summary, id: "old-attempt", status: "cancelled", elapsedMs: 3000 } : summary;
           return { ...value, accumulatedMs: 15500, attempts: [{ ...summary, id: "old-attempt", status: "cancelled", elapsedMs: 3000 },
@@ -85,7 +95,18 @@ try {
   assert.equal(await page.locator(".conversation-shell .timing-unrecorded").count(), 0, "Unmeasured replies must not show a timing placeholder");
   assert.equal(await page.evaluate(() => window.timingTest.requests.length), 0, "Collapsed diagnostics loaded eagerly");
   await timing.locator("summary").click();
-  await timing.getByText("最慢", { exact: true }).waitFor();
+  await timing.getByText("已记录子步骤中最长", { exact: true }).waitFor();
+  // A record from before #163: one language, no failure; what it did not time reads as such.
+  await timing.getByText("未单独计时：模型服务内部阶段", { exact: true }).waitFor();
+  // A failure in preparation: the stage in the window's language, why, and the id the backend logged.
+  const failedTiming = page.locator(".conversation-shell .timing").nth(1);
+  await failedTiming.locator("summary").click();
+  await failedTiming.getByText("准备上下文与任务", { exact: true }).waitFor();
+  await failedTiming.locator(".timing-failure").getByText("Could not read form.pdf").waitFor();
+  assert.equal(await failedTiming.locator(".timing-failure small").innerText(), "#5e1f09ab");
+  await failedTiming.getByText("未单独计时：模型服务内部阶段", { exact: true }).waitFor();
+  assert.equal(await failedTiming.getByText("Prepare context and task").count(), 0, "a stage shows in the window's language");
+  await failedTiming.locator("summary").click();
   await timing.getByLabel("查看计时尝试").selectOption("old-attempt");
   await timing.getByText("本次 3.0 秒 · 已取消", { exact: true }).waitFor();
   await timing.getByLabel("查看计时尝试").selectOption("measured");
@@ -119,7 +140,7 @@ try {
   await dream.getByText("本次 13 秒 · 失败", { exact: true }).waitFor();
   if (process.env.CLEO_SMOKE_OUTPUT) await page.screenshot({ path: join(process.env.CLEO_SMOKE_OUTPUT, "timing-memory.png") });
   assert.deepEqual(errors, []);
-  console.log("PASS: measured summaries, lazy details, attempts, live updates, old records, memory failure/retry, narrow layout and themes");
+  console.log("PASS: measured summaries, lazy details, attempts, live updates, old records, a failure with its stage and reason, memory failure/retry, narrow layout and themes");
 } finally {
   await browser?.close(); await server.close();
   assert.equal(dirname(scratch), resolve(tmpdir()));

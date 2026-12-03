@@ -86,6 +86,7 @@
           "kind": "reply",
           "persistenceError": null,
           "phase": null,
+          "phaseLabels": null,
           "project": "general",
           "sessionId": "<thread:1>",
           "space": "non_productivity",
@@ -93,6 +94,12 @@
           "turnId": "<turn:1>",
           "unavailable": [
             "模型服务内部阶段"
+          ],
+          "unavailableLabels": [
+            {
+              "en": "Internal model service stage",
+              "zh-CN": "模型服务内部阶段"
+            }
           ],
           "updatedAt": "<time>"
         },
@@ -125,6 +132,7 @@
           "kind": "reply",
           "persistenceError": null,
           "phase": null,
+          "phaseLabels": null,
           "project": "general",
           "sessionId": "<thread:1>",
           "space": "non_productivity",
@@ -132,6 +140,12 @@
           "turnId": "<turn:2>",
           "unavailable": [
             "模型服务内部阶段"
+          ],
+          "unavailableLabels": [
+            {
+              "en": "Internal model service stage",
+              "zh-CN": "模型服务内部阶段"
+            }
           ],
           "updatedAt": "<time>"
         },

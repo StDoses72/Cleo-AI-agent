@@ -79,3 +79,34 @@ test("a launch whose uptime cannot be read still opens and is classed unknown", 
   assert.equal(record.bootAt, null);
   assert.equal(record.firstSinceBoot, null);
 });
+
+test("a launch that stops short of the workspace is recorded with why, and so is opening Cleo again (#195)", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "cleo-startup-")), "startup.jsonl");
+  const { startup, clock } = timeline(path);
+  clock.advance(40); startup.mark("windowCreated");
+  clock.advance(200); startup.mark("pageLoaded");
+  clock.advance(20_000);
+  startup.failed("interface-not-started", "SyntaxError: Unexpected token");
+  startup.failed("quit-before-ready");
+  startup.activation({ exists: true, visible: true, pageLoaded: true, interfaceStarted: false, failed: true }, true);
+  const [launch, activation] = readFileSync(path, "utf8").trim().split("\n").map(line => JSON.parse(line));
+  assert.equal(launch.outcome, "interface-not-started");
+  assert.equal(launch.detail, "SyntaxError: Unexpected token");
+  assert.deepEqual(launch.marks, { windowCreated: 40, pageLoaded: 240 });
+  assert.equal(activation.kind, "activation");
+  assert.equal(activation.shown, true);
+  assert.equal(activation.window.interfaceStarted, false);
+  assert.equal(activation.sinceStartMs, 20_240);
+});
+
+test("after the composer was ready, a window failure is a record of its own and quitting adds none", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "cleo-startup-")), "startup.jsonl");
+  const { startup, clock } = timeline(path);
+  startup.mark("inputReady");
+  clock.advance(60_000);
+  startup.failed("renderer-gone", "crashed");
+  startup.failed("quit-before-ready");
+  const records = readFileSync(path, "utf8").trim().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(records.map(record => record.kind ?? record.outcome), ["ready", "window"]);
+  assert.equal(records[1].outcome, "renderer-gone");
+});

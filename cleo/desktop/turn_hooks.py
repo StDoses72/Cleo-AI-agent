@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from cleo.i18n import tr
+from cleo.i18n import tr_all
 
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -96,6 +96,20 @@ class SkillExpander(TurnHook):
         return True
 
 
+GENERIC_TOOL = "tool"
+
+
+def tool_label(item: dict[str, Any]) -> str:
+    """Purpose: Name a tool in the timing panel. Input: a timeline tool item.
+    Output: its name; for a tool the harness did not name, the first line of its command (#163)."""
+    name = str(item.get("name") or "").strip()
+    if name and name != GENERIC_TOOL:
+        return name
+    command = next((line.strip() for line in str(item.get("command") or "").splitlines()
+                    if line.strip()), "")
+    return f"{GENERIC_TOOL} · {command[:60]}" if command else GENERIC_TOOL
+
+
 @asynccontextmanager
 async def timed_reply(
     memory_dir: Path | str, manifest: dict[str, Any], emit: Emit, forward: Emit,
@@ -125,21 +139,28 @@ async def timed_reply(
             client["backendBeforeTimingMs"] = round(before, 1)
             timing.summary["client"] = client
             timing.lead_ms = client["leadMs"] + before
-        timing.phase(tr("turn_hooks.prepare_context_and_task"))
-        timing.summary["unavailable"] = [tr("turn_hooks.internal_model_service_stage")]
+        timing.phase(tr_all("turn_hooks.prepare_context_and_task"))
+        timing.unavailable(tr_all("turn_hooks.internal_model_service_stage"))
         observed: dict[str, Any] = {}
+        names: dict[str, str] = {}
 
         async def timed_event(event):
             if event["type"] == "turn-started":
                 timing.summary["turnId"] = event["item"]["id"]
             elif event["type"] == "error":
-                timing.summary["status"] = "failed"
+                timing.fail(event.get("message") or "")
             elif event["type"] == "upsert-item" and event["item"]["type"] == "tool":
                 item = event["item"]
                 key = item["id"]
+                named = tool_label(item)
                 if item["status"] == "running" and key not in observed:
-                    observed[key] = timing.start(item["name"], category="tool")
+                    names[key] = named
+                    observed[key] = timing.start(named, category="tool")
                 elif item["status"] in {"done", "error"}:
+                    # A result can name a tool its start did not.
+                    if (key in observed and named != names.get(key)
+                            and named.split(" · ")[0] != GENERIC_TOOL):
+                        timing.relabel(observed[key], named)
                     timing.end(observed.get(key),
                                "failed" if item["status"] == "error" else "completed")
             elif event["type"] in {"approval-request", "question-request"}:
@@ -147,8 +168,8 @@ async def timed_reply(
                 key = event["type"].split("-")[0] + request["id"]
                 if key not in observed:
                     observed[key] = timing.start(
-                        tr("turn_hooks.awaiting_approval") if event["type"] == "approval-request"
-                        else tr("turn_hooks.waiting_for_an_answer"),
+                        tr_all("turn_hooks.awaiting_approval") if event["type"] == "approval-request"
+                        else tr_all("turn_hooks.waiting_for_an_answer"),
                         category="wait",
                     )
             elif event["type"] in {"approval-resolved", "question-resolved"}:

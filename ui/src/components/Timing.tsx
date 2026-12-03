@@ -1,6 +1,6 @@
 import { getLanguage } from "../../electron/i18n.mjs";
 import { t as tr } from "../../electron/i18n.mjs";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { cleoClient } from "../services/cleoClient";
 import type { TimingSummary } from "../types";
 import { useAutomaticRead } from "../useAutomaticRead";
@@ -16,6 +16,9 @@ const statusText: Record<TimingSummary["status"], string> = {
   get unconfirmed() { return tr("timing.record_not_updated"); }, get skipped() { return tr("timing.no_consolidation_needed"); }, get needs_clarification() { return tr("timing.needs_clarification"); }, get pending() { return tr("timing.new_content_awaiting_consolidation"); },
 };
 
+/** A label in the window's language when the record has it in every language (#163). */
+const named = (label: string | null, labels?: Record<string, string> | null) => labels?.[getLanguage()] ?? label ?? "";
+
 export function Timing({ summary, error }: { summary?: TimingSummary | null; error?: string | null }) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -25,12 +28,18 @@ export function Timing({ summary, error }: { summary?: TimingSummary | null; err
     () => cleoClient.getTiming(identifier), running ? 2000 : 60000);
   const details = read.data;
   const parentIds = new Set(details?.spans.map(span => span.parentId));
-  const slowest = details?.spans.filter(span => !parentIds.has(span.id))
-    .reduce<(typeof details.spans)[number] | undefined>((best, span) =>
+  // Compared among the recorded steps that have none of their own; with one, there is nothing to compare.
+  const leaves = details?.spans.filter(span => !parentIds.has(span.id)) ?? [];
+  const slowest = leaves.length < 2 ? undefined : leaves
+    .reduce<(typeof leaves)[number] | undefined>((best, span) =>
       !best || span.elapsedMs > best.elapsedMs ? span : best, undefined);
+  const failure = details?.failure;
+  const failureNote = failure && <p className="timing-failure" role="note">
+    {failure.reason || failure.kind}<small title={tr("timing.failure_id")}>#{details.id.slice(0, 8)}</small></p>;
+  const notTimed = details ? details.unavailableLabels?.map(labels => named(null, labels)) ?? details.unavailable : [];
   if (!summary) return error ? <span className="timing-unrecorded">{error}</span> : null;
   return <details className="timing" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{running ? `${summary.phase || tr("timing.processing")} · ` : tr("timing.duration")}{duration(summary.elapsedMs)}
+    <summary>{running ? `${named(summary.phase, summary.phaseLabels) || tr("timing.processing")} · ` : tr("timing.duration")}{duration(summary.elapsedMs)}
       {summary.status !== "completed" && !running && <span> · {statusText[summary.status]}</span>}
     </summary>
     <section ref={read.root} className="timing-detail">
@@ -45,12 +54,16 @@ export function Timing({ summary, error }: { summary?: TimingSummary | null; err
         </label>}
         <p className="timing-total">{tr("timing.this_attempt")}{duration(details.elapsedMs)} · {statusText[details.status]}</p>
         <ol className="timing-stages">
-          {details.spans.map(span => <li key={span.id} data-nested={Boolean(span.parentId)}>
-            <span>{span.label}{span.id === slowest?.id && <small>{tr("timing.slowest")}</small>}</span>
-            <span>{duration(span.elapsedMs)}{span.status !== "completed" && ` · ${statusText[span.status]}`}</span>
-          </li>)}
+          {details.spans.map(span => <Fragment key={span.id}>
+            <li data-nested={Boolean(span.parentId)}>
+              <span>{named(span.label, span.labels)}{span.id === slowest?.id && <small>{tr("timing.slowest")}</small>}</span>
+              <span>{duration(span.elapsedMs)}{span.status !== "completed" && ` · ${statusText[span.status]}`}</span>
+            </li>
+            {failure?.spanId === span.id && <li className="timing-failure-row" data-nested={Boolean(span.parentId)}>{failureNote}</li>}
+          </Fragment>)}
         </ol>
-        {details.unavailable.length > 0 && <p>{details.unavailable.join("、")}{tr("timing.unavailable")}</p>}
+        {failure && !details.spans.some(span => span.id === failure.spanId) && failureNote}
+        {notTimed.length > 0 && <p>{tr("timing.not_timed", { p0: notTimed.join(getLanguage() === "en" ? ", " : "、") })}</p>}
         {details.attempts.length > 1 && <p>{tr("timing.total")}{duration(details.accumulatedMs)}</p>}
       </>}
       {summary.persistenceError && <p role="alert">{summary.persistenceError}</p>}

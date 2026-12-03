@@ -13,15 +13,35 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 
-from cleo.i18n import tr
+from cleo.i18n import get_language, tr
 
 log = logging.getLogger(__name__)
+# What a failure keeps of its message: one line, without credentials (#163).
+_REASON_LIMIT = 240
 current_timing = ContextVar("current_timing", default=None)
 _parent = ContextVar("timing_parent", default=None)
 
 
 def _stamp():
     return datetime.now(UTC).isoformat()
+
+
+def _labelled(label):
+    """Purpose: A label as stored. Input: text, or the same text in every interface language
+    (``tr_all``). Output: the text in the current language, and the languages when given."""
+    if isinstance(label, dict):
+        return label.get(get_language()) or label.get("en") or next(iter(label.values()), ""), label
+    return label, None
+
+
+def failure_reason(message):
+    """Purpose: What a timing record may show of an error. Input: a message.
+    Output: its first line, credentials redacted, at most ``_REASON_LIMIT`` characters."""
+    from cleo.memory.compaction import _redact_text
+
+    line = next((part.strip() for part in str(message or "").splitlines() if part.strip()), "")
+    line = _redact_text(line)
+    return line if len(line) <= _REASON_LIMIT else line[:_REASON_LIMIT - 1] + "…"
 
 
 class TimingStore:
@@ -137,13 +157,56 @@ class TimingRecorder:
 
     def start(self, label, *, category="stage", parent=None):
         identifier = uuid.uuid4().hex
+        text, labels = _labelled(label)
         self.spans[identifier] = {
-            "id": identifier, "ordinal": len(self.spans), "label": label, "category": category,
+            "id": identifier, "ordinal": len(self.spans), "label": text, "category": category,
             "parentId": parent if parent is not None else _parent.get() or self.phase_id,
             "started": self.clock(), "status": "running",
+            # The label in each interface language: the window shows it in its own (#163).
+            **({"labels": labels} if labels else {}),
         }
         self.dirty.add(identifier)
         return identifier
+
+    def relabel(self, identifier, label):
+        span = self.spans.get(identifier)
+        if span is not None:
+            text, labels = _labelled(label)
+            span["label"] = text
+            span.pop("labels", None)
+            if labels:
+                span["labels"] = labels
+            self.dirty.add(identifier)
+
+    def unavailable(self, label):
+        """Record a stage this attempt cannot time. Input: label (text or ``tr_all``)."""
+        text, labels = _labelled(label)
+        self.summary["unavailable"] = [*self.summary.get("unavailable", []), text]
+        if labels:
+            self.summary["unavailableLabels"] = [*self.summary.get("unavailableLabels", []), labels]
+
+    def fail(self, reason, *, kind="error"):
+        """Purpose: Say where and why the attempt failed, once (#163).
+
+        Input: the message to keep (``failure_reason`` trims it) and its kind (an exception's
+        class name, or "error" for a reported error). Output: the failure, with the stage that
+        was running, and the attempt marked failed; the backend log line names the attempt's id.
+        """
+        if self.summary.get("failure"):
+            return self.summary["failure"]
+        running = [span for span in self.spans.values() if span["status"] == "running"]
+        current = running[-1] if running else None
+        failure = {
+            "kind": kind, "reason": failure_reason(reason),
+            "spanId": current["id"] if current else None,
+            "stage": current["label"] if current else None,
+            **({"stageLabels": current["labels"]} if current and current.get("labels") else {}),
+        }
+        self.summary["failure"] = failure
+        self.summary["status"] = "failed"
+        log.warning("%s attempt %s failed at %s: %s %s", self.summary["kind"],
+                    self.summary["id"], failure["stage"], kind, failure["reason"])
+        return failure
 
     def end(self, identifier, status="completed"):
         span = self.spans.get(identifier)
@@ -180,7 +243,8 @@ class TimingRecorder:
         summary = {**self.summary, "updatedAt": _stamp(),
                    "elapsedMs": self.elapsed if self.elapsed is not None
                    else max(0, (now - self.started) * 1000),
-                   "phase": active[-1]["label"] if active else None}
+                   "phase": active[-1]["label"] if active else None,
+                   "phaseLabels": active[-1].get("labels") if active else None}
         dirty, self.dirty = self.dirty | {span["id"] for span in active}, set()
         spans = [{key: value for key, value in self.spans[identifier].items() if key != "started"}
                  | {"elapsedMs": self.spans[identifier].get(
@@ -237,8 +301,9 @@ async def measure(memory_root, **kwargs):
     except asyncio.CancelledError:
         status = "cancelled"
         raise
-    except BaseException:
+    except BaseException as error:
         status = "failed"
+        recorder.fail(str(error) or type(error).__name__, kind=type(error).__name__)
         raise
     finally:
         await recorder.finish(status)

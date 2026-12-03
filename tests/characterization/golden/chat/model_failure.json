@@ -17,10 +17,17 @@
       "timing": {
         "createdAt": "<time>",
         "elapsedMs": "<number>",
+        "failure": {
+          "kind": "error",
+          "reason": "Error code: 500 - fake upstream failure",
+          "spanId": null,
+          "stage": null
+        },
         "id": "<hex:1>",
         "kind": "reply",
         "persistenceError": null,
         "phase": null,
+        "phaseLabels": null,
         "project": "general",
         "sessionId": "<thread:1>",
         "space": "non_productivity",
@@ -28,6 +35,12 @@
         "turnId": "<turn:1>",
         "unavailable": [
           "模型服务内部阶段"
+        ],
+        "unavailableLabels": [
+          {
+            "en": "Internal model service stage",
+            "zh-CN": "模型服务内部阶段"
+          }
         ],
         "updatedAt": "<time>"
       },
@@ -95,10 +108,17 @@
       "timing": {
         "createdAt": "<time>",
         "elapsedMs": "<number>",
+        "failure": {
+          "kind": "error",
+          "reason": "Error code: 500 - fake upstream failure",
+          "spanId": null,
+          "stage": null
+        },
         "id": "<hex:1>",
         "kind": "reply",
         "persistenceError": null,
         "phase": null,
+        "phaseLabels": null,
         "project": "general",
         "sessionId": "<thread:1>",
         "space": "non_productivity",
@@ -106,6 +126,12 @@
         "turnId": "<turn:1>",
         "unavailable": [
           "模型服务内部阶段"
+        ],
+        "unavailableLabels": [
+          {
+            "en": "Internal model service stage",
+            "zh-CN": "模型服务内部阶段"
+          }
         ],
         "updatedAt": "<time>"
       },

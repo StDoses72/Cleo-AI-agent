@@ -68,7 +68,7 @@ from cleo.harnesses.capabilities import Capability, capabilities_of
 from cleo.harnesses.control import HarnessModel, SessionOptions
 from cleo.harnesses.provider import SubmissionUncertainError, TurnRejectedError
 from cleo.harnesses.service import SETTLED_DELIVERY_RECORDS, settled_tail
-from cleo.i18n import tr
+from cleo.i18n import tr, tr_all
 from cleo.integrations.git import (
     create_git_checkpoint,
     discard_git_checkpoint,
@@ -284,6 +284,10 @@ class DesktopService:
     async def set_ui_language(self, *, language: str) -> str:
         self.runtime.set_ui_language(language)
         return self.runtime.ui_language
+
+    async def set_ui_theme(self, *, theme: str) -> str:
+        self.runtime.set_ui_theme(theme)
+        return self.runtime.ui_theme
 
     async def load_workspace(self) -> dict[str, Any]:
         self._workflow_runs.sweep()
@@ -2463,7 +2467,7 @@ class DesktopService:
         if timing is not None:
             # Whether this send waited on the harness to start and resume the session (#183).
             timing.summary["sessionOpen"] = "reused" if reused else "resumed"
-        with stage(tr("service.open_harness_session")):
+        with stage(tr_all("service.open_harness_session")):
             await self._ensure_productivity_session(manifest)
         mark("sessionReady")
         try:
@@ -2678,10 +2682,9 @@ class DesktopService:
             if timing is not None and "accepted" not in (timing.summary.get("marks") or {}):
                 # This harness did not acknowledge the turn on its own (Codex does); the
                 # first reply event is the earliest sign it was received.
-                timing.summary["unavailable"] = [*timing.summary.get("unavailable", []),
-                                                 tr("service.harness_acceptance_signal")]
+                timing.unavailable(tr_all("service.harness_acceptance_signal"))
             error = sys.exception()
-            phase(tr("service.collect_file_changes_and_save_results"), previous_status=(
+            phase(tr_all("service.collect_file_changes_and_save_results"), previous_status=(
                 "cancelled" if isinstance(error, asyncio.CancelledError)
                 else "failed" if error else "completed"
             ))

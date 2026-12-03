@@ -1,6 +1,14 @@
 """Shared test isolation."""
 
+import os
+
 import pytest
+
+# Tests started from inside Cleo inherit the desktop's data home and configuration paths. Drop
+# them before anything imports cleo.config.settings: tests then read and write exactly what they
+# would in a terminal or CI, never the desktop's own files (#231).
+for _name in ("CLEO_HOME", "CLEO_CONFIG_PATH", "CLEO_HARNESSES_CONFIG_PATH"):
+    os.environ.pop(_name, None)
 
 
 @pytest.fixture(autouse=True)

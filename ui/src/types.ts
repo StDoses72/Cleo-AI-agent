@@ -802,6 +802,8 @@ export type StreamEvent =
 export interface CleoClient {
   getUiLanguage(): Promise<"zh-CN" | "en">;
   setUiLanguage(language: "zh-CN" | "en"): Promise<"zh-CN" | "en">;
+  /** Keep the chosen theme outside the window's storage; absent where the window is all there is. */
+  setUiTheme?(theme: "dark" | "light"): Promise<"dark" | "light">;
   getTiming(timingId: string): Promise<TimingDetails>;
   /** Open a development task's harness session in the background while a message is written. */
   prepareThread(threadId: string): Promise<{ preparing: boolean }>;
@@ -901,13 +903,19 @@ export interface TimingSummary {
   status: "running" | "completed" | "failed" | "cancelled" | "unconfirmed" | "skipped" | "needs_clarification" | "pending";
   elapsedMs: number;
   phase: string | null;
+  /** The phase in each interface language; absent in records written before #163. */
+  phaseLabels?: Record<string, string> | null;
   unavailable: string[];
+  unavailableLabels?: Record<string, string>[];
+  /** Where and why the attempt failed (#163); absent in older records and in other outcomes. */
+  failure?: { kind: string; reason: string; spanId: string | null; stage: string | null;
+    stageLabels?: Record<string, string> };
   persistenceError: string | null;
 }
 
 export interface TimingDetails extends TimingSummary {
   accumulatedMs: number;
   attempts: TimingSummary[];
-  spans: { id: string; ordinal: number; label: string; category: string; parentId: string | null;
-    elapsedMs: number; status: TimingSummary["status"] }[];
+  spans: { id: string; ordinal: number; label: string; labels?: Record<string, string>; category: string;
+    parentId: string | null; elapsedMs: number; status: TimingSummary["status"] }[];
 }

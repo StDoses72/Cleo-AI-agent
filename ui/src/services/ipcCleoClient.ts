@@ -53,6 +53,10 @@ export class IpcCleoClient implements CleoClient {
     return this.bridge.request("set_ui_language", { language });
   }
 
+  setUiTheme(theme: "dark" | "light"): Promise<"dark" | "light"> {
+    return this.bridge.request("set_ui_theme", { theme });
+  }
+
   getRoutingSettings(refresh = false): Promise<import("../routing-types").RoutingSettings> {
     return this.bridge.request("get_routing_settings", { refresh });
   }

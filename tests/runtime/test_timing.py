@@ -119,3 +119,71 @@ def test_model_and_tool_callbacks_keep_parallel_calls_separate(tmp_path):
     assert [span["status"] for span in result["spans"]] == ["failed", "completed", "completed"]
     assert "secret" not in json.dumps(result) and "private output" not in json.dumps(result)
     assert timing_config() == {}
+
+
+def _reply(tmp_path, events, *, raise_error=None):
+    """A reply attempt through the desktop's own timing hook (#163)."""
+    from cleo.desktop.turn_hooks import timed_reply
+    from cleo.runtime.timing import current_timing
+
+    manifest = {"id": "s", "space": "productivity", "project": "p"}
+
+    async def ignore(_event):
+        return None
+
+    async def run():
+        attempt = {}
+        try:
+            async with timed_reply(tmp_path, manifest, ignore, ignore) as timed_event:
+                attempt["id"] = current_timing.get().summary["id"]
+                for event in events:
+                    await timed_event(event)
+                if raise_error is not None:
+                    raise raise_error
+        except type(raise_error) if raise_error is not None else ():
+            pass
+        return TimingStore(tmp_path).detail(attempt["id"])
+    return asyncio.run(run())
+
+
+def test_a_failure_in_preparation_names_its_stage_and_a_safe_reason(tmp_path, caplog):
+    result = _reply(tmp_path, [{"type": "error", "message": (
+        "Could not open the session: api_key=sk-live-secret rejected\nTraceback ...")}])
+    failure = result["failure"]
+    assert result["status"] == "failed"
+    assert failure["kind"] == "error"
+    assert failure["stage"] == "准备上下文与任务"
+    assert failure["stageLabels"]["en"] == "Prepare context and task"
+    assert failure["spanId"] == result["spans"][0]["id"]
+    assert "sk-live-secret" not in failure["reason"] and "Traceback" not in failure["reason"]
+    assert failure["reason"].startswith("Could not open the session")
+    # The id the panel shows is the attempt's, and the backend log names it.
+    assert result["id"] in caplog.text and "sk-live-secret" not in caplog.text
+
+
+def test_an_exception_is_kept_as_the_failure_with_its_kind(tmp_path):
+    result = _reply(tmp_path, [], raise_error=FileNotFoundError("form.pdf was moved"))
+    assert result["status"] == "failed"
+    assert result["failure"]["kind"] == "FileNotFoundError"
+    assert result["failure"]["reason"] == "form.pdf was moved"
+    assert result["spans"][0]["status"] == "failed"
+
+
+def test_a_completed_reply_says_what_it_did_not_time_in_both_languages(tmp_path):
+    result = _reply(tmp_path, [
+        {"type": "upsert-item", "item": {"id": "a", "type": "tool", "name": "tool",
+                                         "command": "pdftotext form.pdf -", "status": "running"}},
+        {"type": "upsert-item", "item": {"id": "a", "type": "tool", "name": "tool",
+                                         "command": "pdftotext form.pdf -", "status": "done"}},
+        {"type": "upsert-item", "item": {"id": "b", "type": "tool", "name": "tool",
+                                         "command": "", "status": "running"}},
+        {"type": "upsert-item", "item": {"id": "b", "type": "tool", "name": "Read",
+                                         "command": "", "status": "done"}},
+    ])
+    assert result["status"] == "completed"
+    assert "failure" not in result
+    assert result["unavailableLabels"] == [
+        {"zh-CN": "模型服务内部阶段", "en": "Internal model service stage"}]
+    assert result["spans"][0]["labels"]["en"] == "Prepare context and task"
+    tools = [span["label"] for span in result["spans"] if span["category"] == "tool"]
+    assert tools == ["tool · pdftotext form.pdf -", "Read"]

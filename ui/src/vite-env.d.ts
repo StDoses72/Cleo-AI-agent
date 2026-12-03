@@ -3,6 +3,8 @@
 interface Window {
   cleoWindow?: {
     language?: "zh-CN" | "en";
+    /** The theme the desktop saved, when one was chosen. */
+    theme?: "dark" | "light";
     onLanguageChanged?(listener: (language: "zh-CN" | "en") => void): () => void;
     platform?: string;
     setTheme(theme: "dark" | "light"): void;

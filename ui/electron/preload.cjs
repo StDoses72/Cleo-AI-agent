@@ -11,6 +11,8 @@ ipcRenderer.on("cleo:open-memory", () => {
 
 contextBridge.exposeInMainWorld("cleoWindow", {
   language: process.argv.includes("--cleo-ui-language=en") ? "en" : "zh-CN",
+  theme: process.argv.includes("--cleo-window-theme=dark") ? "dark"
+    : process.argv.includes("--cleo-window-theme=light") ? "light" : undefined,
   onLanguageChanged: (listener) => {
     const handler = (_event, language) => listener(language);
     ipcRenderer.on("cleo:language-changed", handler);

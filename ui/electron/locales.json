@@ -3304,12 +3304,8 @@
     "en": "This attempt "
   },
   "timing.slowest": {
-    "zh-CN": "最慢",
-    "en": "Slowest"
-  },
-  "timing.unavailable": {
-    "zh-CN": "不可用",
-    "en": "Unavailable"
+    "zh-CN": "已记录子步骤中最长",
+    "en": "Longest recorded step"
   },
   "timing.total": {
     "zh-CN": "累计 ",
@@ -7158,5 +7154,21 @@
   "overlays.restart_and_retry": {
     "zh-CN": "重启后台并重试",
     "en": "Restart backend and retry"
+  },
+  "timing.not_timed": {
+    "zh-CN": "未单独计时：{p0}",
+    "en": "Not timed separately: {p0}"
+  },
+  "timing.failure_id": {
+    "zh-CN": "错误编号",
+    "en": "Error ID"
+  },
+  "main.workspace_not_responding": {
+    "zh-CN": "Cleo 窗口没有响应。要重新加载吗？",
+    "en": "The Cleo window is not responding. Reload it?"
+  },
+  "main.workspace_interface_did_not_start": {
+    "zh-CN": "页面已载入，但界面没有启动。",
+    "en": "The page loaded, but its interface did not start."
   }
 }
