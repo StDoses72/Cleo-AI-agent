@@ -1036,6 +1036,46 @@ def test_workspace_restores_an_active_empty_chat_beyond_the_recent_limit(tmp_pat
     asyncio.run(scenario())
 
 
+def test_opening_a_conversation_lists_it_first_without_changing_it(tmp_path):
+    """#215: the sidebar lists the conversation used last first, across restarts."""
+    async def scenario():
+        service = _service(tmp_path)
+        for name in ("older", "newer"):
+            service.store.create_session(
+                session_id=name, space="productivity", project="workspace",
+                provider="codex", owner_type="user", cwd=str(tmp_path / "workspace"),
+            )
+            await asyncio.sleep(0.002)
+
+        def order(snapshot):
+            return [thread["id"] for thread in snapshot["threads"]
+                    if thread["id"] in {"older", "newer"}]
+
+        assert order(await service.load_workspace()) == ["newer", "older"]
+        updated_at = service.store.load_manifest("older")["updated_at"]
+        # A background read (activate=False) is not a use.
+        await service.load_thread(thread_id="older", activate=False)
+        assert order(await service.load_workspace()) == ["newer", "older"]
+
+        opened = await service.load_thread(thread_id="older")
+        manifest = service.store.load_manifest("older")
+        assert manifest["updated_at"] == updated_at
+        assert manifest["last_used_at"] > updated_at
+        rows = {row["id"]: row for row in service.store.list_sessions(space="productivity")}
+        assert rows["older"]["last_used_at"] == manifest["last_used_at"]
+        snapshot = await service.load_workspace()
+        assert order(snapshot) == ["older", "newer"]
+        listed = {thread["id"]: thread for thread in snapshot["threads"]}
+        assert listed["older"]["lastUsedAt"] == opened["lastUsedAt"]
+        assert listed["older"]["lastUsedAt"] > listed["newer"]["lastUsedAt"]
+
+        # A rebuilt index (the manifests are the source of truth) keeps the order.
+        service.store.rebuild_index()
+        assert order(await service.load_workspace()) == ["older", "newer"]
+
+    asyncio.run(scenario())
+
+
 def test_deleted_connection_does_not_hide_saved_conversation(tmp_path):
     service = _service(tmp_path)
     snapshot = {"provider": "openai", "model": "original-model", "max_tokens": 64000}

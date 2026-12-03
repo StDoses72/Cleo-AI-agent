@@ -171,6 +171,19 @@ class SessionStore:
             self._index.upsert(manifest, path)
             return manifest
 
+    def mark_used(self, session_id: str) -> dict[str, Any]:
+        """Purpose: Record that the user opened the session now, for the sidebar order (#215).
+
+        Output: The manifest. ``updated_at`` stays: opening a conversation changes nothing in it.
+        """
+        with self._lock:
+            manifest = self.load_manifest(session_id)
+            manifest["last_used_at"] = now_iso()
+            path = self._manifests.path(manifest["space"], manifest["project"], manifest["id"])
+            self._manifests.write(path, manifest)
+            self._index.upsert(manifest, path)
+            return manifest
+
     def append_event(
         self,
         *,

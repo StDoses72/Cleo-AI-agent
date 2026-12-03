@@ -496,6 +496,8 @@ export function useCleoWorkspace() {
                 if ((next.runtime?.settingsRevision ?? 0) < (thread.runtime?.settingsRevision ?? 0)) {
                   next = { ...next, runtime: thread.runtime };
                 }
+                // A view read before the conversation was last opened does not move it back down.
+                if ((next.lastUsedAt ?? 0) < (thread.lastUsedAt ?? 0)) next = { ...next, lastUsedAt: thread.lastUsedAt };
                 // A thread view comes without what its task has consumed; that is read on its own.
                 if (!next.taskUsage && thread.taskUsage) next = { ...next, taskUsage: thread.taskUsage };
                 const items = boundTimeline(next.items);
@@ -511,6 +513,12 @@ export function useCleoWorkspace() {
         : current,
     );
   };
+
+  /** The user opened or wrote to a conversation: it moves to the top of its folder now (#215).
+   * The thread itself is unchanged, so a load already on its way still replaces it. */
+  const touchThread = (threadId: string) => setSnapshot(current => current && {
+    ...current, threads: current.threads.map(thread => thread.id === threadId ? { ...thread, lastUsedAt: Date.now() } : thread),
+  });
 
   const refreshWorkspace = async (operation: () => Promise<WorkspaceSnapshot>) => {
     const versions = new Map(threadVersions.current);
@@ -791,6 +799,7 @@ export function useCleoWorkspace() {
     setActiveProjectId(thread.projectId);
     setActiveThreadId(threadId);
     markThreadRead(threadId);
+    touchThread(threadId);
     void cleoClient
       .loadThread(threadId)
       .then((loaded) => {
@@ -1022,6 +1031,7 @@ export function useCleoWorkspace() {
     }
 
     const threadId = thread.id;
+    touchThread(threadId);
     // A harness picked for this task is handed off now, right before the message it was picked for.
     // A failed handoff leaves the task on its live harness with the draft untouched.
     const pendingSwitch = pendingSwitchesRef.current[threadId];

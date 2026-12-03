@@ -360,6 +360,8 @@ export interface Thread {
   title: string;
   summary: string;
   updatedAt: string;
+  /** Epoch ms of the last time it was opened or changed; the sidebar lists the latest first (#215). */
+  lastUsedAt?: number;
   status: ThreadStatus;
   items: TimelineItem[];
   history?: TimelinePageInfo;

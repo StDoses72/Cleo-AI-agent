@@ -43,6 +43,7 @@ from cleo.desktop.projection import (
     changes_from_diff,
     final_changes_from_diff,
     finalize_stream_tools,
+    last_used_ms,
     latest_turn_changes,
     path_name,
     project_id,
@@ -292,8 +293,10 @@ class DesktopService:
     async def load_workspace(self) -> dict[str, Any]:
         self._workflow_runs.sweep()
         self._debug("load rows")
+        # Most recently used first (#215); running conversations are always among those listed.
         rows = sorted(
-            self.store.list_sessions(), key=lambda row: not self._runs.is_running(row["id"])
+            self.store.list_sessions(),
+            key=lambda row: (not self._runs.is_running(row["id"]), -last_used_ms(row)),
         )
         records: list[dict[str, Any]] = []
         # Loading the workspace is what a version switch waits for before it accepts the new program
@@ -397,6 +400,8 @@ class DesktopService:
         manifest = self.store.load_manifest(thread_id)
         if activate:
             self._activate(manifest)
+            # Opening a conversation moves it up the sidebar (#215).
+            manifest = await asyncio.to_thread(self.store.mark_used, thread_id)
         return await self._thread(manifest)
 
     async def load_task_usage(self, *, thread_id: str) -> dict[str, Any]:
