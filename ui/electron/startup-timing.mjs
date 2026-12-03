@@ -5,9 +5,12 @@ import { uptime } from "node:os";
 // Points of one launch, in ms since the main process started (#183):
 // windowCreated, runtimeChecked, backendStarted, backendReady (the backend's first reply),
 // workspaceLoaded (the first load_workspace result) and inputReady (the renderer shows the
-// workspace and its composer).
+// workspace and its composer). pageLoaded (the window's page finished loading) and
+// interfaceStarted (its loading screen or workspace reported itself) tell a blank window apart
+// from one that is still waiting for the backend (#195).
 export const STARTUP_MARKS = [
-  "windowCreated", "runtimeChecked", "backendStarted", "backendReady", "workspaceLoaded", "inputReady",
+  "windowCreated", "pageLoaded", "interfaceStarted", "runtimeChecked", "backendStarted", "backendReady",
+  "workspaceLoaded", "inputReady",
 ];
 // What the loading screen says it waits on, from the marks reached so far.
 const STAGES = [
@@ -53,6 +56,26 @@ export class StartupTimeline {
     if (name === "inputReady") this.save();
   }
 
+  /** Purpose: Record why the window could not show the workspace (#195).
+   * Input: reason ("load-failed", "interface-not-started", "unresponsive", "renderer-gone",
+   * "quit-before-ready") and detail. Output: before the composer was ready, the launch's record
+   * with that outcome; afterwards a record of its own; null when the launch was already recorded
+   * as quit-before-ready or nothing could be written. */
+  failed(reason, detail = null) {
+    const extra = detail ? { detail: String(detail).slice(0, 500) } : {};
+    if (!this.saved) return this.save({ outcome: reason, ...extra });
+    if (reason === "quit-before-ready") return null;
+    return this.append({ kind: "window", at: new Date(this.clock()).toISOString(), version: this.version,
+      bootAt: this.bootAt, sinceStartMs: Math.round(this.now()), outcome: reason, ...extra });
+  }
+
+  /** Purpose: Record that Cleo was opened again while it runs (a shortcut, the dock, #195).
+   * Input: the window's state then and whether it was shown. Output: the record, or null. */
+  activation(window, shown) {
+    return this.append({ kind: "activation", at: new Date(this.clock()).toISOString(), version: this.version,
+      bootAt: this.bootAt, sinceStartMs: Math.round(this.now()), shown, window, marks: { ...this.marks } });
+  }
+
   /** A retry from the loading screen: the backend restarts and the workspace loads again. */
   retried() {
     this.attempts += 1;
@@ -78,20 +101,33 @@ export class StartupTimeline {
     });
   }
 
-  save() {
+  /** The launch's one record: "ready" at the composer; otherwise where it stopped (`stalled`, or
+   * "quit-before-ready" when Cleo closes first). */
+  save({ outcome = "ready", ...extra } = {}) {
     if (this.saved || !this.path) return null;
     this.saved = true;
+    const earlier = this.read();
+    return this.append({
+      at: new Date(this.clock()).toISOString(),
+      version: this.version,
+      bootAt: this.bootAt,
+      firstSinceBoot: this.bootAt === null ? null
+        : !earlier.some(entry => typeof entry.bootAt === "number" && Math.abs(entry.bootAt - this.bootAt) < 60_000),
+      attempts: this.attempts,
+      outcome,
+      ...extra,
+      marks: { ...this.marks },
+    }, earlier);
+  }
+
+  read() {
+    try { return this.previous(); } catch { return []; }
+  }
+
+  append(record, earlier = null) {
+    if (!this.path) return null;
     try {
-      const earlier = this.previous();
-      const record = {
-        at: new Date(this.clock()).toISOString(),
-        version: this.version,
-        bootAt: this.bootAt,
-        firstSinceBoot: this.bootAt === null ? null
-          : !earlier.some(entry => typeof entry.bootAt === "number" && Math.abs(entry.bootAt - this.bootAt) < 60_000),
-        attempts: this.attempts,
-        marks: { ...this.marks },
-      };
+      earlier ??= this.previous();
       mkdirSync(dirname(this.path), { recursive: true });
       if (earlier.length >= KEEP) {
         writeFileSync(this.path, [...earlier.slice(-(KEEP - 1)), record].map(entry => JSON.stringify(entry)).join("\n") + "\n");

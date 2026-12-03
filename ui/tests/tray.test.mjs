@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { loadWorkspaceWindow, reopenWorkspaceWindow } from "../electron/workspace-window.mjs";
+import { loadWorkspaceWindow, reopenWorkspaceWindow, workspaceInterfaceStarted, workspaceWindowState } from "../electron/workspace-window.mjs";
 import { createTrayController } from "../electron/tray.mjs";
 import { createQuitBarrier } from "../electron/shutdown.mjs";
 
@@ -275,4 +275,57 @@ test("opening Cleo again loads a workspace whose failure was dismissed and leave
   await tick();
   reopenWorkspaceWindow(window);
   assert.equal(loads, 4, "a dismissed crash is loaded again");
+});
+
+function blankWindow() {
+  const window = { webContents: new EventEmitter(), loads: 0, crashed: 0, isDestroyed: () => false,
+    isVisible: () => true, isMinimized: () => false, async loadFile() { this.loads++; } };
+  window.webContents.forcefullyCrashRenderer = () => { window.crashed++; };
+  return window;
+}
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+test("a page that loads but never starts its interface says so, reloads on request, and is reloaded when Cleo opens again (#195)", async () => {
+  const window = blankWindow();
+  const asked = [], recorded = [], marks = [];
+  const answers = [1, 0];
+  const dialog = { showMessageBox: async (_window, options) => { asked.push(options); return { response: answers.shift() }; } };
+  const timeline = { mark: name => marks.push(name), failed: (reason, detail) => recorded.push([reason, detail]) };
+  await loadWorkspaceWindow(window, { index: "workspace", dialog, isQuitting: () => false, timeline, interfaceTimeoutMs: 15 });
+  window.webContents.emit("console-message", { level: "error", message: "SyntaxError: Unexpected token '<'" });
+  window.webContents.emit("did-finish-load");
+  await wait(40);
+  assert.deepEqual(recorded, [["interface-not-started", "SyntaxError: Unexpected token '<'"]]);
+  assert.equal(asked[0].detail, "SyntaxError: Unexpected token '<'");
+  assert.deepEqual(asked[0].buttons.length, 2, "the message offers a reload even though the page shows nothing");
+  assert.deepEqual(workspaceWindowState(window), { exists: true, visible: true, minimized: false,
+    pageLoaded: true, interfaceStarted: false, failed: true, unresponsive: false });
+  reopenWorkspaceWindow(window);
+  assert.equal(window.loads, 2, "opening Cleo again reloads the blank window");
+  window.webContents.emit("did-finish-load");
+  workspaceInterfaceStarted(window);
+  await wait(40);
+  assert.equal(asked.length, 1, "an interface that reported in time is left alone");
+  assert.deepEqual(marks, ["pageLoaded", "pageLoaded", "interfaceStarted"]);
+  reopenWorkspaceWindow(window);
+  assert.equal(window.loads, 2, "a window that shows its interface is not reloaded");
+});
+
+test("a window that stops responding is replaced on request, without reporting its own end as a crash", async () => {
+  const window = blankWindow();
+  const asked = [];
+  const dialog = { showMessageBox: async (_window, options) => { asked.push(options.message); return { response: 0 }; } };
+  await loadWorkspaceWindow(window, { index: "workspace", dialog, isQuitting: () => false, interfaceTimeoutMs: 1000 });
+  window.webContents.emit("did-finish-load");
+  workspaceInterfaceStarted(window);
+  window.webContents.emit("unresponsive");
+  await wait(10);
+  assert.equal(window.crashed, 1);
+  assert.equal(window.loads, 2);
+  window.webContents.emit("render-process-gone", {}, { reason: "killed" });
+  await wait(10);
+  assert.equal(asked.length, 1);
+  window.webContents.emit("render-process-gone", {}, { reason: "crashed" });
+  await wait(10);
+  assert.equal(asked.length, 2, "a later crash is reported");
 });

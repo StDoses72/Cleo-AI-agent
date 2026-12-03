@@ -27,7 +27,7 @@ import { createSourceControl } from "./source-control.mjs";
 import { SelectableUpdater, SelectableProgramUpdates } from "./selectable-updates.mjs";
 import { ReleaseDownloads } from "./release-downloads.mjs";
 import { createQuitBarrier } from "./shutdown.mjs";
-import { loadWorkspaceWindow, reopenWorkspaceWindow } from "./workspace-window.mjs";
+import { loadWorkspaceWindow, reopenWorkspaceWindow, workspaceInterfaceStarted, workspaceWindowState } from "./workspace-window.mjs";
 import { createTrayController } from "./tray.mjs";
 import { createBackgroundMemoryScheduler } from "./background-memory.mjs";
 import { DependencyUpdater } from "./dependencies.mjs";
@@ -43,7 +43,16 @@ let windowTheme = null;
 const here = dirname(fileURLToPath(import.meta.url));
 const alphaChannel = configureReleaseChannel(app);
 let desktopTray;
-if (app.isPackaged && !acquireSingleInstance(app, () => desktopTray?.show())) {
+// The launch's timeline; created once the app is ready, when its data path is final.
+let startup = null;
+// Opening Cleo again while it runs (a shortcut, the Start menu) is recorded with the window's
+// state at that moment, so a click that seemed to do nothing can be told apart (#195).
+const openAgain = () => {
+  const before = workspaceWindowState(desktopTray?.getWindow());
+  const shown = desktopTray?.show();
+  startup?.activation(before, Boolean(shown));
+};
+if (app.isPackaged && !acquireSingleInstance(app, openAgain)) {
   app.exit(0);
 } else {
 // Do not register ready handlers or publish a bridge after the instance lock was denied.
@@ -258,8 +267,6 @@ const backgroundMemory = createBackgroundMemoryScheduler({
   onError: error => console.error("Background memory:", error.message),
 });
 
-// Created once the app is ready, when its data path is final.
-let startup = null;
 
 function createWindow() {
   const window = new BrowserWindow({
@@ -303,6 +310,7 @@ function createWindow() {
   computer.attachWindow(window);
   loadWorkspaceWindow(window, {
     index: join(here, "../dist/index.html"), dialog, isQuitting: desktopTray.isQuitting,
+    timeline: { mark: name => startup?.mark(name), failed: (reason, detail) => startup?.failed(reason, detail) },
   });
   return window;
 }
@@ -310,10 +318,14 @@ function createWindow() {
 app.setAppUserModelId(appUserModelId(alphaChannel));
 app.whenReady().then(async () => {
   startup = new StartupTimeline({ path: join(app.getPath("userData"), "startup-timings.jsonl"), version: app.getVersion() });
+  app.on("before-quit", () => startup.failed("quit-before-ready"));
   backend.onStarted = () => startup.mark("backendStarted");
   backend.onReply = () => startup.mark("backendReady");
   // The loading screen reads where the launch is and may restart a backend that does not answer.
-  ipcMain.handle("cleo:startup", async (_event, action) => {
+  ipcMain.handle("cleo:startup", async (event, action) => {
+    // Any call from the window means its interface is up: its loading screen asks every half second.
+    const sender = BrowserWindow.fromWebContents(event.sender);
+    if (sender) workspaceInterfaceStarted(sender);
     if (action === "input-ready") startup.mark("inputReady");
     else if (action === "retry") return retryStartup({ startup, backend, runtime: dependencies.runtime });
     return startup.state();

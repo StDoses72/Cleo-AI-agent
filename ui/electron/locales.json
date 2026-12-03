@@ -7162,5 +7162,13 @@
   "timing.failure_id": {
     "zh-CN": "错误编号",
     "en": "Error ID"
+  },
+  "main.workspace_not_responding": {
+    "zh-CN": "Cleo 窗口没有响应。要重新加载吗？",
+    "en": "The Cleo window is not responding. Reload it?"
+  },
+  "main.workspace_interface_did_not_start": {
+    "zh-CN": "页面已载入，但界面没有启动。",
+    "en": "The page loaded, but its interface did not start."
   }
 }
