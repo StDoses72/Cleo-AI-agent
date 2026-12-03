@@ -373,39 +373,37 @@
     </section>
 
     <section class="download" id="download">
-      <div class="wrap">
-        <header class="download-head">
-          <h2 class="section-title" data-en="Download Cleo">下载 Cleo</h2>
-          <p class="release"><span id="version"></span><a id="notes" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest"><span data-en="Release notes">发行说明</span><svg class="i"><use href="#i-arrow-up-right"/></svg></a></p>
-        </header>
-        <div class="platforms">
-          <article class="platform" data-os="macos">
-            <h3>macOS</h3>
-            <p class="format mono">.pkg</p>
-            <div class="platform-actions">
-              <a class="button" data-target="macos-arm64" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-macos-arm64.pkg"><svg class="i"><use href="#i-arrow-down"/></svg><span data-en="Apple silicon">Apple 芯片</span></a>
-              <a class="button" data-target="macos-x64" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-macos-x64.pkg"><svg class="i"><use href="#i-arrow-down"/></svg><span>Intel</span></a>
-            </div>
-          </article>
-          <article class="platform" data-os="windows">
-            <h3>Windows</h3>
-            <p class="format mono">.exe</p>
-            <div class="platform-actions">
-              <a class="button" data-target="windows-x64" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-windows-x64-setup.exe"><svg class="i"><use href="#i-arrow-down"/></svg><span>x64</span></a>
-            </div>
-          </article>
-          <article class="platform" data-os="linux">
-            <h3>Linux</h3>
-            <p class="format mono">.deb</p>
-            <div class="platform-actions">
-              <a class="button" data-target="linux-deb" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-linux-x64.deb"><svg class="i"><use href="#i-arrow-down"/></svg><span>Debian / Ubuntu · x64</span></a>
-            </div>
-          </article>
+      <div class="wrap download-row">
+        <div>
+          <h2 class="download-title" data-en="Download Cleo">下载 Cleo</h2>
+          <p class="release" id="version"></p>
+          <p class="download-more">
+            <a id="notes" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest"><span data-en="Release notes">发行说明</span><svg class="i"><use href="#i-arrow-up-right"/></svg></a>
+            <a id="all-files" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest"><span data-en="All files">全部文件</span><svg class="i"><use href="#i-arrow-up-right"/></svg></a>
+            <a id="install-guide" href="https://github.com/StDoses72/Cleo-AI-agent/blob/main/docs/PLATFORMS.md"><span data-en="Install guide">安装指南</span><svg class="i"><use href="#i-arrow-up-right"/></svg></a>
+          </p>
         </div>
-        <p class="download-more">
-          <a id="all-files" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest"><span data-en="All files and SHA-256">全部文件与 SHA-256</span><svg class="i"><use href="#i-arrow-up-right"/></svg></a>
-          <a id="install-guide" href="https://github.com/StDoses72/Cleo-AI-agent/blob/main/docs/PLATFORMS.md"><span data-en="Install guide">安装指南</span><svg class="i"><use href="#i-arrow-up-right"/></svg></a>
-        </p>
+        <ul class="platforms">
+          <li>
+            <span class="os">macOS</span>
+            <span class="installers">
+              <a class="get" data-target="macos-arm64" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-macos-arm64.pkg"><span data-en="Apple silicon">Apple 芯片</span><svg class="i"><use href="#i-arrow-down"/></svg></a>
+              <a class="get" data-target="macos-x64" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-macos-x64.pkg"><span>Intel</span><svg class="i"><use href="#i-arrow-down"/></svg></a>
+            </span>
+          </li>
+          <li>
+            <span class="os">Windows</span>
+            <span class="installers">
+              <a class="get" data-target="windows-x64" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-windows-x64-setup.exe"><span>x64</span><svg class="i"><use href="#i-arrow-down"/></svg></a>
+            </span>
+          </li>
+          <li>
+            <span class="os">Linux</span>
+            <span class="installers">
+              <a class="get" data-target="linux-deb" href="https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-linux-x64.deb"><span>Debian / Ubuntu</span><svg class="i"><use href="#i-arrow-down"/></svg></a>
+            </span>
+          </li>
+        </ul>
       </div>
     </section>
   </main>

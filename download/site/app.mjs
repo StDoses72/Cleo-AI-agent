@@ -71,7 +71,7 @@ function renderDownloads() {
 
   for (const link of document.querySelectorAll("[data-target]")) {
     link.href = href(link.dataset.target);
-    link.classList.toggle("primary", link.dataset.target === choices[0]);
+    link.classList.toggle("current", link.dataset.target === choices[0]);
   }
   const date = release?.published ? new Intl.DateTimeFormat(language, { dateStyle: "long" }).format(new Date(release.published)) : null;
   document.querySelector("#version").textContent = [release?.tag, date].filter(Boolean).join(" · ");

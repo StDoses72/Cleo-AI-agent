@@ -77,7 +77,7 @@ if (process.argv.includes("--serve")) {
       const hero = files.length ? files : ["#download"];
       assert.deepEqual(await heroLinks(page, hero), hero, name);
       assert.equal(await page.locator("#cta a.primary").count(), 1, name);
-      assert.deepEqual(await page.locator(".platforms a.primary").evaluateAll((links) => links.map((link) => link.dataset.target)),
+      assert.deepEqual(await page.locator(".platforms a.current").evaluateAll((links) => links.map((link) => link.dataset.target)),
         expected.slice(0, 1), name);
       assert.match(await page.locator("#cta-meta").textContent(), /v0\.3\.0/, name);
       // Every platform stays one click away, pinned to the same release.
