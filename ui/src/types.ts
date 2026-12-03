@@ -360,6 +360,8 @@ export interface Thread {
   title: string;
   summary: string;
   updatedAt: string;
+  /** Epoch ms of the last time it was opened or changed; the sidebar lists the latest first (#215). */
+  lastUsedAt?: number;
   status: ThreadStatus;
   items: TimelineItem[];
   history?: TimelinePageInfo;
@@ -845,6 +847,8 @@ export interface CleoClient {
   copyText(value: string): Promise<void>;
   revealPath(value: string): Promise<void>;
   openLocalPath(href: string, workspacePath: string): Promise<void>;
+  /** The system menu for a right-clicked message link (#216); absent outside the desktop app. */
+  showLinkMenu?(href: string, workspacePath: string): Promise<void>;
   getConfigTemplates(): Promise<{ cleo: string; harnesses: string }>;
   getAgentInstructions(): Promise<AgentInstructions>;
   getModelSettings(): Promise<ModelSettings>;

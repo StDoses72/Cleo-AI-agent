@@ -23,6 +23,7 @@ import { BackendBridge } from "./backend.mjs";
 import { StartupTimeline, retryStartup } from "./startup-timing.mjs";
 import { appUserModelId, configureReleaseChannel } from "./release-channel.mjs";
 import { openLocalHref } from "./local-files.mjs";
+import { showLinkMenu } from "./link-menu.mjs";
 import { createSourceControl } from "./source-control.mjs";
 import { SelectableUpdater, SelectableProgramUpdates } from "./selectable-updates.mjs";
 import { ReleaseDownloads } from "./release-downloads.mjs";
@@ -311,6 +312,8 @@ function createWindow() {
   loadWorkspaceWindow(window, {
     index: join(here, "../dist/index.html"), dialog, isQuitting: desktopTray.isQuitting,
     timeline: { mark: name => startup?.mark(name), failed: (reason, detail) => startup?.failed(reason, detail) },
+    // The demo window (CLEO_DESKTOP_MOCK) gets no desktop bridge, so its interface never reports in.
+    ...(process.env.CLEO_DESKTOP_MOCK === "1" ? { interfaceTimeoutMs: null } : {}),
   });
   return window;
 }
@@ -507,6 +510,24 @@ app.whenReady().then(async () => {
       };
     }
   });
+  ipcMain.handle("cleo:link-menu", (event, payload) => showLinkMenu({
+    href: payload?.href,
+    workspacePath: payload?.workspacePath,
+    shell,
+    clipboard,
+    // The chosen id, or null when the menu closed without a choice. The close callback can come
+    // before the click on some platforms, so a close waits a moment for it.
+    popup: (entries) => new Promise((resolve) => {
+      let chosen = false;
+      Menu.buildFromTemplate(entries.map((entry) => entry.type === "separator" ? entry : {
+        label: entry.label,
+        click: () => { chosen = true; resolve(entry.id); },
+      })).popup({
+        window: BrowserWindow.fromWebContents(event.sender) ?? undefined,
+        callback: () => setTimeout(() => { if (!chosen) resolve(null); }, 300),
+      });
+    }),
+  }));
   ipcMain.handle("cleo:update:get-state", () => updater.getState());
   ipcMain.handle("cleo:update:check", (_event, tag) => programUpdates.check(tag));
   ipcMain.handle("cleo:update:download", () => programUpdates.download());

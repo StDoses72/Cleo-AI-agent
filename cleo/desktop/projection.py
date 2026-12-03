@@ -158,6 +158,26 @@ def relative_time(value: str | None) -> str:
     return tr(key, p0=count)
 
 
+def last_used_ms(record: dict[str, Any]) -> int:
+    """Purpose: When the user last used a session, for the sidebar order (#215).
+
+    Input: a manifest or index row. Output: epoch milliseconds of whichever is later, the last
+    time it was opened or the last time it changed (a message sent or a reply); 0 when unknown.
+    """
+    latest = 0
+    for value in (record.get("updated_at"), record.get("last_used_at")):
+        if not value:
+            continue
+        try:
+            stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=UTC)
+        latest = max(latest, int(stamp.timestamp() * 1000))
+    return latest
+
+
 def timeline_from_events(
     events: list[dict[str, Any]], *, state: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:

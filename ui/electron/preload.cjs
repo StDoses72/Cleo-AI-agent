@@ -79,6 +79,11 @@ if (!process.argv.includes("--cleo-desktop-mock")) {
       const result = await ipcRenderer.invoke("cleo:open-local-path", { href, workspacePath });
       if (!result?.ok) throw new Error(result?.error || (uiLanguage === "en" ? "Could not open the local file" : "无法打开本地文件"));
     },
+    // Right-click on a message link: the system menu for it, and what was chosen is done (#216).
+    showLinkMenu: async (href, workspacePath) => {
+      const result = await ipcRenderer.invoke("cleo:link-menu", { href, workspacePath });
+      if (!result?.ok) throw new Error(result?.error || (uiLanguage === "en" ? "Could not open the link" : "无法打开链接"));
+    },
     // Startup confirmation for the version switch controller: the journal clears only after this.
     confirmHealthy: () => ipcRenderer.invoke("cleo:program:healthy"),
     // Opens the version and recovery chooser from inside the app; a selection restarts Cleo.

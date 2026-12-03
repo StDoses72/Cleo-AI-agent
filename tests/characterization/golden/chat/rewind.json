@@ -289,6 +289,7 @@
         "type": "message"
       }
     ],
+    "lastUsedAt": "<number>",
     "parentId": null,
     "pendingApprovals": [],
     "pendingQuestions": [],

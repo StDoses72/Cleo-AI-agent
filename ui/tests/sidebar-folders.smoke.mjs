@@ -84,19 +84,25 @@ try {
     assert.equal(await rows(cleo).count(), cleoTotal);
   }
 
-  // A selected thread past the limit stays visible after reopening, on its own rather than unfolding the rest.
+  // Opening a thread moves it to the top of its folder (#215), so it stays in the short list.
+  const title = async row => (await row.locator("strong").first().innerText()).trim();
+  const lastTitle = await title(rows(cleo).last());
   await rows(cleo).last().locator(".thread-row-select").click();
   await folder(cleo).locator(".thread-row.active").waitFor();
-  const activeTitle = (await rows(cleo).last().innerText()).split("\n")[0];
+  assert.equal(await title(rows(cleo).first()), lastTitle, "The opened thread must move to the top of its folder");
+  assert.ok((await rows(cleo).first().getAttribute("class")).includes("active"));
   await toggle(cleo).click();
   await toggle(cleo).click();
-  assert.equal(await rows(cleo).count(), FOLDER_LIMIT + 1);
-  assert.ok((await folder(cleo).locator(".thread-row.active").innerText()).includes(activeTitle), "The selected thread must stay visible");
-  assert.equal(await more(cleo).innerText(), `显示更多（${cleoTotal - FOLDER_LIMIT - 1}）`);
-  await more(cleo).click();
-  assert.equal(await rows(cleo).count(), cleoTotal);
+  assert.equal(await rows(cleo).count(), FOLDER_LIMIT);
+  assert.equal(await title(rows(cleo).first()), lastTitle);
+  assert.equal(await more(cleo).innerText(), `显示更多（${cleoTotal - FOLDER_LIMIT}）`);
+  // Another folder's order is its own.
+  const orbitFirst = await title(rows(orbit).first());
+  await rows(orbit).nth(2).locator(".thread-row-select").click();
+  assert.equal(await title(rows(cleo).first()), lastTitle);
+  assert.notEqual(await title(rows(orbit).first()), orbitFirst);
   assert.deepEqual(errors, []);
-  console.log("PASS: closing a sidebar folder forgets its 显示更多 per folder and keeps the selected thread visible");
+  console.log("PASS: closing a sidebar folder forgets its 显示更多 per folder; an opened thread moves to the top of its folder");
 } finally {
   await browser?.close(); await server.close();
   assert.equal(dirname(scratch), resolve(tmpdir()));

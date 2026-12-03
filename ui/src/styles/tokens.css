@@ -73,6 +73,8 @@
   --accent-glow: none;
   --highlight: #d8e9b8;
   --highlight-ink: #2f3d1c;
+  /* Unread-reply dot: saturated enough to find while scanning the sidebar (≈3:1 on --sidebar). */
+  --unread: #4f9d2d;
 
   --success: #5aa070;
   --warning: #c4953a;
@@ -116,6 +118,7 @@
   --accent-gradient: linear-gradient(#e2e2e0, #e2e2e0);
   --highlight: #bfd59a;
   --highlight-ink: #24301a;
+  --unread: #9fd65e;
 
   --success: #88bf97;
   --warning: #d6ad5c;

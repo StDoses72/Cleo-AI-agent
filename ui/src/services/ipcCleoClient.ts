@@ -309,6 +309,10 @@ export class IpcCleoClient implements CleoClient {
     await this.bridge.openLocalPath(href, workspacePath);
   }
 
+  async showLinkMenu(href: string, workspacePath: string): Promise<void> {
+    await this.bridge.showLinkMenu(href, workspacePath);
+  }
+
   getConfigTemplates(): Promise<{ cleo: string; harnesses: string }> {
     return this.bridge.request("get_config_templates");
   }

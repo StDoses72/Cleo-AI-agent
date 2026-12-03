@@ -601,7 +601,7 @@
   height: 7px;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: var(--highlight, var(--accent));
+  background: var(--unread);
 }
 
 @keyframes status-pulse {

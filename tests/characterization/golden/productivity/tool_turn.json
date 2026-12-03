@@ -16,6 +16,7 @@
     },
     "id": "<agent:1>",
     "items": [],
+    "lastUsedAt": "<number>",
     "parentId": null,
     "pendingApprovals": [],
     "pendingQuestions": [],
@@ -86,6 +87,7 @@
         "cwd": "<WORKSPACE>",
         "id": "<agent:1>",
         "last_event_seq": 12,
+        "last_used_at": "<time>",
         "manifest_path": "<HOME>/memory/productivity/projects/workspace/sessions/<agent:1>/manifest.json",
         "native_session_id": "acp-session-1",
         "owner_id": null,
@@ -747,6 +749,7 @@
         "type": "message"
       }
     ],
+    "lastUsedAt": "<number>",
     "parentId": null,
     "pendingApprovals": [],
     "pendingQuestions": [],

@@ -33,6 +33,7 @@ interface Window {
     copyText(value: string): Promise<void>;
     revealPath(value: string): Promise<void>;
     openLocalPath(href: string, workspacePath: string): Promise<void>;
+    showLinkMenu(href: string, workspacePath: string): Promise<void>;
     confirmHealthy(): Promise<void>;
     /** Opens the desktop's version and recovery chooser; a selection restarts Cleo. */
     openRecovery?(): Promise<unknown>;

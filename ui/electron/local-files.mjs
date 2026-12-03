@@ -57,7 +57,13 @@ export function resolveLocalHref(href, workspacePath) {
   return { candidate, sourceCandidate, workspace };
 }
 
-export async function openLocalHref({ href, workspacePath, shellAdapter }) {
+/**
+ * Purpose: The file or directory a message link names, as it is on disk.
+ * Input: the link and the task's folder. Output: `{ path, kind, stat }` with the real path and
+ * "file" or "directory". A link that ends in `:line` or `:line:column` names its file. Missing or
+ * unsupported targets throw with a message for the user.
+ */
+export async function resolveLocalTarget(href, workspacePath) {
   const resolved = resolveLocalHref(href, workspacePath);
   let target;
   try {
@@ -80,6 +86,11 @@ export async function openLocalHref({ href, workspacePath, shellAdapter }) {
   if (!targetStat.isFile() && !targetStat.isDirectory()) {
     throw new Error(tr("local_files.this_link_is_not_a_regular_file_or_directory"));
   }
+  return { path: target, kind: targetStat.isDirectory() ? "directory" : "file", stat: targetStat };
+}
+
+export async function openLocalHref({ href, workspacePath, shellAdapter }) {
+  const { path: target, kind, stat: targetStat } = await resolveLocalTarget(href, workspacePath);
   let executable = false;
   if (process.platform !== "win32" && targetStat.isFile() && (targetStat.mode & 0o111)) {
     const file = await open(target, "r");
@@ -97,5 +108,5 @@ export async function openLocalHref({ href, workspacePath, shellAdapter }) {
 
   const openError = await shellAdapter.openPath(target);
   if (openError) throw new Error(tr("local_files.could_not_open_the_file_value", { p0: openError }));
-  return { path: target, kind: targetStat.isDirectory() ? "directory" : "file" };
+  return { path: target, kind };
 }

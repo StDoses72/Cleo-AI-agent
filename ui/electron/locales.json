@@ -7170,5 +7170,45 @@
   "main.workspace_interface_did_not_start": {
     "zh-CN": "页面已载入，但界面没有启动。",
     "en": "The page loaded, but its interface did not start."
+  },
+  "link_menu.open_in_browser": {
+    "zh-CN": "在默认浏览器中打开",
+    "en": "Open in Default Browser"
+  },
+  "link_menu.open_with_default_app": {
+    "zh-CN": "用默认应用打开",
+    "en": "Open with Default App"
+  },
+  "link_menu.show_in_finder": {
+    "zh-CN": "在 Finder 中显示",
+    "en": "Show in Finder"
+  },
+  "link_menu.show_in_explorer": {
+    "zh-CN": "在文件资源管理器中显示",
+    "en": "Show in File Explorer"
+  },
+  "link_menu.show_in_file_manager": {
+    "zh-CN": "在文件管理器中显示",
+    "en": "Show in File Manager"
+  },
+  "link_menu.open_in_finder": {
+    "zh-CN": "在 Finder 中打开",
+    "en": "Open in Finder"
+  },
+  "link_menu.open_in_explorer": {
+    "zh-CN": "在文件资源管理器中打开",
+    "en": "Open in File Explorer"
+  },
+  "link_menu.open_in_file_manager": {
+    "zh-CN": "在文件管理器中打开",
+    "en": "Open in File Manager"
+  },
+  "link_menu.copy_link": {
+    "zh-CN": "复制链接",
+    "en": "Copy Link"
+  },
+  "link_menu.copy_path": {
+    "zh-CN": "复制路径",
+    "en": "Copy Path"
   }
 }

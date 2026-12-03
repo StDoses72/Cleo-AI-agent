@@ -51,7 +51,8 @@ class SqliteSessionIndex:
                         manifest_path TEXT NOT NULL UNIQUE,
                         last_event_seq INTEGER NOT NULL DEFAULT 0,
                         created_at TEXT NOT NULL,
-                        updated_at TEXT NOT NULL
+                        updated_at TEXT NOT NULL,
+                        last_used_at TEXT
                     );
                     CREATE INDEX IF NOT EXISTS idx_sessions_scope
                         ON sessions(space, project, status, updated_at);
@@ -64,6 +65,8 @@ class SqliteSessionIndex:
                 }
                 if "title" not in columns:
                     conn.execute("ALTER TABLE sessions ADD COLUMN title TEXT")
+                if "last_used_at" not in columns:
+                    conn.execute("ALTER TABLE sessions ADD COLUMN last_used_at TEXT")
             self._ready = True
             return created
 
@@ -71,8 +74,8 @@ class SqliteSessionIndex:
         INSERT INTO sessions(
             id, space, project, provider, native_session_id, owner_type,
             owner_id, status, title, cwd, parent_session_id, manifest_path,
-            last_event_seq, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            last_event_seq, created_at, updated_at, last_used_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             space = excluded.space,
             project = excluded.project,
@@ -86,7 +89,8 @@ class SqliteSessionIndex:
             parent_session_id = excluded.parent_session_id,
             manifest_path = excluded.manifest_path,
             last_event_seq = excluded.last_event_seq,
-            updated_at = excluded.updated_at
+            updated_at = excluded.updated_at,
+            last_used_at = excluded.last_used_at
         """
 
     @staticmethod
@@ -107,6 +111,7 @@ class SqliteSessionIndex:
             int(manifest.get("last_event_seq", 0)),
             manifest["created_at"],
             manifest["updated_at"],
+            manifest.get("last_used_at"),
         )
 
     def upsert(self, manifest: dict[str, Any], manifest_path: Path) -> None:

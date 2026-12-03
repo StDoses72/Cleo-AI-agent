@@ -9,7 +9,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from cleo.desktop.projection import change_history_from_events, project_id, relative_time
+from cleo.desktop.projection import (
+    change_history_from_events,
+    last_used_ms,
+    project_id,
+    relative_time,
+)
 from cleo.i18n import tr
 from cleo.runtime.usage import ContextWindowUsage
 
@@ -129,6 +134,7 @@ def thread_view(
         "summary": summary,
         "canUndo": can_undo,
         "updatedAt": relative_time(manifest.get("updated_at")),
+        "lastUsedAt": last_used_ms(manifest),
         "status": "running" if running else (
             "attention" if manifest.get("status") == "running"
             else thread_status(manifest.get("status"))
