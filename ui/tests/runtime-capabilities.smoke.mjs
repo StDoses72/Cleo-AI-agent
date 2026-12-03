@@ -161,7 +161,7 @@ try {
   await updates();
   assert.notEqual(await chip.locator("span").first().innerText(), "默认");
   await chip.click();
-  await effortMenu.getByTestId("speed-toggle").click();
+  await effortMenu.locator('[data-tier="fast"]').click();
   await settle();
   assert.deepEqual((await updates()).map(([, change]) => change), [{ serviceTier: "fast" }]);
 

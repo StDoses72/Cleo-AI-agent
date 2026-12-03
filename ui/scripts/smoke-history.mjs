@@ -158,13 +158,12 @@ try {
   const inspector = page.getByTestId("inspector");
   if (await inspector.count()) await inspector.getByRole("button", { name: "关闭检查器", exact: true }).click();
   const viewport = page.locator(".conversation-viewport");
-  // Speed is the switch in the effort chip's menu; the model chip reports the current value.
+  // Speed is selected in the effort chip's menu; the model chip reports the current value.
   const pill = page.getByTestId("runtime-selector");
   const effortChip = page.getByTestId("effort-selector");
   const setSpeed = async value => {
     await effortChip.click();
-    await page.getByTestId("speed-toggle").setChecked(value === "fast");
-    await page.keyboard.press("Escape");
+    await page.locator(`[data-testid="speed-option"][data-tier="${value}"]`).click();
     await page.getByTestId("effort-menu").waitFor({ state: "detached" });
   };
   assert.equal(await pill.getAttribute("data-speed"), "default");
@@ -622,7 +621,7 @@ try {
   await page.getByTestId("send-button").click();
   await page.waitForFunction(() => document.querySelector('[data-testid="stop-button"]'));
   await effortChip.click();
-  assert.equal(await page.getByTestId("speed-toggle").isDisabled(), true, "Speed must not change during a running turn");
+  assert.equal(await page.locator('[data-tier="fast"]').isDisabled(), true, "Speed must not change during a running turn");
   await page.keyboard.press("Escape");
   await page.getByTestId("effort-menu").waitFor({ state: "detached" });
   const thought = { id: "thought-live", turnId: "live-turn", type: "thought", content: "正在分析当前问题", status: "done" };

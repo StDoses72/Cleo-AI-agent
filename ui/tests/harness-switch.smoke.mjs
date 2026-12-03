@@ -75,16 +75,17 @@ try {
     await menu.getByTestId("runtime-model").filter({ hasText: model }).click();
     await menu.waitFor({ state: "detached" });
   };
-  // Effort is a chip of its own; its menu lists the levels and holds the fast-mode switch.
+  // Effort is a chip of its own; its menu lists the levels and available speeds.
   const effort = page.getByTestId("effort-selector");
   const effortMenu = page.getByTestId("effort-menu");
   const closeEffortMenu = async () => {
     await page.keyboard.press("Escape");
     await effortMenu.waitFor({ state: "detached" });
   };
-  const toggleSpeed = async () => {
+  const pickSpeed = async tier => {
     await effort.click();
-    await effortMenu.getByTestId("speed-toggle").click();
+    await effortMenu.locator(`[data-tier="${tier}"]`).click();
+    await effortMenu.waitFor({ state: "detached" });
   };
   const pickEffort = async level => {
     const levels = JSON.parse(await effort.getAttribute("data-options"));
@@ -224,10 +225,8 @@ try {
   await page.waitForFunction(() => !window.harnessFixture.finishTurn);
 
   // Same-provider model changes preserve Fast, and an explicit standard-speed pick is applied.
-  await toggleSpeed();
+  await pickSpeed("fast");
   await page.waitForFunction(() => document.querySelector('[data-testid="runtime-selector"]').dataset.speed === "fast");
-  assert.equal(await effortMenu.getByTestId("speed-toggle").isChecked(), true);
-  await closeEffortMenu();
   await choose(/^codex/, /GPT-5.6-Sol/);
   assert.equal(await trigger.getAttribute("data-speed"), "fast");
   await input.fill("Keep Fast on the new model");
@@ -239,9 +238,8 @@ try {
   await page.evaluate(() => window.harnessFixture.finishTurn());
   await page.waitForFunction(() => !window.harnessFixture.finishTurn);
   await choose(/^codex/, /GPT-5.6-Terra/);
-  await toggleSpeed();
+  await pickSpeed("default");
   assert.equal(await trigger.getAttribute("data-speed"), "default");
-  await closeEffortMenu();
   await input.fill("Use standard speed on the new model");
   await input.press("Enter");
   await page.getByRole("status").filter({ hasText: /正在交接到 codex/ }).waitFor();
@@ -252,12 +250,10 @@ try {
   await page.waitForFunction(() => !window.harnessFixture.finishTurn);
 
   // If the speed update fails after the model changed, keep the draft and report the live runtime.
-  await toggleSpeed();
+  await pickSpeed("fast");
   await page.waitForFunction(() => document.querySelector('[data-testid="runtime-selector"]').dataset.speed === "fast");
-  await closeEffortMenu();
   await choose(/^codex/, /GPT-5.6-Sol/);
-  await toggleSpeed();
-  await closeEffortMenu();
+  await pickSpeed("default");
   await page.evaluate(() => { window.harnessFixture.failUpdate = true; });
   const sentBeforeSpeedFailure = (await fixture()).sent.length;
   await input.fill("Keep this draft if standard speed cannot be applied");
@@ -269,9 +265,8 @@ try {
   assert.equal(await input.inputValue(), "Keep this draft if standard speed cannot be applied");
   assert.equal(await pillModel(), "codex · GPT-5.6-Sol");
   assert.equal(await trigger.getAttribute("data-speed"), "fast");
-  await toggleSpeed();
+  await pickSpeed("default");
   await page.waitForFunction(() => document.querySelector('[data-testid="runtime-selector"]').dataset.speed === "default");
-  await closeEffortMenu();
   await input.press("Enter");
   await page.waitForFunction(() => Boolean(window.harnessFixture.finishTurn));
   await page.evaluate(() => window.harnessFixture.finishTurn());
@@ -303,7 +298,7 @@ try {
   await page.waitForFunction(() => Boolean(window.harnessFixture.finishUpdate));
   assert.equal(await page.evaluate(() => window.harnessFixture.updates.length), updatesBeforePick + 1);
   await effort.click();
-  const previewed = effortMenu.getByRole("menuitemradio", { checked: true });
+  const previewed = effortMenu.getByRole("group", { name: "思考深度" }).getByRole("menuitemradio", { checked: true });
   assert.equal(await previewed.count(), 1);
   assert.equal(await effortMenu.getByRole("menuitemradio").first().getAttribute("aria-checked"), "true");
   await previewed.click();
@@ -315,16 +310,13 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-testid="runtime-selector"]').dataset.effort === "low");
   assert.equal(await effort.getAttribute("data-value"), "low");
 
-  // A model that offers Ultrafast lists the three speeds instead of the Fast switch; a model
-  // without it keeps the switch, names the saved speed it lacks and runs at Standard.
+  // Each model lists its advertised speeds. A saved tier it lacks falls back to Standard.
   if (await trigger.getAttribute("data-speed") !== "default") {
-    await toggleSpeed();
+    await pickSpeed("default");
     await page.waitForFunction(() => document.querySelector('[data-testid="runtime-selector"]').dataset.speed === "default");
-    await closeEffortMenu();
   }
   await choose(/^codex/, /GPT-6\.2-Sol/);
   await effort.click();
-  assert.equal(await effortMenu.getByTestId("speed-toggle").count(), 0);
   const tiers = effortMenu.getByTestId("speed-option");
   assert.deepEqual(await tiers.evaluateAll(rows => rows.map(row => row.dataset.tier)), ["default", "fast", "ultrafast"]);
   assert.equal(await effortMenu.locator('[data-tier="default"][aria-checked="true"]').count(), 1);
@@ -351,12 +343,19 @@ try {
   assert.equal(await effort.getAttribute("data-speed"), "default");
   await effort.click();
   assert.match(await effortMenu.getByTestId("speed-unavailable").innerText(), /极速不适用于 GPT-5\.6-Terra/);
-  assert.equal(await effortMenu.getByTestId("speed-toggle").isChecked(), false);
+  assert.deepEqual(await tiers.evaluateAll(rows => rows.map(row => row.dataset.tier)), ["default", "fast"]);
+  assert.equal(await effortMenu.locator('[data-tier="default"]').getAttribute("aria-checked"), "true");
   await closeEffortMenu();
+  assert.equal(await effort.getAttribute("data-speed-unavailable"), null);
+  await effort.click();
+  assert.equal(await effortMenu.getByTestId("speed-unavailable").count(), 0);
+  await effort.click();
   assert.equal(await page.evaluate(() => window.harnessFixture.updates.length), updatesAfterUltrafast);
   await choose(/^codex/, /GPT-6\.2-Sol/);
   assert.equal(await effort.getAttribute("data-speed"), "ultrafast");
   assert.equal(await effort.getAttribute("data-speed-unavailable"), null);
+  await choose(/^codex/, /GPT-5.6-Terra/);
+  assert.equal(await effort.getAttribute("data-speed-unavailable"), "ultrafast");
   assert.deepEqual(errors, []);
   console.log("PASS: deferred handoff, queue failure/retry with attachments, same-provider speed, Ultrafast list and fallback, effort failure/retry (mock UI)");
 } finally {
