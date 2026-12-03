@@ -19,6 +19,8 @@ def homes(tmp_path, monkeypatch):
     cleo = tmp_path / "cleo"
     external = tmp_path / "user" / ".claude"
     monkeypatch.setattr("cleo.config.settings.APP_HOME", cleo)
+    # The Claude CLI reads memory instructions beside the configuration; not the developer's (#231).
+    monkeypatch.setattr(subscriptions, "settings", SimpleNamespace(PROFILE_DIR=cleo / "config" / "cleo.json"))
     monkeypatch.setattr("pathlib.Path.home", classmethod(lambda cls: tmp_path / "user"))
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     external.mkdir(parents=True)

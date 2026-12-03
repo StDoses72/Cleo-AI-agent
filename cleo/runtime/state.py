@@ -91,6 +91,8 @@ class RuntimeState(BaseModel):
 
     schema_version: int = RUNTIME_SCHEMA_VERSION
     ui_language: Literal["zh-CN", "en"] = "zh-CN"
+    # None until chosen: the desktop then falls back to the theme the window kept before (#231).
+    ui_theme: Literal["light", "dark"] | None = None
     current_space: str = DEFAULT_MEMORY_SPACE
     current_project: str | None = None
     current_thread_id: str | None = None
@@ -103,6 +105,11 @@ class RuntimeState(BaseModel):
     @classmethod
     def normalize_ui_language(cls, value: Any) -> str:
         return value if value in ("zh-CN", "en") else "zh-CN"
+
+    @field_validator("ui_theme", mode="before")
+    @classmethod
+    def normalize_ui_theme(cls, value: Any) -> str | None:
+        return value if value in ("light", "dark") else None
 
     @field_validator("current_project", "current_thread_id", mode="before")
     @classmethod
@@ -209,6 +216,7 @@ class Runtime:
         self.ensure_runtime_json()
         state = self._load_runtime_state()
         self.ui_language = state.ui_language
+        self.ui_theme = state.ui_theme
         self.current_space = state.current_space
         self.current_project = state.current_project
         self.current_thread_id = state.current_thread_id
@@ -275,6 +283,18 @@ class Runtime:
             self.update_runtime_json()
         except OSError:
             self.ui_language = previous
+            raise
+
+    def set_ui_theme(self, theme: str) -> None:
+        """Save the chosen appearance where the desktop reads it before any window opens."""
+        if theme not in ("light", "dark"):
+            raise ValueError("Unsupported UI theme")
+        previous = self.ui_theme
+        self.ui_theme = theme
+        try:
+            self.update_runtime_json()
+        except OSError:
+            self.ui_theme = previous
             raise
 
     def update_current_space(self, space: str) -> None:
@@ -442,6 +462,7 @@ class Runtime:
         self.ensure_runtime_json()
         state = RuntimeState(
             ui_language=self.ui_language,
+            ui_theme=self.ui_theme,
             current_space=self.current_space,
             current_project=self.current_project,
             current_thread_id=self.current_thread_id,

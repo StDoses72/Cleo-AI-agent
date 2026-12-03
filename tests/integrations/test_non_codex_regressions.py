@@ -23,6 +23,8 @@ def cli_fixture(tmp_path, monkeypatch, messages, *, stderr=b"", exit_code=0):
     launches = []
     profile = AgentProfile(backend="claude_code", provider="claude_code", model="default")
     monkeypatch.setattr(subscriptions, "executable", lambda _: "claude")
+    # Memory instructions are read beside the configuration: a scratch one, never the developer's (#231).
+    monkeypatch.setattr(subscriptions, "settings", SimpleNamespace(PROFILE_DIR=tmp_path / "config" / "cleo.json"))
 
     async def spawn(*args, **kwargs):
         launches.append(args)

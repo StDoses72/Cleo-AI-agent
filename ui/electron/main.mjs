@@ -1,6 +1,6 @@
 import { t as tr, getLanguage, setLanguage } from "./i18n.mjs";
 import { randomUUID } from "node:crypto";
-import { readUiLanguage } from "./language.mjs";
+import { readUiLanguage, readUiTheme } from "./language.mjs";
 import { launchDesktop } from "./program-launch.mjs";
 import { waitForControllerReady, showRecovery } from "./program-recovery.mjs";
 import { ProgramVersions } from "./program-versions.mjs";
@@ -50,6 +50,8 @@ if (app.isPackaged && !acquireSingleInstance(app, () => desktopTray?.show())) {
 registerComputerSchemes(protocol);
 const backend = new BackendBridge({ app, here });
 setLanguage(await readUiLanguage(backend.runtimePaths().cleoHome));
+windowTheme = await readUiTheme(backend.runtimePaths().cleoHome);
+if (windowTheme) nativeTheme.themeSource = windowTheme;
 const computer = new ComputerUse({
   app, backend,
   electron: { BrowserWindow, WebContentsView, dialog, globalShortcut, nativeImage, screen, session, shell },
@@ -163,6 +165,7 @@ async function applyVersion(id) {
 const allowedMethods = new Set([
   "get_ui_language",
   "set_ui_language",
+  "set_ui_theme",
   "load_workspace",
   "load_memory",
   "load_thread",
@@ -280,7 +283,8 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       preload: join(here, "preload.cjs"),
-      additionalArguments: [`--cleo-ui-language=${getLanguage()}`, ...(process.env.CLEO_DESKTOP_MOCK === "1" ? ["--cleo-desktop-mock"] : [])],
+      additionalArguments: [`--cleo-ui-language=${getLanguage()}`, ...(windowTheme ? [`--cleo-window-theme=${windowTheme}`] : []),
+        ...(process.env.CLEO_DESKTOP_MOCK === "1" ? ["--cleo-desktop-mock"] : [])],
     },
   });
 

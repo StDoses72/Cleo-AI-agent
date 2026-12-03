@@ -343,3 +343,44 @@ test("a runtime change found late restarts the backend only after the running tu
   await restarting;
   assert.equal(bridge.process, null);
 });
+
+test("the backend names its configuration relative to the data home, so a nested CLEO_HOME moves it too", async (t) => {
+  const saved = { home: process.env.CLEO_HOME, config: process.env.CLEO_CONFIG_PATH, harnesses: process.env.CLEO_HARNESSES_CONFIG_PATH };
+  delete process.env.CLEO_HOME; delete process.env.CLEO_CONFIG_PATH; delete process.env.CLEO_HARNESSES_CONFIG_PATH;
+  t.after(() => {
+    for (const [key, value] of [["CLEO_HOME", saved.home], ["CLEO_CONFIG_PATH", saved.config], ["CLEO_HARNESSES_CONFIG_PATH", saved.harnesses]]) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+  const home = join(tmpdir(), "Cleo");
+  let environment;
+  const child = Object.assign(new EventEmitter(), {
+    exitCode: null, signalCode: null, killed: false, kill() { return true; },
+    stdout: new PassThrough(), stderr: new PassThrough(), stdin: new Writable({ write(_chunk, _encoding, done) { done(); } }),
+  });
+  const bridge = new BackendBridge({ app: { isPackaged: true }, here: "", spawnImpl: (_command, _args, options) => {
+    environment = options.env;
+    return child;
+  } });
+  bridge.runtimePaths = () => ({
+    backendRoot: home, cleoHome: home, python: "python",
+    configPath: join(home, "config", "cleo.json"), harnessesPath: join(home, "config", "harnesses.json"),
+  });
+  bridge.prepareHome = () => {};
+  bridge.runtimePath = () => "";
+  t.after(() => { child.stdout.end(); child.stderr.end(); });
+  bridge.start();
+
+  assert.equal(environment.CLEO_HOME, home);
+  assert.equal(environment.CLEO_CONFIG_PATH, join("config", "cleo.json"));
+  assert.equal(environment.CLEO_HARNESSES_CONFIG_PATH, join("config", "harnesses.json"));
+});
+
+test("a configuration outside the data home keeps its absolute path", async () => {
+  const { withinHome } = await import("./backend.mjs");
+  const home = join(tmpdir(), "Cleo");
+  const outside = join(tmpdir(), "elsewhere", "cleo.json");
+  assert.equal(withinHome(home, outside), outside);
+  assert.equal(withinHome(home, undefined), undefined);
+  assert.equal(withinHome(home, home), home);
+});

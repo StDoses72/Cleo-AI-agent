@@ -29,6 +29,30 @@ def test_ui_language_survives_restart_and_other_runtime_writes(tmp_path, monkeyp
     assert path.read_bytes() == before
 
 
+def test_ui_theme_survives_restart_and_other_runtime_writes(tmp_path, monkeypatch):
+    # The window's own storage can be unavailable for a whole launch after an update (#231).
+    import cleo.config.settings as config
+
+    path = tmp_path / "home" / "data" / "runtime.json"
+    monkeypatch.setattr(config, "settings", SimpleNamespace(
+        RUNTIME_STATE_PATH=path, MEMORY_DIR=tmp_path / "home" / "memory",
+    ))
+    runtime = Runtime()
+    assert runtime.ui_theme is None
+    runtime.set_ui_theme("dark")
+    runtime.update_current_space("productivity")
+    restored = Runtime()
+    assert restored.ui_theme == "dark"
+    restored.set_ui_theme("light")
+    assert Runtime().ui_theme == "light"
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="Unsupported UI theme"):
+        restored.set_ui_theme("system")
+    assert restored.ui_theme == "light"
+    assert path.read_bytes() == before
+    assert RuntimeState.model_validate({"ui_theme": "sepia"}).ui_theme is None
+
+
 def test_invalid_language_does_not_reset_other_runtime_state():
     state = RuntimeState.model_validate({"ui_language": "system", "current_thread_id": "keep"})
     assert state.ui_language == "zh-CN"

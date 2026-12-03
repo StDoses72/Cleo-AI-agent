@@ -285,6 +285,10 @@ class DesktopService:
         self.runtime.set_ui_language(language)
         return self.runtime.ui_language
 
+    async def set_ui_theme(self, *, theme: str) -> str:
+        self.runtime.set_ui_theme(theme)
+        return self.runtime.ui_theme
+
     async def load_workspace(self) -> dict[str, Any]:
         self._workflow_runs.sweep()
         self._debug("load rows")

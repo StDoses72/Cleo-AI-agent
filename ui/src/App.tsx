@@ -222,8 +222,14 @@ export function App() {
   const [undoingChanges, setUndoingChanges] = useState(false);
   const [memoryView, setMemoryView] = useState<MemoryViewMode>("all");
   const [theme, setTheme] = useState<"dark" | "light">(() =>
-    localStorage.getItem("cleo-theme") === "dark" ? "dark" : "light",
+    (window.cleoWindow?.theme ?? localStorage.getItem("cleo-theme")) === "dark" ? "dark" : "light",
   );
+  // A launch can run without the window's saved storage (an update still holds it), so a chosen
+  // theme is kept by the desktop as well (#231).
+  const chooseTheme = (value: "dark" | "light") => {
+    setTheme(value);
+    void cleoClient.setUiTheme?.(value).catch(() => {});
+  };
   const [motionEnabled, setMotionEnabled] = useState(() => localStorage.getItem("cleo-motion") !== "reduced");
   const [toast, setToast] = useState<{ message: string; tone: "success" | "error" } | null>(null);
   // Review notes per conversation, kept until they are sent to the agent or discarded.
@@ -323,6 +329,12 @@ export function App() {
     localStorage.setItem("cleo-theme", theme);
     window.cleoWindow?.setTheme(theme);
   }, [theme]);
+
+  useEffect(() => {
+    // Hand a theme chosen in an earlier version, kept only by the window, to the desktop once.
+    const kept = localStorage.getItem("cleo-theme");
+    if (!window.cleoWindow?.theme && (kept === "dark" || kept === "light")) void cleoClient.setUiTheme?.(kept).catch(() => {});
+  }, []);
 
   useEffect(() => {
     const motion = motionEnabled ? "full" : "reduced";
@@ -556,7 +568,7 @@ export function App() {
         label: theme === "dark" ? tr("app.switch_to_light_theme") : tr("app.switch_to_dark_theme"),
         hint: tr("overlays.appearance"),
         icon: theme === "dark" ? commandIcons.light : commandIcons.dark,
-        run: () => setTheme(theme === "dark" ? "light" : "dark"),
+        run: () => chooseTheme(theme === "dark" ? "light" : "dark"),
       },
       {
         id: "next-thread",
@@ -953,7 +965,7 @@ export function App() {
         agentInstructionsLoading={workspace.agentInstructionsLoading}
         agentInstructionsError={workspace.agentInstructionsError}
         updateState={displayedUpdateState}
-        onThemeChange={setTheme}
+        onThemeChange={chooseTheme}
         onRuntimeChange={workspace.updateRuntime}
         onLoadModelSettings={workspace.loadModelSettings}
         onApplyModelSettings={workspace.applyModelSettings}

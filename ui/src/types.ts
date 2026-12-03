@@ -802,6 +802,8 @@ export type StreamEvent =
 export interface CleoClient {
   getUiLanguage(): Promise<"zh-CN" | "en">;
   setUiLanguage(language: "zh-CN" | "en"): Promise<"zh-CN" | "en">;
+  /** Keep the chosen theme outside the window's storage; absent where the window is all there is. */
+  setUiTheme?(theme: "dark" | "light"): Promise<"dark" | "light">;
   getTiming(timingId: string): Promise<TimingDetails>;
   /** Open a development task's harness session in the background while a message is written. */
   prepareThread(threadId: string): Promise<{ preparing: boolean }>;

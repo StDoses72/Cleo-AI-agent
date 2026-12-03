@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { readUiLanguage } from "./language.mjs";
+import { readUiLanguage, readUiTheme } from "./language.mjs";
 
 test("startup reads an explicit language from the shared runtime, independent of OS locale", async () => {
   const root = await mkdtemp(join(tmpdir(), "cleo-language-"));
@@ -34,5 +34,18 @@ test("an unusable language file cannot prevent startup or recovery", async () =>
   try {
     await mkdir(join(root, "config/cleo.json"), { recursive: true });
     assert.equal(await readUiLanguage(root, {}), "zh-CN");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("startup reads the saved theme from the shared runtime, and none until one is chosen", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cleo-theme-"));
+  try {
+    assert.equal(await readUiTheme(root, {}), null);
+    await mkdir(join(root, "data"));
+    await writeFile(join(root, "data/runtime.json"), JSON.stringify({ ui_language: "en", ui_theme: "dark" }));
+    assert.equal(await readUiTheme(root, {}), "dark");
+    assert.equal(await readUiTheme(join(root, "another-program-version"), { CLEO_HOME: root }), "dark");
+    await writeFile(join(root, "data/runtime.json"), JSON.stringify({ ui_theme: "sepia" }));
+    assert.equal(await readUiTheme(root, {}), null);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
