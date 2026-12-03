@@ -50,12 +50,12 @@ Cleo 是一个面向 agent harness 编排的集成平台：在同一个桌面工
 
 ### 下载桌面版
 
-打开 **[Cleo 统一下载页](https://stdoses72.github.io/Cleo-AI-agent/)**，根据浏览器提供的系统与架构信息选择安装包，也可手动切换 Windows x64、macOS Apple Silicon / Intel、Linux x64 或 Debian / Ubuntu deb。
+打开 **[Cleo 官网](https://stdoses72.github.io/Cleo-AI-agent/)**，页面按浏览器提供的系统与架构给出对应的安装器；下载区列出全部平台：macOS Apple Silicon / Intel、Windows x64 和 Debian / Ubuntu deb。
 
-有对应附件时，下载页优先提供双击安装的 Windows EXE、macOS PKG、Debian / Ubuntu DEB。
-安装器联网下载主程序和经过验证的依赖组合，成功后再打开应用；旧版只有 ZIP 时会标明便携包。
+下载的是双击安装的 Windows EXE、macOS PKG 或 Debian / Ubuntu DEB。
+安装器联网下载主程序和经过验证的依赖组合，成功后再打开应用。
 
-浏览器无法判断 Mac 芯片时，下载页会提示选择，并提供直接读取系统架构的下载脚本。脚本无需 Python 或 Node.js，将匹配当前系统的包下载到「下载」目录、校验 SHA-256 后交付，不自动安装。macOS 包目前采用开发签名，尚未通过 Apple 公证。详见[安装与平台说明](docs/PLATFORMS.md)。
+浏览器无法判断 Mac 芯片时，页面并列给出 Apple 芯片与 Intel 两个安装器。另有直接读取系统架构的下载脚本，无需 Python 或 Node.js，将匹配当前系统的程序包下载到「下载」目录、校验 SHA-256 后交付，不自动安装；命令见安装与平台说明。macOS 包目前采用开发签名，尚未通过 Apple 公证。详见[安装与平台说明](docs/PLATFORMS.md)。
 
 也可以从 [GitHub Releases](https://github.com/StDoses72/Cleo-AI-agent/releases/latest) 手动下载。Windows 用户还可以在源码仓库中运行原有的带校验安装器：
 

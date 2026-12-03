@@ -59,10 +59,24 @@ test("downloads stay pinned to one release and require both the package and chec
   release.assets.delete(TARGETS["linux-x64"].checksum);
   assert.equal(downloadLinks("linux-x64", release), null);
   assert.equal(downloadLinks("unsupported", release), null);
-  assert.match(downloadLinks("windows-x64").archive, /releases\/latest$/);
-  assert.equal(downloadLinks("windows-x64").kind, "release");
-  assert.equal(downloadLinks("windows-x64").checksum, null);
   for (const value of [{ tag_name: "https://other.test", assets: [] }, { tag_name: "v0.3.0", prerelease: true, assets: [] }]) {
     assert.throws(() => releaseInfo(value));
   }
+});
+test("without release information each target follows GitHub's latest link to its installer", () => {
+  const latest = "https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download";
+  for (const [target, file, kind] of [
+    ["windows-x64", "Cleo-windows-x64-setup.exe", "installer"], ["macos-arm64", "Cleo-macos-arm64.pkg", "installer"],
+    ["macos-x64", "Cleo-macos-x64.pkg", "installer"], ["linux-deb", "Cleo-linux-x64.deb", "installer"],
+  ]) {
+    assert.deepEqual(downloadLinks(target), { archive: `${latest}/${file}`, checksum: `${latest}/${file}.sha256`, kind, bytes: undefined });
+  }
+  const portable = downloadLinks("linux-x64");
+  assert.equal(portable.archive, `${latest}/Cleo-linux-x64.tar.gz`);
+  assert.equal(portable.checksum, `${latest}/Cleo-linux-x64.sha256`);
+  assert.equal(portable.kind, "portable");
+});
+test("a release keeps its publication time when GitHub provides one", () => {
+  assert.equal(releaseInfo({ tag_name: "v0.3.0", published_at: "2026-12-03T20:08:04Z", assets: [] }).published, "2026-12-03T20:08:04Z");
+  assert.equal(releaseInfo({ tag_name: "v0.3.0", assets: [] }).published, null);
 });

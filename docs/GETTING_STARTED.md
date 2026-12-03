@@ -15,7 +15,7 @@
 
 ### 1. 下载与安装
 
-在 [Cleo 下载页](https://stdoses72.github.io/Cleo-AI-agent/)选择平台，下载并双击对应的安装器：Windows EXE、macOS PKG 或 Debian / Ubuntu DEB。安装器会下载主程序和经过验证的运行环境。各平台的安装细节、数据位置与 macOS 的签名限制见[平台与安装](PLATFORMS.md)。
+在 [Cleo 官网](https://stdoses72.github.io/Cleo-AI-agent/)下载并双击对应平台的安装器：Windows EXE、macOS PKG 或 Debian / Ubuntu DEB。安装器会下载主程序和经过验证的运行环境。各平台的安装细节、数据位置与 macOS 的签名限制见[平台与安装](PLATFORMS.md)。
 
 Windows 用户如果已经克隆仓库，也可以运行：
 

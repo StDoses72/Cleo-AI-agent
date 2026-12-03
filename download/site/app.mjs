@@ -1,52 +1,141 @@
-import { TARGETS, detectTarget, downloadLinks, releaseInfo } from "./targets.mjs";
+import { REPOSITORY, detectTarget, downloadLinks, releaseInfo } from "./targets.mjs";
 
-const select = document.querySelector("#target");
-const button = document.querySelector("#download");
-const checksum = document.querySelector("#checksum");
-const note = document.querySelector("#install-note");
-const shell = document.querySelector("#shell");
+// Static copy lives in index.html: Chinese as the text, English in data-en. These are the strings built here.
+const TEXT = {
+  "zh-CN": {
+    title: "Cleo · 所有 agent，一个工作区",
+    description: "Cleo 把 Codex、Claude Code 和 ACP agent 放进同一个桌面工作区，共用会话、记忆和子任务路由。提供 macOS、Windows 与 Linux 版本。",
+    download: "下载",
+    downloadFor: { macos: "下载 macOS 版", windows: "下载 Windows 版", linux: "下载 Linux 版" },
+    chip: { "macos-arm64": "Apple 芯片", "macos-x64": "Intel", "windows-x64": "x64", "linux-deb": "Debian / Ubuntu · x64" },
+    platforms: "所有平台",
+    language: "EN",
+    languageLabel: "Switch to English",
+    docs: `${REPOSITORY}/blob/main/docs/README.md`,
+    guide: `${REPOSITORY}/blob/main/docs/PLATFORMS.md`,
+  },
+  en: {
+    title: "Cleo · Every agent. One workspace.",
+    description: "Cleo runs Codex, Claude Code and ACP agents in one desktop workspace with shared sessions, memory and subtask routing. For macOS, Windows and Linux.",
+    download: "Download",
+    downloadFor: { macos: "Download for macOS", windows: "Download for Windows", linux: "Download for Linux" },
+    chip: { "macos-arm64": "Apple silicon", "macos-x64": "Intel", "windows-x64": "x64", "linux-deb": "Debian / Ubuntu · x64" },
+    platforms: "All platforms",
+    language: "中文",
+    languageLabel: "切换到中文",
+    docs: `${REPOSITORY}/blob/main/docs/README.en.md`,
+    guide: `${REPOSITORY}/blob/main/docs/PLATFORMS.en.md`,
+  },
+};
+
+const root = document.documentElement;
+const cta = document.querySelector("#cta");
+const ctaMeta = document.querySelector("#cta-meta");
+let language = "zh-CN";
+let detected = { os: null, target: null };
 let release = null;
-let manuallySelected = false;
-let shellSelected = false;
 
-function render() {
-  const target = select.value;
-  const links = downloadLinks(target, release);
-  button.setAttribute("aria-disabled", String(!links));
-  button.textContent = links?.kind === "release" ? "打开官方发布页 ↗"
-    : links ? `下载 ${TARGETS[target].label} ${links.kind === "installer" ? "安装器" : "程序包"} ↓` : target ? "当前版本暂无此安装包" : "请选择安装包 ↓";
-  button.removeAttribute("href");
-  checksum.hidden = !links?.checksum;
-  if (links) { button.href = links.archive; if (links.checksum) checksum.href = links.checksum; }
-  document.querySelector("#version").textContent = `${release?.tag || "最新稳定版"}${links?.bytes ? ` · ${Math.round(links.bytes / 1_000_000)} MB` : ""}`;
-  note.hidden = !target || links?.kind === "release";
-  note.textContent = target.startsWith("macos")
-    ? `${links?.kind === "installer" ? "双击 PKG，安装到「应用程序」。安装阶段会联网下载并验证运行环境。" : "此版本提供 ZIP：解压后将 Cleo.app 放入「应用程序」。"} 尚未通过 Apple 公证；若提示无法验证，请在确认来源后前往「系统设置 → 隐私与安全性 → 仍要打开」。M 系列芯片请选择 Apple Silicon。`
-    : target === "linux-deb" ? "适用于 Debian / Ubuntu x64。双击 DEB，在软件安装程序中完成安装，自动联网准备依赖。也可运行 sudo apt install ./Cleo-linux-x64.deb。"
-      : target === "linux-x64" ? "用于已有运行环境的程序更新。Debian / Ubuntu 首次安装请选择 DEB；其他发行版请参阅安装帮助中的源码运行说明。"
-        : links?.kind === "installer" ? "双击 EXE，选择安装位置。安装器会联网下载并验证 Python、Node 和后端，完成后从开始菜单打开 Cleo。"
-          : "此版本提供 ZIP：解压后运行 Cleo/Cleo.exe。已安装 Cleo 的用户也可以直接在应用内检查更新。";
-}
-
-function renderCommand() {
-  const windows = shell.value === "windows";
-  const url = new URL(windows ? "download.ps1" : "download.sh", location.href).href;
-  document.querySelector("#command").textContent = windows
-    ? `& ([scriptblock]::Create((Invoke-RestMethod '${url}')))`
-    : `curl -fsSL '${url}' | sh`;
-  document.querySelector("#script").href = url;
-  document.querySelector("#copy-status").textContent = "";
-}
-
-select.addEventListener("change", () => { manuallySelected = true; render(); });
-shell.addEventListener("change", () => { shellSelected = true; renderCommand(); });
-document.querySelector("#copy").addEventListener("click", async () => {
+function stored(key, value) {
   try {
-    await navigator.clipboard.writeText(document.querySelector("#command").textContent);
-    document.querySelector("#copy-status").textContent = "已复制，粘贴到终端运行。";
-  } catch {
-    document.querySelector("#copy-status").textContent = "浏览器未允许复制，请选中上方命令手动复制。";
+    if (value === undefined) return localStorage.getItem(key);
+    localStorage.setItem(key, value);
+  } catch { /* Storage can be unavailable; the page works without it. */ }
+  return null;
+}
+
+function element(tag, properties, ...children) {
+  const node = Object.assign(document.createElement(tag), properties);
+  node.append(...children);
+  return node;
+}
+
+function href(target) {
+  return downloadLinks(target, release)?.archive ?? `${REPOSITORY}/releases/latest`;
+}
+
+function renderDownloads() {
+  const text = TEXT[language];
+  const { os, target } = detected;
+  // A Mac whose chip the browser does not report gets both installers side by side.
+  const choices = target ? [target] : os === "macos" ? ["macos-arm64", "macos-x64"] : [];
+  cta.replaceChildren(...choices.map((choice, index) => element("a", {
+    className: `button large${index ? "" : " primary"}`,
+    href: href(choice),
+    textContent: target ? text.downloadFor[os] : `${text.download} · ${text.chip[choice]}`,
+  })));
+  if (!choices.length) cta.append(element("a", { className: "button large primary", href: "#download", textContent: text.download }));
+
+  const facts = [release?.tag, target ? text.chip[target] : os === "macos" ? "macOS" : "macOS · Windows · Linux"].filter(Boolean);
+  ctaMeta.replaceChildren(facts.join(" · "));
+  if (choices.length) ctaMeta.append(" · ", element("a", { href: "#download", textContent: text.platforms }));
+
+  for (const link of document.querySelectorAll("[data-target]")) {
+    link.href = href(link.dataset.target);
+    link.classList.toggle("primary", link.dataset.target === choices[0]);
   }
+  const date = release?.published ? new Intl.DateTimeFormat(language, { dateStyle: "long" }).format(new Date(release.published)) : null;
+  document.querySelector("#version").textContent = [release?.tag, date].filter(Boolean).join(" · ");
+  if (release) {
+    document.querySelector("#notes").href = `${REPOSITORY}/releases/tag/${release.tag}`;
+    document.querySelector("#all-files").href = `${REPOSITORY}/releases/tag/${release.tag}`;
+  }
+}
+
+function setLanguage(next) {
+  language = next;
+  const english = language === "en";
+  const text = TEXT[language];
+  root.lang = language;
+  for (const node of document.querySelectorAll("[data-en]")) {
+    node.dataset.zh ??= node.textContent;
+    node.textContent = english ? node.dataset.en : node.dataset.zh;
+  }
+  for (const node of document.querySelectorAll("[data-en-label]")) {
+    node.dataset.zhLabel ??= node.getAttribute("aria-label");
+    node.setAttribute("aria-label", english ? node.dataset.enLabel : node.dataset.zhLabel);
+  }
+  document.title = text.title;
+  document.querySelector('meta[name="description"]')?.setAttribute("content", text.description);
+  const toggle = document.querySelector("#language");
+  toggle.textContent = text.language;
+  toggle.lang = english ? "zh-CN" : "en";
+  toggle.setAttribute("aria-label", text.languageLabel);
+  document.querySelector("#docs-link").href = document.querySelector("#docs-link-footer").href = text.docs;
+  document.querySelector("#install-guide").href = text.guide;
+  renderDownloads();
+}
+
+document.querySelector("#language").addEventListener("click", () => {
+  setLanguage(language === "en" ? "zh-CN" : "en");
+  stored("cleo-site-language", language);
+});
+
+// The window: the segmented control and the sidebar both choose what it shows.
+const scenes = document.querySelector("#scenes");
+const tabs = [...scenes.querySelectorAll("[role=tab]")];
+function showScene(name) {
+  const index = tabs.findIndex((tab) => tab.dataset.scene === name);
+  if (index < 0) return;
+  scenes.style.setProperty("--index", index);
+  for (const tab of tabs) {
+    const selected = tab.dataset.scene === name;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+  }
+  for (const row of document.querySelectorAll(".sidebar [data-scene]")) row.classList.toggle("on", row.dataset.scene === name);
+  document.querySelector("#window").dataset.scene = name;
+}
+for (const control of document.querySelectorAll(".stage [data-scene]")) {
+  if (control.id !== "window") control.addEventListener("click", () => showScene(control.dataset.scene));
+}
+scenes.addEventListener("keydown", (event) => {
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  const next = tabs[(tabs.indexOf(document.activeElement) + step + tabs.length) % tabs.length];
+  showScene(next.dataset.scene);
+  next.focus();
 });
 
 async function detect() {
@@ -55,19 +144,10 @@ async function detect() {
     if (navigator.userAgentData?.getHighEntropyValues) {
       hints = await navigator.userAgentData.getHighEntropyValues(["architecture", "bitness", "wow64"]);
     }
-  } catch { /* Browsers may deny architecture hints; keep the manual selector available. */ }
-  const result = detectTarget({ userAgent: navigator.userAgent, platform: navigator.platform,
+  } catch { /* Browsers may withhold the architecture; the platform is still known. */ }
+  detected = detectTarget({ userAgent: navigator.userAgent, platform: navigator.platform,
     maxTouchPoints: navigator.maxTouchPoints, hints });
-  if (!manuallySelected && result.target) select.value = result.target;
-  if (!shellSelected && result.os === "windows") shell.value = "windows";
-  document.querySelector("#detection").textContent = result.target
-    ? `根据浏览器信息推荐 ${TARGETS[result.target].label}。你也可以切换安装包。`
-    : result.os === "macos" && !result.arch ? "已识别 macOS。请在苹果菜单 → 关于本机查看芯片，选择 Apple Silicon 或 Intel。"
-      : result.os === "mobile" ? "Cleo 目前提供桌面版，请在电脑上下载，或为你的电脑选择安装包。"
-        : result.arch ? "当前系统架构尚无原生安装包。你仍可为其他电脑选择安装包。"
-          : "浏览器未提供完整系统信息，请选择安装包，或使用下方自动检测脚本。";
-  render();
-  renderCommand();
+  renderDownloads();
 }
 
 async function loadRelease() {
@@ -77,12 +157,12 @@ async function loadRelease() {
     const response = await fetch("https://api.github.com/repos/StDoses72/Cleo-AI-agent/releases/latest", { signal: controller.signal });
     if (!response.ok) throw new Error("Release unavailable");
     release = releaseInfo(await response.json());
-  } catch {
-    document.querySelector("#release-status").textContent = "暂时无法读取版本信息。请打开官方发布页，选择对应系统的安装器。";
-  } finally { clearTimeout(timeout); }
-  render();
+    renderDownloads();
+  } catch { /* Without the release, every button follows GitHub's "latest" link. */ } finally { clearTimeout(timeout); }
 }
 
-renderCommand();
+showScene("code");
+// The inline script in index.html has already chosen the language for the first paint.
+setLanguage(root.lang === "en" ? "en" : "zh-CN");
 void detect();
 void loadRelease();

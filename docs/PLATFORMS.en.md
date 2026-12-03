@@ -2,7 +2,7 @@
 
 [中文](PLATFORMS.md) | [Documentation](README.en.md)
 
-Use the [download page](https://stdoses72.github.io/Cleo-AI-agent/) to select a native package. Available assets are listed on each GitHub Release.
+Download a native installer from the [Cleo website](https://stdoses72.github.io/Cleo-AI-agent/). Available assets are listed on each GitHub Release.
 
 | Platform | Package | Default user data |
 | --- | --- | --- |
@@ -15,11 +15,19 @@ Use the [download page](https://stdoses72.github.io/Cleo-AI-agent/) to select a 
 
 ## Download and install
 
-The download page uses the system information available to the browser and allows manual selection. When Mac architecture is unknown, choose Apple Silicon or Intel explicitly.
+The website's opening button uses the system information available to the browser, and its download section always lists every platform's installer. When Mac architecture is unknown, the page shows the Apple silicon and Intel installers side by side. When release information cannot be read, the buttons point at the same installers in the latest release.
 
-The page also offers PowerShell and shell download scripts. They detect native architecture, select assets from one release, verify SHA-256, and save the package to Downloads. They do not install or launch it. The shell script detects Rosetta; unsupported architectures stop without selecting an x64 fallback.
+The website also hosts PowerShell and shell download scripts. They detect native architecture, select assets from one release, verify SHA-256, and save the program package to Downloads. They do not install or launch it. The shell script detects Rosetta; unsupported architectures stop without selecting an x64 fallback.
 
-New releases include graphical installers: `Cleo-windows-x64-setup.exe`, `Cleo-macos-arm64.pkg`, `Cleo-macos-x64.pkg`, and the Linux `.deb`. Double-click the matching installer. The page prefers installers with published checksums and explicitly labels portable downloads on older releases.
+```sh
+curl -fsSL https://stdoses72.github.io/Cleo-AI-agent/download.sh | sh
+```
+
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod 'https://stdoses72.github.io/Cleo-AI-agent/download.ps1')))
+```
+
+New releases include graphical installers: `Cleo-windows-x64-setup.exe`, `Cleo-macos-arm64.pkg`, `Cleo-macos-x64.pkg`, and the Linux `.deb`. Double-click the matching installer. The website links installers with published checksums and falls back to the portable package on older releases.
 
 These are lightweight online installers. They download the verified program archive, then Python, Node and the tested dependency versions from official sources. Windows prepares the runtime before copying into the selected program directory. macOS installs into `/Applications` with administrator authorization and rejects the wrong chip architecture. Debian/Ubuntu software installers resolve system dependencies and prepare the runtime during package configuration. Preparation usually takes several minutes. The Windows wizard shows the current step, download sizes, and Python package progress, and can be cancelled at any time; cancelling removes downloaded and partly prepared files. A failure names the step that failed, with details in `%TEMP%\Cleo-install.log`. The macOS installer log and Linux `apt` output print one line per step. No first-launch dependency dialog is shown. Runtime repair remains available in settings. Uninstalling the application preserves user data and dependency caches.
 

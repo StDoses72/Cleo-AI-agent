@@ -6,7 +6,7 @@ Cleo brings chat, development agents, and project memory into one workspace.
 
 ## Install the desktop app
 
-Choose your platform on the [Cleo download page](https://stdoses72.github.io/Cleo-AI-agent/), or download a package from [GitHub Releases](https://github.com/StDoses72/Cleo-AI-agent/releases/latest). See [platform installation](PLATFORMS.en.md) for package formats and data locations.
+Download the installer for your platform from the [Cleo website](https://stdoses72.github.io/Cleo-AI-agent/), or download a package from [GitHub Releases](https://github.com/StDoses72/Cleo-AI-agent/releases/latest). See [platform installation](PLATFORMS.en.md) for package formats and data locations.
 
 Windows users with a source checkout can also use the verified installer:
 

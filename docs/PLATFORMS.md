@@ -2,8 +2,8 @@
 
 [English](PLATFORMS.en.md)
 
-Cleo 提供以下原生安装包，可从 [Cleo 统一下载页](https://stdoses72.github.io/Cleo-AI-agent/)
-选择下载。各平台必须在对应系统和 CPU 架构上构建。
+Cleo 提供以下原生安装包，可从 [Cleo 官网](https://stdoses72.github.io/Cleo-AI-agent/)
+下载。各平台必须在对应系统和 CPU 架构上构建。
 
 | 目标 | 程序 | 发布文件 | 用户数据 |
 | --- | --- | --- | --- |
@@ -14,7 +14,7 @@ Cleo 提供以下原生安装包，可从 [Cleo 统一下载页](https://stdoses
 
 新发布同时提供双击安装入口：Windows 的 `Cleo-windows-x64-setup.exe`、macOS 的
 `Cleo-macos-arm64.pkg` / `Cleo-macos-x64.pkg`，以及 Debian / Ubuntu 的 `.deb`。
-下载页优先提供已发布且带校验文件的安装器；旧版本缺少安装器时会明确显示「便携包」。
+官网提供已发布且带校验文件的安装器；旧版本缺少安装器时改为下载对应的便携包。
 
 Linux ARM64、Windows ARM64 原生包不在本次范围内。Linux GUI 需要桌面环境和 Electron
 运行库；原生 CI 以 Ubuntu 24.04 验证。`CLEO_HOME` 可以覆盖数据位置，更新只替换程序目录。
@@ -71,12 +71,22 @@ macOS 当前构建产物采用 ad-hoc 签名，用于本地运行和 CI 验证�
 
 ## 安装与更新
 
-统一下载页优先使用浏览器提供的系统、架构和位数信息，无法确认时保留手动选择。
-Safari 的 `Intel Mac` 字样不能证明电脑使用 Intel 芯片；浏览器未提供架构时不会默认下载 Intel 包。
+官网首屏的下载按钮使用浏览器提供的系统、架构和位数信息；下载区始终列出全部平台的安装器。
+Safari 的 `Intel Mac` 字样不能证明电脑使用 Intel 芯片；浏览器未提供架构时，首屏并列给出
+Apple 芯片与 Intel 两个安装器，不会默认下载 Intel 包。读不到版本信息时，按钮指向最新版本的同名安装器。
 相关 API 的可用性与权限限制见 [MDN](https://developer.mozilla.org/en-US/docs/Web/API/NavigatorUAData/getHighEntropyValues)。
 
-下载页同时提供 Windows PowerShell 和 macOS/Linux shell 下载命令：直接读取系统架构、
-固定到同一 Release 版本、验证对应的 SHA-256，然后保存安装包；不解压、安装或启动应用。
+官网还托管 Windows PowerShell 和 macOS/Linux shell 下载脚本：直接读取系统架构、
+固定到同一 Release 版本、验证对应的 SHA-256，然后保存程序包；不解压、安装或启动应用。
+
+```sh
+curl -fsSL https://stdoses72.github.io/Cleo-AI-agent/download.sh | sh
+```
+
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod 'https://stdoses72.github.io/Cleo-AI-agent/download.ps1')))
+```
+
 macOS 脚本会识别 Rosetta，选择原生 Apple Silicon 包。Windows ARM64、Linux ARM64 和 32 位
 系统会停止并提示，不退回到 x64。已有不同内容的同名文件不会被覆盖，失败下载会清理。
 源码中的入口为 `download/site/download.ps1`（`-OutputDirectory` 可指定目录）及
