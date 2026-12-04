@@ -1,0 +1,68 @@
+# Workflows
+
+[中文](workflows.md) | [Documentation](README.en.md)
+
+A workflow splits a development task into steps and gives each step to an agent you choose. Cleo's orchestrator runs the graph; the agents inside the steps do not see it and cannot skip or add steps. The design decisions are in [ADR 0021](adr/0021-workflow-execution-semantics.md) (Chinese).
+
+<img src="assets/readme/workflow-canvas-en.png" alt="The workflow canvas: four steps with a review loop, and the settings of one step" width="100%">
+
+## Create one
+
+Both ways produce the same kind of workflow:
+
+- **Draw it on the canvas.** Open **Workflows** in the sidebar, create one, add steps and connect them. Open a step to write what it is responsible for, or write one sentence and let AI draft the step.
+- **Let AI draft it.** In a development conversation, type `/create`, select `/create-workflow`, describe the workflow and send. Open the draft in the reply, edit it, then save it to your library.
+
+A step you use often can be saved and reused in other workflows.
+
+## Structures
+
+| Structure | Behaviour | Limit |
+| --- | --- | --- |
+| Sequence | A step hands its final reply to the next step | |
+| Parallel and join | Several steps run at once and hand over when all are done | 4 sessions at a time |
+| Review loop | A reviewer returns pass or revise; revise goes back to the first step of the loop with the feedback | 5 rounds |
+| Once per item | The step before returns a list, and this step starts one session for each item | 8 items |
+
+A step receives the task as written, plus the final reply of each step directly before it. It does not see how other steps worked. Steps in a loop are also told the current round and the round limit, and a step sent back for changes receives the reviewer's feedback and its own previous output.
+
+Review decisions and lists are returned through tools that Cleo provides and the backend validates. A "pass" written in a reply, an example or a code block does not move the graph. A harness that cannot receive Cleo's tools cannot be a reviewer or return a list; the editor says so before you save.
+
+## Settings for each step
+
+- **Runtime.** Harness, model, reasoning effort and speed are chosen separately. Leave them empty to follow the conversation that starts the workflow.
+- **Read-only or editing.** A read-only step does not change files and never asks for approval. ACP harnesses cannot enforce read-only, so their steps always edit.
+- **Permissions.** An editing step takes one of the three presets a conversation has: Request approval, Review for me, or Full access. The default is Review for me.
+- **Subtasks.** Whether the step may use [subtask routing](benchmark-routing.md) (Chinese).
+- **Own worktree.** The step works in its own Git worktree. The worktree is kept after the run, its branch is shown in the step summary, and merging is up to you. Not available when the project is not a Git repository.
+- **Sessions in a loop.** By default a step continues its own session on each round. Choose a fresh session per round when a step needs an independent review.
+
+## Run one
+
+Select **Run** in the library, or type in a development conversation:
+
+```text
+/workflow <id> <task>
+```
+
+<img src="assets/readme/workflow-run-en.png" alt="A finished workflow run: the run card in the conversation, with the graph and the result beside it" width="100%">
+
+- A run happens inside the conversation that started it and occupies that conversation until it ends or you stop it. Other conversations are not affected.
+- The card in the conversation shows the state of each step. The **Flow** tab beside it shows the graph, the elapsed time, the number of sessions and the tokens used.
+- Each step is a read-only child session. Double-click a step in the graph to open it and read its input, output and tool activity. A running step updates as you watch.
+- Approval requests and questions from steps, and from the subtasks they delegate, appear in the conversation that started the workflow.
+- The definition does not change once a run has started. To change the workflow, stop the run and start it again.
+- Closing the window does not stop a run. Quitting Cleo interrupts it.
+
+## Failures, retries and resuming
+
+- A read-only step that fails is retried automatically, up to 3 times.
+- When an editing step fails, you decide whether to retry it, so the workspace is not changed twice.
+- A retry runs only the unfinished work and keeps completed steps and list items. `/workflow retry` resumes the last run of the conversation.
+- A loop that has used its rounds can be continued, and the round numbers carry on in sequence.
+- A workflow still running when Cleo quits is marked as paused at the next start. Select **Continue** to restart from the step where it stopped. It does not continue by itself.
+- When a workflow and another task edit the same workspace at the same time, Cleo disables per-turn undo.
+
+## Where workflows are kept
+
+Each workflow is one JSON file, `data/workflows/<id>.json` under the Cleo data directory. Saved steps are in `data/workflows/roles/`. Workflows are available in every project; per-project storage is not supported yet.
