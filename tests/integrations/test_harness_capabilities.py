@@ -32,8 +32,8 @@ def test_declared_capabilities_match_the_methods_a_provider_implements(provider)
 def test_harness_types_resolve_to_the_capability_matrix() -> None:
     assert provider_capabilities("codex_sdk") == set(Capability) - {Capability.LIVE_LOG}
     assert provider_capabilities("claude_sdk") == {
-        Capability.REWIND, Capability.QUESTIONS, Capability.USER_APPROVALS,
-        Capability.LIVE_LOG,
+        Capability.REWIND, Capability.NATIVE_STEER, Capability.QUESTIONS,
+        Capability.USER_APPROVALS, Capability.LIVE_LOG,
     }
     assert provider_capabilities("acp") == {Capability.USER_APPROVALS}
     assert provider_capabilities("unknown") == frozenset()

@@ -257,4 +257,5 @@ def test_claude_terminal_failure_preserves_progress_without_a_final_answer(cance
     result = asyncio.run(provider.prompt("s", "work", events.append))
     assert result.response is None
     assert result.status == ("cancelled" if cancelled else "failed")
-    assert events[0].text == "Checking files"
+    assert events[0].type == "runtime_turn_started"
+    assert events[1].text == "Checking files"

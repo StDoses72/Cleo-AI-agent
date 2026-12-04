@@ -107,6 +107,8 @@ def test_todowrite_handles_empty_and_malformed_todos(tool_input, expected_plan):
     assert [event.type for event in turn.events] == (
         ["tool_call"] if expected_plan is None else ["tool_call", "plan_update"]
     )
+    # The stream's first frame opens the turn for added messages; that is not a turn event.
+    assert received.pop(0).type == "runtime_turn_started"
     assert received[0].data == asdict(block)
     if expected_plan is not None:
         assert received[1].data == {"plan": expected_plan}

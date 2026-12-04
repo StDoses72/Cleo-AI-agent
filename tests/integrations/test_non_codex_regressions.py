@@ -106,6 +106,7 @@ def test_sdk_forwards_tool_results_from_user_messages(usage):
         received = []
         turn = await provider.prompt("local", "Read fixture", received.append)
         assert turn.status == "completed"
+        assert received.pop(0).type == "runtime_turn_started"
         assert [event.type for event in received] == ["tool_result", *(["usage"] if usage else [])]
         if usage:
             assert received[-1].data["usage"] == usage

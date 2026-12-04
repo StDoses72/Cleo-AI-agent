@@ -59,8 +59,8 @@ PROVIDER_CAPABILITIES: dict[str, frozenset[Capability]] = {
         Capability.HISTORY_SYNC,
     }),
     "claude_sdk": frozenset({
-        Capability.REWIND, Capability.QUESTIONS, Capability.USER_APPROVALS,
-        Capability.LIVE_LOG,
+        Capability.REWIND, Capability.NATIVE_STEER, Capability.QUESTIONS,
+        Capability.USER_APPROVALS, Capability.LIVE_LOG,
     }),
     "acp": frozenset({Capability.USER_APPROVALS}),
     "antigravity_sdk": frozenset({Capability.USER_APPROVALS}),

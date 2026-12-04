@@ -603,7 +603,7 @@ def _permission_service(tmp_path):
 
 
 @pytest.mark.parametrize("space,provider_type", [
-    ("productivity", "claude_sdk"), ("productivity", "acp"), ("non_productivity", "api"),
+    ("productivity", "antigravity_sdk"), ("productivity", "acp"), ("non_productivity", "api"),
 ])
 def test_steer_boundary_runs_serially_and_keeps_all_instructions(tmp_path, space, provider_type):
     async def scenario():
