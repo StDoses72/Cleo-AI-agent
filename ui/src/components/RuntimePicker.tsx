@@ -24,7 +24,7 @@ type Connection = "checking" | "connected" | "unavailable";
  * one of the models that harness offers, with reasoning effort as a chip of its own beside it.
  * Input: the live catalog, the task's runtime and what to do on a pick. Output: the model chip
  * ("harness · model") with its menu, and the effort chip when the model has levels or a speed
- * switch. The model menu opens on the current harness's models; its heading leads to the harness
+ * choice. The model menu opens on the current harness's models; its heading leads to the harness
  * list, and the menu opens on that list when the current harness has no models to offer. A
  * harness that fails its check stays listed, marked as not connected. A menu is as tall as what
  * it lists, up to most of the conversation's height, and scrolls beyond that.
@@ -277,9 +277,9 @@ export function RuntimePicker({
         <EffortChip label={tr("filespanel.loading")} locked disabled levels={[]} value="" onChoose={() => {}}
           canReset={false} onReset={() => {}} model={modelLabel(runtime.provider, runtime.model)} speed={null} onSpeedChange={() => {}} />
       ) : supportedEfforts.length > 0 || speed ? (
-        <EffortChip label={shownEffort ? effortLabels[shownEffort] ?? shownEffort
+        <EffortChip key={JSON.stringify([runtime.provider, runtime.model])} label={shownEffort ? effortLabels[shownEffort] ?? shownEffort
           : supportedEfforts.length ? tr("conversation.determined_by_the_model")
-            : speed?.mode === "list" ? tierLabel(speed.effective) : tr("conversation.fast_mode")}
+            : tierLabel(speed?.effective ?? "default")}
           locked={locked} disabled={switching} levels={supportedEfforts} value={shownEffort} onChoose={chooseEffort}
           canReset={canReset} onReset={reset} model={modelLabel(runtime.provider, runtime.model)}
           speed={speed} onSpeedChange={(tier) => onServiceTierChange?.(tier)} />
@@ -289,8 +289,6 @@ export function RuntimePicker({
 }
 
 type SpeedState = {
-  /** "list" when the model offers Ultrafast, "toggle" for Fast alone, null for no choice. */
-  mode: "list" | "toggle" | null;
   offered: ServiceTierOption[];
   /** The speed a turn runs at: the saved one when the model offers it, standard otherwise. */
   effective: ServiceTier;
@@ -312,18 +310,10 @@ function speedState(enabled: boolean, saved: ServiceTier | null, catalog: Servic
   const tier = saved ?? "default";
   const effective = tier === "default" || offered.some((option) => option.id === tier) ? tier : "default";
   const unavailable = tier === effective ? null : tier;
-  const mode = offered.some((option) => option.id === "ultrafast") ? "list"
-    : offered.some((option) => option.id === "fast") ? "toggle" : null;
-  return mode || unavailable ? { mode, offered, effective, unavailable } : null;
+  return offered.length || unavailable ? { offered, effective, unavailable } : null;
 }
 
-/** Purpose: Reasoning effort as a chip of its own beside the model chip.
- * Input: the levels the model supports, the current one and what to do on a pick; the model's
- * speeds when the harness has them. Output: the chip (the current level and a non-standard
- * speed) and a short menu of the levels with the speed under them: a switch for Fast alone, a
- * list of Standard, Fast and Ultrafast when the model offers Ultrafast. A saved speed the model
- * does not offer is named in the menu and the chip reads Standard.
- */
+/** The effort menu lists the model's supported speeds alongside Standard. */
 function EffortChip({ label, locked, disabled, levels, value, onChoose, canReset, onReset, model, speed, onSpeedChange }: {
   label: string;
   locked: boolean;
@@ -340,7 +330,10 @@ function EffortChip({ label, locked, disabled, levels, value, onChoose, canReset
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  useDismiss(open, () => setOpen(false), wrapRef, triggerRef);
+  const [warningDismissed, setWarningDismissed] = useState(false);
+  useEffect(() => setWarningDismissed(false), [speed?.unavailable]);
+  const close = () => { setOpen(false); setWarningDismissed(true); };
+  useDismiss(open, close, wrapRef, triggerRef);
   useEffect(() => {
     if (!open) return;
     const frame = requestAnimationFrame(() => {
@@ -350,22 +343,22 @@ function EffortChip({ label, locked, disabled, levels, value, onChoose, canReset
     });
     return () => cancelAnimationFrame(frame);
   }, [open]);
-  const choose = (pick: () => void) => { pick(); setOpen(false); triggerRef.current?.focus(); };
-  const unavailableNote = speed?.unavailable
+  const choose = (pick: () => void) => { pick(); close(); triggerRef.current?.focus(); };
+  const unavailableNote = !warningDismissed && speed?.unavailable
     ? tr("conversation.speed_unavailable", { p0: tierLabel(speed.unavailable), p1: model }) : null;
   const extra = !value || !speed ? null
-    : speed.unavailable ? `· ${tr("conversation.speed_standard")}`
+    : unavailableNote ? `· ${tr("conversation.speed_standard")}`
       : speed.effective === "fast" ? tr("conversation.fast")
         : speed.effective === "ultrafast" ? tr("conversation.ultrafast") : null;
   return (
     <div className="runtime-picker rp-effort" ref={wrapRef}>
       <button ref={triggerRef} className="text-control runtime-selector-trigger" type="button" disabled={disabled}
         aria-label={tr("conversation.reasoning_effort")} aria-haspopup="menu" aria-expanded={open}
-        onClick={() => setOpen((current) => !current)} data-testid="effort-selector" data-value={value}
+        onClick={() => open ? close() : setOpen(true)} data-testid="effort-selector" data-value={value}
         data-options={JSON.stringify(levels)} data-speed={speed?.effective}
-        data-speed-unavailable={speed?.unavailable ?? undefined} title={unavailableNote ?? undefined}>
+        data-speed-unavailable={unavailableNote ? speed?.unavailable : undefined} title={unavailableNote ?? undefined}>
         <span>{label}</span>
-        {extra ? <small className="runtime-selector-extra" data-unavailable={speed?.unavailable ? "true" : undefined}>{extra}</small> : null}
+        {extra ? <small className="runtime-selector-extra" data-unavailable={unavailableNote ? "true" : undefined}>{extra}</small> : null}
         <ChevronDown size={13} />
       </button>
       {open ? (
@@ -376,7 +369,7 @@ function EffortChip({ label, locked, disabled, levels, value, onChoose, canReset
             {canReset ? <button type="button" className="rp-link" disabled={locked} onClick={onReset}
               data-testid="runtime-reset">{tr("conversation.restore_defaults")}</button> : null}
           </div>
-          <div className="rp-list">
+          <div className="rp-list" role="group" aria-label={tr("conversation.reasoning_effort")}>
             {levels.map((level) => (
               <button type="button" role="menuitemradio" key={level} className="rp-item" data-row disabled={locked}
                 aria-checked={level === value} onClick={() => choose(() => onChoose(level))}>
@@ -385,7 +378,7 @@ function EffortChip({ label, locked, disabled, levels, value, onChoose, canReset
               </button>
             ))}
           </div>
-          {speed?.mode === "list" ? (
+          {speed ? (
             <div className="rp-section rp-speed" role="group" aria-label={tr("conversation.speed")} data-testid="speed-menu">
               {unavailableNote ? <p className="rp-note" role="status" data-testid="speed-unavailable">{unavailableNote}</p> : null}
               {[{ id: "default" as const, label: tierLabel("default"), description: tr("conversation.speed_standard_description") },
@@ -400,17 +393,6 @@ function EffortChip({ label, locked, disabled, levels, value, onChoose, canReset
                   {option.id === speed.effective ? <Check size={14} /> : null}
                 </button>
               ))}
-            </div>
-          ) : speed ? (
-            <div className="rp-section">
-              {unavailableNote ? <p className="rp-note" role="status" data-testid="speed-unavailable">{unavailableNote}</p> : null}
-              {speed.mode === "toggle" ? (
-                <label className="rp-row rp-toggle">
-                  <span>{tr("conversation.fast_mode")}</span>
-                  <span className="switch"><input type="checkbox" role="switch" checked={speed.effective === "fast"} disabled={locked}
-                    data-testid="speed-toggle" onChange={(event) => onSpeedChange(event.target.checked ? "fast" : "default")} /><span /></span>
-                </label>
-              ) : null}
             </div>
           ) : null}
         </div>

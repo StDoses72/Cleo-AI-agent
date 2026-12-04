@@ -1097,9 +1097,10 @@ try {
     const effort = page.getByTestId("effort-selector");
     const before = await effort.getAttribute("data-value");
     await effort.click();
-    const levels = page.getByTestId("effort-menu").getByRole("menuitemradio");
+    const group = page.getByTestId("effort-menu").getByRole("group", { name: "思考深度" });
+    const levels = group.getByRole("menuitemradio");
     assert.ok(await levels.count() >= 2);
-    assert.equal(await page.getByTestId("effort-menu").locator('[role="menuitemradio"][aria-checked="true"]').count(), 1);
+    assert.equal(await group.getByRole("menuitemradio", { checked: true }).count(), 1);
     await levels.last().click();
     await page.getByTestId("effort-menu").waitFor({ state: "detached" });
     await page.waitForFunction(value => document.querySelector('[data-testid="effort-selector"]').dataset.value !== value, before);

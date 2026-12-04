@@ -244,21 +244,6 @@
   border-top: 1px solid var(--border);
 }
 
-.rp-row {
-  display: flex;
-  min-height: 24px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 6px;
-  color: var(--text-soft);
-  white-space: nowrap;
-}
-
-.rp-toggle {
-  cursor: pointer;
-}
-
 /* Speed as a list (Standard, Fast, Ultrafast): name over the catalog's description, check at
    the end. */
 .rp-speed {
