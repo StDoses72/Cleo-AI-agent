@@ -15,7 +15,7 @@ Guides for installing, configuring, and using Cleo Desktop. Guides marked (Chine
 7. [Computer use (Chinese)](computer-use.md): the three targets the agent chooses from per task: the per-conversation built-in browser, your own browser through the Cleo extension, and local computer control.
 8. [Local skills](local-skills.en.md): discover and invoke skills in development sessions.
 9. [Program versions and recovery](program-versions.en.md): update, switch versions, roll back a failed start, and reach the fallback program.
-10. [Release notes for v0.15.6](release-notes-v0.15.6.md); earlier versions are in `release-notes-v*.md`.
+10. [Release notes for v0.15.7](release-notes-v0.15.7.md); earlier versions are in `release-notes-v*.md`.
 
 ## Understand and develop the project
 
