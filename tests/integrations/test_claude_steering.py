@@ -63,6 +63,9 @@ class Stream:
         self.disconnected = 0
         # Frames the CLI sends once interrupted: the stopped turn's last ones.
         self.after_interrupt = []
+        # Tasks asked to stop, and what the CLI sends for each (default: see ``stop_task``).
+        self.stopped = []
+        self.after_stop_task = {}
 
     async def query(self, prompt):
         if isinstance(prompt, str):
@@ -83,6 +86,16 @@ class Stream:
     async def interrupt(self):
         self.interrupted += 1
         self.feed(*self.after_interrupt)
+
+    async def stop_task(self, task_id):
+        """The CLI reports the task killed, then stopped, then the tasks still running
+        (Claude Code 2.1.310); all three precede the acknowledgement."""
+        self.stopped.append(task_id)
+        self.feed(*self.after_stop_task.get(task_id, [
+            _system("task_updated", task_id=task_id, patch={"status": "killed"}),
+            _system("task_notification", task_id=task_id, status="stopped", summary="stopped"),
+            _system("background_tasks_changed", tasks=[]),
+        ]))
 
     async def disconnect(self):
         self.disconnected += 1

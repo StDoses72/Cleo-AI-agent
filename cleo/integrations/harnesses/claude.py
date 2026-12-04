@@ -82,6 +82,8 @@ STEER_OPEN_SECONDS = 10.0
 INTERRUPT_SECONDS = 5.0
 
 _TERMINAL_TASK_STATUSES = {"completed", "failed", "stopped", "killed", "cancelled"}
+# ``ResultMessage.terminal_reason`` of a turn ended by an interrupt.
+_ABORTED_REASONS = {"aborted_streaming", "aborted_tools"}
 
 
 async def _discard(_event: AgentEvent) -> None:
@@ -137,10 +139,12 @@ class _ClaudeRuntime:
     # case it opens a follow-up turn at once. Which of the two happened is only known after
     # the running turn's result: a follow-up either opens within the settle window or not.
     absorbable_wakeups: int = 0
-    # Tasks the CLI reported starting in the foreground: a tool call the turn itself waits
-    # for. The turn gets the outcome as that tool's result, so the task's completion notice
-    # owes no wake-up. Kept across prompts of one stream: a notice may trail a stopped turn.
-    foreground: set[str] = field(default_factory=set)
+    # Tasks whose completion notice owes no wake-up. One the CLI reported starting in the
+    # foreground is a tool call the turn itself waits for: the turn gets the outcome as that
+    # tool's result. One stopped with its run opens no turn: the CLI hands its notice to the
+    # model with the next user message. Kept across prompts of one stream, since such a
+    # notice may trail the turn or the run it belongs to.
+    unowed: set[str] = field(default_factory=set)
     # Set by cancel/close while waiting: the stream was dropped on purpose, not by a crash.
     wait_abandoned: bool = False
     # The model's context window as Claude reports it, and the occupancy last published.
@@ -394,7 +398,7 @@ class ClaudeProvider:
         runtime.approvals = replacement.approvals
         runtime.permission_verified = replacement.permission_verified
         runtime.context_window = replacement.context_window or runtime.context_window
-        runtime.foreground.clear()
+        runtime.unowed.clear()
         runtime.needs_reconnect = False
 
     async def rewind(self, session_id: str, *, prompt: str, later: list[str],
@@ -957,9 +961,13 @@ class ClaudeProvider:
                 prompt=prompt,
             )
         status = "failed" if result_message.is_error else "completed"
+        # Why the CLI says the turn ended; older ones do not say.
+        reason = getattr(result_message, "terminal_reason", None)
         if result_message.stop_reason == "cancelled":
             status = "cancelled"
-        elif result_message.is_error and runtime.stopping:
+        elif runtime.stopping and (
+            reason in _ABORTED_REASONS if reason else result_message.is_error
+        ):
             # The interrupt ends the turn with an execution error; it was stopped, not broken.
             status, error = "cancelled", None
         if status != "completed":
@@ -992,10 +1000,10 @@ class ClaudeProvider:
         if subtype == "task_started":
             task_id = str(data.get("task_id") or "")
             if data.get("is_backgrounded") and task_id and task_id not in runtime.background:
-                runtime.foreground.discard(task_id)
+                runtime.unowed.discard(task_id)
                 await self._background_started(runtime, publish, data)
             elif data.get("is_backgrounded") is False and task_id:
-                runtime.foreground.add(task_id)
+                runtime.unowed.add(task_id)
         elif subtype == "background_tasks_changed":
             tasks = data.get("tasks")
             if not isinstance(tasks, list):
@@ -1004,9 +1012,9 @@ class ClaudeProvider:
                     if isinstance(task, dict) and task.get("task_id")
                     and task.get("ambient") is not True}
             for task_id, task in live.items():
-                # A task listed here runs in the background, whatever it started as.
-                runtime.foreground.discard(task_id)
                 if task_id not in runtime.background:
+                    # Listed here it runs in the background, whatever it started as.
+                    runtime.unowed.discard(task_id)
                     await self._background_started(runtime, publish, task)
             for task_id in [task_id for task_id in runtime.background if task_id not in live]:
                 await self._background_finished(
@@ -1016,11 +1024,17 @@ class ClaudeProvider:
                 )
         elif subtype == "task_notification":
             task_id = str(data.get("task_id") or "")
-            if task_id in runtime.foreground:
-                # The turn that ran this task already has its outcome as the tool's result.
-                # Counted as a notice that may open a follow-up turn, it held every turn
-                # with a longer command open for the settle window after its reply.
-                runtime.foreground.discard(task_id)
+            if task_id in runtime.unowed:
+                # A foreground task: the turn that ran it already has its outcome as the
+                # tool's result. Counted as a notice that may open a follow-up turn, it held
+                # every turn with a longer command open for the settle window after its
+                # reply. Or a task stopped with its run, which opens no turn either.
+                runtime.unowed.discard(task_id)
+                if task_id in runtime.background:
+                    status = str(data.get("status") or "stopped")
+                    await self._background_finished(
+                        runtime, publish, task_id, status, str(data.get("summary") or status),
+                    )
                 return
             # A notice that reaches an idle session wakes the model for a turn of its own,
             # whether or not the task was seen start. One that arrives while a turn runs is
@@ -1038,8 +1052,9 @@ class ClaudeProvider:
             patch = data.get("patch")
             status = patch.get("status") if isinstance(patch, dict) else None
             task_id = str(data.get("task_id") or "")
-            if isinstance(patch, dict) and patch.get("is_backgrounded"):
-                runtime.foreground.discard(task_id)
+            if (isinstance(patch, dict) and patch.get("is_backgrounded")
+                    and task_id not in runtime.background):
+                runtime.unowed.discard(task_id)
             if status in _TERMINAL_TASK_STATUSES and task_id in runtime.background:
                 # The notification (with the CLI's summary) or the next snapshot closes
                 # the item; until then the task still owes the model a wake-up turn.
@@ -1100,37 +1115,59 @@ class ClaudeProvider:
     async def _stop_turn(
         self, runtime: _ClaudeRuntime, *, turn_open: bool, awaiting_own_result: bool,
     ) -> bool:
-        """Purpose: End the turn of a stopped run on a stream the next prompt can use.
+        """Purpose: End a stopped run on a stream the next prompt can use.
 
         Input: Runtime, whether the CLI has a turn under way, and whether the prompt's own
-        turn has yet to end. Output: True when nothing of this run is left on the stream: the
-        turn was interrupted and its result read, or no turn was running. False when the
-        stream must be dropped instead: background tasks or unread messages would still open
-        turns on it, the prompt may not have been read yet (an interrupt would miss it), the
-        interrupt failed, or no result came in time.
+        turn has yet to end. Output: True when nothing of this run is left on the stream: its
+        background tasks were stopped, the running turn was interrupted and its result read.
+        This is what Claude Code does itself: Esc interrupts the turn, and tasks are stopped
+        one by one; neither ends the process. False when the stream must be dropped instead:
+        unread messages or a finished task's notice would still open a turn on it, the
+        prompt may not have been read yet (an interrupt would miss it), a request failed, or
+        the stream did not show in time that the tasks and the turn had ended.
+
+        A stopped task opens no turn: the CLI hands its notice to the model with the next
+        user message.
         """
-        if (runtime.waiting or runtime.background or runtime.owed_wakeups > 0
-                or runtime.absorbable_wakeups > 0 or runtime.steers):
+        if runtime.steers or runtime.owed_wakeups > 0 or runtime.absorbable_wakeups > 0:
             return False
-        if not turn_open:
-            return not awaiting_own_result
+        if not turn_open and awaiting_own_result:
+            return False
+
+        def running() -> set[str]:
+            # The CLI may report a stopped task's end by its status alone.
+            return {task_id for task_id, task in runtime.background.items()
+                    if task.get("status") not in _TERMINAL_TASK_STATUSES}
+
         try:
             async with asyncio.timeout(INTERRUPT_SECONDS):
                 # A tool waiting for the user's answer cannot be interrupted until it has one.
                 await runtime.questions.cancel_all()
                 await runtime.approvals.cancel_all()
-                await runtime.client.interrupt()
+                asked = running()
+                for task_id in asked:
+                    runtime.unowed.add(task_id)
+                    await runtime.client.stop_task(task_id)
+                if turn_open:
+                    await runtime.client.interrupt()
+                if not turn_open and not asked:
+                    return True
                 async for message in runtime.client.receive_messages():
                     if isinstance(message, SystemMessage) and message.subtype != "init":
                         await self._track_background(runtime, message, _discard)
-                        if runtime.background:
-                            return False
+                        # A task the turn started as it was being stopped ends with it too.
+                        for task_id in running() - asked:
+                            asked.add(task_id)
+                            runtime.unowed.add(task_id)
+                            await runtime.client.stop_task(task_id)
                     elif isinstance(message, ResultMessage):
                         origin = getattr(message, "origin", None)
                         kind = origin.get("kind") if isinstance(origin, dict) else None
                         if awaiting_own_result and kind not in (None, "human"):
                             continue  # A turn from before the prompt (#253), not the stopped one.
                         runtime.native_session_id = message.session_id
+                        turn_open = False
+                    if not turn_open and not running():
                         return True
         except TimeoutError:
             return False

@@ -10,7 +10,14 @@ import asyncio
 import pytest
 
 from tests.desktop.test_claude_task_steering import Task
-from tests.integrations.test_claude_steering import _ran, _result, _runs, _says, _system
+from tests.integrations.test_claude_steering import (
+    _background_stage,
+    _ran,
+    _result,
+    _runs,
+    _says,
+    _system,
+)
 from tests.integrations.test_claude_stop import _interrupted
 
 
@@ -64,5 +71,35 @@ def test_stop_keeps_the_connection_and_the_next_message_gets_its_own_reply(tmp_p
         assert rows[0] == ("user", "work") and ("assistant", "working on it") in rows, (
             "what the stopped turn had shown stays in the conversation")
         assert rows[-2:] == [("user", "next"), ("assistant", "NEXT")]
+
+    asyncio.run(scenario())
+
+
+def test_stop_while_background_tasks_run_stops_them_and_keeps_the_connection(
+        tmp_path, monkeypatch):
+    async def scenario():
+        task = Task(tmp_path, monkeypatch)
+        await task.start(*_background_stage())
+        await task.until(lambda: task.provider._sessions and next(
+            iter(task.provider._sessions.values())).waiting)
+
+        assert await task.service.cancel_run(thread_id="task", run_id="run-1") == {
+            "cancelled": True}
+        assert task.client.stopped == ["bg-1"], "the task does not outlive the run it belongs to"
+        assert task.client.interrupted == 0 and task.client.disconnected == 0
+
+        events = []
+
+        async def emit(event):
+            events.append(event)
+
+        following = asyncio.create_task(task.service.stream_turn(
+            thread_id="task", run_id="run-2", prompt="next", attachments=[], emit=emit))
+        task.client.feed(_system("init", session_id="native"), _says("NEXT"), _result("NEXT"))
+        await asyncio.wait_for(following, 2)
+
+        assert [e["type"] for e in events if e["type"] in {"done", "error"}] == ["done"]
+        assert (await task.conversation())[-2:] == [("user", "next"), ("assistant", "NEXT")]
+        assert task.client.disconnected == 0
 
     asyncio.run(scenario())

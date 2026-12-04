@@ -811,7 +811,7 @@ def test_turn_ends_with_its_reply_after_a_command_it_waited_for(monkeypatch):
     turn = asyncio.run(asyncio.wait_for(provider.prompt("s", "run it", received.append), 1))
 
     assert turn.status == "completed" and turn.response == "DONE"
-    assert runtime.absorbable_wakeups == 0 and not runtime.foreground
+    assert runtime.absorbable_wakeups == 0 and not runtime.unowed
     assert client.disconnected == 0 and not runtime.needs_reconnect
     assert [e.type for e in received if e.type.startswith("tool")] == [
         "tool_call", "tool_result",
