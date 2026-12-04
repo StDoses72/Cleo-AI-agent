@@ -61,6 +61,8 @@ class Stream:
         self.frames = asyncio.Queue()
         self.interrupted = 0
         self.disconnected = 0
+        # Frames the CLI sends once interrupted: the stopped turn's last ones.
+        self.after_interrupt = []
 
     async def query(self, prompt):
         if isinstance(prompt, str):
@@ -80,6 +82,7 @@ class Stream:
 
     async def interrupt(self):
         self.interrupted += 1
+        self.feed(*self.after_interrupt)
 
     async def disconnect(self):
         self.disconnected += 1
@@ -255,7 +258,8 @@ def test_message_unread_when_the_turn_is_stopped_ends_with_the_stream():
             num_turns=3, session_id="native", stop_reason="tool_use"))
         result = await asyncio.wait_for(run.task, 1)
 
-        assert result.status == "failed" and result.response is None
+        assert result.status == "cancelled" and result.response is None
+        assert result.error is None, "stopped on request, not broken"
         assert run.client.disconnected == 1 and run.runtime.needs_reconnect, (
             "the next prompt must not read the reply to a message nobody waited for")
         with pytest.raises(RuntimeError) as unread:

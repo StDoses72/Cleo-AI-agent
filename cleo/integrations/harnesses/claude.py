@@ -77,7 +77,15 @@ later user turn.
 # never does.
 STEER_OPEN_SECONDS = 10.0
 
+# How long a stopped turn is given to end after the interrupt. It ends in well under a second;
+# a stream that has not said so by then is dropped, as every stopped stream used to be.
+INTERRUPT_SECONDS = 5.0
+
 _TERMINAL_TASK_STATUSES = {"completed", "failed", "stopped", "killed", "cancelled"}
+
+
+async def _discard(_event: AgentEvent) -> None:
+    """Purpose: Take an event nobody is shown: the run it belongs to was stopped."""
 
 
 def background_wait_seconds() -> float:
@@ -531,6 +539,8 @@ class ClaudeProvider:
         # steered message opened it (then its result answers that message, not a wake-up).
         turn_output = False
         steer_opened = False
+        # Whether the CLI has a turn under way: from the frame that opens one to its result.
+        turn_open = False
         # Model of the conversation's own latest request; its window is the one that fills.
         context_model: str | None = None
 
@@ -648,6 +658,7 @@ class ClaudeProvider:
                         ))
                     if isinstance(message, SystemMessage):
                         if message.subtype == "init":
+                            turn_open = True
                             native_id = message.data.get("session_id")
                             if isinstance(native_id, str) and native_id:
                                 runtime.native_session_id = native_id
@@ -668,7 +679,7 @@ class ClaudeProvider:
                             runtime.waiting = False
                             settling = False
                             result_message = None
-                        turn_output = True
+                        turn_output = turn_open = True
                         partial = self._partial_event(message.event)
                         if partial is not None:
                             streamed_thinking = streamed_thinking or partial.type == "thought"
@@ -679,7 +690,7 @@ class ClaudeProvider:
                             runtime.waiting = False
                             settling = False
                             result_message = None
-                        turn_output = True
+                        turn_output = turn_open = True
                         # A subagent's requests fill its own window, not this conversation's.
                         used = (request_input_tokens(getattr(message, "usage", None))
                                 if message.parent_tool_use_id is None else None)
@@ -720,6 +731,7 @@ class ClaudeProvider:
                             settling = False
                             result_message = None
                         steer_opened = steer_opened or not turn_output
+                        turn_open = True
                         if not read.done():
                             read.set_result(None)
                     elif isinstance(message, UserMessage) and isinstance(message.content, list):
@@ -740,6 +752,7 @@ class ClaudeProvider:
                         origin = getattr(message, "origin", None)
                         origin_kind = origin.get("kind") if isinstance(origin, dict) else None
                         runtime.native_session_id = message.session_id
+                        turn_open = False
                         if stage == 0 and origin_kind not in (None, "human"):
                             # The result of this prompt's own turn is a user's, and it has
                             # not arrived yet: the CLI ran this turn for something else before
@@ -869,8 +882,24 @@ class ClaudeProvider:
                             break
                         runtime.waiting = True
                         deadline = loop.time() + wait_ceiling
+            except asyncio.CancelledError:
+                # The run was stopped. Interrupting the turn and reading the stream to its
+                # result ends it in milliseconds and leaves the process for the next message;
+                # dropping the process took seconds, and as long again to resume the session.
+                runtime.steer_turn = None
+                clean = False
+                try:
+                    clean = await self._stop_turn(
+                        runtime, turn_open=turn_open,
+                        awaiting_own_result=stage == 0 and result_message is None,
+                    )
+                finally:
+                    if not clean:
+                        runtime.needs_reconnect = True
+                        await runtime.client.disconnect()
+                raise
             except BaseException:
-                # A stopped or broken stream may retain denials and its final ResultMessage.
+                # A broken stream may retain denials and its final ResultMessage.
                 # A later query must resume history on a new stream, never consume that tail.
                 runtime.steer_turn = None
                 runtime.needs_reconnect = True
@@ -930,6 +959,9 @@ class ClaudeProvider:
         status = "failed" if result_message.is_error else "completed"
         if result_message.stop_reason == "cancelled":
             status = "cancelled"
+        elif result_message.is_error and runtime.stopping:
+            # The interrupt ends the turn with an execution error; it was stopped, not broken.
+            status, error = "cancelled", None
         if status != "completed":
             response = None
         return ProviderTurn(
@@ -1064,6 +1096,47 @@ class ClaudeProvider:
         runtime.needs_reconnect = True
         if disconnect:
             await runtime.client.disconnect()
+
+    async def _stop_turn(
+        self, runtime: _ClaudeRuntime, *, turn_open: bool, awaiting_own_result: bool,
+    ) -> bool:
+        """Purpose: End the turn of a stopped run on a stream the next prompt can use.
+
+        Input: Runtime, whether the CLI has a turn under way, and whether the prompt's own
+        turn has yet to end. Output: True when nothing of this run is left on the stream: the
+        turn was interrupted and its result read, or no turn was running. False when the
+        stream must be dropped instead: background tasks or unread messages would still open
+        turns on it, the prompt may not have been read yet (an interrupt would miss it), the
+        interrupt failed, or no result came in time.
+        """
+        if (runtime.waiting or runtime.background or runtime.owed_wakeups > 0
+                or runtime.absorbable_wakeups > 0 or runtime.steers):
+            return False
+        if not turn_open:
+            return not awaiting_own_result
+        try:
+            async with asyncio.timeout(INTERRUPT_SECONDS):
+                # A tool waiting for the user's answer cannot be interrupted until it has one.
+                await runtime.questions.cancel_all()
+                await runtime.approvals.cancel_all()
+                await runtime.client.interrupt()
+                async for message in runtime.client.receive_messages():
+                    if isinstance(message, SystemMessage) and message.subtype != "init":
+                        await self._track_background(runtime, message, _discard)
+                        if runtime.background:
+                            return False
+                    elif isinstance(message, ResultMessage):
+                        origin = getattr(message, "origin", None)
+                        kind = origin.get("kind") if isinstance(origin, dict) else None
+                        if awaiting_own_result and kind not in (None, "human"):
+                            continue  # A turn from before the prompt (#253), not the stopped one.
+                        runtime.native_session_id = message.session_id
+                        return True
+        except TimeoutError:
+            return False
+        except Exception:
+            return False
+        return False
 
     async def steer(
         self, session_id: str, text: str, expected_turn_id: str,
