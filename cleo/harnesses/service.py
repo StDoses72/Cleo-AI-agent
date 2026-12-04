@@ -1371,10 +1371,17 @@ class AgentService:
         method = self._capability(route.provider, "resolve_approval")
         return await method(route.provider_session_id, approval_id, decision)
 
-    async def steer(self, session_id: str, text: str, expected_turn_id: str) -> None:
+    async def steer(self, session_id: str, text: str, expected_turn_id: str):
+        """Purpose: Add a user message to the session's running turn.
+
+        Input: Session, message and the native turn it is meant for. Output: None when the
+        harness has taken the message into that turn; or, from a harness that tells later
+        when the model reads it (Claude), a future that resolves then and fails when the turn
+        ends, stops or breaks first. Raises SteerRejected when nothing was handed over.
+        """
         route = self._route(session_id)
         method = self._capability(route.provider, "steer")
-        await method(route.provider_session_id, text, expected_turn_id)
+        return await method(route.provider_session_id, text, expected_turn_id)
 
     async def enable_user_approvals(self, session_id: str) -> None:
         """Route permission requests to the user; save the options if that changed them."""

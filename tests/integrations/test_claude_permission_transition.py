@@ -40,8 +40,10 @@ def test_bypass_transition_relaunches_with_native_startup_permission(tmp_path, m
         assert len(connections) == 2
         assert connections[0].disconnected
         assert connections[1].options.permission_mode == "bypassPermissions"
-        assert connections[1].options.extra_args == {"dangerously-skip-permissions": None}
-        assert connections[0].options.extra_args == {}
+        assert connections[1].options.extra_args == {
+            "replay-user-messages": None, "dangerously-skip-permissions": None,
+        }
+        assert connections[0].options.extra_args == {"replay-user-messages": None}
         assert connections[1].options.resume == resume
         assert runtime.questions.enabled
         await provider.update_session_options(session.id, approval_mode="bypassPermissions")

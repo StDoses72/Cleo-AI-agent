@@ -210,3 +210,75 @@ def test_message_at_end_boundary_is_received_or_explicitly_rejected(tmp_path, fi
             assert continuation == ("late input", ["one"])
         await run.close()
     asyncio.run(scenario())
+
+
+def test_messages_a_harness_reads_later_are_handed_over_together_and_settle_as_read(tmp_path):
+    """Claude takes a message at once and reads it at its next tool result: the next message
+    must not wait for that, or the model would read them one request apart."""
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        reads = []
+
+        async def deliver(text, native_id):
+            reads.append((text, loop.create_future()))
+            return reads[-1][1]
+
+        store, manifest, run = fixture(tmp_path, deliver=deliver)
+        run.native_ready("native-turn")
+        try:
+            await run.submit("one", "first")
+            await run.submit("two", "second")
+            await asyncio.wait_for(asyncio.shield(run.worker), 2)
+            assert [text for text, _ in reads] == ["first", "second"], "both handed over, in order"
+            assert [run.records[key]["status"] for key in ("one", "two")] == ["sending", "sending"]
+
+            for _, read in reads:
+                read.set_result(None)
+            await asyncio.wait_for(asyncio.gather(*run.confirming.values()), 2)
+            assert [run.records[key]["status"] for key in ("one", "two")] == [
+                "received", "received"]
+            assert (await run.submit("one", "first"))["steer"]["status"] == "received"
+            assert len(reads) == 2, "asking again hands nothing over again"
+            records = project(store.read_events("thread"))
+            assert [r["text"] for r in records if r["type"] == "user_message"] == [
+                "original goal", "first", "second"]
+        finally:
+            await run.close()
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("ending,status", [
+    ("run closes", "uncertain"),
+    ("run stops", "uncertain"),
+    ("turn ended unread", "uncertain"),
+    ("harness refused", "failed"),
+])
+def test_message_a_harness_never_read_is_not_reported_received(tmp_path, ending, status):
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        reads = []
+
+        async def deliver(text, native_id):
+            reads.append(loop.create_future())
+            return reads[-1]
+
+        _, _, run = fixture(tmp_path, deliver=deliver)
+        run.native_ready("native-turn")
+        await run.submit("one", "in flight")
+        await asyncio.wait_for(asyncio.shield(run.worker), 2)
+        assert run.records["one"]["status"] == "sending"
+        if ending == "run stops":
+            run.stop_accepting()
+        elif ending == "turn ended unread":
+            reads[0].set_exception(RuntimeError("the turn ended before it read this message"))
+        elif ending == "harness refused":
+            reads[0].set_exception(SteerRejected("not taken", retryable=True))
+            await asyncio.wait_for(asyncio.gather(*run.confirming.values()), 2)
+            assert run.records["one"]["retryable"], "a known refusal may be sent again"
+        await asyncio.wait_for(run.close(), 2)
+        assert run.records["one"]["status"] == status
+        assert not run.records["one"]["retryable"], "the run is over: nothing is offered again"
+        assert len(reads) == 1
+        again = await run.submit("one", "in flight", retry=True)
+        assert again["steer"]["status"] == status and len(reads) == 1
+    asyncio.run(scenario())

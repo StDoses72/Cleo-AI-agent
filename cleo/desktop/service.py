@@ -1408,7 +1408,7 @@ class DesktopService:
             from cleo.desktop.steering import SteeringRun
 
             async def deliver_native(text, native_turn_id):
-                await self._adapter().steer(thread_id, text, native_turn_id)
+                return await self._adapter().steer(thread_id, text, native_turn_id)
 
             steering = SteeringRun(
                 self.store, manifest, active_run_id, self._steer_mode(manifest),

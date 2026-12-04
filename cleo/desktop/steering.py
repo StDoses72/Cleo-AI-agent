@@ -91,6 +91,8 @@ class SteeringRun:
         self.batch = []
         self.worker = None
         self.delivery = None
+        # Messages the harness holds and has not said the model read yet, by receipt id.
+        self.confirming = {}
 
     def bind_turn(self, turn_id):
         self.turn_id = turn_id
@@ -181,7 +183,7 @@ class SteeringRun:
                 self.delivery = asyncio.create_task(
                     self.deliver_native(receipt["text"], receipt["nativeTurnId"]),
                 )
-                await self.delivery
+                read = await self.delivery
             except SteerRejected as error:
                 changes = {"status": "failed", "error": str(error), "retryable": error.retryable}
             except asyncio.CancelledError:
@@ -196,11 +198,45 @@ class SteeringRun:
                 changes = {"status": "uncertain", "retryable": False,
                            "error": tr("steering.the_connection_was_interrupted_receipt_is_unconf")}
             else:
+                if asyncio.isfuture(read):
+                    # The harness holds the message and says later when the model has read
+                    # it (Claude reads at its next tool result). The next message is handed
+                    # over meanwhile, so the model reads them together.
+                    self.confirming[receipt["id"]] = asyncio.create_task(
+                        self._confirm(receipt, read),
+                    )
+                    continue
                 changes = {"status": "received", "retryable": False, "error": None}
             finally:
                 self.delivery = None
             async with self.lock:
                 await self._save(receipt, **changes)
+
+    async def _confirm(self, receipt, read):
+        """Purpose: Settle a handed-over message when the harness reports what became of it.
+
+        Input: The delivering receipt and the harness's future for it. Output: None; the
+        receipt becomes received when the model read the message, and unconfirmed when the
+        turn ended, stopped or broke first. Such a message is never handed over again.
+        """
+        try:
+            await read
+        except SteerRejected as error:
+            changes = {"status": "failed", "error": str(error), "retryable": error.retryable}
+        except asyncio.CancelledError:
+            async with self.lock:
+                await self._save(self.records[receipt["id"]], status="uncertain",
+                                 retryable=False, error=tr(
+                                     "steering.the_run_stopped_receipt_of_this_instruction_is_u",
+                                 ))
+            return
+        except Exception:
+            changes = {"status": "uncertain", "retryable": False,
+                       "error": tr("steering.the_connection_was_interrupted_receipt_is_unconf")}
+        else:
+            changes = {"status": "received", "retryable": False, "error": None}
+        async with self.lock:
+            await self._save(self.records[receipt["id"]], **changes)
 
     async def next_boundary(self):
         async with self.lock:
@@ -228,6 +264,9 @@ class SteeringRun:
         self.ready.set()
         if self.delivery and not self.delivery.done() and not self.delivery.cancelling():
             self.delivery.cancel()
+        for confirming in self.confirming.values():
+            if not confirming.done() and not confirming.cancelling():
+                confirming.cancel()
 
     async def close(self, reason="这一轮已结束，指令未投递。"):
         self.stop_accepting()
@@ -235,6 +274,7 @@ class SteeringRun:
             pass  # Wait for any already-claimed receipt write to finish.
         if self.worker:
             await asyncio.gather(self.worker, return_exceptions=True)
+        await asyncio.gather(*self.confirming.values(), return_exceptions=True)
         async with self.lock:
             for receipt in list(self.records.values()):
                 if receipt["status"] == "queued":
