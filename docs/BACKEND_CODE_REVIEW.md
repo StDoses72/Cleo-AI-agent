@@ -17,7 +17,7 @@ pytest -q
 git diff --check
 ```
 
-`git diff` 不显示 untracked 文件，因此 review 必须同时检查 `git status --short`。不要在 review 中运行会丢失用户状态的 `git reset --hard`、`git clean` 或 `--reset-to-main`；`config/`、`data/`、`memory/` 中的本地文件也不得作为测试 fixture 直接修改。
+`git diff` 不显示 untracked 文件，因此 review 必须同时检查 `git status --short`。不要在 review 中运行会丢失用户状态的 `git reset --hard` 或 `git clean`；`config/`、`data/`、`memory/` 中的本地文件也不得作为测试 fixture 直接修改。
 
 ## 先记住五条架构规则
 
@@ -34,7 +34,7 @@ Desktop request (JSONL)
         │
         ├── non_productivity ── Agent ── LangGraph / LLM
         │
-        └── productivity ───── AgentAdapter ── Codex / Claude / ACP
+        └── productivity ───── AgentAdapter ── Codex / Claude / Antigravity / ACP
                                       │
                                       ▼
                   SessionStore: manifest + events.jsonl
@@ -236,6 +236,8 @@ validated compact
 | `cleo/memory/` | `tests/memory/` | evidence、幂等、scope、失败恢复 |
 | `cleo/desktop/` | `tests/desktop/` | JSONL 协议、cwd、UI 投影、密钥隐藏 |
 | `cleo/routing/` | `tests/routing/` | 硬约束、候选过滤、权限不被扩大 |
+| `cleo/workflows/`、`cleo/desktop/workflow_runs.py` | `tests/workflows/` | 图校验、循环与逐项的推进、回执、重试与继续 |
+| `scripts/` | `tests/scripts/` | 发布、安装器与依赖脚本的行为 |
 | `cleo/runtime/` | `tests/runtime/` | 上下文读数、任务用量台账、计时 |
 | 重构前后的行为基线 | `tests/characterization/` | golden 与现有行为不一致 |
 | 全局依赖边界 | `tests/test_boundaries.py` | 反向依赖与入口耦合 |
@@ -285,4 +287,4 @@ correctness，最后才是命名和风格。不要在 review 过程中顺手重�
 - 已运行 Ruff、完整 pytest 和 `git diff --check`，或明确记录未运行原因。
 - finding 包含触发条件和证据，而不只是个人偏好。
 
-完整 code review 还应按 [AGENTS.md](../AGENTS.md) 的要求维护 coverage manifest，检查每个仓库自有 source、test、config、script 与 documentation 文件，并把发现按严重性、文件和行号报告。
+完整 code review 还应遵守 [AGENTS.md](../AGENTS.md)，并维护 coverage manifest，检查每个仓库自有 source、test、config、script 与 documentation 文件，并把发现按严重性、文件和行号报告。

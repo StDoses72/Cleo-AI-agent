@@ -10,6 +10,8 @@ Cleo 在加载开发会话或选择新任务的原生 Claude/Codex harness 时�
 例如 `/eli5 explain recursion` 会读取对应 `SKILL.md` 及其资源目录信息并加入 provider 请求。
 会话保留调用、来源路径和加载的指令，便于查看。
 
+同一个菜单还列出 Cleo 的内置命令（如 `/create-workflow`、`/computeruse`）和已保存的工作流（输入 `/workflow` 筛选）；它们不是 skill，见[工作流](workflows.md)与[电脑使用](computer-use.md)。
+
 ## 支持的目录
 
 - Claude：`<有效 CLAUDE_CONFIG_DIR>/skills` 及项目 `.claude/skills`。

@@ -132,7 +132,30 @@ Start with [the harness template](../cleo/config/templates/harnesses.example.jso
 | `codex_sdk` | Model, approval mode, sandbox |
 | `claude_sdk` | Model and permission mode |
 | `acp` | Command, arguments, environment, auto-approval |
+| `antigravity_sdk` | None in the file. Gemini through the Antigravity SDK; exists only as a built-in runtime option and is never written to `harnesses.json` ([ADR 0016](adr/0016-antigravity-sdk-and-cli-harnesses.md), Chinese) |
 
-The default provider must exist and be enabled. Codex supports `deny_all`, `auto_review`, and `user` approval modes. Desktop maps `auto_review` to interactive `user` approvals; explicitly configured `deny_all` remains unchanged. Capabilities and permissions vary by harness.
+The default provider must exist and be enabled. Capabilities and permissions vary by harness.
+
+Codex supports three approval modes:
+
+- `user`: commands, file changes, and extra permission requests are yours to decide, in the approval panel above the composer.
+- `auto_review`: Codex reviews the operations that need approval itself.
+- `deny_all`: requests that need approval are declined.
+
+The permission control in Cleo Desktop combines them into three presets: Request approval (`user` + `workspace-write`), Review for me (`auto_review` + `workspace-write`), and Full access (`deny_all` + `full-access`).
+
+Besides the providers in the file, development tasks can use these built-in harnesses without configuration. An entry of the same name in the file, including one explicitly disabled, takes precedence:
+
+| Name | Runs as |
+| --- | --- |
+| `claude` | Claude Agent SDK |
+| `gemini` | ACP: `gemini --acp` |
+| `copilot` | ACP: `copilot --acp --stdio` |
+| `grok` | ACP: `grok agent stdio` |
+| `opencode` | ACP: `opencode acp` |
+| `antigravity` | ACP: `agy acp`, on a Google AI Pro or Ultra subscription |
+| `antigravity-sdk` | Antigravity SDK, on a Gemini API key or Google Cloud |
+
+Install and sign in to the matching CLI yourself. A harness that fails its check is marked as not connected in the picker.
 
 Keep credentials, event logs, and artifacts private. Model requests go to the selected provider. When moving data, preserve the complete scoped directory structure and stop Cleo before copying files that may be actively written.

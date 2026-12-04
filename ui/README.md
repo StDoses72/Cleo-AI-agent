@@ -11,7 +11,7 @@ React renderer
 preload.cjs (contextBridge)
     │ Electron IPC
     ▼
-main.mjs / backend.mjs
+bootstrap.mjs → main.mjs / backend.mjs
     │ JSONL over stdio
     ▼
 python -m cleo.desktop.server
@@ -23,9 +23,12 @@ python -m cleo.desktop.server
 - `src/`：产品 UI、React hooks、类型和 `CleoClient` 抽象。
 - `electron/preload.cjs`：向 renderer 暴露最小 IPC API；保持 context isolation。
 - `electron/backend.mjs`：启动 Python、关联 request/response/event，并管理 shutdown。
+- `electron/bootstrap.mjs`：入口（`package.json` 的 `main`）。安装版在加载界面和后端之前先选定要运行的程序版本，或进入恢复窗口；源码运行和演示模式直接加载 `main.mjs`。
 - `electron/main.mjs`：窗口、菜单、数据根目录、backend 与 updater 生命周期。
-- `electron/updater.mjs`：读取 release manifest、校验 SHA-256、下载并重启安装。
-- `scripts/`：mock、real backend 与 packaged app smoke test。
+- `electron/updater.mjs`：读取 release manifest、下载并校验 SHA-256，再把校验过的下载交给版本切换；Cleo 不原地替换自己。
+- `electron/program-*.mjs`、`dependencies.mjs`：程序版本库、版本切换与恢复、在线运行环境，见[程序版本与恢复](../docs/program-versions.md)。
+- `electron/computer/`：电脑使用的 broker、内置浏览器、浏览器扩展与本机桥接，见[电脑使用](../docs/computer-use.md)。
+- `scripts/` 与 `tests/`：mock、real backend 与 packaged app 的 smoke test，以及 Node 单元测试。
 
 Renderer 不应直接读取文件、环境变量或 API Key。Python 配置读取 DTO 只返回 `hasApiKey`；更新密钥时通过写入命令发送，之后不得再次回传原值。
 
@@ -66,7 +69,9 @@ python -m cleo.desktop.server
 `src/services/cleoClient.ts` 定义 renderer 所需的产品能力：bootstrap、thread/project 操作、stream turn、slash command、configuration 与 update。当前实现包括：
 
 - `ipcCleoClient.ts`：生产 Electron IPC。
-- `mockCleoClient.ts` 与 `mockData.ts`：确定性 smoke/test 数据。
+- `mockCleoClient.ts` 与 `mockData.ts`：确定性 smoke/test 数据，也是演示模式（`CLEO_DESKTOP_MOCK=1`，或直接用浏览器打开 Vite 页面）的数据来源。
+- `ipcWorkflows.ts` 与 `mockWorkflows.ts`：工作流库与运行的 IPC 实现和 mock。
+- `localConfigClient.ts`：本地配置预览（设置了 `CLEO_PREVIEW_PYTHON` 的 Vite 开发服务）使用的设置读写。
 
 新增 renderer 功能时先扩展稳定的 client/type 契约，再实现 IPC 与 Python command。不要让组件按运行环境分支或绕过 client 直接访问 backend。
 
@@ -103,7 +108,7 @@ npm run smoke:packaged
 | `smoke:real` | 源码模式真实 Python JSONL IPC |
 | `smoke:packaged` | 最终独立 runtime、路径和应用启动 |
 
-Windows 上从 PowerShell 运行这些命令；需要 Python 的 smoke 可用 `CLEO_PYTHON` / `CLEO_TEST_PYTHON` 指向仓库的 `.venv`。其余专项 smoke（权限、项目、steering、计时、更新设置等）见 `package.json` 的 `scripts`。
+Windows 上从 PowerShell 运行这些命令；需要 Python 的 smoke 可用 `CLEO_PYTHON` / `CLEO_TEST_PYTHON` 指向仓库的 `.venv`。`test:versions`（程序版本库、切换与在线运行环境）和 `test:context`（harness 切换与交接）是独立的单元测试组，不包含在 `test:backend` 中。其余专项 smoke（`smoke:workflows`、`smoke:routing`、`smoke:computer`，以及权限、项目、steering、计时、更新设置等）见 `package.json` 的 `scripts`。
 
 `smoke:packaged` 按平台查找 `release/Cleo` 或 `release/Cleo.app`，也可用 `CLEO_EXECUTABLE` 指定安装后的程序。涉及 Python protocol、数据目录、preload 或 package layout 的改动必须运行 real/packaged smoke。
 
@@ -141,7 +146,7 @@ Set-Location ..
 .\scripts\download.ps1 -PackagePath .\release\Cleo-windows-x64.zip -Launch
 ```
 
-程序文件位于 `%LOCALAPPDATA%\Programs\Cleo`，用户数据位于 `%LOCALAPPDATA%\Cleo`。安装器与 updater 只在 checksum 和 manifest 校验通过后替换程序目录，不覆盖配置、session、memory 或模型缓存。
+程序文件位于 `%LOCALAPPDATA%\Programs\Cleo`，用户数据位于 `%LOCALAPPDATA%\Cleo`。安装器只在 checksum 和 manifest 校验通过后替换程序目录；应用内更新不原地替换，而是把校验过的新版本交给版本切换，启动失败时回到上一个程序。两者都不覆盖配置、session、memory 或模型缓存。
 
 上表为 Windows 产物。macOS/Linux 产物及各自的 manifest 命名见[平台支持](../docs/PLATFORMS.md)。发布时须成组上传对应平台的安装包、SHA256 和 manifest；Linux .deb 通过包管理器更新。
 

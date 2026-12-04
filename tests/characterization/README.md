@@ -12,6 +12,8 @@ Only the network/process boundary is faked: an OpenAI-compatible HTTP server for
 CLEO_UPDATE_GOLDEN=1 .venv/Scripts/python.exe -m pytest tests/characterization -q  # re-record
 ```
 
+The commands above use the Windows interpreter path; on macOS and Linux it is `.venv/bin/python`. Each test keeps its home and workspace in a short directory under the system temp directory; set `CLEO_CHAR_TMP` to another parent directory when the system temp is unsuitable.
+
 - `golden/`: normalized snapshots; review their diff whenever you re-record.
 - `fixtures/legacy_home_v0_7_1/`: data written by v0.7.1. Never regenerate it with newer code.
 

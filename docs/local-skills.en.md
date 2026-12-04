@@ -12,6 +12,8 @@ user/project scope, with the exact file path available on hover. `/eli5` and
 directory, into the provider request. The existing conversation record contains
 the invocation, source path and loaded instructions for inspection.
 
+The same menu also lists Cleo's built-in commands, such as `/create-workflow` and `/computeruse`, and your saved workflows (type `/workflow` to filter). They are not skills; see [workflows](workflows.en.md) and [computer use](computer-use.md) (Chinese).
+
 Supported directories:
 
 - Claude: `<effective CLAUDE_CONFIG_DIR>/skills` and project `.claude/skills`

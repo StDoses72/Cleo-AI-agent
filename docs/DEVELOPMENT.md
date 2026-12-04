@@ -12,11 +12,25 @@
 
 ## 本地环境
 
+需要 Python 3.12（`pyproject.toml` 限定 `>=3.12,<3.13`）和 Node.js（CI 使用 24）。
+
+PowerShell：
+
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
 ```
+
+macOS / Linux：
+
+```bash
+python3.12 -m venv .venv
+. .venv/bin/activate
+pip install -e ".[dev]"
+```
+
+下文的命令块以 PowerShell 书写；在 macOS / Linux 上把 `Set-Location` 换成 `cd` 即可，`npm`、`pytest`、`ruff` 命令相同。首次运行还需要创建 `config/` 并复制配置模板，见[快速开始](GETTING_STARTED.md#从源码运行)。
 
 源码浏览器工具：
 
@@ -32,7 +46,7 @@ npm install
 npm start
 ```
 
-开发模式会启动 Electron，并通过 `ui/electron/backend.mjs` 连接当前源码环境中的 Python backend。生产 renderer 只依赖 `CleoClient` 协议，不应直接访问 Python 文件或用户数据。
+开发模式会启动 Electron，并通过 `ui/electron/backend.mjs` 连接当前源码环境中的 Python backend：解释器取 `CLEO_PYTHON`，否则取 PATH 中的 `python3`（Windows 为 `python`），所以要么保持虚拟环境激活，要么设置 `CLEO_PYTHON`。生产 renderer 只依赖 `CleoClient` 协议，不应直接访问 Python 文件或用户数据。
 
 ## 代码所有权
 
@@ -43,15 +57,23 @@ cleo/agents/tools/            shell、browser、memory、Codex 等 agent tools
 cleo/config/                  Pydantic 配置模型、加载器、模板与带版本的热加载快照
 cleo/desktop/                 JSONL stdio 协议与方法表、use case service、运行登记和 UI projection
 cleo/harnesses/               provider-neutral model、data plane 与 control plane
-cleo/integrations/harnesses/  Codex、Claude 与 ACP provider 实现
+cleo/integrations/harnesses/  Codex、Claude、ACP 与 Antigravity SDK provider 实现
+cleo/integrations/            其余模块：原生目录解析与迁移、订阅 runtime、模型目录、Git 与工作区
 cleo/memory/                  compaction、store、sources、state、路径与后台整理进程（worker）
 cleo/sessions/                session 事实源与 registry
 cleo/runtime/                 界面导航状态、context usage、任务用量台账与计时
-cleo/routing/                 受约束的子任务路由
+cleo/routing/                 受约束的子任务路由（节点内委派）
+cleo/workflows/               自定义工作流：定义、校验、存储、编排器与回执工具
 cleo/computer/                内置浏览器与本机电脑控制的桥接
 cleo/mcp/                     stdio MCP 入口
 ui/                           Electron main/preload、React renderer 和 smoke tests
 tests/                        与上述 Python 责任域对应的测试
+download/                     Cleo 官网与下载脚本（GitHub Pages，由 download-page.yml 发布）
+scripts/                      依赖、发布、安装器与维护脚本
+skills/                       随 Cleo 提供的 skills
+memory/MEMORY_POLICY.md       记忆提取规则；同目录下的本地记忆数据不进 Git
+docs/                         指南、架构、ADR 与发布说明；README 截图在 docs/assets/readme/
+.github/workflows/            桌面构建、发布与官网部署
 ```
 
 依赖方向应保持清晰：入口可以组合 core service；session 与 memory 不应反向依赖桌面入口；后端不得引入终端界面代码（`tests/test_boundaries.py`）；provider SDK 类型不应泄漏到 `SessionStore` 或 UI renderer。
