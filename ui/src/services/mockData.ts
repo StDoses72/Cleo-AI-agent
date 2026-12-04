@@ -199,10 +199,10 @@ export const threads: Thread[] = [
         type: "message",
         role: "user",
         content:
-          "距离好用就差一点了。我需要完整的 UI，前端参照 T3 Code，但先不要和后端结合；另外不要做成 Web UI，要做成独立应用。",
+          "距离好用就差一点了。我需要完整的 UI，前端按附件里的参考图来，但先不要和后端结合；另外不要做成 Web UI，要做成独立应用。",
         time: "16:38",
         attachments: [
-          { name: "t3-code-reference.png", path: "C:/Users/demo/Pictures/t3-code-reference.png", mimeType: "image/png", size: 184_320, thumbnail: mockThumbnail },
+          { name: "ui-reference.png", path: "C:/Users/demo/Pictures/ui-reference.png", mimeType: "image/png", size: 184_320, thumbnail: mockThumbnail },
           { name: "desktop-requirements.md", path: "C:/Users/demo/Documents/desktop-requirements.md", mimeType: "text/markdown", size: 4_812 },
         ],
         // As the backend records it: the project's preferences given to the agent before this turn.

@@ -1503,9 +1503,9 @@ try {
     await history.waitFor();
     assert.equal(await history.locator(".attachment-chip").count(), 2);
     assert.equal(await history.locator(".attachment-chip img").count(), 1);
-    assert.equal(await history.locator(".attachment-chip").first().getAttribute("title"), "C:/Users/demo/Pictures/t3-code-reference.png");
+    assert.equal(await history.locator(".attachment-chip").first().getAttribute("title"), "C:/Users/demo/Pictures/ui-reference.png");
     await history.locator(".attachment-chip").first().click();
-    assert.deepEqual(await page.evaluate(() => window.revealed), ["C:/Users/demo/Pictures/t3-code-reference.png"]);
+    assert.deepEqual(await page.evaluate(() => window.revealed), ["C:/Users/demo/Pictures/ui-reference.png"]);
     assert.doesNotMatch(await page.getByTestId("conversation").innerText(), /Attached local files/);
     // The composer shows the same chips, with a thumbnail for the image, until the message is sent.
     await page.getByRole("button", { name: "添加附件", exact: true }).click();
