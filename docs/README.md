@@ -16,7 +16,7 @@
 8. [本地 skills](local-skills.md)：在开发会话中发现和调用本机技能。
 9. [程序版本与恢复](program-versions.md)：更新、切换版本、启动失败回退与保底入口。
 10. [运行时与数据维护指南](Cleo_Runtime_State_Maintenance_Guide.docx)：备份、迁移、恢复和排查本地状态。
-11. 各版本的变化见 `release-notes-v*.md`，最新为 [v0.15.7](release-notes-v0.15.7.md)。
+11. 各版本的变化见 `release-notes-v*.md`，最新为 [v0.15.8](release-notes-v0.15.8.md)。
 
 ## 我想理解系统
 

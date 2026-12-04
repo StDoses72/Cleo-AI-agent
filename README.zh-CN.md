@@ -24,7 +24,7 @@
 
 <p align="center"><sub>截图来自 Cleo 的演示模式，内容为示例数据；明暗随你的 GitHub 主题切换。</sub></p>
 
-> 当前版本：[v0.15.7](https://github.com/StDoses72/Cleo-AI-agent/releases/tag/v0.15.7) · [下载桌面版](https://stdoses72.github.io/Cleo-AI-agent/)
+> 当前版本：[v0.15.8](https://github.com/StDoses72/Cleo-AI-agent/releases/tag/v0.15.8) · [下载桌面版](https://stdoses72.github.io/Cleo-AI-agent/)
 
 ## 为什么用 Cleo
 
@@ -232,7 +232,7 @@ Cleo-AI-agent/
 | 更新、切换版本与恢复 | [程序版本与恢复](docs/program-versions.md) |
 | 理解系统 | [架构说明](docs/ARCHITECTURE.md) · [双向记忆读取](docs/MEMORY_READING.md) · [架构决策记录](docs/adr/README.md) |
 | 参与开发 | [开发与发布](docs/DEVELOPMENT.md) · [后端代码导读](docs/BACKEND_CODE_REVIEW.md) · [Desktop 子系统](ui/README.md) |
-| 了解变化 | [v0.15.7 发布说明](docs/release-notes-v0.15.7.md) |
+| 了解变化 | [v0.15.8 发布说明](docs/release-notes-v0.15.8.md) |
 
 全部文档见[文档中心](docs/README.md)。主要使用指南有中英文两版；开发参考和调研记录保留原文语言。
 
