@@ -26,6 +26,9 @@ import {
   type CommandAction,
 } from "./components/Overlays";
 import { ThreadSidebar } from "./components/ThreadSidebar";
+import { GitHubModal } from "./components/github/GitHubModal";
+import { UsageModal } from "./components/usage/UsageModal";
+import type { GitHubItemKind } from "./github-types";
 import { WorkflowView, workflowHome, type WorkflowScreen } from "./components/workflows/WorkflowView";
 import { latestWorkflowRun } from "./components/workflows/WorkflowRun";
 import type { WorkflowDefinition, WorkflowRun } from "./workflow-types";
@@ -34,6 +37,9 @@ import { projectBranchName, useCleoWorkspace } from "./useCleoWorkspace";
 import { cleoClient } from "./services/cleoClient";
 import { useLanguage, setLanguage, type UiLanguage } from "./i18n";
 import type { ConfigStatus, MemoryViewMode, Project, RepositoryFiles, Thread, UpdateState } from "./types";
+
+/** The harnesses whose signed-in accounts report plan windows. */
+const usageHarnesses = [{ provider: "codex", label: "Codex" }, { provider: "claude", label: "Claude" }];
 
 export function App() {
   const language = useLanguage();
@@ -69,10 +75,10 @@ export function App() {
     }).catch((error: unknown) => notify(error instanceof Error ? error.message : String(error), "error"));
   };
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
-  const startTaskWith = (prompt: string) => {
+  const startTaskWith = (prompt: string, projectId?: string) => {
     setWorkflowsOpen(false);
     workspace.selectSpace("productivity");
-    void workspace.createThread();
+    void workspace.createThread(projectId);
     setPendingPrompt(prompt);
   };
   const runWorkflow = (workflowId: string) => startTaskWith(`/workflow ${workflowId} `);
@@ -213,6 +219,13 @@ export function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Pull requests and issues share one dialog; the entry that opened it says which list it shows.
+  const githubClient = cleoClient.github;
+  const [githubOpen, setGitHubOpen] = useState(false);
+  const [githubKind, setGitHubKind] = useState<GitHubItemKind>("pulls");
+  const openGitHub = (kind: GitHubItemKind) => { setGitHubKind(kind); setGitHubOpen(true); };
+  const usageClient = cleoClient.usage;
+  const [usageOpen, setUsageOpen] = useState(false);
   const [threadPendingDeletion, setThreadPendingDeletion] = useState<Thread | null>(null);
   const [deletingThread, setDeletingThread] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -286,6 +299,8 @@ export function App() {
 
   useEffect(() => window.cleoWindow?.onOpenMemory?.(() => {
     setSettingsOpen(false);
+    setGitHubOpen(false);
+    setUsageOpen(false);
     setCommandOpen(false);
     setWorkflowsOpen(false);
     setMemoryView("all");
@@ -593,6 +608,13 @@ export function App() {
         shortcut: `${modifierKey} ,`,
         run: () => setSettingsOpen(true),
       },
+      ...(githubClient ? [
+        { id: "pull-requests", label: "Pull requests", hint: tr("github.pull_requests_hint"), icon: commandIcons.pulls, run: () => openGitHub("pulls") },
+        { id: "issues", label: "Issues", hint: tr("github.issues_hint"), icon: commandIcons.issues, run: () => openGitHub("issues") },
+      ] : []),
+      ...(usageClient ? [
+        { id: "usage", label: tr("contextmeter.usage"), hint: tr("usage.hint"), icon: commandIcons.usage, run: () => setUsageOpen(true) },
+      ] : []),
       {
         id: "shortcuts",
         label: tr("shortcuts.title"),
@@ -751,6 +773,8 @@ export function App() {
         onOpenMemory={openMemory}
         onOpenWorkflows={workflowClient ? () => setWorkflowsOpen(true) : undefined}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenGitHub={githubClient ? openGitHub : undefined}
+        onOpenUsage={usageClient ? () => setUsageOpen(true) : undefined}
         memoryPending={workspace.snapshot.memoryOverview.summary.pending_sources}
         recoverableChatBackups={workspace.snapshot.backend?.recoverableChatBackups ?? 0}
         onRestoreChatHistory={() => void workspace.restoreChatHistory().catch((error: unknown) => notify(error instanceof Error ? error.message : tr("app.could_not_restore_previous_chats"), "error"))}
@@ -993,6 +1017,37 @@ export function App() {
         }}
         onClose={() => setSettingsOpen(false)}
       />
+      {githubClient ? (
+        <GitHubModal
+          client={githubClient}
+          open={githubOpen}
+          kind={githubKind}
+          onKindChange={setGitHubKind}
+          activeProjectId={workspace.activeProjectId}
+          taskStatus={(threadId) => {
+            // The same words the sidebar puts on the conversation's row.
+            const thread = workspace.snapshot?.threads.find((candidate) => candidate.id === threadId);
+            if (!thread) return null;
+            if (thread.waitingFor) return { tone: "attention", label: thread.waitingFor === "approval" ? tr("threadsidebar.awaiting_approval") : tr("conversation.waiting_for_an_answer") };
+            if (thread.status === "running") return { tone: "running", label: tr("conversation.running") };
+            return thread.status === "attention" ? { tone: "attention", label: tr("threadsidebar.needs_attention") } : { tone: "idle", label: "" };
+          }}
+          onStartTask={(projectId, prompt) => startTaskWith(prompt, projectId)}
+          onOpenThread={openThread}
+          onClose={() => setGitHubOpen(false)}
+        />
+      ) : null}
+      {usageClient ? (
+        <UsageModal
+          client={usageClient}
+          open={usageOpen}
+          harnesses={usageHarnesses}
+          onLoadHarnessUsage={(provider) => cleoClient.getHarnessUsage(provider)}
+          canOpenThread={(threadId) => Boolean(workspace.snapshot?.threads.some((thread) => thread.id === threadId))}
+          onOpenThread={openThread}
+          onClose={() => setUsageOpen(false)}
+        />
+      ) : null}
       <DeleteThreadDialog
         threadTitle={threadPendingDeletion?.title ?? null}
         deleting={deletingThread}

@@ -898,6 +898,10 @@ export interface CleoClient {
   resetWorkspace(): Promise<void>;
   /** Custom workflows. Absent on a backend that does not run them, and the page is not offered. */
   readonly workflows?: import("./workflow-types").WorkflowClient;
+  /** Pull requests and issues of the projects' repositories. Absent where GitHub is not read. */
+  readonly github?: import("./github-types").GitHubClient;
+  /** Token use over a period. Absent on a backend that keeps no usage report. */
+  readonly usage?: import("./usage-types").UsageClient;
 }
 
 export interface TimingSummary {

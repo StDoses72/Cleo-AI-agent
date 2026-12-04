@@ -21,7 +21,7 @@ const lastRead = new Map<string, HarnessUsageWindow[]>();
 const two = (value: number) => String(value).padStart(2, "0");
 
 /** A usage window's name from its length: "5 小时", "本周", "30 天"; a narrower window adds what it is for. */
-function windowLabel(window: HarnessUsageWindow) {
+export function windowLabel(window: HarnessUsageWindow) {
   const minutes = window.minutes ?? 0;
   const length = minutes === 10_080 ? tr("contextmeter.week")
     : minutes >= 1440 && minutes % 1440 === 0 ? tr("contextmeter.days", { p0: minutes / 1440 })
@@ -30,7 +30,7 @@ function windowLabel(window: HarnessUsageWindow) {
 }
 
 /** When a window starts over: the time today, the date and time otherwise. */
-function resetTime(resetsAt: number, now: number) {
+export function resetTime(resetsAt: number, now: number) {
   const at = new Date(resetsAt * 1000);
   const time = `${two(at.getHours())}:${two(at.getMinutes())}`;
   return at.toDateString() === new Date(now).toDateString() ? time : `${at.getMonth() + 1}/${at.getDate()} ${time}`;

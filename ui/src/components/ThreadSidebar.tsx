@@ -4,14 +4,17 @@ import { harnessLabel, isGeneralProject, projectLabel, projectsInSpace } from ".
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Brain,
+  ChartNoAxesColumn,
   CornerDownRight,
   ChevronDown,
   ChevronRight,
   CircleAlert,
+  CircleDot,
   FileClock,
   Folder,
   FolderOpen,
   GitBranch,
+  GitPullRequest,
   History,
   MoreHorizontal,
   Plus,
@@ -50,6 +53,10 @@ interface ThreadSidebarProps {
   /** Open the workflows page; the entry is shown only where the backend runs workflows. */
   onOpenWorkflows?: () => void;
   onOpenSettings: () => void;
+  /** Open the pull requests or the issues of the projects' repositories; offered where GitHub is read. */
+  onOpenGitHub?: (kind: "pulls" | "issues") => void;
+  /** Open the usage dashboard; offered where the backend keeps a usage report. */
+  onOpenUsage?: () => void;
   /** Memory sources waiting for consolidation, shown on the Memory entry. */
   memoryPending?: number;
   recoverableChatBackups: number;
@@ -115,6 +122,8 @@ export function ThreadSidebar({
   onOpenMemory,
   onOpenWorkflows,
   onOpenSettings,
+  onOpenGitHub,
+  onOpenUsage,
   memoryPending = 0,
   recoverableChatBackups,
   onRestoreChatHistory,
@@ -383,11 +392,23 @@ export function ThreadSidebar({
         })}
       </div>
 
+      {/* The footer's entries are icons that each open a dialog; their names show on hover. */}
       <footer className="sidebar-footer">
-        <button className="sidebar-nav-item" type="button" onClick={onOpenSettings} aria-label={tr("overlays.settings")}>
+        <button className="icon-button" type="button" onClick={onOpenSettings} aria-label={tr("overlays.settings")} title={tr("overlays.settings")}>
           <Settings2 size={15} />
-          <span>{tr("overlays.settings")}</span>
         </button>
+        {onOpenGitHub ? (
+          <>
+            <button className="icon-button" type="button" onClick={() => onOpenGitHub("pulls")} aria-label="Pull requests" title="Pull requests"
+              data-testid="open-pull-requests"><GitPullRequest size={15} /></button>
+            <button className="icon-button" type="button" onClick={() => onOpenGitHub("issues")} aria-label="Issues" title="Issues"
+              data-testid="open-issues"><CircleDot size={15} /></button>
+          </>
+        ) : null}
+        {onOpenUsage ? (
+          <button className="icon-button" type="button" onClick={onOpenUsage} aria-label={tr("contextmeter.usage")} title={tr("contextmeter.usage")}
+            data-testid="open-usage"><ChartNoAxesColumn size={15} /></button>
+        ) : null}
         {backendMode === "mock" && <span className="sidebar-mode-badge">{tr("threadsidebar.demo_mode")}</span>}
       </footer>
     </aside>

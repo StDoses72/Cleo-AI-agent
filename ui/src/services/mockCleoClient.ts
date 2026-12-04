@@ -41,6 +41,8 @@ import type {
 import { mockThumbnail, permissionPresets, snapshot, uiChanges } from "./mockData";
 import { runtimeWithPendingSwitch } from "../harness-handoff";
 import { MockWorkflowClient } from "./mockWorkflows";
+import { MockGitHubClient } from "./mockGitHub";
+import { MockUsageClient } from "./mockUsage";
 import { workflowCommand, workflowNeeds } from "../workflow-command";
 import type { WorkflowRun } from "../workflow-types";
 import type { LocalSkill } from "../types";
@@ -56,6 +58,8 @@ const workflowReply = (result: string) => result.replace(/^· /gm, "- ").replace
 
 export class MockCleoClient implements CleoClient {
   readonly workflows = new MockWorkflowClient();
+  readonly github = new MockGitHubClient();
+  readonly usage = new MockUsageClient();
   /** Settles once the conversations that open with a workflow run in them are in place. */
   private readonly seeded = this.seedWorkflowConversations();
   private memorySourceSettings: MemorySourceSettings = { sync_enabled: false, sources: [], disabled_sources: [] };

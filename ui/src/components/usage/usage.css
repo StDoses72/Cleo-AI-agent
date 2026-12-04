@@ -1,0 +1,168 @@
+/* Usage dashboard: the settings dialog's frame in one column. The trend is drawn in the text inks;
+   only the model ring carries hues, and every label and figure stays in the text inks. */
+.usage-modal {
+  --usage-gutter-x: 4vw;
+  --usage-gutter-y: 5dvh;
+  --usage-slot-1: #257de0;
+  --usage-slot-2: #f47230;
+  --usage-slot-3: #00b894;
+  --usage-slot-4: #f2a600;
+  --usage-slot-5: #ee7fac;
+  --usage-slot-0: #b9b9be;
+  --usage-before: #b9b9be;
+  position: relative;
+  display: flex;
+  width: min(1120px, calc(100vw - var(--usage-gutter-x) * 2));
+  height: min(820px, calc(100dvh - var(--usage-gutter-y) * 2));
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 15px;
+  background: var(--surface-raised);
+  box-shadow: 0 35px 100px rgba(0, 0, 0, .42);
+  animation: command-in 180ms ease both;
+}
+/* The same hues stepped for the dark surface. */
+:root[data-theme="dark"] .usage-modal {
+  --usage-slot-1: #338ced; --usage-slot-2: #e76624; --usage-slot-3: #00a888; --usage-slot-4: #d28e05; --usage-slot-5: #e24d8b; --usage-slot-0: #5d5d63; --usage-before: #5d5d63;
+}
+
+.usage-header { flex-shrink: 0; padding: 28px 46px 18px; }
+.usage-header h2 { margin: 0; color: var(--text); font-size: var(--font-size-page-title); font-weight: 500; letter-spacing: -.6px; line-height: 1.25; }
+.usage-scroll { min-height: 0; flex: 1; overflow-y: auto; padding: 0 46px 34px; scrollbar-gutter: stable; }
+.usage-modal h3 { margin: 0; color: var(--text-soft); font-size: var(--font-size-control); font-weight: 600; }
+.usage-notice { display: flex; min-height: 200px; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--muted); font-size: var(--font-size-control); text-align: center; }
+.usage-error { margin: 0 0 12px; color: var(--danger); font-size: var(--font-size-caption); }
+.usage-quiet { margin: 14px 0 0; color: var(--muted); font-size: var(--font-size-control); }
+
+/* ----- Plan windows: one meter per window, bars aligned ----- */
+.usage-quota-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 12px; }
+.usage-card { min-width: 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.usage-card > strong { color: var(--text); font-size: var(--font-size-control); font-weight: 600; }
+.usage-meters { display: grid; gap: 9px; margin: 10px 0 0; }
+.usage-meters > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 12px; font-size: var(--font-size-caption); }
+.usage-meters dt { overflow: hidden; color: var(--text-soft); text-overflow: ellipsis; white-space: nowrap; }
+.usage-meters dd { display: grid; grid-template-columns: minmax(40px, 1fr) 38px 112px; align-items: center; gap: 10px; margin: 0; }
+.usage-meter { height: 6px; overflow: hidden; border-radius: 3px; background: var(--surface-active); }
+.usage-meter i { display: block; height: 100%; border-radius: inherit; background: var(--text-soft); }
+.usage-meters .high .usage-meter i { background: var(--warning); }
+.usage-meters b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.usage-meters small { overflow: hidden; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ----- Period: one row above everything it scopes ----- */
+.usage-filter { display: flex; align-items: center; gap: 10px; margin: 26px 0 14px; color: var(--muted); }
+.usage-quota + .usage-filter { padding-top: 22px; border-top: 1px solid var(--border); margin-top: 24px; }
+.usage-filter .segmented-control button { padding: 0 13px; white-space: nowrap; }
+.usage-report { transition: opacity 140ms ease; }
+.usage-report[data-stale="true"] { opacity: .5; }
+
+/* ----- Headline figures ----- */
+.usage-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.usage-tile { display: flex; min-width: 0; flex-direction: column; gap: 5px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+/* One line height for every label, so a Latin label and a CJK one put their figures on the same line. */
+.usage-tile > span { color: var(--muted); font-size: var(--font-size-caption); line-height: 18px; }
+.usage-tile > strong { overflow: hidden; color: var(--text); font-size: 26px; font-weight: 600; letter-spacing: -.5px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.usage-tile > small { display: flex; min-width: 0; align-items: center; gap: 3px; overflow: hidden; color: var(--muted); font-size: 11px; line-height: 16px; white-space: nowrap; }
+.usage-tile > small b { margin-right: 2px; color: var(--text-soft); font-weight: 600; font-variant-numeric: tabular-nums; }
+.usage-tile > small svg { flex-shrink: 0; color: var(--text-soft); }
+
+/* ----- Tokens per day ----- */
+.usage-chart { margin: 14px 0 0; padding: 16px 16px 10px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.usage-chart figcaption { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
+.usage-chart figcaption strong { margin-right: auto; color: var(--text-soft); font-size: var(--font-size-control); font-weight: 600; }
+.usage-legend { display: flex; gap: 14px; margin: 0; padding: 0; color: var(--muted); font-size: var(--font-size-caption); list-style: none; }
+.usage-legend li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+/* A line is keyed by a short stroke of its own ink. */
+.usage-key { width: 14px; height: 2px; flex-shrink: 0; border-radius: 1px; }
+.usage-key.current { background: var(--text); }
+.usage-key.before { background: var(--usage-before); }
+.usage-plot { position: relative; border-radius: var(--radius-sm); outline: 0; }
+.usage-plot:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.usage-plot svg { display: block; }
+.usage-grid { stroke: var(--border); stroke-width: 1; }
+.usage-baseline { stroke: var(--border-strong); stroke-width: 1; }
+.usage-tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.usage-hit { fill: transparent; }
+.usage-crosshair { stroke: var(--border-strong); stroke-width: 1; }
+.usage-line { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.usage-line.current { stroke: var(--text); stroke-width: 2; }
+.usage-line.before { stroke: var(--usage-before); stroke-width: 1.5; }
+.usage-area { fill: var(--text); opacity: .07; }
+/* Dots wear a ring of the surface so they stay clear where they sit on a line. */
+.usage-dot { stroke: var(--surface-raised); stroke-width: 2; }
+.usage-dot.current { fill: var(--text); }
+.usage-dot.before { fill: var(--usage-before); }
+.usage-tooltip { position: absolute; z-index: 2; top: 6px; display: grid; min-width: 156px; gap: 4px; padding: 9px 11px; border-radius: var(--radius-md); color: var(--muted); font-size: var(--font-size-caption); pointer-events: none; transform: translateX(14px); white-space: nowrap; }
+.usage-tooltip.left { transform: translateX(calc(-100% - 14px)); }
+.usage-tooltip div:not(.usage-tooltip-sources) { display: grid; grid-template-columns: 14px auto 1fr; align-items: center; gap: 7px; }
+.usage-tooltip b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.usage-tooltip div > span { text-align: right; }
+.usage-tooltip-sources { display: grid; gap: 3px; margin-top: 2px; padding-top: 6px; border-top: 1px solid var(--border); }
+.usage-tooltip-sources b { color: var(--text-soft); font-weight: 500; }
+.usage-table-scroll { max-height: 234px; overflow-y: auto; }
+.usage-table { width: 100%; border-collapse: collapse; color: var(--text-soft); font-size: var(--font-size-caption); }
+.usage-table th { color: var(--muted); font-weight: 500; text-align: left; }
+.usage-table thead th { position: sticky; top: 0; background: var(--surface-raised); }
+.usage-table th, .usage-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.usage-table td, .usage-table thead th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ----- By model, and the largest tasks ----- */
+.usage-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-top: 12px; }
+.usage-panel { min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.usage-model-name { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
+.usage-model-name b, .usage-task-name b { overflow: hidden; color: var(--text); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.usage-model-name small, .usage-task-name small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+/* The ring and, beside it, the list that names its parts and gives their figures. */
+.usage-share { display: flex; flex-direction: column; gap: 14px; margin-top: 10px; }
+.usage-ring { position: relative; flex-shrink: 0; align-self: center; }
+.usage-ring svg { display: block; }
+/* Parts are parted by a gap of the surface, not by an outline of their own. */
+.usage-slice { stroke: var(--surface-raised); stroke-width: 2; stroke-linejoin: round; transition: opacity 120ms ease; }
+.usage-slice[data-dim="true"] { opacity: .3; }
+.usage-slice.slot-0, .usage-swatch.slot-0 { fill: var(--usage-slot-0); background: var(--usage-slot-0); }
+.usage-slice.slot-1, .usage-swatch.slot-1 { fill: var(--usage-slot-1); background: var(--usage-slot-1); }
+.usage-slice.slot-2, .usage-swatch.slot-2 { fill: var(--usage-slot-2); background: var(--usage-slot-2); }
+.usage-slice.slot-3, .usage-swatch.slot-3 { fill: var(--usage-slot-3); background: var(--usage-slot-3); }
+.usage-slice.slot-4, .usage-swatch.slot-4 { fill: var(--usage-slot-4); background: var(--usage-slot-4); }
+.usage-slice.slot-5, .usage-swatch.slot-5 { fill: var(--usage-slot-5); background: var(--usage-slot-5); }
+.usage-ring-label { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0 34px; pointer-events: none; text-align: center; }
+.usage-ring-label strong { color: var(--text); font-size: 20px; font-weight: 600; letter-spacing: -.3px; line-height: 1.2; }
+.usage-ring-label span { max-width: 100%; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.usage-swatch { width: 10px; height: 10px; flex-shrink: 0; border-radius: 2px; }
+.usage-share-list { min-width: 0; margin: 0; padding: 0; font-size: var(--font-size-caption); list-style: none; }
+.usage-share-list li { display: grid; grid-template-columns: 10px minmax(0, 1fr) 48px 56px 58px; align-items: center; gap: 12px; padding: 6px; border-radius: var(--radius-sm); color: var(--text-soft); outline: 0; }
+.usage-share-list li + li { margin-top: 1px; }
+.usage-share-list .usage-model-name { flex-direction: row; align-items: baseline; gap: 8px; }
+.usage-share-list .usage-model-name small { flex-shrink: 0; }
+.usage-share-list li[data-active="true"] { background: var(--surface-hover); }
+.usage-share-list li:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.usage-share-list li > span:nth-child(n + 3) { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.usage-tasks { margin: 8px 0 0; padding: 0; font-size: var(--font-size-caption); list-style: none; }
+.usage-tasks li + li { border-top: 1px solid var(--border); }
+.usage-tasks li > * { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) 56px 58px; align-items: center; gap: 12px; padding: 8px 6px; border-radius: var(--radius-sm); color: var(--text-soft); text-align: left; }
+.usage-tasks li > * > span:nth-child(n + 2) { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.usage-tasks button:hover { background: var(--surface-hover); }
+.usage-tasks button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.usage-task-name { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
+.usage-tasks div .usage-task-name b { color: var(--text-soft); }
+
+@media (max-width: 1100px) {
+  .usage-header { padding: 25px 27px 16px; }
+  .usage-scroll { padding: 0 27px 30px; }
+}
+@media (max-width: 900px) {
+  .usage-columns { grid-template-columns: minmax(0, 1fr); }
+  .usage-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 540px) {
+  .usage-modal { --usage-gutter-x: 2.5vw; --usage-gutter-y: 2.5dvh; }
+  .usage-header { padding: 18px 16px 12px; }
+  .usage-scroll { padding: 0 16px 22px; }
+  .usage-quota-grid { grid-template-columns: minmax(0, 1fr); }
+  .usage-meters > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .usage-meters dd { grid-template-columns: minmax(40px, 1fr) 38px; }
+  .usage-meters small { display: none; }
+  .usage-legend { gap: 10px; }
+  .usage-share-list li { grid-template-columns: 10px minmax(0, 1fr) 44px 52px; }
+  .usage-share-list li > span:last-child { display: none; }
+}
