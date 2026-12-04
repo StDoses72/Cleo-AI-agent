@@ -129,6 +129,10 @@ class _ClaudeRuntime:
     # case it opens a follow-up turn at once. Which of the two happened is only known after
     # the running turn's result: a follow-up either opens within the settle window or not.
     absorbable_wakeups: int = 0
+    # Tasks the CLI reported starting in the foreground: a tool call the turn itself waits
+    # for. The turn gets the outcome as that tool's result, so the task's completion notice
+    # owes no wake-up. Kept across prompts of one stream: a notice may trail a stopped turn.
+    foreground: set[str] = field(default_factory=set)
     # Set by cancel/close while waiting: the stream was dropped on purpose, not by a crash.
     wait_abandoned: bool = False
     # The model's context window as Claude reports it, and the occupancy last published.
@@ -382,6 +386,7 @@ class ClaudeProvider:
         runtime.approvals = replacement.approvals
         runtime.permission_verified = replacement.permission_verified
         runtime.context_window = replacement.context_window or runtime.context_window
+        runtime.foreground.clear()
         runtime.needs_reconnect = False
 
     async def rewind(self, session_id: str, *, prompt: str, later: list[str],
@@ -955,7 +960,10 @@ class ClaudeProvider:
         if subtype == "task_started":
             task_id = str(data.get("task_id") or "")
             if data.get("is_backgrounded") and task_id and task_id not in runtime.background:
+                runtime.foreground.discard(task_id)
                 await self._background_started(runtime, publish, data)
+            elif data.get("is_backgrounded") is False and task_id:
+                runtime.foreground.add(task_id)
         elif subtype == "background_tasks_changed":
             tasks = data.get("tasks")
             if not isinstance(tasks, list):
@@ -964,6 +972,8 @@ class ClaudeProvider:
                     if isinstance(task, dict) and task.get("task_id")
                     and task.get("ambient") is not True}
             for task_id, task in live.items():
+                # A task listed here runs in the background, whatever it started as.
+                runtime.foreground.discard(task_id)
                 if task_id not in runtime.background:
                     await self._background_started(runtime, publish, task)
             for task_id in [task_id for task_id in runtime.background if task_id not in live]:
@@ -974,6 +984,12 @@ class ClaudeProvider:
                 )
         elif subtype == "task_notification":
             task_id = str(data.get("task_id") or "")
+            if task_id in runtime.foreground:
+                # The turn that ran this task already has its outcome as the tool's result.
+                # Counted as a notice that may open a follow-up turn, it held every turn
+                # with a longer command open for the settle window after its reply.
+                runtime.foreground.discard(task_id)
+                return
             # A notice that reaches an idle session wakes the model for a turn of its own,
             # whether or not the task was seen start. One that arrives while a turn runs is
             # usually read inside that turn and then has no result of its own.
@@ -990,6 +1006,8 @@ class ClaudeProvider:
             patch = data.get("patch")
             status = patch.get("status") if isinstance(patch, dict) else None
             task_id = str(data.get("task_id") or "")
+            if isinstance(patch, dict) and patch.get("is_backgrounded"):
+                runtime.foreground.discard(task_id)
             if status in _TERMINAL_TASK_STATUSES and task_id in runtime.background:
                 # The notification (with the CLI's summary) or the next snapshot closes
                 # the item; until then the task still owes the model a wake-up turn.

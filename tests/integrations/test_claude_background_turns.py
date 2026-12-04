@@ -778,3 +778,70 @@ def test_notice_before_the_prompt_without_a_result_of_its_own_only_delays_the_en
 
     assert turn.status == "completed" and turn.response == "NEXT"
     assert client.disconnected == 0 and not runtime.needs_reconnect
+
+
+FOREGROUND = {"task_id": "fg-1", "run_id": "run-f", "task_type": "local_bash",
+              "description": "Sleep 6 seconds then echo SLEPT"}
+
+
+def foreground_command(*, started, then=()):
+    """A tool call the turn waits for; the CLI reports longer ones as tasks all the same
+    (Claude Code 2.1.310: ``task_started`` after about three seconds, a notice at the end)."""
+    return [
+        AssistantMessage(content=[ToolUseBlock(id="tool-1", name="Bash", input={
+            "command": "sleep 6 && echo SLEPT"})], model="test"),
+        _system("task_started", **FOREGROUND, tool_use_id="tool-1", **started),
+        *then,
+        _system("task_notification", task_id="fg-1", run_id="run-f", tool_use_id="tool-1",
+                status="completed", output_file="", summary=FOREGROUND["description"]),
+        UserMessage(content=[ToolResultBlock(tool_use_id="tool-1", content="SLEPT")]),
+        AssistantMessage(content=[TextBlock(text="DONE")], model="test"),
+        _result("DONE"),
+    ]
+
+
+def test_turn_ends_with_its_reply_after_a_command_it_waited_for(monkeypatch):
+    """Its notice opens no follow-up turn; waiting for one kept the task "running" for the
+    settle window after every reply that followed a longer command."""
+    monkeypatch.setattr("cleo.integrations.harnesses.claude.ABSORBED_SETTLE_SECONDS", 30)
+    client = Client(foreground_command(started={"is_backgrounded": False}), hold_after_first=True)
+    provider, runtime = _provider(client)
+    received = []
+
+    turn = asyncio.run(asyncio.wait_for(provider.prompt("s", "run it", received.append), 1))
+
+    assert turn.status == "completed" and turn.response == "DONE"
+    assert runtime.absorbable_wakeups == 0 and not runtime.foreground
+    assert client.disconnected == 0 and not runtime.needs_reconnect
+    assert [e.type for e in received if e.type.startswith("tool")] == [
+        "tool_call", "tool_result",
+    ], "a command the turn waits for is its tool call, not a background item"
+
+
+@pytest.mark.parametrize("started,then", [
+    # Not said to run in the foreground: nothing is assumed about its notice.
+    ({}, ()),
+    # Started in the foreground and moved to the background while it ran.
+    ({"is_backgrounded": False}, (_system("background_tasks_changed", tasks=[FOREGROUND]),)),
+    ({"is_backgrounded": False}, (_system("task_updated", task_id="fg-1", run_id="run-f",
+                                          patch={"is_backgrounded": True}),)),
+])
+def test_notice_of_a_task_not_known_to_be_waited_for_still_gets_its_settle_window(
+        monkeypatch, started, then):
+    monkeypatch.setattr("cleo.integrations.harnesses.claude.ABSORBED_SETTLE_SECONDS", 0.3)
+    client = Client(foreground_command(started=started, then=then), hold_after_first=True)
+    provider, runtime = _provider(client)
+    loop_time = []
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        began = loop.time()
+        turn = await asyncio.wait_for(provider.prompt("s", "run it"), 3)
+        loop_time.append(loop.time() - began)
+        return turn
+
+    turn = asyncio.run(scenario())
+
+    assert turn.status == "completed" and turn.response == "DONE"
+    assert loop_time[0] >= 0.25, "a follow-up turn was given the chance to open"
+    assert client.disconnected == 0
