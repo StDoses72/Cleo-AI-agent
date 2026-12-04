@@ -22,7 +22,7 @@ User
 ```
 
 - The desktop app is the only graphical surface. The terminal CLI/TUI and the Docker runtime were removed in v0.8; the backend runs only as the desktop app's local service and as stdio MCP entry points. `tests/test_boundaries.py` keeps terminal UI code out of the backend.
-- Cleo Chat uses a configured chat model or an official subscription runtime. Productivity connects to Codex, Claude SDK, or ACP agents through adapters.
+- Cleo Chat uses a configured chat model or an official subscription runtime. Productivity connects to Codex, Claude SDK, Antigravity SDK (Gemini), or ACP agents through adapters.
 - Cleo does not provide hosted accounts, a remote database, or an HTTP service. External network traffic comes from user-selected model, search, browser, or harness providers.
 
 ## Component Boundaries
@@ -36,7 +36,7 @@ Electron main ── JSONL over stdio ── cleo.desktop.server
                                           ▼
                                      AgentSystem
                           ┌───────────────┴────────────────┐
-                built-in LangGraph chat agent     AgentAdapter ── Codex / Claude / ACP
+                built-in LangGraph chat agent     AgentAdapter ── Codex / Claude / Antigravity / ACP
                           └───────────────┬────────────────┘
                                           ▼
                                     SessionStore
@@ -51,13 +51,17 @@ Electron main ── JSONL over stdio ── cleo.desktop.server
 - `cleo/desktop/server.py`: the JSONL stdio protocol server used by the Electron main process. `desktop/rpc.py` is the explicit method table of that protocol; `tests/desktop/test_rpc_registry.py` checks it against the service and the Electron sources.
 - `cleo/desktop/service.py`: the desktop use-case service (workspace, threads, turns, settings). Runs in progress are registered in `desktop/runs.py::RunSupervisor` (at most one per thread, with its steering, approvals and workspace claim); the steps around a turn are `TurnHook`s in `desktop/turn_hooks.py`; slash commands live in `desktop/commands.py`.
 - `cleo/desktop/agent_system.py`: a session is bound to an agent system, not to one agent. The only system today is `SingleAgentSystem`: chat sessions run the built-in LangGraph agent in `desktop/chat_runtime.py`, development tasks run the selected harness.
+- `cleo/workflows/` with `cleo/desktop/workflows.py` and `workflow_runs.py`: custom workflows. `workflows/engine.py` is a deterministic orchestrator that follows the edges of the definition a run started with and knows nothing of harnesses. `WorkflowLibrary` stores and validates definitions; `WorkflowRuns` executes a run inside one turn of the conversation that started it, and each node is a child session created through `AgentAdapter` (see [Multi-agent work](#multi-agent-work)).
 - `cleo/desktop/projection.py`, `presenters.py`, `timeline.py`: project persisted state into the renderer contract; the timeline index is a rebuildable SQLite projection.
 - `cleo/agents/cleo.py`: the foreground Cleo agent; `cleo/agents/dream.py`: the background memory-consolidation agent. Agent-callable tools live under `cleo/agents/tools/`.
 - `cleo/harnesses/`: the provider-neutral harness API, capability declarations, control plane, approvals and questions, and the session adapter.
-- `cleo/integrations/harnesses/`: Codex, Claude, and ACP providers plus their composition factory. The rest of `cleo/integrations/` covers native home resolution and migration, subscription runtimes, model catalogs, Git and workspaces.
+- `cleo/integrations/harnesses/`: Codex, Claude, ACP, and Antigravity SDK providers plus their composition factory. The rest of `cleo/integrations/` covers native home resolution and migration, subscription runtimes, model catalogs, Git and workspaces.
 - `cleo/sessions/`: `store.py` composes manifests (`manifests.py`), the append-only event log (`event_log.py`), the global index (`index.py`), the incremental compact cache (`compact.py`) and rewinds (`rewind.py`).
 - `cleo/memory/`: compact projections, Markdown project preferences with their nested Git history, evidence, cross-source reading, paths, and consolidation state.
 - `cleo/runtime/`: `state.py` stores UI navigation state; `usage.py` and `context_capacity.py` handle context readings; `task_*.py` keep the task usage ledger; `timing.py` measures replies.
+- `cleo/routing/`: constrained subtask routing that never changes the coordinating session's model (see [subtask routing](benchmark-routing.md), Chinese). `python -m cleo.routing` is a maintainer command for benchmarks and candidates, not a product entry point.
+- `cleo/computer/` and `cleo/integrations/computer.py`: the built-in browser and local computer control (see [computer use](computer-use.md), Chinese).
+- `cleo/mcp/`: stdio MCP entry points: `codex_server`, `memory_server`, `agent_server`, and `computer_server`. The first two are also installed as the commands `cleo-codex-mcp` and `cleo-memory-mcp`; Cleo starts the other two for harnesses. Besides memory reading, `memory_server` serves the subtask delegation tools and the workflow receipt tools for the scope it was launched with.
 - `cleo/routing/`: constrained subtask routing that never changes the coordinating session's model (see [subtask routing](benchmark-routing.md), Chinese).
 - `cleo/computer/` and `cleo/integrations/computer.py`: the built-in browser and local computer control (see [computer use](computer-use.md), Chinese).
 - `cleo/mcp/`: stdio MCP entry points: `codex_server`, `memory_server`, `agent_server` and `computer_server`.
@@ -158,6 +162,15 @@ Loading the workspace does not grow with history: indexes read only appended eve
 
 Persona storage has left the runtime path. Existing `persona.sqlite3` and `PERSONA.md` remain untouched; they are not read, injected, updated, or converted into project preferences, and a legacy `persona_path` setting is ignored during validation.
 
+## Multi-agent Work
+
+Work shared between agents has two layers ([ADR 0007](adr/0007-orchestration-layer-and-in-node-delegation.md)):
+
+- **Orchestration: workflows.** A graph the user defines is executed by `workflows/engine.py`. The orchestrator is code, not an agent: the agent inside a node never sees the graph, and review decisions and lists come back through MCP receipt tools (`submit_workflow_verdict`, `submit_workflow_items`) that the backend validates. A run, and the start and end of each node, are written as session events, so an interrupted run can continue from the node where it stopped ([ADR 0021](adr/0021-workflow-execution-semantics.md)).
+- **Delegation inside a node: subtask routing.** The model of a session hands subtasks to other connected harnesses through `delegate_subtask` / `route_subtask`. `RoutingService` creates the child sessions through the same `AgentAdapter`, and the coordinating session keeps its model.
+
+Both layers produce child sessions with a `parent_session_id`, and today each session holds its own runtime. **Planned:** [ADR 0026](adr/0026-root-task-harness-lifecycle.md) decides that derived sessions belong to the top-level task that started them and that each harness adapter reuses a compatible runtime within that task; this is not implemented yet. The user guides are [workflows](workflows.en.md) and [subtask routing](benchmark-routing.md) (Chinese).
+
 ## Desktop Turn Flow
 
 ```text
@@ -165,8 +178,10 @@ renderer stream_turn
   → rpc.py method table → DesktopService.stream_turn
   → TurnHook.check (reject an invalid turn)
   → RunSupervisor registers the run and binds the configuration snapshot
-  → TurnHook.prepare (/computeruse and local skills rewrite the prompt)
-  → AgentSystem.run_turn → AgentRuntime.stream
+  → TurnHook.prepare (/computeruse, /create-workflow and local skills rewrite the prompt)
+  → branch: /workflow → WorkflowRuns.turn (the workflow orchestrator)
+            other slash commands → desktop/commands.py
+            everything else → AgentSystem.run_turn → AgentRuntime.stream
   → canonical event → SessionStore appends events.jsonl
   → projection → emit back to the renderer
 ```
@@ -231,9 +246,9 @@ AgentAdapter.rewind (editing an earlier user message)
   → rewind event + a new turn with the edited text
 ```
 
-Each `session_<status>` event records the turn's native ID so a Codex edit can target it directly; otherwise native turns are matched to prompts from newest to oldest. Only turns after the latest harness handoff can be edited, and ACP tasks do not offer editing. Editing rewinds the conversation only; files already written to the workspace are not reverted.
+Each `session_<status>` event records the turn's native ID so a Codex edit can target it directly; otherwise native turns are matched to prompts from newest to oldest. Only turns after the latest harness handoff can be edited, and ACP and Antigravity SDK tasks do not offer editing (capabilities are declared in `cleo/harnesses/capabilities.py`). Editing rewinds the conversation only; files already written to the workspace are not reverted.
 
-The provider factory reads the separate `config/harnesses.json`, registers enabled Codex SDK, Claude SDK, or ACP providers, and selects the configured default. A development task can be created or can resume a native session through a Cleo session ID. Slash commands typed into the composer (`/cwd`, `/cd`, `/model`, `/effort`, `/resume`, `/native`, `/resume-native`, `/fork`, `/compact` and others) are handled in `desktop/commands.py`: `/native` browses a native transcript without writing it into Cleo's event log, and `/resume-native` is the explicit boundary that creates or reuses a Cleo handle to native-thread mapping.
+The provider factory reads the separate `config/harnesses.json`, registers enabled Codex SDK, Claude SDK, or ACP providers, and selects the configured default. Development tasks also get a set of built-in harnesses that need no configuration (`cleo/desktop/task_harnesses.py`): `claude`, the ACP presets `gemini`, `copilot`, `grok`, `opencode` and `antigravity` (`agy acp`), and `antigravity-sdk`, which exists only at runtime and is never written to the file ([ADR 0016](adr/0016-antigravity-sdk-and-cli-harnesses.md)). An entry of the same name in the file takes precedence. A development task can be created or can resume a native session through a Cleo session ID. Slash commands typed into the composer (`/cwd`, `/cd`, `/model`, `/effort`, `/resume`, `/native`, `/resume-native`, `/fork`, `/compact` and others) are handled in `desktop/commands.py`: `/native` browses a native transcript without writing it into Cleo's event log, and `/resume-native` is the explicit boundary that creates or reuses a Cleo handle to native-thread mapping.
 
 Each managed productivity thread stores its provider/harness on the manifest and its model, reasoning effort, sandbox, and approval behavior in `runtime_options`. When a native session is resumed, `AgentAdapter` reapplies those values to the provider runtime; the saved settings change only after an explicit user update. A harness switch takes effect with the next message; its handoff context is produced and validated by `harnesses/context.py` and `handoff.py`.
 

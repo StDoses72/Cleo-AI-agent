@@ -9,7 +9,7 @@
 | 方式 | 适合场景 | 前置条件 |
 | --- | --- | --- |
 | 桌面安装包 | 日常使用、最少环境配置 | Windows x64、macOS Apple Silicon / Intel 或 Linux x64；一个可用的模型 API 或订阅登录 |
-| Python 源码 | 开发、调试 | Python 3.12；Node.js（运行桌面端） |
+| Python 源码 | 开发、调试 | Python 3.12（不支持 3.13）；Node.js（运行桌面端，CI 使用 24） |
 
 ## 桌面安装包
 
@@ -37,7 +37,7 @@ Codex 和 Claude 与本机原生客户端共用登录和历史，`CODEX_HOME` / 
 
 ### 2. 配置模型
 
-打开“设置 → 模型”，新建或更新一个 profile：
+打开「设置 → 模型连接」，新增或更新一个连接（配置文件中称为 profile）：
 
 - `provider`：当前通用聊天使用的 chat-model provider 标识；默认模板使用 `openai`。
 - `model`：provider 可识别的模型名称。
@@ -45,7 +45,7 @@ Codex 和 Claude 与本机原生客户端共用登录和历史，`CODEX_HOME` / 
 - `base_url`：OpenAI-compatible 服务的可选 endpoint。
 - `max_tokens`：单次回复的生成上限；上下文窗口取自模型元数据，不由它决定。
 
-把 profile 分配给 Cleo 与 DreamAgent。两者可以使用同一个 profile，也可以分别选择成本或能力不同的模型。也可以用官方 CLI 的订阅登录代替 API Key，见[订阅登录与 DreamAgent](SUBSCRIPTION_CHAT.md)。
+对话使用默认连接。DreamAgent 使用的模型在「设置 → 记忆整理」中选择：可以跟随对话，也可以单独指定成本或能力不同的模型。也可以用官方 CLI 的订阅登录代替 API Key，见[订阅登录与 DreamAgent](SUBSCRIPTION_CHAT.md)。
 
 ### 3. 创建第一个会话
 
@@ -59,11 +59,37 @@ Codex 和 Claude 与本机原生客户端共用登录和历史，`CODEX_HOME` / 
 
 ### 4. 启动 Productivity
 
-切换到开发任务。新任务默认是独立任务（不关联项目，在 Cleo 自己的目录里运行）；要在某个代码目录里工作，在输入框的项目选择器里选择项目或「添加项目…」选一个文件夹。输入框里的模型控件显示「harness · 模型」：点开先列出当前 harness 的模型，标题可以回到 harness 列表；检查未通过的 harness 仍会列出，标为未连接。思考深度是旁边独立的控件，快速模式（仅支持的 harness/模型显示）和恢复默认在它的菜单里。会话权限在创建前就可以在权限控件里选。子任务路由只在设置里开关，新任务跟随该设置。默认配置注册 Codex；Claude SDK 或 ACP agent 需要在本地配置并满足各自的认证/命令要求。
+切换到开发任务。新任务默认是独立任务（不关联项目，在 Cleo 自己的目录里运行）；要在某个代码目录里工作，在输入框的项目选择器里选择项目或「添加项目…」选一个文件夹。输入框里的模型控件显示「harness · 模型」：点开先列出当前 harness 的模型，标题可以回到 harness 列表；检查未通过的 harness 仍会列出，标为未连接。思考深度是旁边独立的控件，它的菜单里还有速度（标准，以及当前模型提供的档位）和恢复默认。会话权限在创建前就可以在权限控件里选。子任务路由只在设置里开关，新任务跟随该设置。
+
+可选的 harness：
+
+| Harness | 条件 |
+| --- | --- |
+| Codex | 默认配置已注册；使用本机 Codex 的登录 |
+| Claude | 内置；使用本机 Claude Code 的登录 |
+| Gemini（`antigravity` / `antigravity-sdk`） | 内置；分别需要 Antigravity CLI 登录，或 Gemini API Key / Google Cloud 凭据，见下文「常见启动问题」 |
+| OpenCode、Gemini CLI、Copilot、Grok | 内置 ACP 预设；需要先安装对应的 CLI 并完成它自己的登录 |
+| 其他 ACP agent | 在 `harnesses.json` 中添加，见[配置说明](CONFIGURATION.md) |
 
 发送按钮旁的圆环显示上下文占用，点开可看数值和 Codex / Claude 账号的用量窗口。任务运行时，思考以正文写进时间线，每段工具调用收成一行；回复出现后整段折叠为一行摘要。
 
 Productivity 中的工作目录是真实代码边界。开始任务前确认界面显示的 cwd、Git branch、sandbox 和 approval 模式符合预期。
+
+### 5. 接下来可以试试
+
+- **工作流**：把任务拆成由不同 agent 执行的步骤，见[工作流](workflows.md)。
+- **子任务路由**：在「设置 → 子任务路由」中开启，让当前模型把子任务委派给其他已连接的 harness，见[子任务路由](benchmark-routing.md)。
+- **电脑使用**：在任务中输入 `/computeruse 操作需求`，让 agent 操作内置浏览器、你自己的浏览器或本机 Windows 桌面；连接浏览器扩展在「设置 → 电脑操作」中完成，见[电脑使用](computer-use.md)。
+- **本机 skills**：在 Claude 或 Codex 任务里输入 `/`，见[本地 skills](local-skills.md)。
+
+## 日常使用
+
+- **界面语言**：在「设置 → 外观 → 语言」中选择 **简体中文** 或 **English**，不跟随系统语言。选择以 `ui_language` 字段保存在 runtime 状态文件中（通常为 `data/runtime.json`），重启和升级后保留。切换不会中断正在运行的任务或清空草稿，也不会翻译聊天原文、项目名称和模型回复。
+- **托盘驻留**：关闭主窗口后，Cleo 继续在 Windows 系统托盘或 macOS 菜单栏运行；Linux 需要桌面环境支持托盘。可从托盘菜单重新打开 Cleo、进入记忆管理，或明确退出程序。
+- **后台记忆整理**：在「设置 → 记忆整理」中开启，默认关闭；关闭时仍可手动整理。开启后，每 30 分钟或积压 5 个可整理会话时开始整理，任一条件满足即可；两个阈值均可调整。前台对话优先，错误和待处理来源可在记忆管理中查看。明确退出程序会停止后台整理；下次启动后，若自动整理仍开启且满足触发条件，可从保留的检查点继续。整理使用所选记忆模型，可能产生模型调用费用。
+- **消息操作**：鼠标移到消息上可复制；移到自己之前的消息上点编辑，对话会回到那条消息之前并发送修改后的内容。适用于 Cleo 对话，以及最近一次切换 harness 之后的 Codex、Claude 开发任务；之后回合已写入的文件不会回退。
+- **运行中输入**：Cleo 工作时发送的消息进入输入框上方的队列。点 **Steer** 立即送入当前回合；不操作则在本回合结束后作为下一条消息发送。停止或失败的回合会保留队列，可逐条发送、编辑或移除。
+- **更新版本**：在「设置 → 关于与更新」检查正式版本，「其他版本」可选择历史或预发布版本。启动失败时回到上一个程序。详见[程序版本与恢复](program-versions.md)。
 
 ## 从源码运行
 
@@ -100,6 +126,7 @@ npm install -g agent-browser@0.33.1
 PowerShell：
 
 ```powershell
+New-Item -ItemType Directory -Force config | Out-Null
 Copy-Item cleo\config\templates\cleo.example.json config\cleo.json
 Copy-Item cleo\config\templates\harnesses.example.json config\harnesses.json
 ```
@@ -107,6 +134,7 @@ Copy-Item cleo\config\templates\harnesses.example.json config\harnesses.json
 Bash：
 
 ```bash
+mkdir -p config
 cp cleo/config/templates/cleo.example.json config/cleo.json
 cp cleo/config/templates/harnesses.example.json config/harnesses.json
 ```
@@ -120,7 +148,7 @@ npm ci --prefix ui
 npm --prefix ui start
 ```
 
-桌面端会从源码目录启动 Python 后端（`python -m cleo.desktop.server`）。Cleo 不再提供终端 CLI，后端只通过桌面端和 MCP 入口使用；配置模板可以直接从 `cleo/config/templates/` 复制。
+桌面端会从源码目录启动 Python 后端（`python -m cleo.desktop.server`）。启动时保持虚拟环境处于激活状态，或用环境变量 `CLEO_PYTHON` 指向它的解释器；否则桌面端使用 PATH 中的 `python3`（Windows 为 `python`）。Cleo 不再提供终端 CLI，后端只通过桌面端和 MCP 入口使用；配置模板可以直接从 `cleo/config/templates/` 复制。
 
 ## 第一次使用后的检查
 
@@ -138,7 +166,7 @@ npm --prefix ui start
 
 ### 通用聊天可用，但 Productivity 不能启动
 
-检查 `config/harnesses.json` 的 `default_provider` 是否存在且启用，并确认对应 SDK 的认证状态或 ACP 命令可用。OpenCode 作为 ACP provider 时需要单独安装 OpenCode CLI。
+检查 `config/harnesses.json` 的 `default_provider` 是否存在且启用，并确认对应 SDK 的认证状态或 ACP 命令可用。OpenCode、Gemini CLI、Copilot 和 Grok 是内置的 ACP 预设，需要单独安装对应的 CLI。
 
 Gemini 有两个内置的开发任务 harness（见 [ADR 0016](adr/0016-antigravity-sdk-and-cli-harnesses.md)）：
 

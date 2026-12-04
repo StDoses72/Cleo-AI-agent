@@ -156,13 +156,31 @@ Browser 子配置的重要边界：
 | `codex_sdk` | `model`、`approval_mode`、`sandbox` | 支持丰富的原生 thread、model、usage 与控制面 |
 | `claude_sdk` | `model`、`permission_mode` | 通过 Claude Agent SDK 运行；能力按 SDK 暴露 |
 | `acp` | `command`、`args`、`env`、`auto_approve` | 启动任意兼容 Agent Client Protocol 的本地进程 |
+| `antigravity_sdk` | 无需写入文件 | 通过 Antigravity SDK 调用 Gemini；只作为运行时内置选项存在，不写入 `harnesses.json`（[ADR 0016](adr/0016-antigravity-sdk-and-cli-harnesses.md)） |
 
-Codex 的 `approval_mode` 支持 `deny_all`、`auto_review` 和 `user`。`user` 会把
-app-server 的命令、文件修改和额外权限请求交给调用端决定。Cleo Desktop 会把
-`auto_review` 切换成可交互的 `user` 模式并在输入区上方显示审批面板；显式配置的
-`deny_all` 仍保持拒绝。
+Codex 的 `approval_mode` 支持 `deny_all`、`auto_review` 和 `user`：
 
-只有 `enabled: true` 的 provider 会注册。`default_provider` 必须存在且启用，否则配置校验失败。
+- `user`：把 app-server 的命令、文件修改和额外权限请求交给你决定，Cleo Desktop 在输入区上方显示审批面板。
+- `auto_review`：由 Codex 自己审查需要批准的操作。
+- `deny_all`：拒绝需要批准的请求。
+
+Cleo Desktop 的会话权限控件把它们组合成三档：「请求批准」（`user` + `workspace-write`）、「帮我审批」（`auto_review` + `workspace-write`）和「完全访问」（`deny_all` + `full-access`）。
+
+`harnesses.json` 中只有 `enabled: true` 的 provider 会注册。`default_provider` 必须存在且启用，否则配置校验失败。
+
+除了文件里的 provider，开发任务还可以使用这些内置 harness，无需配置；文件里同名的条目（包括显式停用的）优先：
+
+| 名称 | 运行方式 |
+| --- | --- |
+| `claude` | Claude Agent SDK |
+| `gemini` | ACP：`gemini --acp` |
+| `copilot` | ACP：`copilot --acp --stdio` |
+| `grok` | ACP：`grok agent stdio` |
+| `opencode` | ACP：`opencode acp` |
+| `antigravity` | ACP：`agy acp`，使用 Google AI Pro / Ultra 订阅 |
+| `antigravity-sdk` | Antigravity SDK，使用 Gemini API Key 或 Google Cloud |
+
+对应的 CLI 需要自行安装并登录；检查未通过的 harness 在选择器里标为未连接。
 
 ACP 的 `env` 可能包含 secret；不要把含真实 token 的 `harnesses.json` 提交到版本库。`auto_approve` 会扩大外部 agent 的权限，只有在可信工作区和明确 sandbox 下使用。
 

@@ -117,7 +117,7 @@ AI 切换目标时，整页随之换成新目标的内容。任务结束后，�
 
 - 旧版的独立桌面（Docker）和 Windows-MCP 本机模式已移除，`computer-use.json` 保持原格式，只读不写；旧的 `runtime` 值不会被当作本机授权。配置了自定义 `command` 的用户继续使用自己的 MCP 工具。
 - 偏好文件 `computer-use-ui.json` 新增 `sites`（已允许的网站）和 `userBrowser`（是否连接过、是否已断开）两项；回滚到旧版本时，这两项会被忽略。
-- 浏览器扩展和本机程序的文件位于用户数据目录下的 `browser-extension`；注册表项（HKCU 下 Chrome、Edge、Brave、Chromium 各自的 `NativeMessagingHosts\ai.cleo.browser`）只在你点「连接」后才写入。
+- 浏览器扩展和本机程序的文件位于用户数据目录下的 `browser-extension`；Windows 上的注册表项（HKCU 下 Chrome、Edge、Brave、Chromium 各自的 `NativeMessagingHosts\ai.cleo.browser`）只在你点「连接」后才写入；macOS 和 Linux 上同样在这时把 `ai.cleo.browser.json` 写入已安装浏览器各自的 `NativeMessagingHosts` 目录。
 
 ## 验证
 
@@ -136,7 +136,7 @@ AI 切换目标时，整页随之换成新目标的内容。任务结束后，�
   - 前台标签页全程不变。
 
   运行时只为 Chromium 写入并在结束时删除注册表项，需要桌面会话。
-- `node tests/computer-panel.smoke.mjs`：电脑页的三种模式、本次摘要、对话中的确认卡片、设置 → 电脑操作和文件侧栏。
+- 在 `ui/` 下运行 `npm run smoke:computer`（即 `node tests/computer-panel.smoke.mjs`）：电脑页的三种模式、本次摘要、对话中的确认卡片、设置 → 电脑操作和文件侧栏。
 - `tests/integrations/test_computer_host.py`：本机控制器的坐标换算、多显示器、用户活动检测、停止与按键释放，以及启动应用时按可观察信号等待（使用模拟的 Win32 层）。
 - `tests/integrations/test_computer_browser_native.py`、`tests/integrations/test_computer_host_native.py`：分别设置 `CLEO_TEST_ELECTRON`、`CLEO_TEST_HOST_INPUT=1` 后在真实 Electron / 真实输入下运行。
 - `scripts/bench_desktop_computer.py`（工具层）和 `scripts/compare-computer-use.mjs`（真实模型跑完整任务）：用于本机桌面的前后对比，方法和 2026-11-21 的实测结果见[电脑操作对比](benchmark-computer-use.md)。两者都会发送真实输入，只能在空闲桌面上运行。
