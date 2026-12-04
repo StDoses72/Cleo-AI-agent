@@ -4,7 +4,10 @@
 
 A workflow splits a development task into steps and gives each step to an agent you choose. Cleo's orchestrator runs the graph; the agents inside the steps do not see it and cannot skip or add steps. The design decisions are in [ADR 0021](adr/0021-workflow-execution-semantics.md) (Chinese).
 
-<img src="assets/readme/workflow-canvas-en.png" alt="The workflow canvas: four steps with a review loop, and the settings of one step" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/workflow-canvas-dark-en.png">
+  <img src="assets/readme/workflow-canvas-light-en.png" alt="The workflow canvas: four steps with a review loop, and the settings of one step" width="100%">
+</picture>
 
 ## Create one
 
@@ -45,7 +48,10 @@ Select **Run** in the library, or type in a development conversation:
 /workflow <id> <task>
 ```
 
-<img src="assets/readme/workflow-run-en.png" alt="A finished workflow run: the run card in the conversation, with the graph and the result beside it" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/workflow-run-dark-en.png">
+  <img src="assets/readme/workflow-run-light-en.png" alt="A finished workflow run: the run card in the conversation, with the graph and the result beside it" width="100%">
+</picture>
 
 - A run happens inside the conversation that started it and occupies that conversation until it ends or you stop it. Other conversations are not affected.
 - The card in the conversation shows the state of each step. The **Flow** tab beside it shows the graph, the elapsed time, the number of sessions and the tokens used.
