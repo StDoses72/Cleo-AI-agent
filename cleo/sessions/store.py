@@ -26,6 +26,7 @@ from cleo.sessions.event_log import (
     EVENT_SCHEMA_VERSION,
     JsonlEventStore,
     is_durable_handoff,
+    last_user_message_at,
     new_event_id,
     now_iso,
 )
@@ -112,6 +113,8 @@ class SessionStore:
                 "source_version": 0,
                 "created_at": now,
                 "updated_at": now,
+                # A task nobody has written to yet is listed as if written to when it was made.
+                "last_query_at": now,
             }
             self._manifests.write(path, manifest)
             self._index.upsert(manifest, path)
@@ -171,18 +174,52 @@ class SessionStore:
             self._index.upsert(manifest, path)
             return manifest
 
-    def mark_used(self, session_id: str) -> dict[str, Any]:
-        """Purpose: Record that the user opened the session now, for the sidebar order (#215).
+    def mark_queried(self, session_id: str) -> dict[str, Any]:
+        """Purpose: Record that the user sent the session a message now, for the sidebar order.
 
-        Output: The manifest. ``updated_at`` stays: opening a conversation changes nothing in it.
+        Output: The manifest. ``last_query_at`` orders the sidebar (#248): opening a session,
+        its replies and edits to its metadata leave it, so ``updated_at`` stays too.
         """
         with self._lock:
             manifest = self.load_manifest(session_id)
-            manifest["last_used_at"] = now_iso()
+            manifest["last_query_at"] = now_iso()
             path = self._manifests.path(manifest["space"], manifest["project"], manifest["id"])
             self._manifests.write(path, manifest)
             self._index.upsert(manifest, path)
             return manifest
+
+    def backfill_last_query(self) -> int:
+        """Purpose: Give sessions from before #248 a ``last_query_at`` from their event logs.
+
+        Output: How many manifests were written. The time is that of the last user message,
+        else the creation time. Each log is read outside the lock, and a session that got its
+        own time meanwhile keeps it. Runs once per session: later reads find the field set.
+        """
+        written = 0
+        for row in self.list_sessions():
+            if row.get("last_query_at"):
+                continue
+            try:
+                manifest = self.load_manifest(row["id"])
+            except FileNotFoundError:
+                continue
+            if manifest.get("last_query_at"):
+                continue
+            path = self._events.path(manifest["space"], manifest["project"], manifest["id"])
+            stamp = last_user_message_at(path) or manifest["created_at"]
+            with self._lock:
+                try:
+                    manifest = self.load_manifest(row["id"])
+                except FileNotFoundError:
+                    continue
+                if manifest.get("last_query_at"):
+                    continue
+                manifest["last_query_at"] = stamp
+                file = self._manifests.path(manifest["space"], manifest["project"], manifest["id"])
+                self._manifests.write(file, manifest)
+                self._index.upsert(manifest, file)
+                written += 1
+        return written
 
     def append_event(
         self,

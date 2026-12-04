@@ -12,6 +12,7 @@ import json
 import shutil
 import sqlite3
 import sys
+import time
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -105,10 +106,33 @@ def _thread_view(thread: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in thread.items() if key not in {"currentTiming"}}
 
 
+def _backfilled_index(home: CleoHome) -> list[dict[str, Any]]:
+    """The index once the first workspace load has dated every session (#248, in the background)."""
+    deadline = time.monotonic() + 10
+    while True:
+        rows = index_rows(home)
+        if all(row["last_query_at"] for row in rows) or time.monotonic() > deadline:
+            return rows
+        time.sleep(0.05)
+
+
+def _last_user_message_at(manifest_path: str) -> str | None:
+    events = Path(manifest_path).with_name("events.jsonl")
+    lines = events.read_text("utf-8").splitlines()
+    stamps = [event["created_at"] for event in map(json.loads, lines)
+              if event.get("type") == "user_message"]
+    return stamps[-1] if stamps else None
+
+
 def test_legacy_workspace_threads_and_memory_load_unchanged(
     legacy_backend: Backend, legacy_home: CleoHome, legacy_replacements: dict,
 ) -> None:
     workspace = legacy_backend.call("load_workspace")
+    index = _backfilled_index(legacy_home)
+    # Sessions from before #248 are listed by the last message the user sent them.
+    for row in index:
+        assert row["last_query_at"] == (
+            _last_user_message_at(row["manifest_path"]) or row["created_at"]), row["id"]
     assert_golden("legacy/workspace", {
         "workspace": {**workspace, "threads": [_thread_view(t) for t in workspace["threads"]]},
         "threads": {
@@ -117,7 +141,7 @@ def test_legacy_workspace_threads_and_memory_load_unchanged(
             for name, thread_id in (("chat", CHAT_ID), ("research", RESEARCH_ID),
                                     ("task", TASK_ID))
         },
-        "index": index_rows(legacy_home),
+        "index": index,
     }, legacy_replacements)
 
 

@@ -25,6 +25,7 @@
     "id": "<thread:1>",
     "last_compacted_seq": 11,
     "last_event_seq": 11,
+    "last_query_at": "<time>",
     "native_session_id": null,
     "owner_id": null,
     "owner_type": "user",

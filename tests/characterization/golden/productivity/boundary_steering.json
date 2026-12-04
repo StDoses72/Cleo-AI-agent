@@ -47,6 +47,10 @@
   },
   "stream": [
     {
+      "lastQueryAt": "<number>",
+      "type": "queried"
+    },
+    {
       "item": {
         "content": "first step [[delay]]",
         "cursor": "<cursor:2>",

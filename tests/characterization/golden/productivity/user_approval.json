@@ -161,6 +161,10 @@
   "status_while_waiting": "running",
   "stream": [
     {
+      "lastQueryAt": "<number>",
+      "type": "queried"
+    },
+    {
       "item": {
         "content": "needs approval [[permission]]",
         "cursor": "<cursor:1>",

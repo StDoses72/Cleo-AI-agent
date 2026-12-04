@@ -158,9 +158,9 @@ export function ThreadSidebar({
       children.set(thread.parentId, [...children.get(thread.parentId) ?? [], thread]);
     }
     const nestedIds = new Set([...children.values()].flat().map((thread) => thread.id));
-    // Within each folder and section, the conversation used last comes first (#215).
+    // Within each folder and section, the conversation last written to comes first (#248).
     const topLevel = threads.filter((thread) => !nestedIds.has(thread.id))
-      .sort((a, b) => (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0));
+      .sort((a, b) => (b.lastQueryAt ?? 0) - (a.lastQueryAt ?? 0));
     return { childrenOf: children, topLevel };
   }, [threads]);
   // A workflow's node sessions stay folded under its conversation until asked for: there can be

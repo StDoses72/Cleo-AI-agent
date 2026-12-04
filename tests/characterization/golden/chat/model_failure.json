@@ -63,6 +63,10 @@
   "reply_type": "result",
   "stream": [
     {
+      "lastQueryAt": "<number>",
+      "type": "queried"
+    },
+    {
       "item": {
         "content": "this will [[fail]]",
         "id": "<turn:1>",

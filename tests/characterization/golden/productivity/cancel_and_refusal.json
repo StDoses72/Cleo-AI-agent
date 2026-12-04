@@ -5,6 +5,10 @@
   "cancel_reply": "result",
   "cancel_stream": [
     {
+      "lastQueryAt": "<number>",
+      "type": "queried"
+    },
+    {
       "item": {
         "content": "long job [[slow]]",
         "cursor": "<cursor:1>",
@@ -195,6 +199,10 @@
     }
   ],
   "refusal_stream": [
+    {
+      "lastQueryAt": "<number>",
+      "type": "queried"
+    },
     {
       "item": {
         "content": "not allowed [[refuse]]",

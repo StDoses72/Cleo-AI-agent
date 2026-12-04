@@ -52,8 +52,9 @@ def test_a_saved_workflow_runs_in_a_conversation(backend: Backend, cleo_home: Cl
     stream = backend.stream_turn(task["id"], f"/workflow {saved['id']} ship the export")
     assert stream.result(timeout=120) is None
     kinds = [event["type"] for event in stream.events]
-    assert kinds[0] == "turn-started" and kinds[-1] == "done"
-    assert stream.events[0]["item"]["content"] == "ship the export"
+    # Running a workflow is writing to the conversation: it goes up the sidebar first (#248).
+    assert kinds[:2] == ["queried", "turn-started"] and kinds[-1] == "done"
+    assert stream.events[1]["item"]["content"] == "ship the export"
 
     thread = backend.call("load_thread", thread_id=task["id"])
     (card,) = _items(thread, "workflow")

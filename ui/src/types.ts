@@ -360,8 +360,9 @@ export interface Thread {
   title: string;
   summary: string;
   updatedAt: string;
-  /** Epoch ms of the last time it was opened or changed; the sidebar lists the latest first (#215). */
-  lastUsedAt?: number;
+  /** Epoch ms of the last message the user sent it, else of its creation; the sidebar lists the
+   * latest first (#248). Opening it, its replies and runs nobody sent leave it. */
+  lastQueryAt?: number;
   status: ThreadStatus;
   items: TimelineItem[];
   history?: TimelinePageInfo;
@@ -799,6 +800,8 @@ export type StreamEvent =
    * runs in and addressed to the node's own session. */
   | { type: "node-event"; threadId: string; event: { type: "upsert-item" | "turn-started"; item: TimelineItem } }
   | { type: "done"; summary: string }
+  /** The user's message reached the backend: the conversation moves to the top of its folder. */
+  | { type: "queried"; lastQueryAt: number }
   /** Whether the harness got this message (#183, #210): "not-received" means nothing ran and the
    * message may be sent again; "unknown" means it must not be resent before Cleo checks. */
   | { type: "delivery"; status: "received" | "not-received" | "unknown" | "already-delivered" }

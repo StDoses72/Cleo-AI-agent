@@ -794,15 +794,15 @@ def test_running_permissions_merge_then_apply_before_next_turn(tmp_path):
         async def stream(manifest, *_):
             assert manifest["runtime_options"] == {"sandbox": "read-only", "approval_mode": "user"}
             assert manifest["pending_runtime_permissions"] is None
-            assert events[0]["type"] == "runtime"
+            assert [event["type"] for event in events] == ["queried", "runtime"]
 
         service._stream_productivity = stream
         await service.stream_turn(
             thread_id="permissions", prompt="hello", attachments=[],
             emit=AsyncMock(side_effect=events.append),
         )
-        assert events[0]["runtime"]["settingsRevision"] == 3
-        assert events[0]["runtime"]["pendingPermissions"] is None
+        assert events[1]["runtime"]["settingsRevision"] == 3
+        assert events[1]["runtime"]["pendingPermissions"] is None
         assert not service._runs.tasks
 
     asyncio.run(scenario())
@@ -1036,44 +1036,99 @@ def test_workspace_restores_an_active_empty_chat_beyond_the_recent_limit(tmp_pat
     asyncio.run(scenario())
 
 
-def test_opening_a_conversation_lists_it_first_without_changing_it(tmp_path):
-    """#215: the sidebar lists the conversation used last first, across restarts."""
+def test_sidebar_lists_the_conversation_last_written_to_first(tmp_path):
+    """#248: sending a message moves a conversation up; opening, replies and renames do not."""
     async def scenario():
         service = _service(tmp_path)
         for name in ("older", "newer"):
             service.store.create_session(
-                session_id=name, space="productivity", project="workspace",
-                provider="codex", owner_type="user", cwd=str(tmp_path / "workspace"),
+                session_id=name, space="non_productivity", project="general",
+                provider="cleo", owner_type="user",
+            )
+            service.store.append_event(
+                space="non_productivity", project="general", session_id=name,
+                event_type="assistant_message", actor="assistant", content="welcome",
             )
             await asyncio.sleep(0.002)
 
-        def order(snapshot):
+        async def stream(manifest, prompt, attachments, emit):
+            service.store.append_events(
+                session_id=manifest["id"], space="non_productivity", project="general", events=[
+                    {"type": "user_message", "actor": "user", "content": prompt},
+                    {"type": "assistant_message", "actor": "assistant", "content": "ok"},
+                ],
+            )
+            await emit({"type": "done", "summary": "ok"})
+        service._chat = CallableRuntime(stream)
+
+        async def order():
+            snapshot = await service.load_workspace()
             return [thread["id"] for thread in snapshot["threads"]
                     if thread["id"] in {"older", "newer"}]
 
-        assert order(await service.load_workspace()) == ["newer", "older"]
-        updated_at = service.store.load_manifest("older")["updated_at"]
-        # A background read (activate=False) is not a use.
-        await service.load_thread(thread_id="older", activate=False)
-        assert order(await service.load_workspace()) == ["newer", "older"]
+        # A conversation nobody wrote to yet is listed by when it was made.
+        assert await order() == ["newer", "older"]
+        # Opening it, a reply arriving later and a rename leave it where it is.
+        await service.load_thread(thread_id="older")
+        service.store.append_event(
+            space="non_productivity", project="general", session_id="older",
+            event_type="assistant_message", actor="assistant", content="late reply",
+        )
+        service.store.update_manifest("older", title="renamed")
+        assert await order() == ["newer", "older"]
+        events = []
+        await service.stream_turn(thread_id="older", prompt="/rename again", attachments=[],
+                                  emit=AsyncMock(side_effect=events.append))
+        assert await order() == ["newer", "older"]
+        assert not any(event["type"] == "queried" for event in events)
 
-        opened = await service.load_thread(thread_id="older")
-        manifest = service.store.load_manifest("older")
-        assert manifest["updated_at"] == updated_at
-        assert manifest["last_used_at"] > updated_at
-        rows = {row["id"]: row for row in service.store.list_sessions(space="productivity")}
-        assert rows["older"]["last_used_at"] == manifest["last_used_at"]
+        # Sending it a message does, and the window is told when.
+        await service.stream_turn(thread_id="older", prompt="hello", attachments=[],
+                                  emit=AsyncMock(side_effect=events.append))
+        assert await order() == ["older", "newer"]
+        queried = [event for event in events if event["type"] == "queried"]
         snapshot = await service.load_workspace()
-        assert order(snapshot) == ["older", "newer"]
         listed = {thread["id"]: thread for thread in snapshot["threads"]}
-        assert listed["older"]["lastUsedAt"] == opened["lastUsedAt"]
-        assert listed["older"]["lastUsedAt"] > listed["newer"]["lastUsedAt"]
+        assert [event["lastQueryAt"] for event in queried] == [listed["older"]["lastQueryAt"]]
+        assert listed["older"]["lastQueryAt"] > listed["newer"]["lastQueryAt"]
 
         # A rebuilt index (the manifests are the source of truth) keeps the order.
         service.store.rebuild_index()
-        assert order(await service.load_workspace()) == ["older", "newer"]
+        assert await order() == ["older", "newer"]
 
     asyncio.run(scenario())
+
+
+def test_conversations_from_before_248_are_dated_by_their_last_message(tmp_path):
+    """Sessions saved before #248 get ``last_query_at`` once, from their event logs."""
+    import json
+
+    store = SessionStore(tmp_path / "memory")
+    for name in ("talked", "silent", "fresh"):
+        store.create_session(session_id=name, space="productivity", project="workspace",
+                             provider="codex", owner_type="user")
+    store.append_event(space="productivity", project="workspace", session_id="talked",
+                       event_type="user_message", actor="agent", content="hi",
+                       created_at="2026-01-02T00:00:00+00:00")
+    store.append_event(space="productivity", project="workspace", session_id="talked",
+                       event_type="assistant_message", actor="assistant", content="hello")
+    for name in ("talked", "silent"):
+        manifest = store.load_manifest(name)
+        del manifest["last_query_at"]
+        manifest["last_used_at"] = "2030-01-01T00:00:00+00:00"
+        path = tmp_path / "memory" / "productivity/projects/workspace/sessions" / name
+        (path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    store.rebuild_index()
+    fresh = store.load_manifest("fresh")["last_query_at"]
+
+    assert store.backfill_last_query() == 2
+    assert store.load_manifest("talked")["last_query_at"] == "2026-01-02T00:00:00+00:00"
+    silent = store.load_manifest("silent")
+    assert silent["last_query_at"] == silent["created_at"]
+    assert store.load_manifest("fresh")["last_query_at"] == fresh
+    rows = {row["id"]: row for row in store.list_sessions()}
+    assert rows["talked"]["last_query_at"] == "2026-01-02T00:00:00+00:00"
+    assert store.backfill_last_query() == 0
 
 
 def test_deleted_connection_does_not_hide_saved_conversation(tmp_path):

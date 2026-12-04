@@ -16,7 +16,7 @@
     },
     "id": "<thread:1>",
     "items": [],
-    "lastUsedAt": "<number>",
+    "lastQueryAt": "<number>",
     "parentId": null,
     "pendingApprovals": [],
     "pendingQuestions": [],
@@ -62,7 +62,7 @@
         "cwd": "<HOME>",
         "id": "<thread:1>",
         "last_event_seq": 4,
-        "last_used_at": "<time>",
+        "last_query_at": "<time>",
         "manifest_path": "<HOME>/memory/non_productivity/projects/general/sessions/<thread:1>/manifest.json",
         "native_session_id": null,
         "owner_id": null,
@@ -287,7 +287,7 @@
         "id": "<thread:1>",
         "last_compacted_seq": 4,
         "last_event_seq": 4,
-        "last_used_at": "<time>",
+        "last_query_at": "<time>",
         "native_session_id": null,
         "owner_id": null,
         "owner_type": "user",
@@ -444,7 +444,7 @@
         "type": "message"
       }
     ],
-    "lastUsedAt": "<number>",
+    "lastQueryAt": "<number>",
     "parentId": null,
     "pendingApprovals": [],
     "pendingQuestions": [],
@@ -484,6 +484,10 @@
     "workflowSession": null
   },
   "stream": [
+    {
+      "lastQueryAt": "<number>",
+      "type": "queried"
+    },
     {
       "item": {
         "content": "Hello Cleo, plan my week",

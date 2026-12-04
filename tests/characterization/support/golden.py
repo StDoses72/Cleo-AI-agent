@@ -37,7 +37,7 @@ _ID_PATTERNS = (
     ("hex", re.compile(r"(?<![0-9A-Za-z])[0-9a-f]{12,64}(?![0-9A-Za-z])")),
 )
 _VOLATILE_NUMBER_KEYS = re.compile(
-    r"(?:Ms|_ms|elapsed|duration|started|ended|mtime|size_bytes|pid|lastUsedAt)$", re.IGNORECASE)
+    r"(?:Ms|_ms|elapsed|duration|started|ended|mtime|size_bytes|pid|lastQueryAt)$", re.IGNORECASE)
 _VOLATILE_TEXT_KEYS = {"cursor", "before", "after", "revision"}
 
 

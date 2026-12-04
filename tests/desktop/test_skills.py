@@ -91,6 +91,7 @@ def test_desktop_dispatch_uses_selected_harness_and_keeps_builtins(skill_home, t
     service.store = SimpleNamespace(
         load_manifest=lambda _: manifest,
         update_manifest=lambda _, **changes: manifest.update(changes),
+        mark_queried=lambda _: manifest,
     )
     service.settings = SimpleNamespace(
         MEMORY_DIR=tmp_path / "memory", productivity=SimpleNamespace(default_provider="codex"),
