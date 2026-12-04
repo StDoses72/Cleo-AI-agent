@@ -1,6 +1,6 @@
 # 0026. 派生会话归属顶层任务，由各 Harness 适配器在任务内复用兼容的运行时
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-12-03
 
 ## Context
