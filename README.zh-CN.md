@@ -22,7 +22,7 @@
   <img src="docs/assets/readme/task-light-zh.png" alt="Cleo 中的一个开发任务：对话、委派给 Claude 和 Codex 的两个子任务，以及旁边带提交、推送和创建 PR 的 diff" width="100%">
 </picture>
 
-<p align="center"><sub>截图来自 Cleo 的演示模式，内容为示例数据。</sub></p>
+<p align="center"><sub>截图来自 Cleo 的演示模式，内容为示例数据；明暗随你的 GitHub 主题切换。</sub></p>
 
 > 当前版本：[v0.15.6](https://github.com/StDoses72/Cleo-AI-agent/releases/tag/v0.15.6) · [下载桌面版](https://stdoses72.github.io/Cleo-AI-agent/)
 
@@ -58,7 +58,10 @@
 
 工作流是一张由步骤组成的图，每一步由你指定的 agent 执行。可以在画布上画，也可以在开发对话里输入 `/create-workflow` 并描述需求；草稿保存前可以修改。
 
-<img src="docs/assets/readme/workflow-canvas-zh.png" alt="工作流画布：规划、反驳、执行、验收四个步骤，带最多三轮的评审循环，以及其中一步的 harness、模型、思考深度和速度" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/workflow-canvas-dark-zh.png">
+  <img src="docs/assets/readme/workflow-canvas-light-zh.png" alt="工作流画布：规划、反驳、执行、验收四个步骤，带最多三轮的评审循环，以及其中一步的 harness、模型、思考深度和速度" width="100%">
+</picture>
 
 - 步骤可以顺序、并行、限轮评审循环，或按清单逐项执行。
 - 每一步单独选择 harness、模型、思考深度和速度，也可以跟随对话。
@@ -66,7 +69,10 @@
 
 从工作流页运行，或输入 `/workflow <id> <任务>`。运行发生在启动它的对话里：每一步都是一段可以打开的会话，批准请求出现在这段对话中，失败后从失败的那一步重试。
 
-<img src="docs/assets/readme/workflow-run-zh.png" alt="一次完成的工作流运行：Codex 和 Claude 上的三个评审并行，一个汇总者，结果显示在对话旁边" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/workflow-run-dark-zh.png">
+  <img src="docs/assets/readme/workflow-run-light-zh.png" alt="一次完成的工作流运行：Codex 和 Claude 上的三个评审并行，一个汇总者，结果显示在对话旁边" width="100%">
+</picture>
 
 详见[工作流指南](docs/workflows.md)。
 
@@ -74,7 +80,12 @@
 
 偏好按项目保存为 Markdown，每次变更都记入内嵌的 Git 历史。每个回合都会显示 agent 拿到了哪些偏好。工作事实不会被总结进记忆：agent 通过 Cleo 的记忆 MCP 服务回查原始会话，可以跨项目。后台整理默认关闭。
 
-<p align="center"><img src="docs/assets/readme/memory-zh.png" alt="一条带附件的消息，以及这个回合开始前提供给 agent 的两条已保存偏好" width="640"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/memory-dark-zh.png">
+    <img src="docs/assets/readme/memory-light-zh.png" alt="一条带附件的消息，以及这个回合开始前提供给 agent 的两条已保存偏好" width="640">
+  </picture>
+</p>
 
 ### 审查与提交
 

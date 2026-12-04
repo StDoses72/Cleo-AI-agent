@@ -4,7 +4,10 @@
 
 工作流把一个开发任务拆成几步，每一步交给你指定的 agent。流程由 Cleo 的编排器按图执行；步骤里的 agent 看不到流程图，不能跳过或新增步骤。设计取舍见 [ADR 0021](adr/0021-workflow-execution-semantics.md)。
 
-<img src="assets/readme/workflow-canvas-zh.png" alt="工作流画布：带评审循环的四个步骤，以及其中一步的设置" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/workflow-canvas-dark-zh.png">
+  <img src="assets/readme/workflow-canvas-light-zh.png" alt="工作流画布：带评审循环的四个步骤，以及其中一步的设置" width="100%">
+</picture>
 
 ## 创建
 
@@ -45,7 +48,10 @@
 /workflow <id> <任务>
 ```
 
-<img src="assets/readme/workflow-run-zh.png" alt="一次完成的工作流运行：对话里的运行卡片，旁边是流程图和结果" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/workflow-run-dark-zh.png">
+  <img src="assets/readme/workflow-run-light-zh.png" alt="一次完成的工作流运行：对话里的运行卡片，旁边是流程图和结果" width="100%">
+</picture>
 
 - 运行发生在启动它的对话里，占用这段对话直到结束或被停止。其他对话不受影响。
 - 对话里的卡片显示每一步的状态，旁边的「流程」页显示流程图、用时、会话数和 token。

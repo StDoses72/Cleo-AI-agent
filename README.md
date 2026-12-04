@@ -22,7 +22,7 @@ with shared sessions, memory, workflows and subtask routing across them.
   <img src="docs/assets/readme/task-light-en.png" alt="A development task in Cleo: the conversation, two subtasks delegated to Claude and Codex, and the diff with commit, push and pull request beside it" width="100%">
 </picture>
 
-<p align="center"><sub>Screenshots show Cleo's demo mode with sample data.</sub></p>
+<p align="center"><sub>Screenshots show Cleo's demo mode with sample data, and follow your GitHub theme.</sub></p>
 
 > Current version: [v0.15.6](https://github.com/StDoses72/Cleo-AI-agent/releases/tag/v0.15.6) · [Download the desktop app](https://stdoses72.github.io/Cleo-AI-agent/)
 
@@ -58,7 +58,10 @@ With routing on, the conversation's model stays the coordinator and delegates su
 
 A workflow is a graph of steps, each run by an agent you choose. Draw it on the canvas, or type `/create-workflow` in a development conversation and describe it; the draft is yours to edit before saving.
 
-<img src="docs/assets/readme/workflow-canvas-en.png" alt="The workflow canvas: planner, reviewer, executor and acceptance steps with a review loop of at most three rounds, and one step's harness, model, effort and speed" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/workflow-canvas-dark-en.png">
+  <img src="docs/assets/readme/workflow-canvas-light-en.png" alt="The workflow canvas: planner, reviewer, executor and acceptance steps with a review loop of at most three rounds, and one step's harness, model, effort and speed" width="100%">
+</picture>
 
 - Steps run in sequence, in parallel, in a bounded review loop, or once per item of a list.
 - Each step takes its own harness, model, effort and speed, or follows the conversation.
@@ -66,7 +69,10 @@ A workflow is a graph of steps, each run by an agent you choose. Draw it on the 
 
 Run one from the library or with `/workflow <id> <task>`. It runs inside the conversation that started it. Every step is a session you can open, approvals arrive in that conversation, and a failed run retries from the step that failed.
 
-<img src="docs/assets/readme/workflow-run-en.png" alt="A finished workflow run: three reviewers on Codex and Claude in parallel, a summarizer, and the result beside the conversation" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/workflow-run-dark-en.png">
+  <img src="docs/assets/readme/workflow-run-light-en.png" alt="A finished workflow run: three reviews on Codex and Claude in parallel, a summary step, and the result beside the conversation" width="100%">
+</picture>
 
 See the [workflow guide](docs/workflows.en.md).
 
@@ -74,7 +80,12 @@ See the [workflow guide](docs/workflows.en.md).
 
 Preferences are kept per project as Markdown, with every change recorded in an embedded Git history. Each turn shows which preferences the agent was given. Work facts are not summarized into memory: agents look them up in the original sessions, across projects, through Cleo's memory MCP server. Background consolidation is off until you turn it on.
 
-<p align="center"><img src="docs/assets/readme/memory-en.png" alt="A message with its attachments and the two saved preferences the agent was given before the turn" width="640"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/memory-dark-en.png">
+    <img src="docs/assets/readme/memory-light-en.png" alt="A message with its attachments and the two saved preferences the agent was given before the turn" width="640">
+  </picture>
+</p>
 
 ### Review and ship
 
