@@ -63,6 +63,10 @@
   ],
   "stream": [
     {
+      "lastQueryAt": "<number>",
+      "type": "queried"
+    },
+    {
       "item": {
         "attachments": [
           {

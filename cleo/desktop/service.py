@@ -43,7 +43,7 @@ from cleo.desktop.projection import (
     changes_from_diff,
     final_changes_from_diff,
     finalize_stream_tools,
-    last_used_ms,
+    last_query_ms,
     latest_turn_changes,
     path_name,
     project_id,
@@ -265,6 +265,7 @@ class DesktopService:
         self._closed_for_release = False
         self._background: set[asyncio.Task] = set()
         self._harnesses_warmed = False
+        self._last_query_backfilled = False
         self._runs = RunSupervisor()
         self._memory_operations = 0
         self._manual_memory_tasks: set[asyncio.Task] = set()
@@ -294,10 +295,10 @@ class DesktopService:
     async def load_workspace(self) -> dict[str, Any]:
         self._workflow_runs.sweep()
         self._debug("load rows")
-        # Most recently used first (#215); running conversations are always among those listed.
+        # Last written to first (#248); running conversations are always among those listed.
         rows = sorted(
             self.store.list_sessions(),
-            key=lambda row: (not self._runs.is_running(row["id"]), -last_used_ms(row)),
+            key=lambda row: (not self._runs.is_running(row["id"]), -last_query_ms(row)),
         )
         records: list[dict[str, Any]] = []
         # Loading the workspace is what a version switch waits for before it accepts the new program
@@ -348,6 +349,7 @@ class DesktopService:
         )
         # The first screen is ready; import the harness SDKs off the event loop for what follows.
         self._warm_harnesses()
+        self._backfill_last_query()
         return workspace_view(
             projects=projects,
             threads=threads,
@@ -400,9 +402,8 @@ class DesktopService:
         """Reload one persisted thread and make it the active resume target."""
         manifest = self.store.load_manifest(thread_id)
         if activate:
+            # Opening a conversation leaves its place in the sidebar (#248).
             self._activate(manifest)
-            # Opening a conversation moves it up the sidebar (#215).
-            manifest = await asyncio.to_thread(self.store.mark_used, thread_id)
         return await self._thread(manifest)
 
     async def load_task_usage(self, *, thread_id: str) -> dict[str, Any]:
@@ -1395,11 +1396,15 @@ class DesktopService:
         try:
             await self._background_memory.cancel()
             if manifest["space"] == "productivity" and prompt.split(maxsplit=1)[0] == "/workflow":
+                await self._note_query(thread_id, emit)
                 await self._workflow_runs.turn(manifest, prompt, emit)
                 return
+            # Commands such as /rename only change the conversation; a skill or a workflow to
+            # write was expanded into a message by the hooks above.
             if prompt.startswith("/"):
                 await self._run_command(manifest, prompt, emit)
                 return
+            await self._note_query(thread_id, emit)
             from cleo.desktop.steering import SteeringRun
 
             async def deliver_native(text, native_turn_id):
@@ -1591,6 +1596,8 @@ class DesktopService:
                         self.store, manifest, existing, retryable=False,
                     )
         if self._runs.accepts_steer(thread_id, run_id, steering):
+            if not existing:
+                await asyncio.to_thread(self.store.mark_queried, thread_id)
             return await steering.submit(request_id, text, retry=retry)
         if existing:
             return await receipt_view(self.store, manifest, existing)
@@ -3669,6 +3676,36 @@ class DesktopService:
             self._productivity_sessions.pop(thread_id, None)
             self._handoff_state("broken").discard(thread_id)
         return True
+
+    def _backfill_last_query(self) -> None:
+        """Purpose: Date conversations from before #248 by their last message, off the event loop.
+
+        Their event logs can be large, so the first screen orders them by ``updated_at`` and the
+        next workspace load by what this wrote.
+        """
+        if self._last_query_backfilled:
+            return
+        self._last_query_backfilled = True
+
+        def backfill() -> None:
+            try:
+                self.store.backfill_last_query()
+            except Exception as exc:  # the order is cosmetic; it is tried again next launch
+                self._debug(f"Sidebar order backfill failed: {exc}")
+
+        task = asyncio.create_task(asyncio.to_thread(backfill))
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    async def _note_query(self, thread_id: str, emit: Emit) -> None:
+        """Purpose: The user sent this conversation a message: it goes to the top of the sidebar.
+
+        Input: the conversation and its run's event sink. Output: None; a ``queried`` event
+        carries the time to the window, which moves the conversation for commands it cannot
+        tell apart itself (a skill or ``/create-workflow`` is a message, ``/rename`` is not).
+        """
+        manifest = await asyncio.to_thread(self.store.mark_queried, thread_id)
+        await emit({"type": "queried", "lastQueryAt": last_query_ms(manifest)})
 
     def _warm_harnesses(self) -> None:
         """Purpose: Import the enabled harness providers in a worker thread after first paint.

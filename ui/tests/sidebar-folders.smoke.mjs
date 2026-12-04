@@ -84,25 +84,27 @@ try {
     assert.equal(await rows(cleo).count(), cleoTotal);
   }
 
-  // Opening a thread moves it to the top of its folder (#215), so it stays in the short list.
+  // Opening a thread leaves it where it is (#248); past the short list it is shown after it.
   const title = async row => (await row.locator("strong").first().innerText()).trim();
+  const firstTitle = await title(rows(cleo).first());
   const lastTitle = await title(rows(cleo).last());
   await rows(cleo).last().locator(".thread-row-select").click();
   await folder(cleo).locator(".thread-row.active").waitFor();
-  assert.equal(await title(rows(cleo).first()), lastTitle, "The opened thread must move to the top of its folder");
-  assert.ok((await rows(cleo).first().getAttribute("class")).includes("active"));
+  assert.equal(await title(rows(cleo).first()), firstTitle, "Opening a thread must not reorder its folder");
+  assert.equal(await title(rows(cleo).last()), lastTitle);
   await toggle(cleo).click();
   await toggle(cleo).click();
-  assert.equal(await rows(cleo).count(), FOLDER_LIMIT);
-  assert.equal(await title(rows(cleo).first()), lastTitle);
-  assert.equal(await more(cleo).innerText(), `显示更多（${cleoTotal - FOLDER_LIMIT}）`);
-  // Another folder's order is its own.
+  assert.equal(await rows(cleo).count(), FOLDER_LIMIT + 1);
+  assert.equal(await title(rows(cleo).first()), firstTitle);
+  assert.equal(await title(rows(cleo).last()), lastTitle);
+  assert.ok((await rows(cleo).last().getAttribute("class")).includes("active"));
+  assert.equal(await more(cleo).innerText(), `显示更多（${cleoTotal - FOLDER_LIMIT - 1}）`);
+  // Nor does opening one in another folder.
   const orbitFirst = await title(rows(orbit).first());
   await rows(orbit).nth(2).locator(".thread-row-select").click();
-  assert.equal(await title(rows(cleo).first()), lastTitle);
-  assert.notEqual(await title(rows(orbit).first()), orbitFirst);
+  assert.equal(await title(rows(orbit).first()), orbitFirst);
   assert.deepEqual(errors, []);
-  console.log("PASS: closing a sidebar folder forgets its 显示更多 per folder; an opened thread moves to the top of its folder");
+  console.log("PASS: closing a sidebar folder forgets its 显示更多 per folder; opening a thread leaves the order alone");
 } finally {
   await browser?.close(); await server.close();
   assert.equal(dirname(scratch), resolve(tmpdir()));

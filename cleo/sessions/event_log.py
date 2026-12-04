@@ -90,6 +90,29 @@ def is_durable_handoff(events: list[dict[str, Any]]) -> bool:
                .startswith("cleo/ha") for event in events)
 
 
+def last_user_message_at(path: Path) -> str | None:
+    """Purpose: When the last ``user_message`` of a log was written, without parsing the rest.
+
+    Input: an ``events.jsonl`` path. Output: its ``created_at``; None when the log is missing or
+    has no user message. Logs run to tens of megabytes, so only lines naming the type are parsed.
+    """
+    latest = None
+    try:
+        with path.open("rb") as source:
+            for line in source:
+                if b'"user_message"' not in line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(event, dict) and event.get("type") == "user_message":
+                    latest = event.get("created_at") or latest
+    except FileNotFoundError:
+        return None
+    return latest if isinstance(latest, str) else None
+
+
 class JsonlEventStore:
     """One ``events.jsonl`` per session: ``seq`` increases by one, ids are unique.
 

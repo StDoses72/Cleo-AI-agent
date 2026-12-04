@@ -1,5 +1,6 @@
 {
   "event_types": [
+    "queried",
     "turn-started",
     "delivery",
     "upsert-item",
@@ -16,6 +17,7 @@
     "id": "<agent:1>",
     "last_compacted_seq": 22,
     "last_event_seq": 22,
+    "last_query_at": "<time>",
     "native_session_id": "acp-session-1",
     "owner_id": null,
     "owner_type": "agent",

@@ -158,24 +158,24 @@ def relative_time(value: str | None) -> str:
     return tr(key, p0=count)
 
 
-def last_used_ms(record: dict[str, Any]) -> int:
-    """Purpose: When the user last used a session, for the sidebar order (#215).
+def last_query_ms(record: dict[str, Any]) -> int:
+    """Purpose: When the user last sent a session a message, for the sidebar order (#248).
 
-    Input: a manifest or index row. Output: epoch milliseconds of whichever is later, the last
-    time it was opened or the last time it changed (a message sent or a reply); 0 when unknown.
+    Input: a manifest or index row. Output: epoch milliseconds of ``last_query_at``, which a new
+    session starts at its creation; ``updated_at`` for a session from before #248 that
+    ``backfill_last_query`` has not reached yet; 0 when unknown. Opening a session, its replies
+    and runs nobody sent leave it.
     """
-    latest = 0
-    for value in (record.get("updated_at"), record.get("last_used_at")):
-        if not value:
-            continue
-        try:
-            stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        except ValueError:
-            continue
-        if stamp.tzinfo is None:
-            stamp = stamp.replace(tzinfo=UTC)
-        latest = max(latest, int(stamp.timestamp() * 1000))
-    return latest
+    value = record.get("last_query_at") or record.get("updated_at")
+    if not value:
+        return 0
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return 0
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=UTC)
+    return int(stamp.timestamp() * 1000)
 
 
 def timeline_from_events(

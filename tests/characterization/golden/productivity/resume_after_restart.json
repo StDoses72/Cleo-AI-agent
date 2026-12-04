@@ -2,6 +2,10 @@
   "native_session_id": "acp-session-1",
   "stream": [
     {
+      "lastQueryAt": "<number>",
+      "type": "queried"
+    },
+    {
       "item": {
         "content": "second task message",
         "cursor": "<cursor:1>",

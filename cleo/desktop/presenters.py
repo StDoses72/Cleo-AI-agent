@@ -11,7 +11,7 @@ from typing import Any
 
 from cleo.desktop.projection import (
     change_history_from_events,
-    last_used_ms,
+    last_query_ms,
     project_id,
     relative_time,
 )
@@ -134,7 +134,7 @@ def thread_view(
         "summary": summary,
         "canUndo": can_undo,
         "updatedAt": relative_time(manifest.get("updated_at")),
-        "lastUsedAt": last_used_ms(manifest),
+        "lastQueryAt": last_query_ms(manifest),
         "status": "running" if running else (
             "attention" if manifest.get("status") == "running"
             else thread_status(manifest.get("status"))

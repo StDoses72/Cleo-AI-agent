@@ -496,8 +496,8 @@ export function useCleoWorkspace() {
                 if ((next.runtime?.settingsRevision ?? 0) < (thread.runtime?.settingsRevision ?? 0)) {
                   next = { ...next, runtime: thread.runtime };
                 }
-                // A view read before the conversation was last opened does not move it back down.
-                if ((next.lastUsedAt ?? 0) < (thread.lastUsedAt ?? 0)) next = { ...next, lastUsedAt: thread.lastUsedAt };
+                // A view read before the user last wrote to the conversation does not move it back down.
+                if ((next.lastQueryAt ?? 0) < (thread.lastQueryAt ?? 0)) next = { ...next, lastQueryAt: thread.lastQueryAt };
                 // A thread view comes without what its task has consumed; that is read on its own.
                 if (!next.taskUsage && thread.taskUsage) next = { ...next, taskUsage: thread.taskUsage };
                 const items = boundTimeline(next.items);
@@ -514,10 +514,11 @@ export function useCleoWorkspace() {
     );
   };
 
-  /** The user opened or wrote to a conversation: it moves to the top of its folder now (#215).
-   * The thread itself is unchanged, so a load already on its way still replaces it. */
-  const touchThread = (threadId: string) => setSnapshot(current => current && {
-    ...current, threads: current.threads.map(thread => thread.id === threadId ? { ...thread, lastUsedAt: Date.now() } : thread),
+  /** The user wrote to a conversation: it moves to the top of its folder now (#248). Opening one
+   * leaves it in place. The thread itself is unchanged, so a load already on its way still replaces it. */
+  const touchThread = (threadId: string, at = Date.now()) => setSnapshot(current => current && {
+    ...current, threads: current.threads.map(thread => thread.id === threadId
+      ? { ...thread, lastQueryAt: Math.max(thread.lastQueryAt ?? 0, at) } : thread),
   });
 
   const refreshWorkspace = async (operation: () => Promise<WorkspaceSnapshot>) => {
@@ -799,7 +800,6 @@ export function useCleoWorkspace() {
     setActiveProjectId(thread.projectId);
     setActiveThreadId(threadId);
     markThreadRead(threadId);
-    touchThread(threadId);
     void cleoClient
       .loadThread(threadId)
       .then((loaded) => {
@@ -1031,7 +1031,9 @@ export function useCleoWorkspace() {
     }
 
     const threadId = thread.id;
-    touchThread(threadId);
+    // A message goes up at once; a command waits for the backend's "queried": /rename is not a
+    // message, but a skill or /create-workflow is.
+    if (!prompt.startsWith("/")) touchThread(threadId);
     // A harness picked for this task is handed off now, right before the message it was picked for.
     // A failed handoff leaves the task on its live harness with the draft untouched.
     const pendingSwitch = pendingSwitchesRef.current[threadId];
@@ -1145,6 +1147,8 @@ export function useCleoWorkspace() {
           || event.type === "approval-request" || event.type === "question-request") accepted = true;
         if (event.type === "delivery") {
           delivery = event.status;
+        } else if (event.type === "queried") {
+          touchThread(threadId, event.lastQueryAt);
         } else if (event.type === "turn-started") {
           turnId = event.item.turnId ?? event.item.id;
           updateThread(threadId, current => ({ ...current, steerReady: true,
@@ -1517,6 +1521,7 @@ export function useCleoWorkspace() {
     updateDraft(threadId, current => ({ ...current, error: undefined }));
     try {
       await submitSteer(threadId, runId, text, requestId);
+      touchThread(threadId);
       return true;
     } catch (error) {
       if (steeringRequests.current.get(threadId)?.id === requestId) {

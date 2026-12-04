@@ -5,7 +5,7 @@
       "cwd": "<HOME>",
       "id": "<thread:2>",
       "last_event_seq": 9,
-      "last_used_at": null,
+      "last_query_at": "<time>",
       "manifest_path": "<HOME>/memory/non_productivity/projects/general/sessions/<thread:2>/manifest.json",
       "native_session_id": null,
       "owner_id": null,
@@ -23,7 +23,7 @@
       "cwd": "<RESEARCH>",
       "id": "<thread:1>",
       "last_event_seq": 4,
-      "last_used_at": null,
+      "last_query_at": "<time>",
       "manifest_path": "<HOME>/memory/non_productivity/projects/research/sessions/<thread:1>/manifest.json",
       "native_session_id": null,
       "owner_id": null,
@@ -41,7 +41,7 @@
       "cwd": "<WORKSPACE>",
       "id": "<agent:1>",
       "last_event_seq": 17,
-      "last_used_at": null,
+      "last_query_at": "<time>",
       "manifest_path": "<HOME>/memory/productivity/projects/workspace/sessions/<agent:1>/manifest.json",
       "native_session_id": "acp-session-1",
       "owner_id": null,
@@ -120,7 +120,7 @@
           "type": "message"
         }
       ],
-      "lastUsedAt": "<number>",
+      "lastQueryAt": "<number>",
       "parentId": null,
       "pendingApprovals": [],
       "pendingQuestions": [],
@@ -200,7 +200,7 @@
           "type": "message"
         }
       ],
-      "lastUsedAt": "<number>",
+      "lastQueryAt": "<number>",
       "parentId": null,
       "pendingApprovals": [],
       "pendingQuestions": [],
@@ -376,7 +376,7 @@
           "type": "message"
         }
       ],
-      "lastUsedAt": "<number>",
+      "lastQueryAt": "<number>",
       "parentId": null,
       "pendingApprovals": [],
       "pendingQuestions": [],
@@ -645,7 +645,7 @@
         },
         "id": "<agent:1>",
         "items": [],
-        "lastUsedAt": "<number>",
+        "lastQueryAt": "<number>",
         "parentId": null,
         "pendingApprovals": [],
         "pendingQuestions": [],
@@ -725,7 +725,7 @@
         },
         "id": "<thread:1>",
         "items": [],
-        "lastUsedAt": "<number>",
+        "lastQueryAt": "<number>",
         "parentId": null,
         "pendingApprovals": [],
         "pendingQuestions": [],
@@ -828,7 +828,7 @@
             "type": "message"
           }
         ],
-        "lastUsedAt": "<number>",
+        "lastQueryAt": "<number>",
         "parentId": null,
         "pendingApprovals": [],
         "pendingQuestions": [],
