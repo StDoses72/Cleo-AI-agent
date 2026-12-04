@@ -1977,6 +1977,7 @@ def test_runtime_catalog_and_profile_selection_use_configured_models(tmp_path: P
             "type": "codex_sdk",
             "defaultModel": "gpt-test",
             "modelSource": "dynamic",
+            "defaultPermissions": {"access": "workspace-write", "approval": "auto_review"},
             # Drafts pick a preset before the session exists, so the catalog lists them.
             "permissionOptions": permission_choices("codex_sdk"),
         }

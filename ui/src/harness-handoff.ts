@@ -1,4 +1,4 @@
-import type { ReasoningEffort, RuntimeCatalog, RuntimeProfile, ServiceTier } from "./types";
+import type { HarnessPermissions, ReasoningEffort, RuntimeCatalog, RuntimeProfile, ServiceTier } from "./types";
 
 /** A harness and model picked for an existing task that has not been handed off yet. */
 export interface PendingHarnessSwitch {
@@ -6,6 +6,7 @@ export interface PendingHarnessSwitch {
   model: string;
   effort: ReasoningEffort | null;
   serviceTier?: ServiceTier;
+  permissions?: HarnessPermissions;
 }
 
 /** Purpose: Decide what a pick in the runtime menu leaves pending for an existing task.
@@ -32,6 +33,8 @@ export function runtimeWithPendingSwitch(
 ): RuntimeProfile {
   if (!pending) return runtime;
   const provider = catalog?.productivityProviders.find((candidate) => candidate.id === pending.provider);
+  const sameProvider = runtime.provider === pending.provider;
+  const defaults = sameProvider ? runtime : provider?.defaultPermissions;
   const supportsFastMode = provider?.type === "codex_sdk";
   const serviceTier = pending.serviceTier
     ?? (runtime.provider === pending.provider ? runtime.serviceTier : null) ?? "default";
@@ -42,6 +45,9 @@ export function runtimeWithPendingSwitch(
     effort: pending.effort,
     supportsFastMode,
     serviceTier: supportsFastMode ? serviceTier : null,
-    permissionOptions: provider?.permissionOptions ?? runtime.permissionOptions,
+    access: pending.permissions?.access ?? defaults?.access ?? "default",
+    approval: pending.permissions?.approval ?? defaults?.approval ?? "default",
+    pendingPermissions: sameProvider && !pending.permissions ? runtime.pendingPermissions : null,
+    permissionOptions: sameProvider ? runtime.permissionOptions : provider?.permissionOptions,
   };
 }

@@ -243,6 +243,9 @@ class ConversationContextTests(unittest.IsolatedAsyncioTestCase):
     async def test_manifest_failure_after_log_commit_is_recoverable(self):
         import cleo.sessions.manifests as module
 
+        self.store.update_manifest(self.id, pending_runtime_permissions={
+            "provider": "a", "options": {"approval_mode": "user"},
+        })
         before = self.store.load_manifest(self.id)
         original = module.atomic_write_json
         failed = False
@@ -259,6 +262,7 @@ class ConversationContextTests(unittest.IsolatedAsyncioTestCase):
                 await self.adapter.switch_session(self.id, "b")
         current = self.store.load_manifest(self.id)
         self.assertEqual(current["provider"], "b")
+        self.assertIsNone(current.get("pending_runtime_permissions"))
         self.assertEqual(current["last_event_seq"], len(self.store.read_events(self.id)))
         self.assertNotIn(self.id, self.adapter._sessions)
         await self.adapter.restore_session(self.id)

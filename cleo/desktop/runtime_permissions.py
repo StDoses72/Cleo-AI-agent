@@ -3,6 +3,16 @@
 from cleo.i18n import tr
 
 
+def default_permissions(options, provider_type: str) -> dict[str, str]:
+    return {
+        "access": getattr(options, "sandbox", "default"),
+        "approval": (getattr(options, "approval_mode", None)
+                     or getattr(options, "permission_mode", None)
+                     or ("auto_allow" if getattr(options, "auto_approve", False)
+                         else "user" if provider_type == "acp" else "default")),
+    }
+
+
 def permission_choices(provider_type: str, *, support=None) -> dict:
     """Purpose: Describe session presets using the connected harness's restrictions.
 

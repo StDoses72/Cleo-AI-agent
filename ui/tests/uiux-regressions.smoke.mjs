@@ -1163,6 +1163,50 @@ try {
     assert.match(await page.getByTestId("runtime-selector").innerText(), /^claude · /);
     assert.equal(await page.getByTestId("harness-pending").count(), 0);
   });
+  await check("handoff permissions can be chosen before sending and retried on rejection", async page => {
+    await page.getByRole("button", { name: /^完成独立桌面 UI/ }).click();
+    const pick = async (provider, model) => {
+      await page.getByTestId("runtime-selector").click();
+      await page.getByTestId("runtime-harness-back").click();
+      await page.getByTestId("runtime-harness").filter({ hasText: provider }).click();
+      const models = page.getByTestId("runtime-model");
+      await (model ? models.filter({ hasText: model }) : models.first()).click();
+    };
+    const permissions = page.getByTestId("permission-selector");
+    const chooseFull = async () => {
+      await permissions.click();
+      await page.locator('[data-testid="permission-option"][data-value="full"]').click();
+    };
+    const original = await permissions.getAttribute("data-value");
+    await pick("claude");
+    await chooseFull();
+    await pick("codex", "gpt-5.6-sol");
+    assert.equal(await permissions.getAttribute("data-value"), original);
+    await pick("claude");
+    await chooseFull();
+    await page.evaluate(async () => {
+      const { cleoClient } = await import("/src/services/cleoClient.ts");
+      const handoff = cleoClient.switchHarness.bind(cleoClient);
+      window.switchAttempts = 0;
+      cleoClient.switchHarness = async (...args) => {
+        if (++window.switchAttempts === 1) throw new Error("permission unavailable");
+        window.handoffPermissions = args[4];
+        return handoff(...args);
+      };
+    });
+    const input = page.getByTestId("composer-input");
+    await input.fill("Continue with this harness");
+    await page.getByTestId("send-button").click();
+    await page.getByText("permission unavailable", { exact: true }).first().waitFor();
+    assert.equal(await input.inputValue(), "Continue with this harness");
+    assert.equal(await permissions.getAttribute("data-value"), "full");
+    await permissions.click();
+    await page.locator('[data-testid="permission-option"][data-value="ask"]').click();
+    await page.getByTestId("send-button").click();
+    await page.waitForFunction(() => window.handoffPermissions?.approval === "default"
+      && !document.querySelector('[data-testid="runtime-selector"]')?.hasAttribute("data-pending-switch"));
+    assert.equal(await permissions.getAttribute("data-value"), "ask");
+  });
   await check("delegated subtasks nest under their parent and link back", async page => {
     const sidebar = page.getByTestId("thread-list");
     assert.equal(await sidebar.getByTestId("subtask-row").count(), 2);

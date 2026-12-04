@@ -1042,7 +1042,12 @@ export function useCleoWorkspace() {
         const switching = Date.now();
         let runtime = await cleoClient.switchHarness(
           threadId, pendingSwitch.provider, pendingSwitch.model, pendingSwitch.effort ?? undefined,
+          pendingSwitch.permissions,
         );
+        setPendingSwitch(threadId, null);
+        if (pendingSwitch.permissions) {
+          rememberPermissions(runtime.provider, pendingSwitch.permissions.access, pendingSwitch.permissions.approval);
+        }
         windowStages.switchHarnessMs = Date.now() - switching;
         updateThread(threadId, current => ({ ...current, runtime, skills: [] }));
         void refreshSkills(thread, pendingSwitch.provider);
@@ -1050,9 +1055,8 @@ export function useCleoWorkspace() {
           runtime = await cleoClient.updateRuntime(threadId, { serviceTier: pendingSwitch.serviceTier });
           updateThread(threadId, current => ({ ...current, runtime }));
         }
-        setPendingSwitch(threadId, null);
       } catch (error) {
-        setPendingSwitch(threadId, null);
+        if (!pendingSwitch.permissions) setPendingSwitch(threadId, null);
         updateDraft(sourceDraftKey, (current) => ({
           ...current,
           error: error instanceof Error ? error.message : tr("usecleoworkspace.switch_failed_the_original_session_remains_available"),
@@ -1477,6 +1481,14 @@ export function useCleoWorkspace() {
   };
 
   const updatePermissions = async (threadId: string, update: RuntimeUpdate) => {
+    const pending = pendingSwitchesRef.current[threadId];
+    if (pending && update.permissionProvider === pending.provider && update.approval) {
+      if (harnessSwitchRef.current.has(threadId)) {
+        throw new Error(tr("usecleoworkspace.connecting_to_value_and_handing_off_context", { p0: pending.provider }));
+      }
+      setPendingSwitch(threadId, { ...pending, permissions: { approval: update.approval, access: update.access } });
+      return;
+    }
     const runtime = await cleoClient.updateRuntime(threadId, update);
     updateThread(threadId, current => ({ ...current, runtime }));
     if (!update.discardPendingPermissions) rememberPermissions(update.permissionProvider ?? runtime.provider, update.access, update.approval);
@@ -1750,7 +1762,9 @@ export function useCleoWorkspace() {
     if (activeThread?.space === "productivity") {
       const threadId = activeThread.id;
       if (harnessSwitchRef.current.has(threadId)) return;
+      const previous = pendingSwitchesRef.current[threadId];
       setPendingSwitch(threadId, nextPendingSwitch(activeThread.runtime, {
+        permissions: previous?.provider === provider ? previous.permissions : undefined,
         provider, model, effort: selectedModel?.defaultEffort ?? null,
       }));
       updateDraft(threadId, current => ({ ...current, error: undefined }));

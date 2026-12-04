@@ -366,6 +366,50 @@ class HarnessSwitchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((path.read_bytes(), log.read_bytes()), before)
         self.assertEqual(self.store.load_manifest(self.id)["provider"], "b")
 
+    async def test_handoff_applies_permissions_to_the_candidate_before_first_prompt(self):
+        from cleo.harnesses.control import SessionOptions
+
+        service = self.desktop()
+        del service._prepare_harness  # Exercise native candidate preparation.
+        self.a.provider_type, self.b.provider_type = "codex_sdk", "claude_sdk"
+
+        async def switch_and_check(name, target, approval, sandbox=None):
+            service.settings.productivity.providers[name].type = target.provider_type
+            options = SessionOptions(model="test")
+
+            async def apply(session_id, **changes):
+                nonlocal options
+                self.assertNotEqual(self.store.load_manifest(self.id)["provider"], name)
+                options = SessionOptions(model="test", **changes)
+
+            target.update_session_options = AsyncMock(side_effect=apply)
+            target.session_options = lambda _: options
+            target.session_native_id = lambda session_id: f"{session_id}-prepared"
+            await service.switch_harness(thread_id=self.id, provider=name,
+                                         access=sandbox, approval=approval)
+            target.update_session_options.assert_awaited_once()
+            committed = self.store.load_manifest(self.id)
+            self.assertTrue(committed["native_session_id"].endswith("-prepared"))
+            saved = committed["runtime_options"]
+            self.assertEqual((saved["approval_mode"], saved["sandbox"]), (approval, sandbox))
+            await self.adapter.prompt(self.id, "Continue")
+
+        await switch_and_check("b", self.b, "auto")
+        await switch_and_check("a", self.a, "user", "workspace-write")
+
+    async def test_rejected_target_permissions_preserve_the_source_for_retry(self):
+        service = self.desktop()
+        del service._prepare_harness
+        service.settings.productivity.providers["b"].type = "codex_sdk"
+        self.b.update_session_options = AsyncMock(side_effect=ValueError("denied by policy"))
+        previous = self.store.load_manifest(self.id)
+        with self.assertRaisesRegex(ValueError, "denied by policy"):
+            await service.switch_harness(thread_id=self.id, provider="b",
+                                         access="full-access", approval="deny_all")
+        self.assertEqual(self.store.load_manifest(self.id), previous)
+        self.assertEqual(self.b.closed, ["b-1"])
+        self.assertFalse(self.b.calls)
+
     async def test_disabled_target_rejected_before_waiting_or_creating(self):
         service = self.desktop()
         service._productivity_provider = lambda _: SimpleNamespace(enabled=False)
