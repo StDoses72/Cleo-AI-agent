@@ -462,6 +462,7 @@
         "productivity": [
           "/help",
           "/computeruse",
+          "/create-workflow",
           "/new",
           "/cwd",
           "/project",

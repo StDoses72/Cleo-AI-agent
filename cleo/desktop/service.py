@@ -165,6 +165,7 @@ CHAT_COMMANDS = (
 PRODUCTIVITY_COMMANDS = (
     "/help",
     "/computeruse",
+    WorkflowAuthor.COMMAND,
     "/new",
     "/cwd",
     "/project",

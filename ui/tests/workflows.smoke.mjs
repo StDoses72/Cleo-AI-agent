@@ -338,9 +338,15 @@ try {
   assert.match(await nodeRun.locator(".wf-node-brief pre").innerText(), /先把任务拆成可验证的步骤/);
   await page.screenshot({ path: join(output, "run-in-conversation.png") });
 
-  // `/workflow` in a conversation that already exists. One reviewer fails every time it is tried:
-  // the others finish, nothing after them starts, and a retry reruns only what is left.
+  // An existing conversation offers the built-in workflow authoring command.
   await page.getByTestId("thread-list").getByRole("button", { name: /修正 Codex 用量显示/ }).first().click();
+  const composer = page.getByTestId("composer-input");
+  await composer.fill("/create");
+  await page.getByTestId("slash-menu").getByRole("option", { name: "/create-workflow", exact: true }).click();
+  assert.equal(await composer.inputValue(), "/create-workflow ");
+
+  // One reviewer fails every time it is tried: the others finish, nothing after them starts,
+  // and a retry reruns only what is left.
   await page.getByTestId("composer-input").fill("/work");
   await page.getByTestId("slash-menu").waitFor();
   assert.equal(await page.getByTestId("slash-workflow").count(), 4, "Every saved workflow can be started from the composer");
