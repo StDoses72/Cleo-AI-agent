@@ -32,7 +32,7 @@ Each coding agent keeps its own history, permissions and project context, and a 
 
 - **One workspace.** Development tasks and general chat share one sidebar and one search.
 - **Your harnesses, your accounts.** Cleo drives the native Codex, Claude and Gemini clients with the logins and session folders they already have. No Cleo account, no hosted service.
-- **Agents that work together.** A task can delegate subtasks to another harness, or run as a workflow whose steps are separate agents.
+- **Agents that work together.** A task can change harness partway and keep its history, delegate subtasks to another harness, or run as a workflow whose steps are separate agents.
 - **Local and auditable.** Sessions, memory, configuration and tool logs are files on your machine.
 
 ## What you get
@@ -49,6 +49,10 @@ Pick a harness, then one of its models, from one menu. Reasoning effort, speed a
 | **ACP agents** | Presets for OpenCode, Gemini CLI, Copilot and Grok. Any other Agent Client Protocol agent through `harnesses.json`. |
 
 General chat runs on any model you configure: an API provider, or a subscription signed in through its official CLI.
+
+### Switch harness mid-task
+
+Choose another harness in a development task and it takes over with the next message, once the running turn has finished. It starts from a snapshot of the conversation so far, and reads the original records through a read-only MCP server when it needs detail. Only messages sent after the latest switch can be edited.
 
 ### Subtask routing
 
