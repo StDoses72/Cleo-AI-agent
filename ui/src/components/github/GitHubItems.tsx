@@ -16,13 +16,17 @@ import {
   MessageSquare,
   SquarePen,
 } from "lucide-react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import type { GitHubIssue, GitHubLabel, GitHubLinkedPullRequest, GitHubPullRequest, PullRequestState } from "../../github-types";
 import { ago } from "../workflows/workflow-labels";
 import type { PullSection } from "./github-model";
 
 export type Item = GitHubPullRequest | GitHubIssue;
-/** How the task behind an issue stands now, in the words the sidebar uses for it. */
-export interface TaskStatus { tone: "running" | "attention" | "idle"; label: string }
+/** The task started from an issue: its conversation's title and how it stands now, in the words the sidebar uses for it. */
+export interface IssueTask { title: string; tone: "running" | "attention" | "idle"; label: string }
+/** The task in a conversation; null once the conversation no longer exists. */
+export type TaskLookup = (threadId: string) => IssueTask | null;
 
 export const isPull = (item: Item): item is GitHubPullRequest => "branch" in item;
 
@@ -43,6 +47,7 @@ function stateMark(item: Item) {
   if (isPull(item)) return pullMark(item.state, item.draft);
   return item.state === "open" ? { icon: CircleDot, tone: "open", label: tr("review.pull_request_open") }
     : item.closedAs === "not_planned" ? { icon: CircleSlash, tone: "draft", label: tr("github.not_planned") }
+    : item.closedAs === "duplicate" ? { icon: CircleSlash, tone: "draft", label: tr("github.duplicate") }
     : { icon: CircleCheck, tone: "merged", label: tr("review.pull_request_closed") };
 }
 
@@ -81,22 +86,26 @@ function PullChip({ pull }: { pull: GitHubLinkedPullRequest }) {
 }
 
 /** The task started from an issue: its conversation's title and, while something is happening in it, how it stands. */
-function TaskChip({ task, status }: { task: NonNullable<GitHubIssue["task"]>; status: TaskStatus | null }) {
+function TaskChip({ task }: { task: IssueTask }) {
   return (
-    <span className={`github-chip task ${status?.tone ?? "idle"}`} title={[task.title, status?.label].filter(Boolean).join(" · ")}>
-      {status?.tone === "running" ? <LoaderCircle className="spin" size={12} aria-hidden="true" /> : <SquarePen size={12} aria-hidden="true" />}
+    <span className={`github-chip task ${task.tone}`} title={[task.title, task.label].filter(Boolean).join(" · ")}>
+      {task.tone === "running" ? <LoaderCircle className="spin" size={12} aria-hidden="true" /> : <SquarePen size={12} aria-hidden="true" />}
       <span>{task.title}</span>
-      {status?.label ? <small>{status.label}</small> : null}
+      {task.label ? <small>{task.label}</small> : null}
     </span>
   );
 }
 
+/** The task an issue's conversation holds, while that conversation exists. */
+export const issueTask = (issue: GitHubIssue, taskOf: TaskLookup) => issue.taskThreadId ? taskOf(issue.taskThreadId) : null;
+
 /** What has been started for an issue: its task and the pull requests that close it. */
-function IssueLinks({ issue, taskStatus }: { issue: GitHubIssue; taskStatus: (threadId: string) => TaskStatus | null }) {
-  if (!issue.task && !issue.pullRequests.length) return null;
+function IssueLinks({ issue, taskOf }: { issue: GitHubIssue; taskOf: TaskLookup }) {
+  const task = issueTask(issue, taskOf);
+  if (!task && !issue.pullRequests.length) return null;
   return (
     <span className="github-links">
-      {issue.task ? <TaskChip task={issue.task} status={taskStatus(issue.task.threadId)} /> : null}
+      {task ? <TaskChip task={task} /> : null}
       {issue.pullRequests.map((pull) => <PullChip key={pull.number} pull={pull} />)}
     </span>
   );
@@ -105,11 +114,11 @@ function IssueLinks({ issue, taskStatus }: { issue: GitHubIssue; taskStatus: (th
 interface RowProps {
   item: Item;
   active: boolean;
-  taskStatus: (threadId: string) => TaskStatus | null;
+  taskOf: TaskLookup;
   onSelect: () => void;
 }
 
-export function Row({ item, active, taskStatus, onSelect }: RowProps) {
+export function Row({ item, active, taskOf, onSelect }: RowProps) {
   const mark = stateMark(item);
   const checks = isPull(item) ? checksMark(item.checks) : null;
   const review = isPull(item) && item.state === "open" ? reviewLabel(item.review) : "";
@@ -127,7 +136,7 @@ export function Row({ item, active, taskStatus, onSelect }: RowProps) {
           </span>
         </span>
         <span className="github-row-side">
-          {isPull(item) ? null : <IssueLinks issue={item} taskStatus={taskStatus} />}
+          {isPull(item) ? null : <IssueLinks issue={item} taskOf={taskOf} />}
           {review ? <span className="github-review">{review}</span> : null}
           {checks ? <span className={`github-state ${checks.tone}`} title={checks.label}><checks.icon size={14} aria-label={checks.label} /></span> : null}
           {item.comments ? <span className="github-comments"><MessageSquare size={13} aria-hidden="true" />{item.comments}</span> : null}
@@ -140,18 +149,18 @@ export function Row({ item, active, taskStatus, onSelect }: RowProps) {
 
 /** Purpose: One list under several headings. A heading names its group and counts it, and stays in
  * view while its rows scroll; a group with nothing in it is left out. */
-export function GroupedList<K extends string>({ groups, label, selected, taskStatus, onSelect }: {
+export function GroupedList<K extends string>({ groups, label, selected, taskOf, onSelect }: {
   groups: { key: K; items: Item[] }[];
   label: (key: K) => string;
   selected: number | null;
-  taskStatus: (threadId: string) => TaskStatus | null;
+  taskOf: TaskLookup;
   onSelect: (number: number) => void;
 }) {
   return <>
     {groups.filter((group) => group.items.length).map((group) => (
       <section className="github-group" key={group.key} data-testid="github-group" data-group={group.key} aria-label={label(group.key)}>
         <h4>{label(group.key)}<small>{group.items.length}</small></h4>
-        <ul>{group.items.map((item) => <Row key={item.number} item={item} active={item.number === selected} taskStatus={taskStatus} onSelect={() => onSelect(item.number)} />)}</ul>
+        <ul>{group.items.map((item) => <Row key={item.number} item={item} active={item.number === selected} taskOf={taskOf} onSelect={() => onSelect(item.number)} />)}</ul>
       </section>
     ))}
   </>;
@@ -159,7 +168,7 @@ export function GroupedList<K extends string>({ groups, label, selected, taskSta
 
 interface DetailProps {
   item: Item;
-  taskStatus: (threadId: string) => TaskStatus | null;
+  taskOf: TaskLookup;
   onStartTask: () => void;
   /** Open the conversation of the task behind an issue. */
   onOpenTask: (threadId: string) => void;
@@ -170,7 +179,7 @@ interface DetailProps {
 
 /** Purpose: One item's details, as a pane beside the list. It carries no control to put itself away:
  * the window's toolbar shows and hides it. */
-export function Detail({ item, taskStatus, onStartTask, onOpenTask, onShowPull, onShowIssue }: DetailProps) {
+export function Detail({ item, taskOf, onStartTask, onOpenTask, onShowPull, onShowIssue }: DetailProps) {
   const mark = stateMark(item);
   const pull = isPull(item) ? item : null;
   const issue = isPull(item) ? null : item;
@@ -180,9 +189,8 @@ export function Detail({ item, taskStatus, onStartTask, onOpenTask, onShowPull, 
     pull.checks.passed ? tr("review.checks_passed", { p0: pull.checks.passed }) : "",
   ].filter(Boolean).join(" · ") : "";
   const people = pull ? pull.reviewers : issue!.assignees;
-  // A task whose conversation is gone is still named, but there is nothing left to open.
-  const task = issue?.task ?? null;
-  const status = task ? taskStatus(task.threadId) : null;
+  const task = issue ? issueTask(issue, taskOf) : null;
+  const threadId = issue?.taskThreadId ?? "";
   return (
     <aside className="github-detail" data-testid="github-detail" aria-label={`#${item.number} ${item.title}`}>
       <header>
@@ -193,8 +201,7 @@ export function Detail({ item, taskStatus, onStartTask, onOpenTask, onShowPull, 
         <h3>{item.title}</h3>
         <dl>
           {task ? <div><dt>{tr("computerpanel.task")}</dt><dd>
-            {status ? <button className="github-link-button" type="button" data-testid="github-open-task" onClick={() => onOpenTask(task.threadId)}><TaskChip task={task} status={status} /></button>
-              : <TaskChip task={task} status={null} />}</dd></div> : null}
+            <button className="github-link-button" type="button" data-testid="github-open-task" onClick={() => onOpenTask(threadId)}><TaskChip task={task} /></button></dd></div> : null}
           {issue?.pullRequests.length ? <div><dt>Pull request</dt><dd>{issue.pullRequests.map((linked) => (
             <button className="github-link-button" type="button" key={linked.number} data-testid="github-linked-pull" onClick={() => onShowPull(linked)}><PullChip pull={linked} /></button>
           ))}</dd></div> : null}
@@ -213,14 +220,27 @@ export function Detail({ item, taskStatus, onStartTask, onOpenTask, onShowPull, 
           <div><dt>{tr("github.updated")}</dt><dd><time dateTime={item.updatedAt}>{ago(Date.parse(item.updatedAt))}</time></dd></div>
           {item.labels.length ? <div><dt>{tr("github.labels")}</dt><dd className="github-detail-labels"><Labels labels={item.labels} /></dd></div> : null}
         </dl>
-        {item.body.trim() ? <div className="github-detail-body">{item.body.trim().split(/\n{2,}/).map((block, index) => <p key={index}>{block}</p>)}</div> : null}
+        {item.body.trim() ? <Body text={item.body} /> : null}
       </div>
       <footer>
         {/* An issue that already has a task leads with it; starting another stays possible. */}
-        {task && status ? <button className="settings-primary" type="button" onClick={() => onOpenTask(task.threadId)}>{tr("github.open_task")}</button> : null}
-        <button className={task && status ? "settings-action" : "settings-primary"} type="button" data-testid="github-start-task" onClick={onStartTask}>{tr("app.new_task")}</button>
+        {task ? <button className="settings-primary" type="button" onClick={() => onOpenTask(threadId)}>{tr("github.open_task")}</button> : null}
+        <button className={task ? "settings-action" : "settings-primary"} type="button" data-testid="github-start-task" onClick={onStartTask}>{tr("app.new_task")}</button>
         <a className="settings-action github-link" href={item.url} target="_blank" rel="noreferrer"><ExternalLink size={14} />{tr("github.open_on_github")}</a>
       </footer>
     </aside>
+  );
+}
+
+/** An item's description, which GitHub keeps as Markdown. It is someone else's text: its HTML is left
+ * out, its pictures show as their captions, and its links open outside the app. */
+function Body({ text }: { text: string }) {
+  return (
+    <div className="github-detail-body">
+      <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{
+        a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
+        img: ({ alt }) => alt ? <em>{alt}</em> : null,
+      }}>{text.trim()}</ReactMarkdown>
+    </div>
   );
 }

@@ -7235,6 +7235,14 @@
     "zh-CN": "不计划",
     "en": "Not planned"
   },
+  "github.duplicate": {
+    "zh-CN": "重复",
+    "en": "Duplicate"
+  },
+  "github.view_all": {
+    "zh-CN": "在 GitHub 查看全部 {p0} 条",
+    "en": "View all {p0} on GitHub"
+  },
   "github.approved": {
     "zh-CN": "已批准",
     "en": "Approved"
@@ -7474,6 +7482,10 @@
   "usage.other": {
     "zh-CN": "其他",
     "en": "Other"
+  },
+  "usage.unknown_model": {
+    "zh-CN": "未知模型",
+    "en": "Unknown model"
   },
   "usage.models_value": {
     "zh-CN": "{p0} 个模型",

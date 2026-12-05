@@ -28,22 +28,88 @@ def normalize_call_usage(usage):
     return result
 
 
-def event_usage(events, *, include=None):
-    """Purpose: Aggregate native or API telemetry once, including rewound/failed work.
+class UsageTally:
+    """What one selection of a log's events adds up to, kept in additive parts.
 
-    Input: Full append-only events and an optional contribution filter. Output: counters.
+    Tallies of disjoint selections of one log merge into the tally of their union, so a log
+    read once can be cut by task, model or day and summed over any period afterwards.
+    """
+
+    __slots__ = ("turns", "unknown", "reported_turns", "calls", "total", "input", "output",
+                 "cached", "written", "cost", "cost_reports", "cost_complete", "partial",
+                 "reported", "last")
+
+    def __init__(self):
+        self.turns = self.unknown = self.calls = 0
+        self.total = self.input = self.output = self.cached = self.written = 0
+        # Turns with a native cumulative reading: its notifications are one call per turn.
+        self.reported_turns = set()
+        self.cost, self.cost_reports, self.cost_complete = 0.0, 0, True
+        self.partial = self.reported = False
+        # ``created_at`` of the latest counted row, as the log wrote it (UTC ISO text).
+        self.last = None
+
+    def merge(self, other):
+        """Purpose: Add another selection of the same log. Output: this tally."""
+        self.turns += other.turns
+        self.unknown += other.unknown
+        self.calls += other.calls
+        self.reported_turns |= other.reported_turns
+        self.total += other.total
+        self.input += other.input
+        self.output += other.output
+        self.cached += other.cached
+        self.written += other.written
+        self.cost += other.cost
+        self.cost_reports += other.cost_reports
+        self.cost_complete &= other.cost_complete
+        self.partial |= other.partial
+        self.reported |= other.reported
+        if other.last is not None and (self.last is None or other.last > self.last):
+            self.last = other.last
+        return self
+
+    def result(self):
+        """Purpose: Close the selection. Output: counters, unknown where nothing was reported."""
+        # Native notifications are not independent inference calls.
+        calls = self.calls + len(self.reported_turns)
+        missing = max(self.unknown, self.turns - calls, 0) + int(self.partial)
+        return {"total": self.total if self.reported else None,
+                "input": self.input if self.reported and not self.partial else None,
+                "output": self.output if self.reported and not self.partial else None,
+                "reportedCalls": calls, "missingCalls": missing,
+                "cacheRead": self.cached if self.reported else None,
+                "cacheWrite": self.written if self.reported else None,
+                "reportedCostUsd": self.cost if self.cost_reports and self.cost_complete
+                else None,
+                "complete": missing == 0}
+
+
+def usage_tallies(events, group):
+    """Purpose: Aggregate native or API telemetry once per group, in one pass over a log.
+
+    Input: Full append-only events and ``group(event)``: the selection an event counts in, or
+    None for none. Output: ``{group: UsageTally}``, including rewound/failed work.
     Codex totals are cumulative within a native thread; Claude/API totals are per call.
     Native telemetry takes precedence over its LangChain bridge representation.
-    Filtered-out cumulative events still establish the baseline for later task deltas.
+    An event outside every group still establishes the cumulative baseline for later deltas.
     """
     native, messages = [], []
     seen = set()
-    turns = turn = unknown_calls = 0
-    reported_turns = set()
+    tallies = {}
+    turn = 0
+
+    def tally(key):
+        found = tallies.get(key)
+        if found is None:
+            found = tallies[key] = UsageTally()
+        return found
+
     for event in events:
-        selected = include is None or include(event)
+        selected = group(event)
         if event.get("type") == "user_message":
-            turns += int(selected)
+            if selected is not None:
+                tally(selected).turns += 1
             turn += 1
         data = event.get("data") or {}
         payload = data.get("payload", data)
@@ -52,9 +118,9 @@ def event_usage(events, *, include=None):
         token = payload.get("tokenUsage")
         if isinstance(token, dict) and isinstance(token.get("total"), dict):
             native.append(("cumulative", payload.get("threadId", "default"), token["total"],
-                           selected))
-            if selected:
-                reported_turns.add(turn)
+                           selected, event.get("created_at")))
+            if selected is not None:
+                tally(selected).reported_turns.add(turn)
         elif (event.get("type") == "usage" or data.get("provider_event_type") == "usage") and (
             isinstance(payload.get("usage"), dict)
             or cost_number(payload.get("total_cost_usd")) is not None
@@ -65,7 +131,7 @@ def event_usage(events, *, include=None):
                 # Claude's ordinary input counter excludes cache creation/read tokens.
                 usage = normalize_call_usage(payload.get("usage") or {})
                 usage["reported_cost_usd"] = cost_number(payload.get("total_cost_usd"))
-                native.append(("call", key, usage, selected))
+                native.append(("call", key, usage, selected, event.get("created_at")))
         serialized = event.get("message") or {}
         if serialized.get("type") != "ai":
             continue
@@ -81,25 +147,19 @@ def event_usage(events, *, include=None):
                 or isinstance(usage, dict) and "context_window" in usage):
             continue
         if isinstance(usage, dict):
-            messages.append(("call", key, usage, selected))
-        elif selected:
-            unknown_calls += 1
-    rows = native + messages
-    total = input_tokens = output_tokens = calls = 0
-    cached = written = 0
-    cost = 0.0
-    cost_reports = 0
-    cost_complete = True
-    partial = has_reported = False
+            messages.append(("call", key, usage, selected, event.get("created_at")))
+        elif selected is not None:
+            tally(selected).unknown += 1
     previous = {}
-    for basis, key, usage, selected in rows:
-        if selected:
+    for basis, key, usage, selected, created_at in native + messages:
+        counted = tally(selected) if selected is not None else None
+        if counted is not None:
             reported_cost = cost_number(usage.get("reported_cost_usd"))
             if reported_cost is None:
-                cost_complete = False
+                counted.cost_complete = False
             else:
-                cost += reported_cost
-                cost_reports += 1
+                counted.cost += reported_cost
+                counted.cost_reports += 1
         incoming = counter(usage.get("inputTokens", usage.get(
             "input_tokens", usage.get("prompt_tokens"))))
         outgoing = counter(usage.get("outputTokens", usage.get(
@@ -108,7 +168,8 @@ def event_usage(events, *, include=None):
         if reported is None and incoming is not None and outgoing is not None:
             reported = incoming + outgoing
         if reported is None:
-            partial |= selected
+            if counted is not None:
+                counted.partial = True
             continue
         read = counter(usage.get("cachedInputTokens", usage.get("cache_read_input_tokens")))
         if read is None:
@@ -123,29 +184,31 @@ def event_usage(events, *, include=None):
             previous[key] = values
         else:
             delta = values
-        if not selected:
+        if counted is None:
             continue
-        has_reported = True
+        counted.reported = True
         if basis == "call":
-            calls += 1
-        total += delta[0]
-        input_tokens += delta[1]
-        output_tokens += delta[2]
-        cached += delta[3]
-        written += delta[4]
-        partial |= incoming is None or outgoing is None
-    if reported_turns:
-        # Native notifications are not independent inference calls.
-        calls += len(reported_turns)
-    missing = max(unknown_calls, turns - calls, 0) + int(partial)
-    return {"total": total if has_reported else None,
-            "input": input_tokens if has_reported and not partial else None,
-            "output": output_tokens if has_reported and not partial else None,
-            "reportedCalls": calls, "missingCalls": missing,
-            "cacheRead": cached if has_reported else None,
-            "cacheWrite": written if has_reported else None,
-            "reportedCostUsd": cost if cost_reports and cost_complete else None,
-            "complete": missing == 0}
+            counted.calls += 1
+        counted.total += delta[0]
+        counted.input += delta[1]
+        counted.output += delta[2]
+        counted.cached += delta[3]
+        counted.written += delta[4]
+        counted.partial |= incoming is None or outgoing is None
+        if isinstance(created_at, str) and (counted.last is None or created_at > counted.last):
+            counted.last = created_at
+    return tallies
+
+
+def event_usage(events, *, include=None):
+    """Purpose: Aggregate native or API telemetry once, including rewound/failed work.
+
+    Input: Full append-only events and an optional contribution filter. Output: counters.
+    Filtered-out cumulative events still establish the baseline for later task deltas.
+    """
+    tallies = usage_tallies(
+        events, lambda event: True if include is None or include(event) else None)
+    return tallies.get(True, UsageTally()).result()
 
 
 def task_usage(store, session_id):

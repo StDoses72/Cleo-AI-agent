@@ -1,14 +1,15 @@
 import { t as tr } from "../../../electron/i18n.mjs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpDown, ChevronLeft, ExternalLink, FolderGit2, LoaderCircle, PanelRight, RefreshCw, Search, X } from "lucide-react";
-import type { GitHubClient, GitHubItemKind, GitHubPullRequest, GitHubRepositories, GitHubRepository, PullRequestState } from "../../github-types";
+import type { GitHubClient, GitHubItemKind, GitHubProject, GitHubPullRequest, GitHubRepositories, GitHubRepository, PullRequestState } from "../../github-types";
 import { Modal } from "../Modal";
 import { LabelChips, LabelFilter, Picker, type LabelChoice } from "./GitHubBar";
-import { Detail, GroupedList, Row, isPull, sectionLabel, type Item, type TaskStatus } from "./GitHubItems";
+import { Detail, GroupedList, Row, isPull, issueTask, sectionLabel, type Item, type TaskLookup } from "./GitHubItems";
 import { grouped, pullSection, pullSections, sortOrders, sorted, type SortOrder } from "./github-model";
 import "./github.css";
 
-interface Listing { items: Item[] | null; loading: boolean; error: string | null }
+interface Listing { items: Item[] | null; totals: Record<PullRequestState, number>; loading: boolean; error: string | null }
+const noTotals = { open: 0, merged: 0, closed: 0 };
 
 const kindTitle = (kind: GitHubItemKind) => kind === "pulls" ? "Pull requests" : "Issues";
 /** The states a list can be narrowed to: an issue is open or closed; a pull request can also be merged. */
@@ -17,6 +18,11 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : S
 const stateLabel = (state: PullRequestState) => state === "open" ? tr("review.pull_request_open")
   : state === "merged" ? tr("review.pull_request_merged") : tr("review.pull_request_closed");
 const orderLabel = (order: SortOrder) => order === "updated" ? tr("github.sort_updated") : order === "created" ? tr("github.sort_created") : tr("github.sort_comments");
+/** GitHub's own list of a repository's items in one state. */
+const stateUrl = (slug: string, kind: GitHubItemKind, state: PullRequestState) => {
+  const search = kind === "issues" ? `is:issue is:${state}` : state === "closed" ? "is:pr is:closed is:unmerged" : `is:pr is:${state}`;
+  return `https://github.com/${slug}/${kind}?q=${encodeURIComponent(search)}`;
+};
 
 interface GitHubModalProps {
   client: GitHubClient;
@@ -24,12 +30,14 @@ interface GitHubModalProps {
   /** The page the entry opened: pull requests or issues. An item's link to the other kind changes it. */
   kind: GitHubItemKind;
   onKindChange: (kind: GitHubItemKind) => void;
+  /** The user's projects: the repositories on offer are the ones their folders are checkouts of. */
+  projects: GitHubProject[];
   /** The project on screen: its repository is the one shown first. */
   activeProjectId: string;
-  /** How the task behind an issue stands; null once its conversation no longer exists. */
-  taskStatus: (threadId: string) => TaskStatus | null;
-  /** Start a development task in a project with its first message written. */
-  onStartTask: (projectId: string, prompt: string) => void;
+  taskOf: TaskLookup;
+  /** Start a development task in a project with its first message written; for an issue, the
+   * conversation that message starts becomes the issue's task. */
+  onStartTask: (projectId: string, prompt: string, issue: { slug: string; number: number; url: string } | null) => void;
   onOpenThread: (threadId: string) => void;
   onClose: () => void;
 }
@@ -50,7 +58,7 @@ export function GitHubModal({ open, onClose, ...props }: GitHubModalProps) {
   );
 }
 
-function GitHubDialog({ client, kind, onKindChange, activeProjectId, taskStatus, onStartTask, onOpenThread, onClose }: Omit<GitHubModalProps, "open">) {
+function GitHubDialog({ client, kind, onKindChange, projects, activeProjectId, taskOf, onStartTask, onOpenThread, onClose }: Omit<GitHubModalProps, "open">) {
   const [repositories, setRepositories] = useState<GitHubRepositories | null>(null);
   const [repositoriesError, setRepositoriesError] = useState<string | null>(null);
   const [slug, setSlug] = useState<string | null>(null);
@@ -71,7 +79,7 @@ function GitHubDialog({ client, kind, onKindChange, activeProjectId, taskStatus,
 
   const loadRepositories = () => {
     setRepositoriesError(null);
-    client.repositories().then((result) => {
+    client.repositories(projects, activeProjectId).then((result) => {
       setRepositories(result);
       setSlug((current) => current ?? (result.repositories.find((item) => item.projectId === activeProjectId) ?? result.repositories[0])?.slug ?? null);
     }, (error: unknown) => setRepositoriesError(errorText(error)));
@@ -84,11 +92,11 @@ function GitHubDialog({ client, kind, onKindChange, activeProjectId, taskStatus,
     const read = (reads.current[id] ?? 0) + 1;
     reads.current[id] = read;
     // A list read before stays on screen while it is read again.
-    setListings((current) => ({ ...current, [id]: { items: current[id]?.items ?? null, loading: true, error: null } }));
-    const request: Promise<Item[]> = targetKind === "pulls" ? client.pullRequests(target) : client.issues(target);
+    setListings((current) => ({ ...current, [id]: { items: current[id]?.items ?? null, totals: current[id]?.totals ?? noTotals, loading: true, error: null } }));
+    const request: Promise<{ items: Item[]; totals: Record<PullRequestState, number> }> = targetKind === "pulls" ? client.pullRequests(target) : client.issues(target);
     request.then(
-      (items) => { if (reads.current[id] === read) setListings((current) => ({ ...current, [id]: { items, loading: false, error: null } })); },
-      (error: unknown) => { if (reads.current[id] === read) setListings((current) => ({ ...current, [id]: { items: current[id]?.items ?? null, loading: false, error: errorText(error) } })); },
+      ({ items, totals }) => { if (reads.current[id] === read) setListings((current) => ({ ...current, [id]: { items, totals, loading: false, error: null } })); },
+      (error: unknown) => { if (reads.current[id] === read) setListings((current) => ({ ...current, [id]: { items: current[id]?.items ?? null, totals: current[id]?.totals ?? noTotals, loading: false, error: errorText(error) } })); },
     );
   };
   useEffect(() => {
@@ -108,7 +116,9 @@ function GitHubDialog({ client, kind, onKindChange, activeProjectId, taskStatus,
   const viewer = repositories?.viewer ?? null;
   const listing: Listing | undefined = listings[key];
   const items = listing?.items ?? [];
-  const counts = useMemo(() => {
+  // How many GitHub has in each state, and how many of them this read brought.
+  const totals = listing?.totals ?? noTotals;
+  const brought = useMemo(() => {
     const count = { open: 0, merged: 0, closed: 0 };
     for (const item of items) count[item.state] += 1;
     return count;
@@ -121,7 +131,7 @@ function GitHubDialog({ client, kind, onKindChange, activeProjectId, taskStatus,
   }, [items]);
   const needle = query.trim().toLocaleLowerCase();
   const matches = (item: Item) => !needle || [`#${item.number}`, item.title, item.author, ...item.labels.map((label) => label.name),
-    ...(isPull(item) ? [item.branch] : [...item.assignees, item.task?.title ?? ""])].join(" ").toLocaleLowerCase().includes(needle);
+    ...(isPull(item) ? [item.branch] : [...item.assignees, issueTask(item, taskOf)?.title ?? ""])].join(" ").toLocaleLowerCase().includes(needle);
   // A row shows when it is in the chosen state, carries any chosen label (none chosen passes all), and matches the search.
   const shown = sorted(items.filter((item) => item.state === state
     && (!labels.length || item.labels.some((label) => labels.includes(label.name))) && matches(item)), order);
@@ -141,7 +151,8 @@ function GitHubDialog({ client, kind, onKindChange, activeProjectId, taskStatus,
   };
   const startTask = (item: Item) => {
     if (!repository) return;
-    onStartTask(repository.projectId, tr(isPull(item) ? "github.review_prompt" : "github.issue_prompt", { p0: item.number, p1: item.title, p2: item.url }));
+    onStartTask(repository.projectId, tr(isPull(item) ? "github.review_prompt" : "github.issue_prompt", { p0: item.number, p1: item.title, p2: item.url }),
+      isPull(item) ? null : { slug: repository.slug, number: item.number, url: item.url });
     onClose();
   };
   const nothing = needle || labels.length ? tr("github.no_matches")
@@ -191,7 +202,7 @@ function GitHubDialog({ client, kind, onKindChange, activeProjectId, taskStatus,
                 {kindStates(kind).map((value) => (
                   <button key={value} className={state === value ? "active" : ""} aria-pressed={state === value} type="button"
                     data-testid={`github-filter-${value}`} onClick={() => { setState(value); setSelected(null); }}>
-                    {stateLabel(value)}{listing?.items ? <small>{counts[value]}</small> : null}
+                    {stateLabel(value)}{listing?.items ? <small>{totals[value]}</small> : null}
                   </button>
                 ))}
               </div>
@@ -223,16 +234,22 @@ function GitHubDialog({ client, kind, onKindChange, activeProjectId, taskStatus,
                   <Notice message={nothing} />
                 ) : kind === "pulls" && state === "open" ? (
                   <GroupedList groups={grouped(shown as GitHubPullRequest[], pullSections, (pull) => pullSection(pull, viewer))} label={sectionLabel}
-                    selected={selected} taskStatus={taskStatus} onSelect={select} />
+                    selected={selected} taskOf={taskOf} onSelect={select} />
                 ) : (
-                  <ul>{shown.map((item) => <Row key={item.number} item={item} active={item.number === selected} taskStatus={taskStatus} onSelect={() => select(item.number)} />)}</ul>
+                  <ul>{shown.map((item) => <Row key={item.number} item={item} active={item.number === selected} taskOf={taskOf} onSelect={() => select(item.number)} />)}</ul>
                 )}
+                {/* The read stops at the most recently updated: the rest is one step away on GitHub. */}
+                {totals[state] > brought[state] ? (
+                  <a className="github-more" href={stateUrl(slug, kind, state)} target="_blank" rel="noreferrer" data-testid="github-more">
+                    {tr("github.view_all", { p0: totals[state] })}<ExternalLink size={13} />
+                  </a>
+                ) : null}
               </>
             )}
           </div>
         </div>
         {showDetail && detail ? (
-          <Detail item={detail} taskStatus={taskStatus} onStartTask={() => startTask(detail)}
+          <Detail item={detail} taskOf={taskOf} onStartTask={() => startTask(detail)}
             onOpenTask={(threadId) => { onOpenThread(threadId); onClose(); }}
             onShowPull={(pull) => show("pulls", pull.number)} onShowIssue={(number) => show("issues", number)} />
         ) : null}

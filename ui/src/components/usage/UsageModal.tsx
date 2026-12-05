@@ -9,8 +9,9 @@ import "./usage.css";
 
 const ranges: UsageRange[] = [7, 30, 90];
 /** The order sources are listed in, wherever they are listed. */
-const sources: UsageSource[] = ["codex", "claude", "api"];
-const sourceLabel: Record<UsageSource, string> = { codex: "Codex", claude: "Claude", api: "API" };
+const sources: UsageSource[] = ["codex", "claude", "api", "other"];
+const sourceLabel = (source: UsageSource) => source === "other" ? tr("usage.other") : { codex: "Codex", claude: "Claude", api: "API" }[source];
+const modelName = (model: string | null) => model ?? tr("usage.unknown_model");
 
 /** 1,284 in full; 41.8k and 4.82M from there on. */
 const compact = (value: number) => value >= 1_000_000 ? `${(value / 1_000_000).toFixed(2)}M`
@@ -213,6 +214,8 @@ function TrendChart({ days, previous }: { days: UsageDay[]; previous: UsageDay[]
   useEffect(() => setFocus(null), [days]);
 
   const current = days.map(dayTotal);
+  // Other harnesses get a column and a line only where one was used.
+  const listed = sources.filter((source) => source !== "other" || days.some((day) => day.tokens.other > 0));
   // The earlier period is laid day for day under this one; a shorter history simply ends early.
   const before = previous.slice(-days.length).map(dayTotal);
   const offset = days.length - before.length;
@@ -256,12 +259,12 @@ function TrendChart({ days, previous }: { days: UsageDay[]; previous: UsageDay[]
       {table ? (
         <div className="usage-table-scroll">
           <table className="usage-table" data-testid="usage-day-table">
-            <thead><tr><th scope="col">{tr("usage.date")}</th>{sources.map((source) => <th scope="col" key={source}>{sourceLabel[source]}</th>)}
+            <thead><tr><th scope="col">{tr("usage.date")}</th>{listed.map((source) => <th scope="col" key={source}>{sourceLabel(source)}</th>)}
               <th scope="col">{tr("usage.total")}</th><th scope="col">{tr("usage.previous_period")}</th></tr></thead>
             <tbody>
               {days.map((day, index) => ({ day, index })).reverse().map(({ day, index }) => (
                 <tr key={day.date}><th scope="row">{longDate(day.date)}</th>
-                  {sources.map((source) => <td key={source}>{day.tokens[source].toLocaleString("en-US")}</td>)}
+                  {listed.map((source) => <td key={source}>{day.tokens[source].toLocaleString("en-US")}</td>)}
                   <td>{current[index].toLocaleString("en-US")}</td>
                   <td>{index >= offset ? before[index - offset].toLocaleString("en-US") : "—"}</td></tr>
               ))}
@@ -297,7 +300,7 @@ function TrendChart({ days, previous }: { days: UsageDay[]; previous: UsageDay[]
               <div><i className="usage-key current" aria-hidden="true" /><b>{dayTotal(focused).toLocaleString("en-US")}</b><span>{tr("usage.this_period")}</span></div>
               {focusedBefore ? <div><i className="usage-key before" aria-hidden="true" /><b>{dayTotal(focusedBefore).toLocaleString("en-US")}</b><span>{shortDate(focusedBefore.date)}</span></div> : null}
               <div className="usage-tooltip-sources">
-                {sources.map((source) => <div key={source}><i aria-hidden="true" /><b>{focused.tokens[source].toLocaleString("en-US")}</b><span>{sourceLabel[source]}</span></div>)}
+                {listed.map((source) => <div key={source}><i aria-hidden="true" /><b>{focused.tokens[source].toLocaleString("en-US")}</b><span>{sourceLabel(source)}</span></div>)}
               </div>
             </div>
           ) : null}
@@ -317,10 +320,10 @@ interface Share { key: string; name: string; note: string; tokens: number; refer
  * then by name), so a model keeps its place and its colour when the period changes. */
 function shares(models: UsageModel[]): Share[] {
   const ordered = models.filter((model) => model.tokens > 0)
-    .sort((a, b) => sources.indexOf(a.source) - sources.indexOf(b.source) || a.model.localeCompare(b.model));
+    .sort((a, b) => sources.indexOf(a.source) - sources.indexOf(b.source) || (a.model ?? "").localeCompare(b.model ?? ""));
   const largest = new Set([...ordered].sort((a, b) => b.tokens - a.tokens).slice(0, SLICES));
   const parts: Share[] = ordered.filter((model) => largest.has(model)).map((model, index) => ({
-    key: `${model.source}:${model.model}`, name: model.model, note: sourceLabel[model.source],
+    key: `${model.source}:${model.model ?? ""}`, name: modelName(model.model), note: sourceLabel(model.source),
     tokens: model.tokens, referenceUsd: model.referenceUsd, slot: index + 1,
   }));
   const rest = ordered.filter((model) => !largest.has(model));
@@ -399,7 +402,7 @@ function Tasks({ report, canOpenThread, onOpenThread }: { report: UsageReport; c
             const body = (
               <>
                 <span className="usage-task-name"><b>{task.title}</b>
-                  <small>{[task.project, `${sourceLabel[task.source]} · ${task.model}`].filter(Boolean).join(" · ")}</small></span>
+                  <small>{[task.project, sourceLabel(task.source), modelName(task.model)].filter(Boolean).join(" · ")}</small></span>
                 <span>{tokens(task.tokens)}</span>
                 <span>{usd(task.referenceUsd)}</span>
               </>

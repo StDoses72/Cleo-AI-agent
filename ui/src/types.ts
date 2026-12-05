@@ -221,7 +221,7 @@ export interface ChangeFile {
 }
 
 export type SourceControlOp = "status" | "root" | "revertFile" | "revertHunk" | "commit" | "push" | "createPullRequest" | "pullRequest"
-  | "listFiles" | "createWorktree" | "removeWorktree";
+  | "listFiles" | "createWorktree" | "removeWorktree" | "githubRepositories" | "githubPullRequests" | "githubIssues";
 
 /** What the review toolbar needs to know about a task's repository. */
 export interface SourceControlStatus {

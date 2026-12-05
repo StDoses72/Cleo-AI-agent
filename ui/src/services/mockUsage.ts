@@ -4,7 +4,7 @@ import type { UsageClient, UsageDay, UsageModel, UsageRange, UsageReport, UsageS
  * report reads the same whenever it is opened: nothing about it changes while nobody looks. */
 
 const delay = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
-const sources: UsageSource[] = ["codex", "claude", "api"];
+const sources: UsageSource[] = ["codex", "claude", "api", "other"];
 
 /** A fixed number in [0, 1) for a day and a channel. */
 const noise = (day: number, channel: number) => {
@@ -12,9 +12,10 @@ const noise = (day: number, channel: number) => {
   return value - Math.floor(value);
 };
 
-const base: Record<UsageSource, number> = { codex: 236_000, claude: 152_000, api: 27_000 };
+/** The demo runs nothing on another harness. */
+const base: Record<UsageSource, number> = { codex: 236_000, claude: 152_000, api: 27_000, other: 0 };
 /** Reference USD per token, from the demo task's own ledger. */
-const rate: Record<UsageSource, number> = { codex: 5.86e-6, claude: 10.35e-6, api: 1.78e-6 };
+const rate: Record<UsageSource, number> = { codex: 5.86e-6, claude: 10.35e-6, api: 1.78e-6, other: 0 };
 /** Five working days, then a quiet weekend. */
 const week = [1, 0.92, 1.12, 1.04, 0.84, 0.2, 0.12];
 
@@ -49,7 +50,7 @@ const models: { source: UsageSource; model: string; share: number; perCall: numb
   { source: "api", model: "deepseek-v4-flash", share: 1, perCall: 2_400 },
 ];
 
-const tasks: (Omit<UsageTask, "finishedAt" | "referenceUsd"> & { daysAgo: number })[] = [
+const tasks: (Omit<UsageTask, "lastUsedAt" | "referenceUsd"> & { daysAgo: number })[] = [
   { threadId: "session-hub", title: "统一 managed 与 native sessions", project: "Cleo AI agent", source: "claude", model: "claude-opus-5-5", tokens: 412_800, daysAgo: 1 },
   { threadId: null, title: "同步引擎的冲突合并", project: "Orbit Notes", source: "codex", model: "gpt-5.6-sol", tokens: 356_100, daysAgo: 3 },
   { threadId: null, title: "工作流画布支持框选多个节点", project: "Cleo AI agent", source: "codex", model: "gpt-5.6-sol", tokens: 298_400, daysAgo: 5 },
@@ -85,7 +86,7 @@ export class MockUsageClient implements UsageClient {
     const top: UsageTask[] = tasks.filter((task) => task.daysAgo < range)
       .sort((a, b) => (b.tokens ?? 0) - (a.tokens ?? 0)).slice(0, 6)
       .map(({ daysAgo, ...task }) => ({ ...task, referenceUsd: task.tokens == null ? null : task.tokens * rate[task.source],
-        finishedAt: new Date(Date.now() - daysAgo * 86_400_000 - 3 * 3_600_000).toISOString() }));
+        lastUsedAt: new Date(Date.now() - daysAgo * 86_400_000 - 3 * 3_600_000).toISOString() }));
     return {
       range,
       totals: totals(0, range),

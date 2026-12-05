@@ -35,6 +35,7 @@ from cleo.desktop.presenters import (
     thread_view,
     ui_space,
     usage_view,
+    visible_title,
     workspace_view,
 )
 from cleo.desktop.projection import (
@@ -238,6 +239,8 @@ class DesktopService:
         self._workflow_runs = WorkflowRuns(self)
         # Account usage per harness: (time read, windows). A reading is reused for a minute.
         self._harness_usage: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        # Conversations' logs as the usage report last cut them; made when it is first asked for.
+        self._usage_reports: Any | None = None
         self._chat = ChatRuntime(
             store=store,
             new_agent=lambda manifest: self._new_agent(
@@ -416,6 +419,38 @@ class DesktopService:
         from cleo.runtime.task_usage import task_usage
 
         return await asyncio.to_thread(task_usage, self.store, thread_id)
+
+    async def load_usage_report(self, *, days: int) -> dict[str, Any]:
+        """Purpose: What every conversation consumed over a period and the one before it.
+
+        Input: 7, 30 or 90 local calendar days ending today. Output: totals with the earlier
+        period's, tokens per day and source, per-model rows and the largest tasks, summed from
+        the task ledgers. Unknown usage and unknown prices stay unknown, never zero.
+        Logs of conversations written to in that time are read, each once until it changes, so
+        this is asked for on its own and never while the workspace loads.
+        """
+        from cleo.runtime.usage_report import UsageReportCache, usage_report
+
+        if self._usage_reports is None:
+            self._usage_reports = UsageReportCache()
+
+        def chat_backend(manifest: dict[str, Any]) -> str | None:
+            try:
+                return self._chat_profile(manifest).backend
+            except (ValueError, KeyError, AttributeError):
+                return None
+
+        def title(manifest: dict[str, Any]) -> str:
+            return visible_title(manifest.get("title")) or tr(
+                "presenters.new_chat" if manifest.get("space") == "non_productivity"
+                else "presenters.new_task")
+
+        return await asyncio.to_thread(
+            usage_report, self.store, days=days, cache=self._usage_reports,
+            provider_types={name: provider.type for name, provider
+                            in task_providers(self.settings.productivity).items()},
+            chat_backend=chat_backend, conversation_title=title,
+        )
 
     async def load_timeline(self, *, thread_id: str, cursor: str | None = None,
                             direction: str = "latest", limit: int = 80,

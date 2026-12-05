@@ -3,14 +3,15 @@
 /** The period a report covers, in days ending today. */
 export type UsageRange = 7 | 30 | 90;
 
-/** Where a call ran: a signed-in coding harness, or a model reached with an API key. */
-export type UsageSource = "codex" | "claude" | "api";
+/** Where a call ran: Codex or Claude signed in, a model reached with an API key, or any other harness. */
+export type UsageSource = "codex" | "claude" | "api" | "other";
 
 export interface UsageTotals {
   /** Null where no call in the period reported tokens: unknown, never zero. */
   tokens: number | null;
-  /** An offline comparison at list prices, not an invoice; null where a price is unknown. */
+  /** An offline comparison at list prices, not an invoice; null where reported tokens cannot be priced. */
   referenceUsd: number | null;
+  /** Tasks that used tokens in the period, or made calls whose tokens were not reported. */
   tasks: number;
 }
 
@@ -22,22 +23,26 @@ export interface UsageDay {
 
 export interface UsageModel {
   source: UsageSource;
-  model: string;
+  /** Null where the log names no model. */
+  model: string | null;
   tokens: number;
   calls: number;
   referenceUsd: number | null;
 }
 
 export interface UsageTask {
-  /** The conversation the task ran in; null once it has been deleted. */
+  /** The conversation the task ran in; null when that conversation is gone. */
   threadId: string | null;
   title: string;
+  /** Empty for a space's general project, which has no name in the interface. */
   project: string;
+  /** Where most of the task's tokens went, and on which model. */
   source: UsageSource;
-  model: string;
+  model: string | null;
   tokens: number | null;
   referenceUsd: number | null;
-  finishedAt: string;
+  /** When the task last reported tokens in the period; null where it reported none. */
+  lastUsedAt: string | null;
 }
 
 export interface UsageReport {

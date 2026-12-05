@@ -147,8 +147,14 @@ try {
     assert.equal(await page.getByTestId("github-filter-merged").count(), 0);
     // A row shows what was started for its issue: the task and the pull request that closes it.
     assert.match(await page.getByTestId("github-row").filter({ hasText: "#263" }).innerText(), /完成独立桌面 UI[\s\S]*#268/);
+    // Every open issue was read. Of the closed ones only the latest were: the tab counts them all, and the rest is on GitHub.
+    assert.equal(await page.getByTestId("github-more").count(), 0);
+    assert.match(await page.getByTestId("github-filter-open").innerText(), /9$/);
+    assert.match(await page.getByTestId("github-filter-closed").innerText(), /41$/);
     await page.getByTestId("github-filter-closed").click();
     assert.equal(await numbers(page), "#253 #228 #246");
+    assert.equal((await page.getByTestId("github-more").innerText()).trim(), "在 GitHub 查看全部 41 条");
+    assert.equal(await page.getByTestId("github-more").getAttribute("href"), "https://github.com/demo/cleo/issues?q=is%3Aissue%20is%3Aclosed");
     await page.getByTestId("github-filter-open").click();
     // The labels menu stays open for several; Escape closes the menu and leaves the window.
     await choose(page, "github-labels", "bug");
@@ -222,6 +228,22 @@ try {
     await page.waitForFunction(() => document.querySelector('.composer [data-testid="composer-input"]')?.value.includes("#267"));
     assert.match(await page.locator('.composer [data-testid="composer-input"]').inputValue(),
       /处理 Issue #267：窄窗口下设置弹窗的导航被截断\nhttps:\/\/github\.com\/demo\/cleo\/issues\/267/);
+    // Sending it makes the conversation it starts the issue's task; an issue nothing was sent for has none.
+    await page.getByTestId("send-button").click();
+    const sent = page.locator(".timeline").getByText("处理 Issue #267：窄窗口下设置弹窗的导航被截断");
+    await sent.first().waitFor();
+    // From another conversation, the issue leads back to the one that was started for it.
+    await page.locator(".thread-row-select", { hasText: "完成独立桌面 UI" }).click();
+    await sent.first().waitFor({ state: "detached" });
+    await page.getByTestId("open-issues").click();
+    await page.getByTestId("github-row").filter({ hasText: "#267" }).click();
+    await page.getByTestId("github-open-task").click();
+    await page.getByTestId("github-modal").waitFor({ state: "detached" });
+    await sent.first().waitFor();
+    await page.getByTestId("open-issues").click();
+    await page.getByTestId("github-row").filter({ hasText: "#262" }).click();
+    await page.getByTestId("github-detail").waitFor();
+    assert.equal(await page.getByTestId("github-open-task").count(), 0);
   });
 
   await check("usage: plan limits, then one period against the one before it", async (page) => {
@@ -282,7 +304,7 @@ try {
     await page.keyboard.press("Escape");
     await page.getByTestId("open-issues").click();
     await page.getByTestId("github-row").first().waitFor();
-    assert.match(await page.getByTestId("github-bar").innerText(), /Open\s*9[\s\S]*Closed\s*3[\s\S]*Labels[\s\S]*Recently updated/);
+    assert.match(await page.getByTestId("github-bar").innerText(), /Open\s*9[\s\S]*Closed\s*41[\s\S]*Labels[\s\S]*Recently updated/);
     await page.keyboard.press("Escape");
     await page.getByTestId("open-usage").click();
     await page.getByTestId("usage-chart").waitFor();

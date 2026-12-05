@@ -71,7 +71,9 @@ python -m cleo.desktop.server
 - `ipcCleoClient.ts`：生产 Electron IPC。
 - `mockCleoClient.ts` 与 `mockData.ts`：确定性 smoke/test 数据，也是演示模式（`CLEO_DESKTOP_MOCK=1`，或直接用浏览器打开 Vite 页面）的数据来源。
 - `ipcWorkflows.ts` 与 `mockWorkflows.ts`：工作流库与运行的 IPC 实现和 mock。
-- `mockGitHub.ts` 与 `mockUsage.ts`：Pull requests 页、Issues 页和用量仪表盘的演示数据。两者的契约在 `github-types.ts` 与 `usage-types.ts`（`CleoClient.github`、`CleoClient.usage`），目前只有 mock 实现；没有实现的后端上，侧栏底部不显示这三个入口。
+- `ipcGitHub.ts` 与 `mockGitHub.ts`：Pull requests 页和 Issues 页的 IPC 实现和 mock，契约在 `github-types.ts`（`CleoClient.github`）。生产实现经 git 通道（`electron/github.mjs`）用本机已登录的 `gh` 读取项目文件夹对应的 github.com 仓库：打开的条目最多 100 条，已合并、已关闭的各取最近更新的 50 条，标签页上的数字是 GitHub 的总数。Issue 与由它开始的对话的对应关系只存在本机（`localStorage`）。
+- `ipcUsage.ts` 与 `mockUsage.ts`：用量仪表盘的 IPC 实现和 mock，契约在 `usage-types.ts`（`CleoClient.usage`）。生产实现读后端的 `load_usage_report`，口径见[任务用量台账](../docs/task-token-ledger.md)。
+- `CleoClient.github` 与 `CleoClient.usage` 都是可选部分：没有实现的后端上，侧栏底部不显示对应入口。
 - `localConfigClient.ts`：本地配置预览（设置了 `CLEO_PREVIEW_PYTHON` 的 Vite 开发服务）使用的设置读写。
 
 新增 renderer 功能时先扩展稳定的 client/type 契约，再实现 IPC 与 Python command。不要让组件按运行环境分支或绕过 client 直接访问 backend。

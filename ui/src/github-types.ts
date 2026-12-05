@@ -7,8 +7,13 @@ export interface GitHubRepository {
   /** The project whose folder has this remote; a task started from an item runs there. */
   projectId: string;
   projectName: string;
-  openPullRequests: number;
-  openIssues: number;
+}
+
+/** What says which repository a project is: its folder. */
+export interface GitHubProject {
+  id: string;
+  name: string;
+  path: string;
 }
 
 export type GitHubItemKind = "pulls" | "issues";
@@ -61,15 +66,15 @@ export interface GitHubIssue {
   title: string;
   state: IssueState;
   /** Why a closed issue was closed; null while open or where GitHub does not say. */
-  closedAs: "completed" | "not_planned" | null;
+  closedAs: "completed" | "not_planned" | "duplicate" | null;
   author: string;
   assignees: string[];
   labels: GitHubLabel[];
   comments: number;
   /** The pull requests GitHub lists as closing this issue. */
   pullRequests: GitHubLinkedPullRequest[];
-  /** The conversation of the task that was started from this issue, where one was. */
-  task: { threadId: string; title: string } | null;
+  /** The conversation of the task started from this issue in Cleo on this device, where one was. */
+  taskThreadId: string | null;
   createdAt: string;
   updatedAt: string;
   url: string;
@@ -86,10 +91,21 @@ export interface GitHubRepositories {
   repositories: GitHubRepository[];
 }
 
+/** One read of a repository's pull requests or issues: every state at once, the open ones and the
+ * most recently updated of the others. */
+export interface GitHubListing<T> {
+  items: T[];
+  /** How many GitHub has in each state, which can be more than `items` holds. */
+  totals: Record<PullRequestState, number>;
+}
+
 /** Absent on a backend that does not read GitHub, and the entries are not offered. */
 export interface GitHubClient {
-  repositories(): Promise<GitHubRepositories>;
-  /** Every state at once: the state tabs filter what one read returned. */
-  pullRequests(slug: string): Promise<GitHubPullRequest[]>;
-  issues(slug: string): Promise<GitHubIssue[]>;
+  /** The repositories behind the given projects. Two projects on one repository count once, as
+   * the active project where it is one of them. */
+  repositories(projects: GitHubProject[], activeProjectId: string): Promise<GitHubRepositories>;
+  pullRequests(slug: string): Promise<GitHubListing<GitHubPullRequest>>;
+  issues(slug: string): Promise<GitHubListing<GitHubIssue>>;
+  /** Record the conversation of the task started from an issue. */
+  linkTask(slug: string, issue: number, threadId: string): Promise<void>;
 }

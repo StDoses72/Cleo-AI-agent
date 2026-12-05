@@ -27,6 +27,7 @@ import {
 } from "./components/Overlays";
 import { ThreadSidebar } from "./components/ThreadSidebar";
 import { GitHubModal } from "./components/github/GitHubModal";
+import { useIssueTask } from "./components/github/useIssueTask";
 import { UsageModal } from "./components/usage/UsageModal";
 import type { GitHubItemKind } from "./github-types";
 import { WorkflowView, workflowHome, type WorkflowScreen } from "./components/workflows/WorkflowView";
@@ -224,6 +225,7 @@ export function App() {
   const [githubOpen, setGitHubOpen] = useState(false);
   const [githubKind, setGitHubKind] = useState<GitHubItemKind>("pulls");
   const openGitHub = (kind: GitHubItemKind) => { setGitHubKind(kind); setGitHubOpen(true); };
+  const issueTasks = useIssueTask(githubClient, { threadId: workspace.activeThreadId, projectId: workspace.activeProjectId }, workspace.snapshot?.threads);
   const usageClient = cleoClient.usage;
   const [usageOpen, setUsageOpen] = useState(false);
   const [threadPendingDeletion, setThreadPendingDeletion] = useState<Thread | null>(null);
@@ -840,7 +842,7 @@ export function App() {
           onToggleInspector={() => setInspectorOpen((open) => !open)}
           onOpenCommand={() => setCommandOpen(true)}
           onSend={(prompt) => void (workspace.running ? workspace.queueMessage(prompt)
-            : drafting && isolateDraft && gitProject ? workspace.sendInWorktree(prompt).then((sent) => {
+            : (issueTasks.sending(prompt), drafting && isolateDraft && gitProject) ? workspace.sendInWorktree(prompt).then((sent) => {
               // The worktree choice belongs to this one draft; the next new task starts in the folder again.
               if (sent) setIsolateDraft(false);
             }).catch((error: unknown) => {
@@ -1023,16 +1025,21 @@ export function App() {
           open={githubOpen}
           kind={githubKind}
           onKindChange={setGitHubKind}
+          projects={workspace.snapshot?.projects ?? []}
           activeProjectId={workspace.activeProjectId}
-          taskStatus={(threadId) => {
-            // The same words the sidebar puts on the conversation's row.
+          taskOf={(threadId) => {
             const thread = workspace.snapshot?.threads.find((candidate) => candidate.id === threadId);
             if (!thread) return null;
-            if (thread.waitingFor) return { tone: "attention", label: thread.waitingFor === "approval" ? tr("threadsidebar.awaiting_approval") : tr("conversation.waiting_for_an_answer") };
-            if (thread.status === "running") return { tone: "running", label: tr("conversation.running") };
-            return thread.status === "attention" ? { tone: "attention", label: tr("threadsidebar.needs_attention") } : { tone: "idle", label: "" };
+            // The same words the sidebar puts on the conversation's row.
+            const { title } = thread;
+            if (thread.waitingFor) return { title, tone: "attention", label: thread.waitingFor === "approval" ? tr("threadsidebar.awaiting_approval") : tr("conversation.waiting_for_an_answer") };
+            if (thread.status === "running") return { title, tone: "running", label: tr("conversation.running") };
+            return thread.status === "attention" ? { title, tone: "attention", label: tr("threadsidebar.needs_attention") } : { title, tone: "idle", label: "" };
           }}
-          onStartTask={(projectId, prompt) => startTaskWith(prompt, projectId)}
+          onStartTask={(projectId, prompt, issue) => {
+            if (issue) issueTasks.started(issue, projectId);
+            startTaskWith(prompt, projectId);
+          }}
           onOpenThread={openThread}
           onClose={() => setGitHubOpen(false)}
         />

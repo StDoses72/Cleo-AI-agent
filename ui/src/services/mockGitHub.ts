@@ -3,8 +3,10 @@ import type {
   GitHubIssue,
   GitHubLabel,
   GitHubLinkedPullRequest,
+  GitHubListing,
   GitHubPullRequest,
   GitHubRepositories,
+  PullRequestState,
 } from "../github-types";
 import { snapshot } from "./mockData";
 
@@ -34,7 +36,7 @@ const label = {
 
 type PullSeed = Omit<GitHubPullRequest, "url" | "createdAt" | "updatedAt" | "base" | "closes"> & { updated: number; created: number; base?: string; closes?: number[] };
 /** An issue names the demo task started from it by that task's title. */
-type IssueSeed = Omit<GitHubIssue, "url" | "createdAt" | "updatedAt" | "pullRequests" | "task"> & { updated: number; created: number; task?: string };
+type IssueSeed = Omit<GitHubIssue, "url" | "createdAt" | "updatedAt" | "pullRequests" | "taskThreadId"> & { updated: number; created: number; task?: string };
 
 const pulls: Record<string, PullSeed[]> = {
   "demo/cleo": [
@@ -157,33 +159,46 @@ const stamp = <T extends { updated: number; created: number; number: number }>(s
   return { ...item, createdAt: hoursAgo(created), updatedAt: hoursAgo(updated), url: `https://github.com/${slug}/${path}/${seed.number}` };
 };
 
+/** Older items that a read does not bring: a repository's history is longer than one read. */
+const older: Record<string, Partial<Record<PullRequestState, number>>> = {
+  "demo/cleo:issues": { closed: 38 },
+};
+
+const listing = <T extends { state: PullRequestState }>(key: string, items: T[]): GitHubListing<T> => {
+  const totals = { open: 0, merged: 0, closed: 0, ...older[key] };
+  for (const item of items) totals[item.state] += 1;
+  return { items, totals };
+};
+
 export class MockGitHubClient implements GitHubClient {
+  /** Tasks started from an issue in this run, by `slug#number`. */
+  private readonly linked = new Map<string, string>();
+
   async repositories(): Promise<GitHubRepositories> {
     await delay(160);
-    const repository = (slug: string, projectId: string, projectName: string) => ({
-      slug, projectId, projectName,
-      openPullRequests: (pulls[slug] ?? []).filter((item) => item.state === "open").length,
-      openIssues: (issues[slug] ?? []).filter((item) => item.state === "open").length,
-    });
     return { unavailable: null, viewer, repositories: [
-      repository("demo/cleo", "cleo-agent", "Cleo AI agent"),
-      repository("demo/orbit-notes", "orbit-notes", "Orbit Notes"),
+      { slug: "demo/cleo", projectId: "cleo-agent", projectName: "Cleo AI agent" },
+      { slug: "demo/orbit-notes", projectId: "orbit-notes", projectName: "Orbit Notes" },
     ] };
   }
 
-  async pullRequests(slug: string): Promise<GitHubPullRequest[]> {
+  async pullRequests(slug: string): Promise<GitHubListing<GitHubPullRequest>> {
     await delay(420);
-    return (pulls[slug] ?? []).map((seed) => ({ base: "main", closes: [], ...stamp(slug, "pull", seed) }));
+    return listing(`${slug}:pulls`, (pulls[slug] ?? []).map((seed) => ({ base: "main", closes: [], ...stamp(slug, "pull", seed) })));
   }
 
-  async issues(slug: string): Promise<GitHubIssue[]> {
+  async issues(slug: string): Promise<GitHubListing<GitHubIssue>> {
     await delay(420);
-    return (issues[slug] ?? []).map(({ task: title, ...seed }) => {
+    return listing(`${slug}:issues`, (issues[slug] ?? []).map(({ task: title, ...seed }) => {
       const pullRequests: GitHubLinkedPullRequest[] = (pulls[slug] ?? []).filter((pull) => pull.closes?.includes(seed.number))
         .map(({ number, title: name, state, draft, checks }) => ({ number, title: name, state, draft, checks }));
       // The task is looked up when the list is read: the demo's workflow conversations get their ids at start.
       const thread = title ? snapshot.threads.find((candidate) => candidate.title === title) : undefined;
-      return { ...stamp(slug, "issues", seed), pullRequests, task: thread ? { threadId: thread.id, title: thread.title } : null };
-    });
+      return { ...stamp(slug, "issues", seed), pullRequests, taskThreadId: this.linked.get(`${slug}#${seed.number}`) ?? thread?.id ?? null };
+    }));
+  }
+
+  async linkTask(slug: string, issue: number, threadId: string): Promise<void> {
+    this.linked.set(`${slug}#${issue}`, threadId);
   }
 }

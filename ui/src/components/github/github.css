@@ -134,6 +134,9 @@
 
 .github-notice { display: flex; min-height: 220px; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--muted); font-size: var(--font-size-control); text-align: center; }
 .github-stale { margin: 8px 12px; color: var(--danger); font-size: var(--font-size-caption); }
+/* Under the last row, where GitHub has more than was read. */
+.github-more { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 10px 12px 4px; padding: 9px 12px; border-radius: var(--radius-md); color: var(--muted); font-size: var(--font-size-caption); text-decoration: none; }
+.github-more:hover, .github-more:focus-visible { background: var(--surface-hover); color: var(--text); }
 
 /* The details: a pane on the trailing side, under the toolbar. It has no control of its own to put it away. */
 .github-detail { display: flex; width: min(400px, 44%); min-width: 0; flex-shrink: 0; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface-raised); }
@@ -153,7 +156,26 @@
 .github-diff span:first-child { color: var(--success); }
 .github-diff span:last-child { color: var(--danger); }
 .github-detail-body { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--text-soft); font-size: var(--font-size-control); line-height: 1.7; user-select: text; }
-.github-detail-body p { margin: 0 0 10px; white-space: pre-line; overflow-wrap: anywhere; }
+/* The description is Markdown: its headings stay small, so the item's own title leads the pane. */
+.github-detail-body > :first-child { margin-top: 0; }
+.github-detail-body > :last-child { margin-bottom: 0; }
+.github-detail-body p, .github-detail-body ul, .github-detail-body ol, .github-detail-body blockquote, .github-detail-body pre, .github-detail-body table { margin: 0 0 10px; }
+.github-detail-body p, .github-detail-body li { overflow-wrap: anywhere; }
+.github-detail-body :is(h1, h2, h3, h4, h5, h6) { margin: 16px 0 6px; color: var(--text); font-size: var(--font-size-control); font-weight: 600; line-height: 1.5; }
+.github-detail-body ul, .github-detail-body ol { padding-left: 20px; }
+.github-detail-body li > :is(ul, ol) { margin-bottom: 0; }
+.github-detail-body li input[type="checkbox"] { margin: 0 6px 0 0; vertical-align: -1px; }
+.github-detail-body .contains-task-list { padding-left: 4px; list-style: none; }
+.github-detail-body a { color: var(--accent); text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent); text-underline-offset: 3px; }
+.github-detail-body a:hover { text-decoration-color: var(--accent); }
+.github-detail-body code { padding: 1px 4px; border-radius: 4px; background: var(--surface-hover); font-family: var(--font-code); font-size: var(--font-size-caption); }
+.github-detail-body pre { overflow-x: auto; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); line-height: 1.55; }
+.github-detail-body pre code { padding: 0; background: none; }
+.github-detail-body blockquote { padding-left: 12px; border-left: 2px solid var(--border-strong); color: var(--muted); }
+.github-detail-body table { display: block; overflow-x: auto; border-collapse: collapse; font-size: var(--font-size-caption); }
+.github-detail-body :is(th, td) { padding: 4px 8px; border: 1px solid var(--border); text-align: left; }
+.github-detail-body hr { margin: 14px 0; border: 0; border-top: 1px solid var(--border); }
+.github-detail-body em:only-child { color: var(--muted); }
 .github-detail > footer { display: flex; flex-shrink: 0; flex-wrap: wrap; gap: 8px; padding: 14px 22px 18px; border-top: 1px solid var(--border); }
 .github-link { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; white-space: nowrap; }
 
