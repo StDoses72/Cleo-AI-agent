@@ -4731,6 +4731,10 @@
     "zh-CN": "{p0} 使用的运行环境",
     "en": "Runtime used by {p0}"
   },
+  "storage_reclaim.superseded_update_runtime": {
+    "zh-CN": "更新已成功，且没有程序继续引用这个旧运行环境",
+    "en": "The update succeeded and no program still references this runtime."
+  },
   "storage_reclaim.cleo_value_launched_from_value": {
     "zh-CN": "从 {p1} 启动过的 Cleo {p0}",
     "en": "Cleo {p0} launched from {p1}"

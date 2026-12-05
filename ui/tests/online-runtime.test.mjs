@@ -74,7 +74,8 @@ test("opening an online package requires a complete already-installed matching r
   assert.throws(() => findInstalledRuntime(resources, root), /运行环境尚未安装/);
   await writeFile(join(runtime, "ready.json"), JSON.stringify({ key }));
   assert.equal(findInstalledRuntime(resources, root), runtime);
-  assert.equal(await installRuntime({ resources, root: join(root, "runtimes/online") }), runtime);
+  assert.equal(await installRuntime({ resources, root: join(root, "runtimes/online"), managedUpdateRoot: join(root, "control") }), runtime);
+  assert.deepEqual(JSON.parse(await readFile(join(runtime, "ready.json"), "utf8")), { key }, "an update does not take ownership of a reused runtime");
 });
 
 test("tampered lockfiles stop installation before downloading or changing runtimes", async t => {

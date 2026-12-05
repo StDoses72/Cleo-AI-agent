@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { basename, dirname, join, posix, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { ProgramStore, exists } from "../electron/program-store.mjs";
-import { findInstalledRuntime, installRuntime, RUNTIME_REGISTRY } from "../electron/online-runtime.mjs";
+import { findInstalledRuntime, installRuntime, recordRuntimeOwner, RUNTIME_REGISTRY } from "../electron/online-runtime.mjs";
 import { desktopPlatform } from "../electron/platform.mjs";
 import { createStorageQueue, defaultLauncherPaths, directorySize, namespaceKey, planKey, reclaimStorage, storageInventory, venvHome, versionKey } from "../electron/storage-reclaim.mjs";
 
@@ -129,6 +129,84 @@ async function healthyOnlineRuntime(f) {
     currentBaseResources: runtime, currentVersion: "0.10.3", pruneOnlineRuntimes: true,
     runtimeInUse: async () => false };
 }
+
+test("healthy official updates retire the original baseline and leave one runtime across successive updates", async t => {
+  const f = await fixture(t);
+  const systemRoot = join(f.root, "system", "runtimes", "online");
+  const prepare = async (kind, version, { root = f.online, managed = true } = {}) => {
+    const build = await f.addBuild(kind, version, { plan: version });
+    const key = await planKey(build.resources);
+    const runtime = join(root, key);
+    await readyAt(runtime, key, { version, ...(managed ? { managedUpdateRoot: f.store.root } : {}) });
+    return { ...build, version, key, runtime };
+  };
+  const baseline = await prepare("baseline", "0.14.3", { root: systemRoot, managed: false });
+  // The original baseline has never launched, and the other old runtime predates provenance markers.
+  let previous = await prepare("official", "0.15.8", { managed: false });
+  const { builds } = await f.store.read();
+  const launcher = join(f.root, "installed", target.bundle);
+  const launcherResources = join(launcher, target.resources);
+  await nativeFs.cp(baseline.resources, launcherResources, { recursive: true });
+  assert.equal(recordRuntimeOwner(systemRoot, launcherResources, baseline), true);
+  await f.store.update({ baseline: baseline.id, active: previous.id, workspaceBase: previous.id, downloadedOfficial: previous.id,
+    installedReleases: { [join(launcher, target.executable)]: baseline.version },
+    builds: builds.map(build => build.id === baseline.id ? { ...build, baseline: true } : build) });
+  const run = current => ({ dataHome: f.dataHome, store: f.store, onlineRoots: [systemRoot],
+    currentResources: current.resources, currentBaseResources: current.runtime, currentVersion: current.version,
+    pruneOnlineRuntimes: true, runtimeInUse: async () => false });
+  const kept = async current => (await f.inventory({ ...run(current), measure: "none" })).entries
+    .filter(entry => entry.kind === "online-runtime").map(entry => entry.path).sort();
+
+  for (const version of ["0.16.0", "0.16.1"]) {
+    const next = await prepare("official", version);
+    const staged = await f.store.stage(next.id, { officialSelection: true });
+    const starting = await f.store.activate();
+    assert.equal(recordRuntimeOwner(f.online, previous.resources, previous), true);
+    assert.equal(recordRuntimeOwner(f.online, next.resources, next), true);
+    assert.deepEqual((await reclaimStorage(run(next))).removed, [], "wait for a successful startup");
+    assert.equal(await exists(previous.runtime), true, "the previous startup remains possible during the switch");
+    await f.store.healthy(staged.id, { executable: starting.executable, beforePrune: async () => {
+      assert.equal((await f.store.read()).transaction, null, "the restart controller can exit before its bundle is pruned");
+      assert.equal(await exists(previous.resources), true);
+    } });
+    assert.equal((await f.store.read()).baseline, next.id);
+    assert.equal((await reclaimStorage(run(next))).failed.length, 0);
+    assert.deepEqual(await kept(next), [next.runtime]);
+    await assert.rejects(f.store.recover(previous.id));
+    previous = next;
+  }
+  assert.equal(await exists(join(f.dataHome, "memory", "notes.md")), true);
+});
+
+test("unused managed runtimes wait for a healthy current program and readable ownership", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const abandonedKey = hex(64);
+  const abandoned = join(f.online, abandonedKey);
+  await readyAt(abandoned, abandonedKey, { managedUpdateRoot: f.store.root });
+  const externalKey = hex(64);
+  const external = join(f.online, externalKey);
+  await readyAt(external, externalKey, { managedUpdateRoot: join(f.root, "other-control") });
+  assert.deepEqual((await reclaimStorage({ ...options, pruneOnlineRuntimes: false })).removed, []);
+
+  const registry = join(f.online, RUNTIME_REGISTRY);
+  await writeFile(registry, "{");
+  assert.deepEqual((await reclaimStorage(options)).removed, []);
+
+  await writeFile(registry, JSON.stringify({ schema: 1, installations: {} }));
+  const pendingDirectory = join(f.online, "pending");
+  await mkdir(pendingDirectory);
+  const pending = join(pendingDirectory, "external-install.json");
+  await writeFile(pending, JSON.stringify({ schema: 1, location: join(f.root, "custom-install"),
+    key: abandonedKey, createdAt: new Date().toISOString() }));
+  assert.deepEqual((await reclaimStorage(options)).removed, []);
+
+  await rm(pending);
+  const blocked = await reclaimStorage({ ...options, runtimeInUse: async path => path === await nativeFs.realpath(abandoned) });
+  assert.equal(blocked.failed.length, 1);
+  assert.deepEqual((await reclaimStorage(options)).removed, [`online-runtime:${abandonedKey}`]);
+  assert.equal(await exists(external), true);
+});
 
 test("a healthy update keeps every older runtime a retained program still uses and retires the rest only on proof", async t => {
   const f = await fixture(t);
@@ -1314,12 +1392,12 @@ async function stagedPackage(f, name) {
   return resources;
 }
 
-async function readyAt(directory, key) {
+async function readyAt(directory, key, fields = {}) {
   await mkdir(join(directory, "python", "bin"), { recursive: true });
   await mkdir(join(directory, "browser"), { recursive: true });
   await writeFile(join(directory, "python", process.platform === "win32" ? "python.exe" : "bin/python3"), "python");
   await writeFile(join(directory, "browser", process.platform === "win32" ? "node.exe" : "node"), "node");
-  await writeFile(join(directory, "ready.json"), JSON.stringify({ key, version: "0.10.5" }));
+  await writeFile(join(directory, "ready.json"), JSON.stringify({ key, version: "0.10.5", ...fields }));
 }
 
 test("a runtime handed to an installer stays until its program is published and first starts offline", async t => {

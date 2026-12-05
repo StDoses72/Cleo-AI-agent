@@ -3,6 +3,8 @@
 - **Status**: Accepted
 - **Date**: 2026-11-30
 
+应用内更新环境的保留规则后来调整为更新成功后只保留当前版的运行环境。本文的逐项确认规则继续适用于归属未知的环境。现行规则见[程序版本与恢复](../program-versions.md)。
+
 ## Context
 
 ADR 0006 给每套在线运行环境一个归属判定（`in-use` / `retired` / `unknown`）及 `owners`、`evidence`，并决定

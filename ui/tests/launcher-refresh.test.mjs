@@ -7,7 +7,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 import { desktopPlatform } from "../electron/platform.mjs";
 import { ProgramStore, exists, writeJson } from "../electron/program-store.mjs";
-import { configureLaunchShortcuts, refreshInstalledLauncher, updateWindowsUninstallEntry, WINDOWS_INSTALLER_APP_ID, MAX_REFRESH_ATTEMPTS } from "../electron/launcher-refresh.mjs";
+import { configureLaunchShortcuts, configureRecoveryShortcut, refreshInstalledLauncher, updateWindowsUninstallEntry, WINDOWS_INSTALLER_APP_ID, MAX_REFRESH_ATTEMPTS } from "../electron/launcher-refresh.mjs";
 
 const target = desktopPlatform();
 const key = (path) => process.platform === "win32" ? resolve(path).toLowerCase() : resolve(path);
@@ -59,6 +59,24 @@ async function fixture(t, { launcherVersion = "0.7.0", activeVersion = "0.9.0", 
   });
   return { root, store, builds, baseline, active, installRoot, launcher, refresh, registry };
 }
+
+test("the Windows recovery shortcut follows the current build when the original baseline retires", async t => {
+  const { root, store } = await fixture(t);
+  const previous = join(store.root, "builds", "old", "Cleo", "Cleo.exe");
+  const current = join(store.root, "builds", "current", "Cleo", "Cleo.exe");
+  await mkdir(dirname(current), { recursive: true });
+  await writeFile(current, "current program");
+  await store.update({ active: "current", baseline: "current", builds: [
+    { id: "current", kind: "official", executable: "Cleo/Cleo.exe" },
+  ] });
+  const shortcut = join(root, "Cleo 恢复.lnk");
+  await writeFile(shortcut, "shortcut");
+  const writes = [];
+  const shell = { readShortcutLink: () => ({ target: previous, args: "--cleo-recovery" }),
+    writeShortcutLink: (...args) => { writes.push(args); return true; } };
+  await configureRecoveryShortcut({ store, desktop: root, shell, executable: current });
+  assert.deepEqual(writes, [[shortcut, "update", { target: current }]]);
+});
 
 test("a healthy official activation replaces the installed launcher with the running build", async (t) => {
   const { store, builds, active, installRoot, launcher, refresh, registry } = await fixture(t);
