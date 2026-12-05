@@ -40,11 +40,15 @@ import type {
   QuestionRequest,
 } from "../types";
 
+import { IpcGitHubClient } from "./ipcGitHub";
+import { IpcUsageClient } from "./ipcUsage";
 import { IpcWorkflowClient } from "./ipcWorkflows";
 
 export class IpcCleoClient implements CleoClient {
   private readonly bridge = window.cleoDesktop!;
   readonly workflows = new IpcWorkflowClient((method, params) => this.bridge.request(method, params));
+  readonly usage = new IpcUsageClient((method, params) => this.bridge.request(method, params));
+  readonly github = new IpcGitHubClient((op, params) => this.sourceControl(op, params));
 
   getUiLanguage(): Promise<"zh-CN" | "en"> {
     return this.bridge.getUiLanguage?.() ?? Promise.resolve(window.cleoWindow?.language ?? "zh-CN");

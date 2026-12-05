@@ -24,7 +24,7 @@ import { StartupTimeline, retryStartup } from "./startup-timing.mjs";
 import { appUserModelId, configureReleaseChannel } from "./release-channel.mjs";
 import { openLocalHref } from "./local-files.mjs";
 import { showLinkMenu } from "./link-menu.mjs";
-import { createSourceControl } from "./source-control.mjs";
+import { createSourceControl, runCommand } from "./source-control.mjs";
 import { SelectableUpdater, SelectableProgramUpdates } from "./selectable-updates.mjs";
 import { ReleaseDownloads } from "./release-downloads.mjs";
 import { createQuitBarrier } from "./shutdown.mjs";
@@ -180,6 +180,7 @@ const allowedMethods = new Set([
   "load_memory",
   "load_thread",
   "load_task_usage",
+  "load_usage_report",
   "create_thread",
   "delete_thread",
   "move_thread",
@@ -359,7 +360,10 @@ app.whenReady().then(async () => {
     if (!trustedPreviewSender(event, appUrl)) throw new Error(tr("main.the_file_sidebar_is_available_only_to_cleo_s_main_window"));
     return computer.handleFiles(String(op), params && typeof params === "object" ? params : {});
   });
-  const sourceControl = createSourceControl();
+  // A desktop launch hands the app a short PATH: `gh` (and a git newer than the system's) is looked
+  // for in the folders the harnesses are found in, such as Homebrew's.
+  const sourceControl = createSourceControl({ run: (file, args, options = {}) => runCommand(file, args,
+    { ...options, env: { ...process.env, PATH: backend.runtimePath(backend.runtimePaths()) } }) });
   ipcMain.handle("cleo:git", (event, op, params = {}) => {
     if (!trustedPreviewSender(event, appUrl)) throw new Error(tr("main.the_file_sidebar_is_available_only_to_cleo_s_main_window"));
     return sourceControl(String(op), params && typeof params === "object" ? params : {});

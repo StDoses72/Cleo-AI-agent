@@ -7214,5 +7214,289 @@
   "link_menu.copy_path": {
     "zh-CN": "复制路径",
     "en": "Copy Path"
+  },
+  "github.close": {
+    "zh-CN": "关闭 GitHub",
+    "en": "Close GitHub"
+  },
+  "github.repositories": {
+    "zh-CN": "仓库",
+    "en": "Repositories"
+  },
+  "github.open_on_github": {
+    "zh-CN": "在 GitHub 打开",
+    "en": "Open on GitHub"
+  },
+  "github.state": {
+    "zh-CN": "状态",
+    "en": "State"
+  },
+  "github.not_planned": {
+    "zh-CN": "不计划",
+    "en": "Not planned"
+  },
+  "github.duplicate": {
+    "zh-CN": "重复",
+    "en": "Duplicate"
+  },
+  "github.view_all": {
+    "zh-CN": "在 GitHub 查看全部 {p0} 条",
+    "en": "View all {p0} on GitHub"
+  },
+  "github.approved": {
+    "zh-CN": "已批准",
+    "en": "Approved"
+  },
+  "github.changes_requested": {
+    "zh-CN": "需要修改",
+    "en": "Changes requested"
+  },
+  "github.review_required": {
+    "zh-CN": "待评审",
+    "en": "Review required"
+  },
+  "github.cli_missing": {
+    "zh-CN": "未找到 GitHub CLI（gh）",
+    "en": "GitHub CLI (gh) not found"
+  },
+  "github.cli_signed_out": {
+    "zh-CN": "GitHub CLI 未登录",
+    "en": "GitHub CLI is not signed in"
+  },
+  "github.no_repositories": {
+    "zh-CN": "没有连接 GitHub 的项目",
+    "en": "No project with a GitHub repository"
+  },
+  "github.no_matches": {
+    "zh-CN": "没有匹配的结果",
+    "en": "No matches"
+  },
+  "github.none_open": {
+    "zh-CN": "没有已打开的 {p0}",
+    "en": "No open {p0}"
+  },
+  "github.none_merged": {
+    "zh-CN": "没有已合并的 {p0}",
+    "en": "No merged {p0}"
+  },
+  "github.none_closed": {
+    "zh-CN": "没有已关闭的 {p0}",
+    "en": "No closed {p0}"
+  },
+  "github.section_review": {
+    "zh-CN": "需要你评审",
+    "en": "Needs your review"
+  },
+  "github.section_action": {
+    "zh-CN": "需要你处理",
+    "en": "Needs your action"
+  },
+  "github.section_ready": {
+    "zh-CN": "可以合并",
+    "en": "Ready to merge"
+  },
+  "github.section_waiting": {
+    "zh-CN": "等待评审",
+    "en": "Waiting for review"
+  },
+  "github.section_other": {
+    "zh-CN": "其他",
+    "en": "Other"
+  },
+  "github.open_task": {
+    "zh-CN": "打开任务",
+    "en": "Open task"
+  },
+  "github.closes_value": {
+    "zh-CN": "关闭 Issue #{p0}",
+    "en": "Closes issue #{p0}"
+  },
+  "github.clear_conditions": {
+    "zh-CN": "清除",
+    "en": "Clear"
+  },
+  "github.remove_value": {
+    "zh-CN": "移除 {p0}",
+    "en": "Remove {p0}"
+  },
+  "github.sort": {
+    "zh-CN": "排序",
+    "en": "Sort"
+  },
+  "github.sort_updated": {
+    "zh-CN": "最近更新",
+    "en": "Recently updated"
+  },
+  "github.sort_created": {
+    "zh-CN": "最新创建",
+    "en": "Newest"
+  },
+  "github.sort_comments": {
+    "zh-CN": "评论最多",
+    "en": "Most commented"
+  },
+  "github.back": {
+    "zh-CN": "返回列表",
+    "en": "Back to the list"
+  },
+  "github.hide_details": {
+    "zh-CN": "隐藏详情",
+    "en": "Hide details"
+  },
+  "github.show_details": {
+    "zh-CN": "显示详情",
+    "en": "Show details"
+  },
+  "github.author": {
+    "zh-CN": "作者",
+    "en": "Author"
+  },
+  "github.branch": {
+    "zh-CN": "分支",
+    "en": "Branch"
+  },
+  "github.changes": {
+    "zh-CN": "改动",
+    "en": "Changes"
+  },
+  "github.files_value": {
+    "zh-CN": "{p0} 个文件",
+    "en": "{p0} files"
+  },
+  "github.files_value_one": {
+    "zh-CN": "{p0} 个文件",
+    "en": "{p0} file"
+  },
+  "github.checks": {
+    "zh-CN": "检查",
+    "en": "Checks"
+  },
+  "github.review": {
+    "zh-CN": "评审",
+    "en": "Review"
+  },
+  "github.reviewers": {
+    "zh-CN": "评审人",
+    "en": "Reviewers"
+  },
+  "github.assignees": {
+    "zh-CN": "指派",
+    "en": "Assignees"
+  },
+  "github.updated": {
+    "zh-CN": "更新",
+    "en": "Updated"
+  },
+  "github.labels": {
+    "zh-CN": "标签",
+    "en": "Labels"
+  },
+  "github.review_prompt": {
+    "zh-CN": "评审 Pull request #{p0}：{p1}\n{p2}",
+    "en": "Review pull request #{p0}: {p1}\n{p2}"
+  },
+  "github.issue_prompt": {
+    "zh-CN": "处理 Issue #{p0}：{p1}\n{p2}",
+    "en": "Work on issue #{p0}: {p1}\n{p2}"
+  },
+  "github.pull_requests_hint": {
+    "zh-CN": "查看项目仓库的 Pull requests",
+    "en": "Browse your projects' pull requests"
+  },
+  "github.issues_hint": {
+    "zh-CN": "查看项目仓库的 Issues",
+    "en": "Browse your projects' issues"
+  },
+  "usage.close": {
+    "zh-CN": "关闭用量",
+    "en": "Close usage"
+  },
+  "usage.hint": {
+    "zh-CN": "查看账号额度与 token 用量",
+    "en": "See plan limits and token usage"
+  },
+  "usage.quota": {
+    "zh-CN": "账号额度",
+    "en": "Plan limits"
+  },
+  "usage.period": {
+    "zh-CN": "时间范围",
+    "en": "Period"
+  },
+  "usage.empty": {
+    "zh-CN": "这段时间没有用量",
+    "en": "No usage in this period"
+  },
+  "usage.vs_previous_value": {
+    "zh-CN": "较前 {p0} 天",
+    "en": "vs previous {p0} days"
+  },
+  "usage.reference_cost": {
+    "zh-CN": "参考费用",
+    "en": "Reference cost"
+  },
+  "usage.per_task": {
+    "zh-CN": "平均每任务",
+    "en": "Per task"
+  },
+  "usage.totals": {
+    "zh-CN": "合计",
+    "en": "Totals"
+  },
+  "usage.daily_tokens": {
+    "zh-CN": "每日 Token",
+    "en": "Tokens per day"
+  },
+  "usage.show_table": {
+    "zh-CN": "显示表格",
+    "en": "Show table"
+  },
+  "usage.show_chart": {
+    "zh-CN": "显示图表",
+    "en": "Show chart"
+  },
+  "usage.date": {
+    "zh-CN": "日期",
+    "en": "Date"
+  },
+  "usage.total": {
+    "zh-CN": "合计",
+    "en": "Total"
+  },
+  "usage.tasks": {
+    "zh-CN": "任务",
+    "en": "Tasks"
+  },
+  "usage.by_model": {
+    "zh-CN": "按模型",
+    "en": "By model"
+  },
+  "usage.this_period": {
+    "zh-CN": "本期",
+    "en": "This period"
+  },
+  "usage.previous_period": {
+    "zh-CN": "上期",
+    "en": "Previous period"
+  },
+  "usage.other": {
+    "zh-CN": "其他",
+    "en": "Other"
+  },
+  "usage.unknown_model": {
+    "zh-CN": "未知模型",
+    "en": "Unknown model"
+  },
+  "usage.models_value": {
+    "zh-CN": "{p0} 个模型",
+    "en": "{p0} models"
+  },
+  "usage.models_value_one": {
+    "zh-CN": "{p0} 个模型",
+    "en": "{p0} model"
+  },
+  "usage.top_tasks": {
+    "zh-CN": "用量最多的任务",
+    "en": "Top tasks"
   }
 }

@@ -2,19 +2,22 @@
 // review, keep or isolate an agent's work (status, revert one file, commit, push, open a pull
 // request, start an isolated worktree). Every command runs through execFile with an argument
 // list, never a shell, and every path is checked to stay inside the repository it names.
+// The same channel answers the pull request and issue windows (github.mjs).
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, appendFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
+import { countChecks, createGitHubReads } from "./github.mjs";
 
 const COMMAND_TIMEOUT_MS = 60_000;
 const NETWORK_TIMEOUT_MS = 120_000;
 const WORKTREE_DIR = join(".cleo", "worktrees");
 
-/** Run a program without a shell; resolves with trimmed stdout or rejects with its stderr. */
-export function runCommand(file, args, { cwd, timeout = COMMAND_TIMEOUT_MS } = {}) {
+/** Run a program without a shell; resolves with trimmed stdout or rejects with its stderr. Without
+ * `env` the program gets this process's environment. */
+export function runCommand(file, args, { cwd, timeout = COMMAND_TIMEOUT_MS, env } = {}) {
   return new Promise((resolvePromise, reject) => {
-    execFile(file, args, { cwd, timeout, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(file, args, { cwd, timeout, env, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error) {
         const message = String(stderr || error.message || "").trim().split(/\r?\n/).slice(-6).join("\n");
         reject(Object.assign(new Error(message || `${file} failed`), { code: error.code }));
@@ -295,16 +298,8 @@ export function createSourceControl({ run = runCommand } = {}) {
     if (!output) return { pullRequest: null };
     let data;
     try { data = JSON.parse(output); } catch { return { pullRequest: null }; }
-    const checks = { passed: 0, failed: 0, pending: 0 };
-    for (const check of Array.isArray(data.statusCheckRollup) ? data.statusCheckRollup : []) {
-      // Check runs report a conclusion once completed; status contexts report a state.
-      const value = String(check?.conclusion || check?.state || "").toUpperCase();
-      if (["SUCCESS", "NEUTRAL", "SKIPPED"].includes(value)) checks.passed += 1;
-      else if (["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"].includes(value)) checks.failed += 1;
-      else checks.pending += 1;
-    }
     return { pullRequest: { number: Number(data.number), title: String(data.title ?? ""), state: String(data.state ?? ""),
-      url: String(data.url ?? ""), draft: Boolean(data.isDraft), checks } };
+      url: String(data.url ?? ""), draft: Boolean(data.isDraft), checks: countChecks(data.statusCheckRollup) } };
   }
 
   /** Files a message can mention with @: tracked and untracked files, without ignored ones. Paths
@@ -366,7 +361,8 @@ export function createSourceControl({ run = runCommand } = {}) {
     return { path: cwd };
   }
 
-  const ops = { status, root, revertFile, revertHunk, commit, push, createPullRequest, pullRequest, listFiles, createWorktree, removeWorktree };
+  const ops = { status, root, revertFile, revertHunk, commit, push, createPullRequest, pullRequest, listFiles, createWorktree, removeWorktree,
+    ...createGitHubReads({ run, checkedRoot }) };
   return async function handle(op, params = {}) {
     const action = ops[op];
     if (!action) throw new Error(`Unsupported source-control operation: ${op}`);

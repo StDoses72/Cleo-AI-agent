@@ -24,6 +24,33 @@ never refreshes AA or calls a model. Missing/ambiguous prices or input/output te
 unknown USD, not zero. Cache discounts/premiums, subscriptions and tax are excluded: reference
 USD is not an invoice. Price timestamps remain available in the model row tooltip.
 
+## Usage report
+
+The Usage window (`load_usage_report`) adds up the same ledger parts over a period instead of
+one task: each conversation's own session, its delegated workers and the evaluator calls made
+for it. A period is 7, 30 or 90 local calendar days ending today, shown beside the same number
+of days before it. An event counts on the local day it was written. A cumulative native reading
+adds only its increase since the reading before, so a turn that runs past midnight is split
+between the two days. Calls and missing calls are counted per period by the ledger's rules: a
+turn's notifications are one call, and a call that reported nothing is counted as missing and
+left out of every sum, never shown as zero.
+
+Rows are grouped by where the call ran and by model. A development task's source is its
+harness type (Codex, Claude, or other); a chat's is its connection's backend (an API, Codex
+or Claude). A conversation that records task boundaries contributes one task per goal, named
+by its label, then its abstract; a conversation that records none is one task named by the
+conversation. Usage the log binds to no model is shown under the conversation's selected model.
+
+Reference USD is priced per task and model as in the panel: harness-reported cost first, then
+exact local rates. A period's USD is unknown as soon as any tokens reported in it cannot be
+priced. Calls that reported no tokens carry no amount; the missing-call count discloses them.
+
+Only conversations written to since the earlier period began are read, and only the log lines
+that can carry usage are parsed. Each log's sums are kept in memory until that conversation
+changes, so reopening the window or changing the period reads nothing again. A deleted
+conversation drops out with its log. Viewing the report writes nothing, calls no model and
+refreshes no price; the workspace never waits for it.
+
 ## Local sidebar
 
 The existing opt-in loopback preview opens on Task usage, alongside real Connections and

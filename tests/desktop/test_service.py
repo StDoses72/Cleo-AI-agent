@@ -1975,6 +1975,52 @@ def test_delete_thread_handles_chat_and_productivity_sessions(tmp_path: Path) ->
     asyncio.run(scenario())
 
 
+def test_usage_report_sums_recent_conversations_by_where_their_calls_ran(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    from datetime import datetime
+
+    from cleo.i18n import tr
+
+    async def scenario() -> None:
+        service = _service(tmp_path)
+        store = service.store
+        store.create_session(session_id="task", space="productivity", project="demo",
+                             provider="codex", owner_type="user")
+        store.append_events(session_id="task", space="productivity", project="demo", events=[
+            {"type": "user_message", "actor": "user", "content": "Fix the build"},
+            {"type": "status", "actor": "codex", "data": {"payload": {
+                "threadId": "native", "tokenUsage": {"total": {
+                    "totalTokens": 120, "inputTokens": 100, "outputTokens": 20}}}}},
+        ])
+        # A chat conversation without a connection snapshot runs on the active profile: an API.
+        store.create_session(session_id="chat", space="non_productivity", project="general",
+                             provider="cleo", owner_type="user")
+        store.append_events(session_id="chat", space="non_productivity", project="general",
+                            events=[{"type": "assistant_message", "actor": "assistant", "message": {
+                                "type": "ai", "data": {"id": "reply", "usage_metadata": {
+                                    "input_tokens": 30, "output_tokens": 5, "total_tokens": 35}}}}])
+        report = await service.load_usage_report(days=7)
+        today = report["days"][-1]
+        assert report["range"] == 7 and len(report["days"]) == 7
+        assert today["date"] == datetime.now().astimezone().date().isoformat()
+        assert today["tokens"] == {"codex": 120, "claude": 0, "api": 35, "other": 0}
+        assert report["totals"] == {"tokens": 155, "referenceUsd": None, "tasks": 2}
+        assert [(task["threadId"], task["title"], task["project"], task["source"])
+                for task in report["tasks"]] == [
+            ("task", "Fix the build", "demo", "codex"),
+            # An untitled conversation is named as the sidebar names it.
+            ("chat", tr("presenters.new_chat"), "", "api")]
+        # Asking again, over any period, opens no log: nothing was written since.
+        monkeypatch.setattr("cleo.runtime.usage_report._read_events", None)
+        assert (await service.load_usage_report(days=90))["totals"]["tokens"] == 155
+        for days in (0, 14, "7", True):
+            with pytest.raises(ValueError):
+                await service.load_usage_report(days=days)
+
+    asyncio.run(scenario())
+
+
 def test_harness_usage_lists_the_accounts_windows_and_is_empty_when_unreadable(
     tmp_path: Path,
 ) -> None:

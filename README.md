@@ -91,13 +91,15 @@ Preferences are kept per project as Markdown, with every change recorded in an e
 
 The Changes tab holds the diff for each turn and for the workspace. Comment on lines and send the comments to the agent as one message, revert a file or a hunk, then commit, push and open a pull request (through the GitHub CLI) without leaving the conversation. A task can also work in its own Git worktree.
 
+The sidebar footer opens the pull requests and the issues of the repositories behind your projects, read through the GitHub CLI you are signed in to. Open pull requests are grouped by what happens next: your review, your fix, ready to merge, waiting on review. Issues filter by state and label. Either can be handed to a new task with its first message written, and an issue shows the conversation started for it and the pull requests that close it.
+
 ### Computer use
 
 The agent picks its target per task: a built-in browser kept separate for each conversation, your own Chrome or Edge through the Cleo extension (background tabs, approval per site), or the local Windows desktop. See [computer use](docs/computer-use.md) (Chinese).
 
 ### And the details
 
-- **Context and usage.** A ring beside the send button measures context the same way for every harness. Its panel lists the Codex or Claude account's usage windows and reset times.
+- **Context and usage.** A ring beside the send button measures context the same way for every harness. Its panel lists the Codex or Claude account's usage windows and reset times. The usage window in the sidebar footer sums what tasks consumed over 7, 30 or 90 days from their token ledgers: tokens per day, by model and by task, with reference USD where prices are known.
 - **Queue and steer.** Messages sent while a turn runs wait in a queue. Steer one into the running turn, or let it send next.
 - **Edit to rewind.** Edit an earlier message to take the conversation back to that point and resend.
 - **Shared Codex sessions.** Cleo releases a Codex session when idle, so the Codex app or CLI can continue the same thread.
