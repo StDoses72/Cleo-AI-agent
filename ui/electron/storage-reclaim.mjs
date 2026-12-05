@@ -2,8 +2,8 @@ import { t as tr } from "./i18n.mjs";
 import { createHash } from "node:crypto";
 import * as nativeFs from "node:fs/promises";
 import { createRequire } from "node:module";
-import { basename, dirname, isAbsolute, join, posix, relative, resolve, win32 } from "node:path";
-import { desktopPlatform, installationRoot } from "./platform.mjs";
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
+import { bundledPython, desktopPlatform, installationRoot } from "./platform.mjs";
 import { compareVersions } from "./updater.mjs";
 import { BUILDS_DIRECTORY, readJson } from "./program-store.mjs";
 import { runtimeInUse } from "./install-state.mjs";
@@ -345,6 +345,7 @@ export async function storageInventory({
   // Every program that provably still uses an online runtime, with the kind of evidence that found it.
   const livePlans = new Map();
   const planOwners = new Map();
+  let unreadableOwnership = false;
   const claim = (key, label, evidence) => {
     if (!livePlans.has(key)) livePlans.set(key, label);
     const owners = planOwners.get(key) || [];
@@ -354,6 +355,7 @@ export async function storageInventory({
   for (const item of references) {
     const key = await planKey(item.path, fs);
     if (key) claim(key, item.label, item.evidence);
+    else if (await planState(fs, item.path, "") === "unknown") unreadableOwnership = true;
   }
   if (currentBaseResources && PLAN_KEY.test(basename(resolve(currentBaseResources)))) {
     claim(basename(resolve(currentBaseResources)), tr("storage_reclaim.currently_running_cleo"), "current-program");
@@ -364,7 +366,8 @@ export async function storageInventory({
     if (real) userData.add(real);
   }
   const runtimesRoot = join(dataHome, "runtimes");
-  const candidateRoots = [...new Set([join(runtimesRoot, "online"), ...onlineRoots.map(root => resolve(root))])];
+  const managedRoot = join(runtimesRoot, "online");
+  const candidateRoots = [...new Set([managedRoot, ...onlineRoots.map(root => resolve(root))])];
   // A root reached through a link (itself, its runtimes parent, or anything between it and the data home) could
   // be any directory: it is neither scanned, nor read for evidence, nor cleaned.
   const onlineRootSet = [], untrustedRoots = [];
@@ -386,6 +389,7 @@ export async function storageInventory({
   // another runtime or disappeared is evidence of retirement. A missing, unreadable or foreign
   // registry is no evidence either way.
   const retirementEvidence = new Map();
+  const retiredUpdateKeys = new Set();
   let ownershipIncomplete = false;
   for (const root of onlineRootSet) {
     if (await linkedDirectory(fs, root)) continue;
@@ -415,8 +419,17 @@ export async function storageInventory({
       }
     }
     let registry;
-    try { registry = parseRuntimeRegistry(await fs.readFile(join(root, RUNTIME_REGISTRY), "utf8")); }
-    catch { continue; }
+    try {
+      const text = await fs.readFile(join(root, RUNTIME_REGISTRY), "utf8");
+      registry = parseRuntimeRegistry(text, { strict: true });
+      if (!registry) {
+        unreadableOwnership = true;
+        registry = parseRuntimeRegistry(text);
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") unreadableOwnership = true;
+      continue;
+    }
     const evidence = (key, kind, detail) => retirementEvidence.set(key, [...(retirementEvidence.get(key) || []), { kind, detail }]);
     for (const [installation, entry] of Object.entries(registry.installations)) {
       const exists = (await probe(fs, installation))?.isDirectory();
@@ -428,6 +441,12 @@ export async function storageInventory({
       }
       if (!exists) {
         evidence(entry.key, "installation-removed", tr("storage_reclaim.installation_no_longer_exists_value", { p0: installation }));
+        // Releases prepared before ready.json recorded provenance still have launch records under our builds directory.
+        const [id] = relative(buildsRoot, installation).split(sep);
+        if (root === managedRoot && id.startsWith("official-") && BUILD.test(id)
+            && !relative(join(buildsRoot, id, target.bundle, target.resources), installation)) {
+          retiredUpdateKeys.add(entry.key);
+        }
         continue;
       }
       const planned = await planKey(installation, fs);
@@ -493,7 +512,7 @@ export async function storageInventory({
   }
 
   // Ids are fixed by a root's own path, never by which roots exist: only the data home's own root has no tag.
-  const rootTagOf = root => root === join(runtimesRoot, "online") ? "" : `${createHash("sha256").update(root).digest("hex").slice(0, 12)}/`;
+  const rootTagOf = root => root === managedRoot ? "" : `${createHash("sha256").update(root).digest("hex").slice(0, 12)}/`;
   // Shared online runtimes plus the installer's rebuildable caches.
   let installing = false;
   const caches = [];
@@ -523,10 +542,12 @@ export async function storageInventory({
       }
       let version = null;
       let completed = false;
+      let managedUpdate = false;
       try {
         const ready = JSON.parse(await fs.readFile(join(path, "ready.json"), "utf8"));
         version = ready.version ?? null;
         completed = ready.key === name;
+        managedUpdate = root === managedRoot && (ready.managedUpdateRoot === store.root || retiredUpdateKeys.has(name));
       } catch (error) {
         if (!["ENOENT", "ENOTDIR"].includes(error.code) && !(error instanceof SyntaxError)) throw error;
       }
@@ -536,7 +557,7 @@ export async function storageInventory({
       // entry. Copies outside the data home's root carry their root in the id, so every step acts on one of them.
       // Fixed by the root's own path, not by which roots happen to exist: an id never changes between passes.
       const rootTag = rootTagOf(root);
-      onlineRuntimes.push({ id: `online-runtime:${rootTag}${name}`, kind: "online-runtime", path, version, completed, policy: "automatic",
+      onlineRuntimes.push({ id: `online-runtime:${rootTag}${name}`, kind: "online-runtime", path, version, completed, managedUpdate, policy: "automatic",
         ownership: owner ? "in-use" : completed ? "unknown" : "retired",
         owners: planOwners.get(name) || [], evidence: retirementEvidence.get(name) || [],
         action: owner || completed ? "keep" : "reclaim",
@@ -547,12 +568,14 @@ export async function storageInventory({
   const currentOnline = currentBaseResources && onlineRuntimes.find(entry =>
     resolve(entry.path) === resolve(currentBaseResources) && entry.completed && entry.version === currentVersion);
   // python3 is a relative link to python3.x on macOS and Linux: follow it, but only within the runtime.
-  const runnable = async path => {
+  const runnable = async (root, path) => {
     try {
       const real = await fs.realpath(path);
-      return within(real, await fs.realpath(currentOnline.path)) && (await fs.stat(real)).isFile();
+      return within(real, await fs.realpath(root)) && (await fs.stat(real)).isFile();
     } catch { return false; }
   };
+  const hasRuntimeExecutables = async root => await runnable(root, bundledPython(root, target.platform))
+    && await runnable(root, join(root, "browser", target.platform === "win32" ? "node.exe" : "node"));
   // Another channel shares this root; while it switches programs its runtimes are in motion too.
   let siblingSwitching = false;
   for (const sibling of siblings) {
@@ -562,8 +585,25 @@ export async function storageInventory({
   const pruneOnline = pruneOnlineRuntimes && currentOnline && !state.transaction && !installing && !downloadsBusy() && !siblingSwitching
     && !ownershipIncomplete
     && currentResources && await planKey(currentResources, fs) === basename(currentOnline.path)
-    && await runnable(join(currentOnline.path, "python", target.platform === "win32" ? "python.exe" : "bin/python3"))
-    && await runnable(join(currentOnline.path, "browser", target.platform === "win32" ? "node.exe" : "node"));
+    && await hasRuntimeExecutables(currentOnline.path);
+  let fallbackReady = false;
+  if (pruneOnline && !unreadableOwnership && state.baseline && onlineRuntimes.some(entry => entry.managedUpdate && entry.ownership === "unknown")) {
+    const fallback = await store.build(state.baseline).catch(() => null);
+    if (fallback) {
+      const resources = join(buildsRoot, fallback.id, target.bundle, target.resources);
+      const key = await planKey(resources, fs);
+      if (key) {
+        for (const entry of onlineRuntimes) {
+          if (entry.completed && basename(entry.path) === key && await hasRuntimeExecutables(entry.path)) {
+            fallbackReady = true;
+            break;
+          }
+        }
+      } else if (await planState(fs, resources, "") === "absent") {
+        fallbackReady = await hasRuntimeExecutables(resources);
+      }
+    }
+  }
   // The user may reclaim a runtime whose ownership is unknown after seeing why it is kept (#141); a confirmed
   // deletion that failed stays confirmed for the retry. Nothing is ever confirmed on the user's behalf.
   // Only the user's own confirmations count: this call's and the ones journaled when the user confirmed earlier.
@@ -580,12 +620,13 @@ export async function storageInventory({
       || journaled.some(item => item.path === entry.path && item.instance === instance);
     return asked ? instance : null;
   };
-  for (const { completed, ...entry } of onlineRuntimes) {
-    // A complete runtime nobody provably uses is never deleted automatically (#141). Registry evidence shows that
-    // the installations it knows of have moved on; installations from before the registry, which never record
-    // anything, may still share the runtime, so evidence is shown, not acted on. Under the health gates, in the
-    // current runtime's root, the user may confirm the deletion of exactly the directory listed.
-    // Evidence is about the registered users only; the runtime's ownership stays unknown, with that fact as basis.
+  for (const { completed, managedUpdate, ...entry } of onlineRuntimes) {
+    // The healthy current program and its offline fallback are the two runtimes a managed update needs.
+    // Other live references still protect their runtimes. Shared runtimes with no managed provenance need consent.
+    if (fallbackReady && managedUpdate && entry.ownership === "unknown") {
+      await push({ ...entry, ownership: "retired", action: "reclaim", reason: tr("storage_reclaim.superseded_update_runtime") });
+      continue;
+    }
     if (pruneOnline && completed && entry.ownership === "unknown" && entry.evidence.length) {
       entry.reason = tr("storage_reclaim.registered_users_retired_value_unregistered_installs_may_still_use_it",
         { p0: entry.evidence.map(item => item.detail).join("; ") });

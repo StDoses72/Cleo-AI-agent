@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { basename, dirname, join, posix, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { ProgramStore, exists } from "../electron/program-store.mjs";
-import { findInstalledRuntime, installRuntime, RUNTIME_REGISTRY } from "../electron/online-runtime.mjs";
+import { findInstalledRuntime, installRuntime, recordRuntimeOwner, RUNTIME_REGISTRY } from "../electron/online-runtime.mjs";
 import { desktopPlatform } from "../electron/platform.mjs";
 import { createStorageQueue, defaultLauncherPaths, directorySize, namespaceKey, planKey, reclaimStorage, storageInventory, venvHome, versionKey } from "../electron/storage-reclaim.mjs";
 
@@ -129,6 +129,81 @@ async function healthyOnlineRuntime(f) {
     currentBaseResources: runtime, currentVersion: "0.10.3", pruneOnlineRuntimes: true,
     runtimeInUse: async () => false };
 }
+
+test("successive official updates keep the current and fallback runtimes, including across recovery", async t => {
+  const f = await fixture(t);
+  const systemRoot = join(f.root, "system", "runtimes", "online");
+  const prepare = async (kind, version, { root = f.online, managed = true } = {}) => {
+    const build = await f.addBuild(kind, version, { plan: version });
+    const key = await planKey(build.resources);
+    const runtime = join(root, key);
+    await readyAt(runtime, key, { version, ...(managed ? { managedUpdateRoot: f.store.root } : {}) });
+    return { ...build, version, key, runtime };
+  };
+  const fallback = await prepare("baseline", "0.14.3", { root: systemRoot, managed: false });
+  // Already-installed updates lack the new marker. The launch registry identifies the old managed build.
+  let previous = await prepare("official", "0.15.8", { managed: false });
+  await f.store.update({ baseline: fallback.id, active: previous.id, workspaceBase: previous.id, downloadedOfficial: previous.id });
+  const run = current => ({ dataHome: f.dataHome, store: f.store, onlineRoots: [systemRoot],
+    currentResources: current.resources, currentBaseResources: current.runtime, currentVersion: current.version,
+    pruneOnlineRuntimes: true, runtimeInUse: async () => false });
+  const kept = async () => (await f.inventory({ ...run(fallback), measure: "none" })).entries
+    .filter(entry => entry.kind === "online-runtime").map(entry => entry.path).sort();
+
+  for (const version of ["0.16.0", "0.16.1"]) {
+    const next = await prepare("official", version);
+    const staged = await f.store.stage(next.id, { officialSelection: true });
+    await f.store.activate();
+    assert.equal(recordRuntimeOwner(f.online, previous.resources, previous), true);
+    assert.equal(recordRuntimeOwner(f.online, next.resources, next), true);
+    assert.deepEqual((await reclaimStorage(run(next))).removed, [], "wait for a successful startup");
+    assert.deepEqual(await kept(), [fallback.runtime, previous.runtime, next.runtime].sort());
+    await f.store.healthy(staged.id);
+    assert.deepEqual((await reclaimStorage(run(next))).removed, [`online-runtime:${previous.key}`]);
+    assert.deepEqual(await kept(), [fallback.runtime, next.runtime].sort());
+
+    await f.store.recover(fallback.id);
+    assert.deepEqual((await reclaimStorage(run(fallback))).removed, []);
+    assert.deepEqual(await kept(), [fallback.runtime, next.runtime].sort());
+    await f.store.recover(next.id);
+    previous = next;
+  }
+  assert.equal(await exists(join(f.dataHome, "memory", "notes.md")), true);
+});
+
+test("unused managed runtimes wait for a runnable fallback and readable ownership before automatic cleanup", async t => {
+  const f = await fixture(t);
+  const options = await healthyOnlineRuntime(f);
+  const fallback = await f.addBuild("baseline", "0.9.3", { plan: "fallback" });
+  const fallbackKey = await planKey(fallback.resources);
+  await f.store.update({ baseline: fallback.id });
+  const abandonedKey = hex(64);
+  const abandoned = join(f.online, abandonedKey);
+  await readyAt(abandoned, abandonedKey, { managedUpdateRoot: f.store.root });
+  const externalKey = hex(64);
+  const external = join(f.online, externalKey);
+  await readyAt(external, externalKey, { managedUpdateRoot: join(f.root, "other-control") });
+  assert.deepEqual((await reclaimStorage(options)).removed, []);
+
+  await readyAt(join(f.online, fallbackKey), fallbackKey);
+  const registry = join(f.online, RUNTIME_REGISTRY);
+  await writeFile(registry, "{");
+  assert.deepEqual((await reclaimStorage(options)).removed, []);
+
+  await writeFile(registry, JSON.stringify({ schema: 1, installations: {} }));
+  const pendingDirectory = join(f.online, "pending");
+  await mkdir(pendingDirectory);
+  const pending = join(pendingDirectory, "external-install.json");
+  await writeFile(pending, JSON.stringify({ schema: 1, location: join(f.root, "custom-install"),
+    key: abandonedKey, createdAt: new Date().toISOString() }));
+  assert.deepEqual((await reclaimStorage(options)).removed, []);
+
+  await rm(pending);
+  const blocked = await reclaimStorage({ ...options, runtimeInUse: async path => path === await nativeFs.realpath(abandoned) });
+  assert.equal(blocked.failed.length, 1);
+  assert.deepEqual((await reclaimStorage(options)).removed, [`online-runtime:${abandonedKey}`]);
+  assert.equal(await exists(external), true);
+});
 
 test("a healthy update keeps every older runtime a retained program still uses and retires the rest only on proof", async t => {
   const f = await fixture(t);
@@ -1314,12 +1389,12 @@ async function stagedPackage(f, name) {
   return resources;
 }
 
-async function readyAt(directory, key) {
+async function readyAt(directory, key, fields = {}) {
   await mkdir(join(directory, "python", "bin"), { recursive: true });
   await mkdir(join(directory, "browser"), { recursive: true });
   await writeFile(join(directory, "python", process.platform === "win32" ? "python.exe" : "bin/python3"), "python");
   await writeFile(join(directory, "browser", process.platform === "win32" ? "node.exe" : "node"), "node");
-  await writeFile(join(directory, "ready.json"), JSON.stringify({ key, version: "0.10.5" }));
+  await writeFile(join(directory, "ready.json"), JSON.stringify({ key, version: "0.10.5", ...fields }));
 }
 
 test("a runtime handed to an installer stays until its program is published and first starts offline", async t => {

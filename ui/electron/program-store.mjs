@@ -364,7 +364,8 @@ export class ProgramStore {
     const state = await this.read();
     if (transactionId) {
       if (!state.transaction || state.transaction.id !== transactionId || state.transaction.phase !== "starting") return;
-      await this.update({ lastApplication: { ...state.transaction, healthyAt: new Date().toISOString() }, transaction: null });
+      await this.update({ lastApplication: { ...state.transaction, healthyAt: new Date().toISOString() }, transaction: null,
+        ...(state.transaction.officialSelection ? { downloadedOfficial: null } : {}) });
     } else if (state.transaction) return;
     if (state.pendingImport?.to === state.active) await this.update({ pendingImport: null });
     await this.pruneBuilds();

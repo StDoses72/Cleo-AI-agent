@@ -34,7 +34,7 @@ export function preparationClock({ store, log = () => {}, onStage = () => {}, me
     try { onStage(name, detail); } catch { /* Stages are informational. */ }
   };
   const installer = {};
-  const runtime = signal => ({ root: join(store.dataHome, "runtimes/online"), signal, log,
+  const runtime = signal => ({ root: join(store.dataHome, "runtimes/online"), managedUpdateRoot: store.root, signal, log,
     progress: (name, detail) => stage("runtime", { stage: name, ...detail }),
     // The running program's plan proves what its runtime holds, even one installed before layers.
     programs: [process.resourcesPath].filter(Boolean), timings: installer });
