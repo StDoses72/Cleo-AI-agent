@@ -130,7 +130,7 @@ async function healthyOnlineRuntime(f) {
     runtimeInUse: async () => false };
 }
 
-test("successive official updates keep the current and fallback runtimes, including across recovery", async t => {
+test("healthy official updates retire the original baseline and leave one runtime across successive updates", async t => {
   const f = await fixture(t);
   const systemRoot = join(f.root, "system", "runtimes", "online");
   const prepare = async (kind, version, { root = f.online, managed = true } = {}) => {
@@ -140,52 +140,55 @@ test("successive official updates keep the current and fallback runtimes, includ
     await readyAt(runtime, key, { version, ...(managed ? { managedUpdateRoot: f.store.root } : {}) });
     return { ...build, version, key, runtime };
   };
-  const fallback = await prepare("baseline", "0.14.3", { root: systemRoot, managed: false });
-  // Already-installed updates lack the new marker. The launch registry identifies the old managed build.
+  const baseline = await prepare("baseline", "0.14.3", { root: systemRoot, managed: false });
+  // The original baseline has never launched, and the other old runtime predates provenance markers.
   let previous = await prepare("official", "0.15.8", { managed: false });
-  await f.store.update({ baseline: fallback.id, active: previous.id, workspaceBase: previous.id, downloadedOfficial: previous.id });
+  const { builds } = await f.store.read();
+  const launcher = join(f.root, "installed", target.bundle);
+  const launcherResources = join(launcher, target.resources);
+  await nativeFs.cp(baseline.resources, launcherResources, { recursive: true });
+  assert.equal(recordRuntimeOwner(systemRoot, launcherResources, baseline), true);
+  await f.store.update({ baseline: baseline.id, active: previous.id, workspaceBase: previous.id, downloadedOfficial: previous.id,
+    installedReleases: { [join(launcher, target.executable)]: baseline.version },
+    builds: builds.map(build => build.id === baseline.id ? { ...build, baseline: true } : build) });
   const run = current => ({ dataHome: f.dataHome, store: f.store, onlineRoots: [systemRoot],
     currentResources: current.resources, currentBaseResources: current.runtime, currentVersion: current.version,
     pruneOnlineRuntimes: true, runtimeInUse: async () => false });
-  const kept = async () => (await f.inventory({ ...run(fallback), measure: "none" })).entries
+  const kept = async current => (await f.inventory({ ...run(current), measure: "none" })).entries
     .filter(entry => entry.kind === "online-runtime").map(entry => entry.path).sort();
 
   for (const version of ["0.16.0", "0.16.1"]) {
     const next = await prepare("official", version);
     const staged = await f.store.stage(next.id, { officialSelection: true });
-    await f.store.activate();
+    const starting = await f.store.activate();
     assert.equal(recordRuntimeOwner(f.online, previous.resources, previous), true);
     assert.equal(recordRuntimeOwner(f.online, next.resources, next), true);
     assert.deepEqual((await reclaimStorage(run(next))).removed, [], "wait for a successful startup");
-    assert.deepEqual(await kept(), [fallback.runtime, previous.runtime, next.runtime].sort());
-    await f.store.healthy(staged.id);
-    assert.deepEqual((await reclaimStorage(run(next))).removed, [`online-runtime:${previous.key}`]);
-    assert.deepEqual(await kept(), [fallback.runtime, next.runtime].sort());
-
-    await f.store.recover(fallback.id);
-    assert.deepEqual((await reclaimStorage(run(fallback))).removed, []);
-    assert.deepEqual(await kept(), [fallback.runtime, next.runtime].sort());
-    await f.store.recover(next.id);
+    assert.equal(await exists(previous.runtime), true, "the previous startup remains possible during the switch");
+    await f.store.healthy(staged.id, { executable: starting.executable, beforePrune: async () => {
+      assert.equal((await f.store.read()).transaction, null, "the restart controller can exit before its bundle is pruned");
+      assert.equal(await exists(previous.resources), true);
+    } });
+    assert.equal((await f.store.read()).baseline, next.id);
+    assert.equal((await reclaimStorage(run(next))).failed.length, 0);
+    assert.deepEqual(await kept(next), [next.runtime]);
+    await assert.rejects(f.store.recover(previous.id));
     previous = next;
   }
   assert.equal(await exists(join(f.dataHome, "memory", "notes.md")), true);
 });
 
-test("unused managed runtimes wait for a runnable fallback and readable ownership before automatic cleanup", async t => {
+test("unused managed runtimes wait for a healthy current program and readable ownership", async t => {
   const f = await fixture(t);
   const options = await healthyOnlineRuntime(f);
-  const fallback = await f.addBuild("baseline", "0.9.3", { plan: "fallback" });
-  const fallbackKey = await planKey(fallback.resources);
-  await f.store.update({ baseline: fallback.id });
   const abandonedKey = hex(64);
   const abandoned = join(f.online, abandonedKey);
   await readyAt(abandoned, abandonedKey, { managedUpdateRoot: f.store.root });
   const externalKey = hex(64);
   const external = join(f.online, externalKey);
   await readyAt(external, externalKey, { managedUpdateRoot: join(f.root, "other-control") });
-  assert.deepEqual((await reclaimStorage(options)).removed, []);
+  assert.deepEqual((await reclaimStorage({ ...options, pruneOnlineRuntimes: false })).removed, []);
 
-  await readyAt(join(f.online, fallbackKey), fallbackKey);
   const registry = join(f.online, RUNTIME_REGISTRY);
   await writeFile(registry, "{");
   assert.deepEqual((await reclaimStorage(options)).removed, []);

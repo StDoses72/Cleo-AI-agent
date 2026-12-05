@@ -1,7 +1,8 @@
 import { t as tr } from "./i18n.mjs";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
 import { join, resolve } from "node:path";
-import { CONTROL_DIRECTORY, ProgramStore } from "./program-store.mjs";
+import { setTimeout as delay } from "node:timers/promises";
+import { CONTROL_DIRECTORY, ProgramStore, readJson } from "./program-store.mjs";
 import { desktopDataHome } from "./platform.mjs";
 import { configureReleaseChannel } from "./release-channel.mjs";
 import { setLanguage } from "./i18n.mjs";
@@ -17,6 +18,17 @@ const parentArgument = process.argv.find((argument) => argument.startsWith("--cl
 // The restart and recovery windows wear the theme the main window handed over.
 const themeArgument = process.argv.find((argument) => argument.startsWith("--cleo-theme="))?.slice("--cleo-theme=".length);
 if (themeArgument === "light" || themeArgument === "dark") nativeTheme.themeSource = themeArgument;
+
+/** Windows locks the previous executable until the restart controller reads the health journal and exits. */
+async function waitForRestartController(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) return;
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    try { process.kill(pid, 0); }
+    catch { return; }
+    await delay(50);
+  }
+}
 
 /** Purpose: Select a version ahead of mutable UI/backend imports. Input: flags. Output: selected app. */
 async function boot() {
@@ -78,19 +90,22 @@ async function boot() {
   }
   const transactionId = process.env.CLEO_EVOLUTION_TRANSACTION;
   ipcMain.handle("cleo:program:healthy", async (event) => {
-    await store.exclusive(() => store.healthy(transactionId));
-    app.emit("cleo:healthy", transactionId);
+    const handoff = process.platform === "win32" && /^[a-f0-9-]{36}$/i.test(transactionId || "")
+      ? await readJson(join(root, "handoffs", `${transactionId}.json`)).catch(() => null) : null;
+    await store.exclusive(() => store.healthy(transactionId, { beforePrune: () => waitForRestartController(handoff?.pid) }));
     if (process.platform === "win32") {
       // The Start Menu entry (Programs\Cleo) must carry the icon and version of the program that actually runs.
       const window = BrowserWindow.fromWebContents(event.sender);
       void import("./launcher-refresh.mjs")
-        .then(async ({ refreshInstalledLauncher, configureLaunchShortcuts }) => {
+        .then(async ({ refreshInstalledLauncher, configureLaunchShortcuts, configureRecoveryShortcut }) => {
+          await configureRecoveryShortcut({ store, shell, desktop: app.getPath("desktop"), alpha: alphaChannel });
           const { results } = await refreshInstalledLauncher({ store, log: (text) => console.error(text) });
           await configureLaunchShortcuts({ results, root, shell, window,
             appData: app.getPath("appData"), desktop: app.getPath("desktop"), alpha: alphaChannel });
         })
-        .catch((error) => console.error("Launcher refresh:", error.message));
-    }
+        .catch((error) => console.error("Launcher refresh:", error.message))
+        .finally(() => app.emit("cleo:healthy", transactionId));
+    } else app.emit("cleo:healthy", transactionId);
   });
   await import("./main.mjs");
 }

@@ -9,7 +9,7 @@ This page describes how the desktop app retains, switches, and recovers program 
 1. Check official releases in Settings → About and updates. Installed builds check every six hours; downloading and installing always need a user action.
 2. Other versions (其他版本) offers earlier and pre-release versions. Manifests and packages are verified for platform, version, length, and SHA-256 before use.
 3. Restart and install hands the verified program to the restart controller: the running program exits, the controller switches programs and waits for the new program to confirm startup. Switching does not copy user data.
-4. If startup fails, Cleo returns to the previous program and then to the fallback program. If every attempt fails, the recovery window stays open for a manual choice.
+4. If the new version fails to start, Cleo returns to the program that was running before the update. The recovery window stays open if both attempts fail.
 
 After Restart and install, the window shows each stage in turn: preparing, verifying, extracting, the runtime (reusing parts, installing packages, installing Cleo, validating the backend), and restarting, so it still says what is happening after the download reaches 100%. Each stage's duration is journaled as `lastPreparation` in `state.json`; the switch journal records `activatedAt`, the startup confirmation records `healthyAt`, and the new version logs the phases (`Update timings`) once it starts.
 
@@ -25,7 +25,7 @@ The control directory is `evolution` under Electron `userData`. The name is part
 
 | Entry | Purpose |
 | --- | --- |
-| `builds` | Fallback program, current program, downloaded official versions, and local versions saved by earlier Cleo versions |
+| `builds` | Current program, the previous program during a switch, downloaded official versions, and local versions saved by earlier Cleo versions |
 | `backups` | Data copies made before a switch by programs up to v0.15.1; newer programs neither write nor automatically delete them |
 | `downloads` | Verified package cache |
 | `handoffs` | Restart controller readiness handshake |
@@ -34,11 +34,11 @@ The control directory is `evolution` under Electron `userData`. The name is part
 
 Earlier versions may also have left `source`, `source-history-*`, `source-recovery-*`, `tools`, `acceptance`, `validation.json`, `protected.json`, and `release-jobs` here. The current program neither reads, writes, nor deletes them. An official switch still archives `source` as `source-history-*` under the same journal and restores it if the switch fails.
 
-The first time Cleo installs an update or opens version recovery from inside the app, it retains the working program as the fallback. On Windows it also creates a Cleo 恢复 desktop shortcut (Cleo Alpha 恢复 on the alpha channel) that starts with `--cleo-recovery`. The fallback entry point does not depend on the main window or the Python service, so it works when the main program cannot start. The fallback program is never cleaned automatically.
+Before the first update, Cleo copies the working program so an unsuccessful update can return to it. On Windows the Cleo 恢复 desktop shortcut follows the healthy version. Recovery can open before the main window or Python backend and offers the programs available at that point in the switch.
 
 ## Retention and cleanup
 
-Normally Cleo retains the fallback program, the current program, and a freshly downloaded official version; a program in several roles is stored once. References recorded by earlier versions (latest saved local version, iteration base, workspace base, candidate build) stay protected so those versions remain usable after returning to them.
+**After a successful official update, this Cleo installation retains one runtime for the current program.** Cleo keeps the previous program during the switch and retires it and the original baseline after startup succeeds. Runtimes used by local builds explicitly saved with an earlier version or by independent installations remain available to those programs.
 
 The previous program stays until the new one confirms startup. Files still in use are queued for later cleanup. Program cleanup only touches `builds` in the control directory; user data, source archives, and tool caches are separate.
 
@@ -46,9 +46,7 @@ Old data copies: a retained earlier program (v0.15.1 or older) still copies data
 
 Settings → Storage and maintenance lists them as pre-switch data copies that rollback does not need, and deletes them only when the user cleans up and confirms. A copy named by a switch in progress is kept. `apply-UUID` directories without a finished `snapshot.json` (an interrupted copy) can be cleaned the same way. If a confirmed deletion hits a locked file, a permission failure, or removes only part of a copy, it is recorded and retried automatically at the next successful startup. Directories not named `apply-UUID` (such as manual backups), links, and a `backups` directory that points elsewhere are always kept. Cleanup never rewrites chats, configuration, or memory in the current `CLEO_HOME`.
 
-After an in-app update, Cleo reclaims superseded runtimes once the new window and backend are healthy and the fallback can still start offline. The current and fallback runtimes stay available. The previous version remains available throughout activation in case the update fails. Cleo checks for active switches, downloads, installations, and processes using an old runtime, and retries deferred cleanup at a later healthy startup.
-
-Automatic reclamation covers runtimes that this Cleo created for in-app updates in its user directory. It also covers older runtimes whose launch records identify a removed update build from this Cleo. Other live installations, retained builds, dependency snapshots, release channels, and pending installations keep the runtimes they reference. System-installed runtimes and runtimes of unknown ownership follow the existing storage rules. To reclaim an unknown runtime, confirm its entry under Settings → Storage and maintenance. Cleo checks ownership, paths, and running processes again before deleting and coordinates with installers.
+Cleo reclaims its superseded runtimes after the new window and backend confirm startup. Cleanup checks switch state, installer locks, directory permissions, and running processes. If a runtime is locked or the system directory requires administrator permissions, Cleo reports the failure and retries at a later healthy startup. Independent installs, other release channels, dependency snapshots, and pending installations keep the runtimes they reference. To reclaim an unknown runtime, confirm its entry under Settings → Storage and maintenance.
 
 `installations.json` records which program locations launched each runtime. `ready.json` records the control directory of the app that created a runtime during an in-app update. The storage inventory shows the evidence for each runtime. Copies in the user and system directories appear as separate entries.
 
@@ -66,7 +64,7 @@ Release manifests use `evolution_protocol: 2` for switching with current data pr
 
 ## Startup and recovery windows
 
-Switching and rollback use a visible restart controller. It waits for both the main window and the backend to become ready; process creation alone is not success. The wait is at most 90 seconds, enforced by the program that started the switch, so installed versions cannot change it: the new program must load its workspace and confirm within that time, and loading the workspace must not grow with the size of the history ([ADR 0010](adr/0010-startup-cost-independent-of-history.md)). If startup fails, it stops the failed program, then tries the previous program and the fallback. If all attempts fail, the progress window turns into a recovery selector that stays available.
+Switching and rollback use a visible restart controller. It waits for both the main window and the backend to become ready; process creation alone is not success. The wait is at most 90 seconds, enforced by the program that started the switch, so installed versions cannot change it: the new program must load its workspace and confirm within that time, and loading the workspace must not grow with the size of the history ([ADR 0010](adr/0010-startup-cost-independent-of-history.md)). If startup fails, it stops the failed program, then tries the program that was running before the update. If all attempts fail, the progress window turns into a recovery selector that stays available.
 
 ## Compatibility with earlier versions
 

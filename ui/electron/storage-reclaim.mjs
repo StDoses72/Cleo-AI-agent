@@ -324,6 +324,14 @@ export async function storageInventory({
   dataHome = resolve(dataHome);
   const state = await store.read();
   const buildsRoot = join(store.root, BUILDS_DIRECTORY);
+  const retiredBaseline = state.active && state.baseline === state.active ? state.retiredBaselineRuntime : null;
+  const forwardingLaunchers = new Set();
+  for (const executable of retiredBaseline?.launchers || []) {
+    if (!Object.hasOwn(state.installedReleases || {}, executable)) continue;
+    try { forwardingLaunchers.add(join(installationRoot(executable, target), target.resources)); }
+    catch { /* A foreign path is not a managed launcher. */ }
+  }
+  const forwardsToCurrent = (path, key) => key === retiredBaseline?.key && forwardingLaunchers.has(path);
   const entries = [];
   const size = path => directorySize(path, { fs, signal });
   // Startup passes measure only what they remove; walking retained programs and user data is for the UI.
@@ -354,8 +362,10 @@ export async function storageInventory({
   };
   for (const item of references) {
     const key = await planKey(item.path, fs);
-    if (key) claim(key, item.label, item.evidence);
-    else if (await planState(fs, item.path, "") === "unknown") unreadableOwnership = true;
+    if (key) {
+      // The registered original launcher opens the active build before loading its own backend.
+      if (item.evidence !== "installed-launcher" || !forwardsToCurrent(item.path, key)) claim(key, item.label, item.evidence);
+    } else if (await planState(fs, item.path, "") === "unknown") unreadableOwnership = true;
   }
   if (currentBaseResources && PLAN_KEY.test(basename(resolve(currentBaseResources)))) {
     claim(basename(resolve(currentBaseResources)), tr("storage_reclaim.currently_running_cleo"), "current-program");
@@ -389,7 +399,7 @@ export async function storageInventory({
   // another runtime or disappeared is evidence of retirement. A missing, unreadable or foreign
   // registry is no evidence either way.
   const retirementEvidence = new Map();
-  const retiredUpdateKeys = new Set();
+  const retiredUpdatePaths = new Set();
   let ownershipIncomplete = false;
   for (const root of onlineRootSet) {
     if (await linkedDirectory(fs, root)) continue;
@@ -443,15 +453,17 @@ export async function storageInventory({
         evidence(entry.key, "installation-removed", tr("storage_reclaim.installation_no_longer_exists_value", { p0: installation }));
         // Releases prepared before ready.json recorded provenance still have launch records under our builds directory.
         const [id] = relative(buildsRoot, installation).split(sep);
-        if (root === managedRoot && id.startsWith("official-") && BUILD.test(id)
+        if (id.startsWith("official-") && BUILD.test(id)
             && !relative(join(buildsRoot, id, target.bundle, target.resources), installation)) {
-          retiredUpdateKeys.add(entry.key);
+          retiredUpdatePaths.add(join(root, entry.key));
         }
         continue;
       }
       const planned = await planKey(installation, fs);
       if (planned === null || planned === entry.key) {
-        claim(entry.key, tr("storage_reclaim.cleo_value_launched_from_value", { p0: entry.version || "", p1: installation }), "launch-registry");
+        if (planned === null || !forwardsToCurrent(installation, entry.key)) {
+          claim(entry.key, tr("storage_reclaim.cleo_value_launched_from_value", { p0: entry.version || "", p1: installation }), "launch-registry");
+        }
       } else {
         evidence(entry.key, "installation-upgraded", tr("storage_reclaim.installation_now_uses_another_runtime_value", { p0: installation }));
         // Upgraded in place but not started since: its next (possibly offline) start needs the runtime it now plans.
@@ -547,7 +559,8 @@ export async function storageInventory({
         const ready = JSON.parse(await fs.readFile(join(path, "ready.json"), "utf8"));
         version = ready.version ?? null;
         completed = ready.key === name;
-        managedUpdate = root === managedRoot && (ready.managedUpdateRoot === store.root || retiredUpdateKeys.has(name));
+        managedUpdate = (root === managedRoot && ready.managedUpdateRoot === store.root)
+          || retiredUpdatePaths.has(path) || retiredBaseline?.key === name;
       } catch (error) {
         if (!["ENOENT", "ENOTDIR"].includes(error.code) && !(error instanceof SyntaxError)) throw error;
       }
@@ -586,24 +599,6 @@ export async function storageInventory({
     && !ownershipIncomplete
     && currentResources && await planKey(currentResources, fs) === basename(currentOnline.path)
     && await hasRuntimeExecutables(currentOnline.path);
-  let fallbackReady = false;
-  if (pruneOnline && !unreadableOwnership && state.baseline && onlineRuntimes.some(entry => entry.managedUpdate && entry.ownership === "unknown")) {
-    const fallback = await store.build(state.baseline).catch(() => null);
-    if (fallback) {
-      const resources = join(buildsRoot, fallback.id, target.bundle, target.resources);
-      const key = await planKey(resources, fs);
-      if (key) {
-        for (const entry of onlineRuntimes) {
-          if (entry.completed && basename(entry.path) === key && await hasRuntimeExecutables(entry.path)) {
-            fallbackReady = true;
-            break;
-          }
-        }
-      } else if (await planState(fs, resources, "") === "absent") {
-        fallbackReady = await hasRuntimeExecutables(resources);
-      }
-    }
-  }
   // The user may reclaim a runtime whose ownership is unknown after seeing why it is kept (#141); a confirmed
   // deletion that failed stays confirmed for the retry. Nothing is ever confirmed on the user's behalf.
   // Only the user's own confirmations count: this call's and the ones journaled when the user confirmed earlier.
@@ -621,9 +616,8 @@ export async function storageInventory({
     return asked ? instance : null;
   };
   for (const { completed, managedUpdate, ...entry } of onlineRuntimes) {
-    // The healthy current program and its offline fallback are the two runtimes a managed update needs.
-    // Other live references still protect their runtimes. Shared runtimes with no managed provenance need consent.
-    if (fallbackReady && managedUpdate && entry.ownership === "unknown") {
+    // The current build has finished activation. Live references and independent installs still protect their runtimes.
+    if (pruneOnline && !unreadableOwnership && managedUpdate && entry.ownership === "unknown") {
       await push({ ...entry, ownership: "retired", action: "reclaim", reason: tr("storage_reclaim.superseded_update_runtime") });
       continue;
     }
@@ -700,7 +694,9 @@ export async function storageInventory({
   // Retained programs and data backups are governed by the program store; list them with their reasons.
   const keepRoles = new Map();
   const role = (id, label) => { if (id) keepRoles.set(id, [...(keepRoles.get(id) || []), label]); };
-  role(state.active, tr("storage_reclaim.current_program")); role(state.baseline, tr("storage_reclaim.initial_working_version")); role(state.workspaceBase, tr("storage_reclaim.base_of_earlier_local_changes"));
+  role(state.active, tr("storage_reclaim.current_program"));
+  if (state.baseline !== state.active) role(state.baseline, tr("storage_reclaim.initial_working_version"));
+  role(state.workspaceBase, tr("storage_reclaim.base_of_earlier_local_changes"));
   role(state.latestSaved, tr("storage_reclaim.most_recently_saved_version")); role(state.candidate, tr("storage_reclaim.candidate_build")); role(state.downloadedOfficial, tr("storage_reclaim.downloaded_update"));
   for (const id of await listDirectory(fs, buildsRoot)) {
     const path = join(buildsRoot, id);

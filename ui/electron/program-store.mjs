@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { mkdir, readFile, lstat, open, rm } from "node:fs/promises";
 import { join, resolve, relative, isAbsolute, dirname } from "node:path";
 import { isAlphaVersion } from "./release-channel.mjs";
+import { desktopPlatform, installationRoot } from "./platform.mjs";
 
 const mutationQueues = new Map();
 const jsonQueues = new Map();
@@ -357,17 +358,42 @@ export class ProgramStore {
     return build;
   }
 
-  /** Purpose: Acknowledge a proven startup before reclaiming superseded programs.
-   * Input: activation id, or none for an ordinary/imported startup. Output: cleared transaction and bounded retained builds.
+  /** Acknowledge startup and make the healthy official build the sole persistent recovery entry.
+   * The baseline pointer is still read by older versions and by an update in progress.
    */
-  async healthy(transactionId) {
+  async healthy(transactionId, { executable = process.execPath, beforePrune } = {}) {
     const state = await this.read();
+    let patch = {};
     if (transactionId) {
       if (!state.transaction || state.transaction.id !== transactionId || state.transaction.phase !== "starting") return;
-      await this.update({ lastApplication: { ...state.transaction, healthyAt: new Date().toISOString() }, transaction: null,
-        ...(state.transaction.officialSelection ? { downloadedOfficial: null } : {}) });
+      patch = { lastApplication: { ...state.transaction, healthyAt: new Date().toISOString() }, transaction: null,
+        ...(state.transaction.officialSelection || state.transaction.restartError ? { downloadedOfficial: null } : {}) };
     } else if (state.transaction) return;
-    if (state.pendingImport?.to === state.active) await this.update({ pendingImport: null });
+    const current = state.builds.find(build => build.id === state.active);
+    if (current?.kind === "official" && state.baseline !== current.id) {
+      const build = await this.build(current.id).catch(() => null);
+      if (build && !relative(build.executable, executable)) {
+        const oldBaseline = state.builds.find(item => item.id === state.baseline && item.baseline);
+        if (oldBaseline) {
+          // The original backup may never have launched and registered its runtime. Record its plan before removing the bundle.
+          const oldBuild = await this.build(oldBaseline.id).catch(() => null);
+          if (oldBuild) {
+            const target = desktopPlatform();
+            try {
+              const resources = join(installationRoot(oldBuild.executable, target), target.resources);
+              const key = await fileHash(join(resources, "runtime-plan.json"));
+              const launchers = Object.entries(state.installedReleases || {})
+                .filter(([, version]) => version === oldBuild.version).map(([path]) => path);
+              patch.retiredBaselineRuntime = { key, launchers };
+            } catch { /* An offline bundle has no plan, and an unreadable plan cannot establish ownership. */ }
+          }
+        }
+        patch.baseline = current.id;
+      }
+    }
+    if (state.pendingImport?.to === state.active) patch.pendingImport = null;
+    if (Object.keys(patch).length) await this.update(patch);
+    if (beforePrune) await beforePrune();
     await this.pruneBuilds();
     await this.pruneBackups();
   }

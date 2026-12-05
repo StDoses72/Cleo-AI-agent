@@ -4732,8 +4732,8 @@
     "en": "Runtime used by {p0}"
   },
   "storage_reclaim.superseded_update_runtime": {
-    "zh-CN": "应用内更新遗留的运行环境，当前版本和保底版本均可使用各自的环境",
-    "en": "Superseded by an in-app update. The current and fallback versions have working runtimes."
+    "zh-CN": "更新已成功，且没有程序继续引用这个旧运行环境",
+    "en": "The update succeeded and no program still references this runtime."
   },
   "storage_reclaim.cleo_value_launched_from_value": {
     "zh-CN": "从 {p1} 启动过的 Cleo {p0}",
