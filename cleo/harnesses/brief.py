@@ -26,6 +26,7 @@ _DIFF_FILE = re.compile(r"^diff --git a/(.+?) b/(.+)$", re.M)
 # Work that must not be done twice: it left the workspace or changed its history.
 _ACTION = re.compile(
     r"\bgit\s+(commit|push|merge|rebase|tag|reset|revert|cherry-pick)\b"
+    r"|\bgit\s+(worktree\s+(add|remove)|checkout\s+-[bB]|switch\s+-[cC])\b"
     r"|\bgh\s+\w+\s+(create|merge|close|edit|comment|review)\b"
 )
 _CREATED = re.compile(r"\bgh\s+(pr|issue|release)\s+create\b")
@@ -94,6 +95,10 @@ def _relative(path: str, cwd: str) -> str:
     return path
 
 
+def _absolute(path: str) -> bool:
+    return path.startswith("/") or bool(re.match(r"[A-Za-z]:[\\/]", path))
+
+
 def _changed(event: dict, source: dict) -> list[str]:
     """Paths a file event or a diff names, in the order they appear."""
     paths = [str(change["path"]) for change in source.get("changes") or []
@@ -127,11 +132,21 @@ def read_turns(records: list[dict], events: list[dict], cwd: str) -> list[dict]:
     by_ref = {record["ref"]: record for record in records}
     turns: list[dict] = []
     calls: dict[str, dict] = {}
+    rooted = _absolute(cwd)
 
     def turn() -> dict:
         if not turns:
             turns.append(_new_turn(0))
         return turns[-1]
+
+    def touched(path: str, ref: str) -> None:
+        """A changed file, or with ``/`` at its end a folder a command ran in."""
+        local = _relative(path, cwd)
+        if rooted and _absolute(local):
+            if local.rstrip("/\\") != cwd.rstrip("/\\"):
+                turn()["outside"][local] = ref
+        elif not path.endswith("/"):
+            turn()["changed"].append(local)
 
     for event in events:
         kind = event.get("type")
@@ -171,13 +186,16 @@ def read_turns(records: list[dict], events: list[dict], cwd: str) -> list[dict]:
                         else source.get("type")))
             call["name"] = call["name"] or str(name or "tool")
             call["target"] = call["target"] or str(safe_value(_target(source)))
+            if isinstance(source.get("cwd"), str) and source["cwd"]:
+                touched(source["cwd"].rstrip("/\\") + "/", event["id"])
             if kind == "tool_result":
                 call["status"], call["failed"] = _outcome(source)
                 call["ref"], call["event"] = event["id"], event
                 if call["name"] in _FILE_TOOLS and not call["failed"] and call["target"]:
-                    turn()["changed"].append(_relative(call["target"], cwd))
+                    touched(call["target"], event["id"])
         elif kind in {"file_change", "turn_diff"}:
-            turn()["changed"] += [_relative(path, cwd) for path in _changed(event, source)]
+            for path in _changed(event, source):
+                touched(path, event["id"])
         elif kind == "plan_update":
             turn()["plan"] = _plan(event, payload, source)
         elif kind == "error":
@@ -194,7 +212,7 @@ def read_turns(records: list[dict], events: list[dict], cwd: str) -> list[dict]:
 
 def _new_turn(number: int) -> dict:
     return {"n": number, "user": [], "replies": [], "unfinished": [], "steps": [], "changed": [],
-            "plan": [], "errors": [], "question": None, "ended": None}
+            "outside": {}, "plan": [], "errors": [], "question": None, "ended": None}
 
 
 def _output(call: dict) -> str:
@@ -226,6 +244,10 @@ def working_state(turns: list[dict]) -> dict:
         state["changed_files"] = changed[-40:]
         if len(changed) > 40:
             state["changed_files_not_listed"] = len(changed) - 40
+    outside = {path: ref for item in turns for path, ref in item["outside"].items()}
+    if outside:
+        # Git run in cwd shows none of these, so each comes with the record that names it.
+        state["outside_cwd"] = [{"path": path, "ref": ref} for path, ref in outside.items()][-12:]
     plan = next((item["plan"] for item in reversed(turns) if item["plan"]), [])
     if plan:
         state["plan"] = [prefix(step, 240) for step in plan[:20]]

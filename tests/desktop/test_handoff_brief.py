@@ -160,7 +160,7 @@ class HandoffBriefTests(unittest.IsolatedAsyncioTestCase):
         def tool(key, name, arguments, output, error=False):
             self.add("tool_call", provider_event_type="tool_call",
                      payload={"id": key, "name": name, "input": arguments})
-            self.add("tool_result", provider_event_type="tool_result", payload={
+            return self.add("tool_result", provider_event_type="tool_result", payload={
                 "tool_use_id": key, "content": [{"type": "text", "text": output}],
                 "is_error": error, "status": "failed" if error else "completed"})
 
@@ -171,16 +171,20 @@ class HandoffBriefTests(unittest.IsolatedAsyncioTestCase):
              "permission denied", error=True)
         tool("t4", "Bash", {"command": "git commit -am 'Fix parser' && gh pr create --fill"},
              "https://github.com/acme/widgets/pull/42\n")
+        elsewhere = tool("t5", "Write", {"file_path": "/elsewhere/notes/plan.md",
+                                         "content": "x"}, "created")
         self.add("assistant_message", "Opened the pull request.")
         self.add("session_completed")
         self.turn("Thanks", "You're welcome.")
         _, contents = self.brief()
         state = contents["state"]
         self.assertEqual(state["changed_files"], ["src/parser.py"])
+        self.assertEqual(state["outside_cwd"],
+                         [{"path": "/elsewhere/notes/plan.md", "ref": elsewhere["id"]}])
         self.assertEqual(state["created"], ["https://github.com/acme/widgets/pull/42"])
         self.assertEqual(state["last_turn"], "turn 3 completed")
         earlier = next(item for item in contents["turns"] if item["turn"] == 2)
-        self.assertEqual(earlier["tools"], "1 Read, 1 Edit, 1 Write, 1 Bash")
+        self.assertEqual(earlier["tools"], "2 Write, 1 Read, 1 Edit, 1 Bash")
         self.assertEqual(earlier["changed"], ["src/parser.py"])
         self.assertEqual(
             earlier["actions"], ["Bash: git commit -am 'Fix parser' && gh pr create --fill -> ok"])
@@ -188,6 +192,23 @@ class HandoffBriefTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Write: ", earlier["failed"][0])
         self.assertIn("-> failed (ref ", earlier["failed"][0])
         self.assertNotIn("source source", json.dumps(contents))
+
+    async def test_a_command_run_in_another_folder_is_named_and_git_is_left_to_the_receiver(self):
+        cwd = str(self.store.load_manifest(self.id).get("cwd") or ".")
+        self.add("user_message", "Cut the release")
+        for key, folder in (("exec-1", cwd), ("exec-2", "/elsewhere/release-worktree")):
+            item = {"id": key, "type": "commandExecution", "cwd": folder,
+                    "command": "git worktree add ../release -b release/v1"}
+            self.add("tool_call", provider_event_type="item/started", payload={"item": item})
+            result = self.add("tool_result", provider_event_type="item/completed", payload={
+                "item": {**item, "aggregatedOutput": "", "exitCode": 0, "status": "completed"}})
+        self.add("assistant_message", "Release branch is ready.")
+        self.add("session_completed")
+        prepared, contents = self.brief()
+        self.assertEqual(contents["state"]["outside_cwd"],
+                         [{"path": "/elsewhere/release-worktree/", "ref": result["id"]}])
+        self.assertNotIn("changed_files", contents["state"])
+        self.assertIn("run git status, git log and git worktree list", prepared.text)
 
     async def test_a_request_may_be_as_long_as_before_the_brief_grew(self):
         async def create_context(cwd, model, binding):

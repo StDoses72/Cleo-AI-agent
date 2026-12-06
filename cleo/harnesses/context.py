@@ -405,8 +405,12 @@ class ConversationContext:
         # Seen in a real handoff: the receiver took the list for every file the work touched.
         about_state = (
             "state is read from recorded events. Its changed_files are edits made through "
-            "file tools and recorded diffs; a command may have changed other files, so read "
-            "the workspace's own status before editing. "
+            "file tools and recorded diffs; a command may have changed other files. "
+            "This brief does not carry the git state of cwd: before changing files there, run "
+            "git status, git log and git worktree list to see uncommitted changes, recent "
+            "commits and other worktrees. "
+            "state.outside_cwd names files and folders the work touched outside cwd, which "
+            "those commands do not show. "
         )
         shared = {"project": payload["project"], "cwd": cwd, "state": state}
         # A short history is given whole, so a harness without the reader loses nothing.
