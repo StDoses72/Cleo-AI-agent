@@ -90,10 +90,31 @@ class HandoffBriefTests(unittest.IsolatedAsyncioTestCase):
             300,
         )
 
-    async def test_eight_long_turns_are_shortened_before_any_is_dropped(self):
+    async def test_the_kept_turns_are_complete_even_past_the_budget(self):
+        self.turn("request 0", "reply 0")
+        for n in range(1, 8):
+            self.turn(f"request {n}", f"reply {n} " + "长" * 3_000)
+        self.add("user_message", "request 8")
+        for n in range(150):
+            self.command(f"exec-{n}", f"pytest tests/test_{n}.py", "ok")
+        self.add("assistant_message", "reply 8 " + "长" * 3_000)
+        self.add("session_completed")
+        prepared, contents = self.brief()
+        self.assertGreater(len(prepared.text.encode()), 48_000)
+        self.assertLessEqual(len(prepared.text.encode()), 96_000)
+        self.assertEqual([item["turn"] for item in contents["turns"]], list(range(2, 10)))
+        for item in contents["turns"]:
+            self.assertNotIn("clipped", item)
+        self.assertEqual(contents["turns"][0]["reply"], "reply 1 " + "长" * 3_000)
+        steps = contents["turns"][-1]["steps"]
+        self.assertEqual(len(steps), 150)
+        self.assertIn("command: pytest tests/test_0.py -> ok", steps[0])
+        self.assertEqual([entry["turn"] for entry in contents["earlier"]], [1])
+
+    async def test_eight_turns_past_the_ceiling_are_shortened_before_any_is_dropped(self):
         turns = [self.turn(f"request {n}", f"reply {n} " + "长" * 5_000) for n in range(1, 9)]
         prepared, contents = self.brief()
-        self.assertLessEqual(len(prepared.text.encode()), 48_000)
+        self.assertLessEqual(len(prepared.text.encode()), 96_000)
         self.assertEqual([item["turn"] for item in contents["turns"]], list(range(1, 9)))
         last = contents["turns"][-1]
         self.assertLess(len(last["reply"].encode()), 15_000)
@@ -225,7 +246,7 @@ class HandoffBriefTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_brief_never_exceeds_a_small_budget(self):
         for n in range(1, 13):
             self.turn(f"request {n} " + "q" * 900, f"reply {n} " + "r" * 900)
-        prepared, contents = self.brief(inline_bytes=4096)
+        prepared, contents = self.brief(inline_bytes=4096, ceiling_bytes=4096)
         self.assertLessEqual(len(prepared.text.encode()), 4096)
         self.assertEqual(contents["turns"][-1]["turn"], 12)
         self.assertEqual(contents["coverage"]["turns"], 12)

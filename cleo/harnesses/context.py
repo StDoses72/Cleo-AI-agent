@@ -24,8 +24,11 @@ from cleo.sessions.rewind import active_events
 VERSION = 1
 # About 13,000 tokens. Of 50 saved sessions, 43 fit every request and final reply in it (#261).
 DEFAULT_INLINE_BYTES = 48_000
+# The last eight turns are kept complete past the budget, up to here. In those 50 sessions
+# they took 15,000 bytes at the median and 87,000 at most.
+CEILING_BYTES = 96_000
 # A first message after a switch may be as long as before the brief grew.
-HANDOFF_TURN_BYTES = DEFAULT_INLINE_BYTES + 40_000
+HANDOFF_TURN_BYTES = CEILING_BYTES + 40_000
 PAGE_BYTES = 8_000
 _PRIVATE_KEYS = re.compile(
     r"api[_-]?key|authorization|password|secret|access_token|refresh_token", re.I
@@ -328,9 +331,17 @@ class ConversationContext:
         self.store.update_manifest(session_id, **updates, last_event_seq=len(events))
 
     def prepare(
-        self, session_id: str, events: list[dict], *, inline_bytes: int = DEFAULT_INLINE_BYTES
+        self, session_id: str, events: list[dict], *, inline_bytes: int = DEFAULT_INLINE_BYTES,
+        ceiling_bytes: int | None = None,
     ) -> PreparedContext:
-        if inline_bytes < 4096 or inline_bytes > 128_000:
+        """Purpose: Save a snapshot of the history and compose the brief sent with it.
+
+        Input: the session's events, the budget the brief aims for and the ceiling it never
+        passes. Output: the brief, the snapshot it is bound to and whether anything was left
+        to the reader.
+        """
+        ceiling = max(inline_bytes, CEILING_BYTES) if ceiling_bytes is None else ceiling_bytes
+        if not 4096 <= inline_bytes <= ceiling <= 128_000:
             raise ValueError("Invalid context budget")
         from cleo.harnesses.brief import read_turns, select_turns, working_state
 
@@ -439,13 +450,13 @@ class ConversationContext:
                         "turns_in_full": len(turns), "turns_listed": len(turns),
                         "turns_not_listed": len(turns), "external_evidence_required": True}
             fixed = brief(guide, {**shared, "earlier": [], "turns": [], "coverage": coverage})
-            shown, index, unlisted = select_turns(
-                turns, inline_bytes - len(fixed.encode()) - 8)
+            used = len(fixed.encode()) + 8
+            shown, index, unlisted = select_turns(turns, inline_bytes - used, ceiling - used)
             coverage.update(turns_in_full=len(shown), turns_listed=len(index),
                             turns_not_listed=unlisted)
             text = brief(
                 guide, {**shared, "earlier": index, "turns": shown, "coverage": coverage})
-        if len(text.encode()) > inline_bytes:
+        if len(text.encode()) > ceiling:
             raise ValueError("Prepared context exceeds its budget")
         return PreparedContext(
             ContextBinding(session_id, snapshot_id),

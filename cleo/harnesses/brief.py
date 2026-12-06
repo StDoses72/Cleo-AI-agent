@@ -17,6 +17,7 @@ from cleo.memory.tool_body import bounded_tool_text
 # In 53 hand-counted tasks from saved sessions, 48 took at most eight turns (#261).
 KEPT_TURNS = 8
 MESSAGE_BYTES = 8_000
+_WHOLE = 10**9
 _FILE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "write_file", "edit_file"}
 _INPUT_KEYS = (
     "command", "cmd", "file_path", "path", "abs_path", "url", "query", "pattern",
@@ -339,12 +340,16 @@ def _render(turn: dict, cap: int, *, detail: bool, room: int) -> dict:
     return item
 
 
-def select_turns(turns: list[dict], available: int) -> tuple[list[dict], list[dict], int]:
-    """Keep the last ``KEPT_TURNS`` turns, then older ones while the budget lasts.
+def select_turns(
+    turns: list[dict], budget: int, ceiling: int,
+) -> tuple[list[dict], list[dict], int]:
+    """Keep the last ``KEPT_TURNS`` turns complete, then older ones while the budget lasts.
 
-    Input: turns from ``read_turns`` and the bytes the brief may spend on them. Output: the
-    turns given whole, an index of older turns (number, start of the request, references to
-    the request and its reply), and how many older turns are not even indexed.
+    The kept turns come first and the budget second: they are given whole even when they
+    pass ``budget``, and are shortened only when they alone would pass ``ceiling``. Input:
+    turns from ``read_turns`` and the two limits in bytes. Output: the turns given, an
+    index of older turns (number, start of the request, references to the request and its
+    reply), and how many older turns are not even indexed.
     """
 
     def unfinished(turn: dict) -> bool:
@@ -357,31 +362,33 @@ def select_turns(turns: list[dict], available: int) -> tuple[list[dict], list[di
                 for turn in candidates if turn["user"]]
 
     floor = turns[-KEPT_TURNS:]
-    shown: list[dict] = []
-    # Eight long turns can exceed any budget; their messages are shortened before one is dropped.
-    for cap in (MESSAGE_BYTES, 4_000, 2_000, 1_000, 400):
-        room = min(available // 4, 12_000) * cap // MESSAGE_BYTES
-        shown = [_render(turn, cap, detail=unfinished(turn), room=room) for turn in floor]
-        if _size(shown) <= available:
-            break
-    else:
-        while shown and _size(shown) > available:
-            floor, shown = floor[1:], shown[1:]
-    older = turns[: len(turns) - len(floor)]
-    if cap == MESSAGE_BYTES:
-        while older:
-            item = _render(older[-1], cap, detail=False, room=0)
-            # Requests that stay out are still listed, so an eighth of the budget is theirs.
-            listing = min(_size(listed(older[:-1])), available // 8)
-            if _size([item, *shown]) + listing > available:
+    shown = [_render(turn, _WHOLE, detail=unfinished(turn), room=_WHOLE) for turn in floor]
+    complete = _size(shown) <= ceiling
+    if not complete:
+        for cap in (MESSAGE_BYTES, 4_000, 2_000, 1_000, 400):
+            room = min(ceiling // 4, 12_000) * cap // MESSAGE_BYTES
+            shown = [_render(turn, cap, detail=unfinished(turn), room=room) for turn in floor]
+            if _size(shown) <= ceiling:
                 break
-            shown.insert(0, item)
-            older = older[:-1]
+        else:
+            while shown and _size(shown) > ceiling:
+                floor, shown = floor[1:], shown[1:]
+    older = turns[: len(turns) - len(floor)]
+    while complete and older:
+        item = _render(older[-1], _WHOLE, detail=False, room=0)
+        # Requests that stay out are still listed, so an eighth of the budget is theirs.
+        listing = min(_size(listed(older[:-1])), budget // 8)
+        if _size([item, *shown]) + listing > budget:
+            break
+        shown.insert(0, item)
+        older = older[:-1]
     requests = listed(older)
     index: list[dict] = []
     spent = _size(shown)
+    # Kept turns that already pass the budget still leave room to list what came before.
+    allowed = min(ceiling, max(budget, spent + budget // 8))
     for entry in reversed(requests):
-        if spent + _size([entry, *index]) > available:
+        if spent + _size([entry, *index]) > allowed:
             break
         index.insert(0, entry)
     return shown, index, len(requests) - len(index)
