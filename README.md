@@ -24,7 +24,7 @@ with shared sessions, memory, workflows and subtask routing across them.
 
 <p align="center"><sub>Screenshots show Cleo's demo mode with sample data, and follow your GitHub theme.</sub></p>
 
-> Current version: [v0.16.0](https://github.com/StDoses72/Cleo-AI-agent/releases/tag/v0.16.0) · [Download the desktop app](https://stdoses72.github.io/Cleo-AI-agent/)
+> Current version: [v0.16.1](https://github.com/StDoses72/Cleo-AI-agent/releases/tag/v0.16.1) · [Download the desktop app](https://stdoses72.github.io/Cleo-AI-agent/)
 
 ## Why Cleo
 
@@ -52,7 +52,7 @@ General chat runs on any model you configure: an API provider, or a subscription
 
 ### Switch harness mid-task
 
-Choose another harness in a development task and it takes over with the next message, once the running turn has finished. It starts from a snapshot of the conversation so far, and reads the original records through a read-only MCP server when it needs detail. Only messages sent after the latest switch can be edited.
+Choose another harness in a development task and it takes over with the next message, once the running turn has finished. It starts from a brief of the conversation so far: the requests and replies of the last eight turns in full, tool calls with their outcomes, and a list of earlier requests. For anything else it reads the original records through a read-only MCP server. Only messages sent after the latest switch can be edited.
 
 ### Subtask routing
 
@@ -108,7 +108,7 @@ The agent picks its target per task: a built-in browser kept separate for each c
 - **Edit to rewind.** Edit an earlier message to take the conversation back to that point and resend.
 - **Shared Codex sessions.** Cleo releases a Codex session when idle, so the Codex app or CLI can continue the same thread.
 - **Local skills.** Type `/` in a Claude or Codex task to find and invoke the skills on your machine.
-- **Updates that roll back.** A new version that fails to start returns to the previous one. Earlier versions stay selectable, and a recovery entry point is always reachable.
+- **Updates that roll back.** A new version that fails to start returns to the previous one. Once an update has started successfully, only the current version stays on disk; earlier versions can be downloaded again, and a recovery entry point is always reachable.
 - **Simplified Chinese and English** interface, light and dark themes.
 
 ## Install
@@ -237,7 +237,7 @@ Cleo-AI-agent/
 | Use skills, updates and recovery | [Local skills](docs/local-skills.en.md) · [Program versions and recovery](docs/program-versions.en.md) |
 | Understand the system | [Architecture](docs/ARCHITECTURE.en.md) · [Decision records](docs/adr/README.md) (Chinese) |
 | Contribute | [Development and releases](docs/DEVELOPMENT.md) (Chinese) · [Desktop subsystem](ui/README.md) (Chinese) |
-| See what changed | [Release notes for v0.16.0](docs/release-notes-v0.16.0.md) |
+| See what changed | [Release notes for v0.16.1](docs/release-notes-v0.16.1.md) |
 
 The [documentation index](docs/README.en.md) lists everything. The main guides are in Chinese and English; development references and research notes keep their original language.
 

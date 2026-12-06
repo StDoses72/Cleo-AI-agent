@@ -24,7 +24,7 @@
 
 <p align="center"><sub>截图来自 Cleo 的演示模式，内容为示例数据；明暗随你的 GitHub 主题切换。</sub></p>
 
-> 当前版本：[v0.16.0](https://github.com/StDoses72/Cleo-AI-agent/releases/tag/v0.16.0) · [下载桌面版](https://stdoses72.github.io/Cleo-AI-agent/)
+> 当前版本：[v0.16.1](https://github.com/StDoses72/Cleo-AI-agent/releases/tag/v0.16.1) · [下载桌面版](https://stdoses72.github.io/Cleo-AI-agent/)
 
 ## 为什么用 Cleo
 
@@ -52,7 +52,7 @@
 
 ### 任务中途换 harness
 
-在开发任务里选另一个 harness，等当前回合结束后，它从下一条消息开始接手。接手时拿到的是此前对话的快照，需要细节时通过只读的 MCP 服务回查原始记录。只有最近一次切换之后发出的消息可以编辑。
+在开发任务里选另一个 harness，等当前回合结束后，它从下一条消息开始接手。接手时拿到一份此前对话的简报：最近 8 轮的请求和回复原文、工具调用及其结果，以及更早请求的目录；其余细节通过只读的 MCP 服务回查原始记录。只有最近一次切换之后发出的消息可以编辑。
 
 ### 子任务路由
 
@@ -108,7 +108,7 @@ AI 按任务选择目标：按会话隔离的内置浏览器，经 Cleo 扩展�
 - **编辑即回退**：编辑之前的消息，对话回到那一刻并重新发送。
 - **共享 Codex 会话**：空闲时 Cleo 会释放 Codex 会话，Codex 应用或 CLI 可以接着同一个线程继续。
 - **本机 skills**：在 Claude 或 Codex 任务里输入 `/`，搜索并调用本机的 skill。
-- **可回退的更新**：新版本启动失败时回到上一个版本。历史版本可以选择，恢复入口始终可用。
+- **可回退的更新**：新版本启动失败时回到上一个版本。更新确认成功后只保留当前版本，历史版本可以重新下载，恢复入口始终可用。
 - **简体中文与英文**界面，浅色与深色主题。
 
 ## 安装
@@ -238,7 +238,7 @@ Cleo-AI-agent/
 | 更新、切换版本与恢复 | [程序版本与恢复](docs/program-versions.md) |
 | 理解系统 | [架构说明](docs/ARCHITECTURE.md) · [双向记忆读取](docs/MEMORY_READING.md) · [架构决策记录](docs/adr/README.md) |
 | 参与开发 | [开发与发布](docs/DEVELOPMENT.md) · [后端代码导读](docs/BACKEND_CODE_REVIEW.md) · [Desktop 子系统](ui/README.md) |
-| 了解变化 | [v0.16.0 发布说明](docs/release-notes-v0.16.0.md) |
+| 了解变化 | [v0.16.1 发布说明](docs/release-notes-v0.16.1.md) |
 
 全部文档见[文档中心](docs/README.md)。主要使用指南有中英文两版；开发参考和调研记录保留原文语言。
 
