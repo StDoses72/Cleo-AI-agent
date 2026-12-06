@@ -341,18 +341,21 @@ export function settlePendingInstalls(root, location, key, now = Date.now()) {
 /** The per-root journal of which program locations launched with which runtime (storage evidence, #141). */
 export const RUNTIME_REGISTRY = "installations.json";
 
-/** Purpose: Normalize a registry file's content; anything malformed counts as an empty registry.
- * Input: file text or null. Output: `{ schema: 1, installations: { [resourcesPath]: { key, version, updatedAt } } }`.
+/** Normalize the launch registry. Strict readers get null for an invalid registry or installation record.
+ * Other readers keep valid records so older journals can still be read and updated.
  */
-export function parseRuntimeRegistry(text) {
-  const empty = { schema: 1, installations: {} };
+export function parseRuntimeRegistry(text, { strict = false } = {}) {
+  const empty = strict ? null : { schema: 1, installations: {} };
   if (typeof text !== "string" || !text.trim()) return empty;
   let data;
   try { data = JSON.parse(text); } catch { return empty; }
-  if (!data || typeof data !== "object" || data.schema !== 1 || !data.installations || typeof data.installations !== "object") return empty;
+  if (data?.schema !== 1 || !data.installations || typeof data.installations !== "object" || Array.isArray(data.installations)) return empty;
   const installations = {};
   for (const [path, entry] of Object.entries(data.installations)) {
-    if (!path || !entry || typeof entry !== "object" || !/^[a-f0-9]{64}$/.test(entry.key || "")) continue;
+    if (!path || !entry || typeof entry !== "object" || !/^[a-f0-9]{64}$/.test(entry.key || "")) {
+      if (strict) return null;
+      continue;
+    }
     // Runtimes this location used before switching: the evidence that it left them (#141).
     const history = (Array.isArray(entry.history) ? entry.history : [])
       .filter(item => item && typeof item === "object" && /^[a-f0-9]{64}$/.test(item.key || "") && item.key !== entry.key)
@@ -440,7 +443,7 @@ async function copyPart(source, destination) {
  * the result passes the same backend validation either way. `timings` receives per-stage milliseconds.
  */
 export async function installRuntime({ resources, root = defaultRuntimeRoot(), signal, log = () => {}, progress = () => {},
-  programs = [], timings = {}, location = resources }) {
+  programs = [], timings = {}, location = resources, managedUpdateRoot = null }) {
   const plan = readRuntimePlan(resources);
   if (!plan) return resources;
   const started = Date.now();
@@ -636,6 +639,7 @@ export async function installRuntime({ resources, root = defaultRuntimeRoot(), s
     await run(python, ["-I", "-B", join(candidate, "installer-check.py")]);
     // Layers and the lock let a later version prove which parts it may copy from this runtime.
     await writeFile(join(candidate, "ready.json"), JSON.stringify({ key: plan.key, version: plan.version,
+      ...(managedUpdateRoot ? { managedUpdateRoot } : {}),
       layers, requirements: plan.files["requirements.txt"], reused: { python: timings.reused?.python ?? null, node: timings.reused?.node ?? null } }));
     signal?.throwIfAborted();
     for (let attempt = 0; ; attempt++) {

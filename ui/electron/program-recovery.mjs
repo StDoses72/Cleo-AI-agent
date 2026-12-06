@@ -142,7 +142,7 @@ export async function showRecovery(store, { selectOnly = false, parentWindow = n
     message: tr("evolution_recovery.choose_an_available_state"), detail: selectOnly
       ? tr("evolution_recovery.cleo_restarts_automatically_after_selection_only_the_program_changes_chats_memories_a")
       : tr("evolution_recovery.close_the_running_cleo_instance_first_only_the_program_version_changes_user_data_incl"),
-    buttons: [...choices.map((build) => build.baseline ? tr("evolution_recovery.fallback_stable_release_value", { p0: build.version })
+    buttons: [...choices.map((build) => build.baseline && build.id !== state.active ? tr("evolution_recovery.fallback_stable_release_value", { p0: build.version })
       : build.kind === "official" ? tr("evolution_recovery.stable_release_value", { p0: build.version }) : build.name || tr("evolution_recovery.local_changes")), tr("computerpanel.cancel")],
     cancelId: choices.length, noLink: true };
   const result = await dialog.showMessageBox(...(parentWindow ? [parentWindow, options] : [options]));

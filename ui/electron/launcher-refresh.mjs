@@ -128,6 +128,26 @@ export async function configureLaunchShortcuts({
   }
 }
 
+/** Point Cleo's existing recovery shortcut at the current build once the original backup can be retired. */
+export async function configureRecoveryShortcut({ store, desktop, shell, alpha, executable = process.execPath }) {
+  const state = await store.read();
+  if (!state.active || state.baseline !== state.active) return;
+  const current = await store.build(state.active);
+  if (normalize(current.executable, "win32") !== normalize(executable, "win32")) return;
+  const path = join(desktop, alpha ? "Cleo Alpha 恢复.lnk" : "Cleo 恢复.lnk");
+  if (!await exists(path)) return;
+  try {
+    const link = shell.readShortcutLink(path);
+    const builds = join(store.root, BUILDS_DIRECTORY);
+    if (link.args !== "--cleo-recovery" || outside(builds, link.target)) return;
+    const parts = relative(builds, link.target).split(/[\\/]/);
+    if (parts.length !== 3 || parts.slice(1).join("/").toLowerCase() !== MANAGED_PROGRAM) return;
+    if (!shell.writeShortcutLink(path, "update", { target: current.executable })) throw new Error("Windows declined the update");
+  } catch (error) {
+    console.error(`Cleo recovery shortcut ${path}:`, error.message);
+  }
+}
+
 /** Input: a Windows path in any letter case. Output: the same path with each segment spelled as it exists on disk.
  * A segment that cannot be listed or is missing keeps the spelling it came with. Links are not resolved.
  */
