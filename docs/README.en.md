@@ -14,7 +14,7 @@ Guides for installing, configuring, and using Cleo Desktop. Guides marked (Chine
 6. [Subtask routing (Chinese)](benchmark-routing.md): connected candidates, Artificial Analysis data, evaluator selection, constrained delegation, and task usage.
 7. [Computer use (Chinese)](computer-use.md): the three targets the agent chooses from per task: the per-conversation built-in browser, your own browser through the Cleo extension, and local computer control.
 8. [Local skills](local-skills.en.md): discover and invoke skills in development sessions.
-9. [Program versions and recovery](program-versions.en.md): update, switch versions, roll back a failed start, and reach the fallback program.
+9. [Program versions and recovery](program-versions.en.md): update, switch versions, roll back a failed start, and reach the recovery entry.
 10. [Release notes for v0.16.0](release-notes-v0.16.0.md); earlier versions are in `release-notes-v*.md`.
 
 ## Understand and develop the project
