@@ -405,7 +405,8 @@ class ConversationContext:
         # Seen in a real handoff: the receiver took the list for every file the work touched.
         about_state = (
             "state is read from recorded events. Its changed_files are edits made through "
-            "file tools and recorded diffs; a command may have changed other files. "
+            "file tools and recorded diffs; a command may have changed other files, so read "
+            "the workspace's own status before editing. "
         )
         shared = {"project": payload["project"], "cwd": cwd, "state": state}
         # A short history is given whole, so a harness without the reader loses nothing.
