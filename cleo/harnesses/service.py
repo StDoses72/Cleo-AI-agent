@@ -13,7 +13,11 @@ from typing import Any
 
 from cleo.harnesses.availability import availability_store, observed_turn, provider_scope
 from cleo.harnesses.capabilities import Capability, capabilities_of
-from cleo.harnesses.context import ContextBinding, ConversationContext
+from cleo.harnesses.context import (
+    HANDOFF_TURN_BYTES,
+    ContextBinding,
+    ConversationContext,
+)
 from cleo.harnesses.control import (
     HarnessAccount,
     HarnessModel,
@@ -631,7 +635,7 @@ class AgentService:
         if route.handoff_id:
             # Validate source integrity and reserve room for new input before recording a turn.
             self._context.load(route.context_binding)
-            if len(prompt.encode()) + len(route.handoff.encode()) > 64_000:
+            if len(prompt.encode()) + len(route.handoff.encode()) > HANDOFF_TURN_BYTES:
                 raise ValueError(
                     tr("service.this_input_exceeds_the_conservative_handoff_budg")
                 )
