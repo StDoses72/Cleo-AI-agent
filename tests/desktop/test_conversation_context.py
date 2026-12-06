@@ -91,7 +91,7 @@ class ConversationContextTests(unittest.IsolatedAsyncioTestCase):
         self.add("user_message", "必须保留项目；不要再次执行已经完成的写入。")
         result = self.add(
             "tool_result",
-            "中" * 10_000 + "unique-evidence-at-end",
+            "中" * 20_000 + "unique-evidence-at-end",
             data={
                 "api_key": "private-fixture",
                 "nested": {"password": "hidden"},
@@ -110,7 +110,7 @@ class ConversationContextTests(unittest.IsolatedAsyncioTestCase):
                 break
             cursor = page["next_cursor"]
         record = json.loads("".join(parts))
-        self.assertIn("中" * 10_000, record["text"])
+        self.assertIn("中" * 20_000, record["text"])
         self.assertIn("unique-evidence-at-end", record["text"])
         self.assertNotIn("private-fixture", record["text"])
         self.assertNotIn("hidden", record["text"])
