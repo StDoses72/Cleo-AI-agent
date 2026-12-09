@@ -151,7 +151,8 @@ def test_factory_only_attaches_parent_tools_when_operator_enables_routing(tmp_pa
         assert memory._tool_args(key)[-2:] == (
             ["--routing-parent-key", key] if enabled else ["--source-config", str(sources)]
         )
-        assert memory.claude_servers(key)["cleo_memory"]["args"] == memory._tool_args(key)
+        assert memory.claude_servers(key)["cleo_memory"]["args"] == [
+            *memory._tool_args(key), "--host-guidance"]
         assert memory.acp_servers(key)[0].args == memory._tool_args(key)
 
 

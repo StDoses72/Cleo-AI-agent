@@ -44,6 +44,7 @@ from cleo.harnesses.control import (
     SessionOptions,
     SteerRejected,
 )
+from cleo.harnesses.guidance import codex_developer_instructions
 from cleo.harnesses.models import AgentEvent, EventCallback, emit_event
 from cleo.harnesses.provider import (
     NativeSessionBusyError,
@@ -215,6 +216,8 @@ class CodexProvider:
                            if options.approval_mode else None),
             cwd=project_path, model=options.model,
             sandbox=Sandbox(options.sandbox) if options.sandbox else None,
+            # The user's own developer instructions, then Cleo's guidance (ADR 0028).
+            developer_instructions=codex_developer_instructions(),
             **({"config": config} if config else {}),
         )
 
@@ -1331,6 +1334,7 @@ class CodexProvider:
             "model": options.model,
             "sandbox": ("danger-full-access"
                         if options.sandbox == "full-access" else options.sandbox),
+            "developerInstructions": codex_developer_instructions(),
         }
         if config:
             params["config"] = config

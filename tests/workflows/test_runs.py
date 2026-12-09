@@ -14,6 +14,7 @@ from cleo.desktop.workflow_runs import node_options
 from cleo.harnesses.capabilities import Capability
 from cleo.sessions.store import SessionStore
 from cleo.workflows.engine import NodeFailed
+from cleo.workflows.handoff import NODE_CONTEXT
 from cleo.workflows.models import Node
 from cleo.workflows.receipts import VERDICT_TOOL, _submit, current_receipt
 from tests.workflows.test_workflows import agent, graph
@@ -204,7 +205,8 @@ def test_a_node_in_a_loop_goes_on_in_one_session_round_after_round(desk) -> None
         run["sessions"][2]["id"], "the conversation points at the round it is in"
     # The second round is one more message: the round and what it produced.
     first, second = desk.harnesses.said["node-1"]
-    assert first.startswith("plan instructions\n\nTask:\nplan the export\n\nThis is round 1 of 3.")
+    assert first.startswith(NODE_CONTEXT)
+    assert "plan instructions\n\nTask:\nplan the export\n\nThis is round 1 of 3." in first
     assert second == ("This is round 2 of 3. Address what the review below asks for."
                       "\n\nFrom judge:\nfix it")
     assert desk.harnesses.said["node-2"][1] == "\n\n".join([
@@ -223,7 +225,8 @@ def test_a_session_that_cannot_be_restored_or_is_not_kept_starts_anew_with_its_l
     assert card(desk)["status"] == "completed" and desk.harnesses.count == 4
     assert children(desk) == ["judge", "judge · 第 2 轮", "plan", "plan · 第 2 轮"]
     again = desk.harnesses.said["node-3"][0]
-    assert again.startswith("plan instructions\n\nTask:\nplan the export\n\nThis is round 2 of 3.")
+    assert again.startswith(NODE_CONTEXT)
+    assert "plan instructions\n\nTask:\nplan the export\n\nThis is round 2 of 3." in again
     assert "What you handed back last round:\nplan done\n\nFrom judge:\nfix it" in again
 
     # A node set to a new session each round never asks for the old one.

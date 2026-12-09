@@ -31,6 +31,7 @@ from cleo.harnesses.approvals import PermissionBroker
 from cleo.harnesses.capabilities import PROVIDER_CAPABILITIES
 from cleo.harnesses.control import HarnessModel, SessionOptions, SteerRejected
 from cleo.harnesses.events import context_usage_data, request_input_tokens
+from cleo.harnesses.guidance import host_guidance
 from cleo.harnesses.models import AgentEvent, EventCallback, emit_event
 from cleo.harnesses.provider import ProviderSession, ProviderTurn, TurnRejectedError
 from cleo.harnesses.questions import QuestionBroker, normalize_questions
@@ -1387,6 +1388,10 @@ class ClaudeProvider:
             cwd=project_path,
             # Native discovery keeps explicit-only and automatic skills distinct.
             setting_sources=["user", "project"],
+            # Claude Code's own system prompt, with Cleo's guidance after it (ADR 0028). Left
+            # unset, the SDK would start Claude with an empty system prompt instead.
+            system_prompt={"type": "preset", "preset": "claude_code",
+                           "append": host_guidance()},
             model=model or self._default_model,
             effort=effort,
             permission_mode=permission_mode or self._permission_mode,

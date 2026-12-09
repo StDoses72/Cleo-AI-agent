@@ -11,7 +11,7 @@ from cleo.memory.sources import SOURCE_INSTRUCTIONS, SOURCE_TOOLS, MemorySources
 # Every harness mounts this server: its instructions teach replies the demo format (#177).
 DEMO_INSTRUCTIONS = (
     "Inline demos: when trying something beats describing it (a UI behaviour, layout or flow), "
-    "a reply may include one fenced block with the language cleo-demo holding a single "
+    "a reply may include one top-level fenced block with the language cleo-demo holding a single "
     "self-contained HTML document: inline CSS and JS only, images as data: URLs. Cleo runs it in "
     "place in a sandbox with no network, no external or local files and no access to Cleo; at most "
     "256 KB. Explain in the reply's text, outside the block; otherwise use ordinary code blocks."
@@ -21,12 +21,19 @@ DEMO_INSTRUCTIONS = (
 def create_server(memory_root: str, index_path: str | None = None,
                   source_config: str | None = None, *,
                   routing_parent_key: str | None = None,
-                  workflow_receipt: Path | None = None) -> FastMCP:
-    """Purpose: Expose source readers and delegation. Input: bound launch scope. Output: MCP."""
+                  workflow_receipt: Path | None = None,
+                  host_guidance: bool = False) -> FastMCP:
+    """Purpose: Expose source readers and delegation. Input: bound launch scope. Output: MCP.
+
+    A harness whose system prompt already carries Cleo's guidance (``host_guidance``) is not
+    told the demo format again here.
+    """
     reader = MemoryReader(memory_root, index_path)
     from cleo.routing.tools import ROUTING_INSTRUCTIONS, register_mcp_tools
 
-    instructions = READING_INSTRUCTIONS + "\n" + SOURCE_INSTRUCTIONS + "\n" + DEMO_INSTRUCTIONS
+    instructions = READING_INSTRUCTIONS + "\n" + SOURCE_INSTRUCTIONS
+    if not host_guidance:
+        instructions += "\n" + DEMO_INSTRUCTIONS
     if routing_parent_key:
         instructions += "\n\n" + ROUTING_INSTRUCTIONS
     server = FastMCP("cleo-memory", instructions=instructions)
@@ -56,6 +63,7 @@ def main() -> None:
     parser.add_argument("--context-snapshot")
     parser.add_argument("--routing-parent-key")
     parser.add_argument("--workflow-receipt", type=Path)
+    parser.add_argument("--host-guidance", action="store_true")
     args = parser.parse_args()
     if args.context_session or args.context_snapshot:
         if not (args.context_session and args.context_snapshot):
@@ -67,6 +75,7 @@ def main() -> None:
         server = create_server(
             args.memory_root, args.session_index_path, args.source_config,
             routing_parent_key=args.routing_parent_key, workflow_receipt=args.workflow_receipt,
+            host_guidance=args.host_guidance,
         )
     server.run(
         transport="stdio",

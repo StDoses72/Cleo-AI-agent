@@ -60,14 +60,17 @@ class MemoryMcp:
             args.extend(["--source-config", str(self.source_config_path.expanduser().resolve())])
         return args
 
-    def _tool_args(self, parent_key: str | None) -> list[str]:
-        """Purpose: Bind delegation to its session. Input: key. Output: stdio arguments."""
+    def _tool_args(self, parent_key: str | None, *, host_guidance: bool = False) -> list[str]:
+        """Purpose: Bind delegation to its session. Input: key, and whether the harness's system
+        prompt carries Cleo's guidance. Output: stdio arguments."""
         from cleo.workflows.receipts import current_receipt
         args = self.args
         if self.routing_enabled and parent_key:
             args.extend(["--routing-parent-key", parent_key])
         if path := current_receipt.get():
             args.extend(["--workflow-receipt", str(path)])
+        if host_guidance:
+            args.append("--host-guidance")
         return args
 
     def codex_config(
@@ -119,7 +122,7 @@ class MemoryMcp:
         return CodexConfig(
             config_overrides=(
                 f"{prefix}.command={json.dumps(sys.executable)}",
-                f"{prefix}.args={json.dumps(self._tool_args(computer_client))}",
+                f"{prefix}.args={json.dumps(self._tool_args(computer_client, host_guidance=True))}",
                 f"{prefix}.enabled=true",
                 f"{prefix}.required=true",
                 *receipts,
@@ -133,7 +136,7 @@ class MemoryMcp:
         """Purpose: Compose local tools. Input: bound settings. Output: Claude stdio entries."""
         from cleo.integrations.computer import server_configuration
         servers = {"cleo_memory": {"type": "stdio", "command": sys.executable,
-                                   "args": self._tool_args(computer_client)}}
+                                   "args": self._tool_args(computer_client, host_guidance=True)}}
         if self.context is not None:
             servers["cleo_context"] = {
                 "type": "stdio",
