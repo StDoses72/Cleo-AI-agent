@@ -4,6 +4,7 @@ import test from "node:test";
 import { appUserModelId, configureReleaseChannel, isAlphaVersion, releaseTagForVersion, versionForReleaseTag } from "../electron/release-channel.mjs";
 import { BUILDS_DIRECTORY, CONTROL_DIRECTORY } from "../electron/program-store.mjs";
 import { FILE_SCHEME, registerComputerSchemes } from "../electron/computer/schemes.mjs";
+import { DEMO_SCHEME } from "../electron/demo-frame.mjs";
 
 test("preview scheme registers before ready and permits a later main replay", () => {
   let ready = false;
@@ -17,7 +18,7 @@ test("preview scheme registers before ready and permits a later main replay", ()
   registerComputerSchemes(protocol);
   assert.deepEqual(calls, [[{ scheme: FILE_SCHEME, privileges: {
     standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: false,
-  } }]]);
+  } }, { scheme: DEMO_SCHEME, privileges: { standard: true, secure: true } }]]);
 });
 
 test("a failed registration remains retryable", () => {

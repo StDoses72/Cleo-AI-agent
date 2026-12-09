@@ -8,6 +8,15 @@ from fastmcp import FastMCP
 from cleo.memory.reader import READING_INSTRUCTIONS, TOOL_NAMES, MemoryReader
 from cleo.memory.sources import SOURCE_INSTRUCTIONS, SOURCE_TOOLS, MemorySources
 
+# Every harness mounts this server: its instructions teach replies the demo format (#177).
+DEMO_INSTRUCTIONS = (
+    "Inline demos: when trying something beats describing it (a UI behaviour, layout or flow), "
+    "a reply may include one fenced block with the language cleo-demo holding a single "
+    "self-contained HTML document: inline CSS and JS only, images as data: URLs. Cleo runs it in "
+    "place in a sandbox with no network, no external or local files and no access to Cleo; at most "
+    "256 KB. Explain in the reply's text, outside the block; otherwise use ordinary code blocks."
+)
+
 
 def create_server(memory_root: str, index_path: str | None = None,
                   source_config: str | None = None, *,
@@ -17,7 +26,7 @@ def create_server(memory_root: str, index_path: str | None = None,
     reader = MemoryReader(memory_root, index_path)
     from cleo.routing.tools import ROUTING_INSTRUCTIONS, register_mcp_tools
 
-    instructions = READING_INSTRUCTIONS + "\n" + SOURCE_INSTRUCTIONS
+    instructions = READING_INSTRUCTIONS + "\n" + SOURCE_INSTRUCTIONS + "\n" + DEMO_INSTRUCTIONS
     if routing_parent_key:
         instructions += "\n\n" + ROUTING_INSTRUCTIONS
     server = FastMCP("cleo-memory", instructions=instructions)

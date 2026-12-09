@@ -10,6 +10,7 @@ import {
 } from "electron";
 import { trustedPreviewSender } from "./computer-preview.mjs";
 import { ComputerUse, registerComputerSchemes } from "./computer/index.mjs";
+import { DEMO_SCHEME, demoResponse, guardDemoFrames } from "./demo-frame.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -305,6 +306,7 @@ function createWindow() {
   window.webContents.on("will-navigate", (event, url) => {
     if (url !== window.webContents.getURL()) event.preventDefault();
   });
+  guardDemoFrames(window.webContents);
   desktopTray.attachWindow(window);
   window.once("ready-to-show", () => {
     if (!desktopTray.isQuitting()) window.show();
@@ -334,6 +336,8 @@ app.whenReady().then(async () => {
     else if (action === "retry") return retryStartup({ startup, backend, runtime: dependencies.runtime });
     return startup.state();
   });
+  // Inline demos in replies (#177) load from their own scheme, under their own CSP.
+  if (!await session.defaultSession.protocol.isProtocolHandled(DEMO_SCHEME)) session.defaultSession.protocol.handle(DEMO_SCHEME, demoResponse);
   // The computer bridge must exist before the backend starts so tool processes can find it.
   // A failure here disables computer use only; Cleo itself must still start.
   await computer.start().catch(error => console.error("Computer use:", error.message));
