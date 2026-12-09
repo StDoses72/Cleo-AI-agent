@@ -126,11 +126,12 @@ def prepare(resources: Path, source: Path, target: str) -> None:
                 "node": artifact(f"{node_base}/{node_file}", node_version, node_sha, scratch),
                 "wheel": {"archive": wheel.name},
                 "files": {path.name: sha(path) for path in runtime.iterdir()}}
-    # platform.mjs imports computer/startup.mjs, which imports computer/schemes.mjs.
+    # platform.mjs imports computer/startup.mjs, which imports computer/schemes.mjs, which
+    # imports demo-frame.mjs.
     for name in ("online-runtime.mjs", "release-downloads.mjs", "platform.mjs",
                  "run-command.mjs", "i18n.mjs",
                  "locales.json", "recovery-locales.json",
-                 "computer/startup.mjs", "computer/schemes.mjs"):
+                 "computer/startup.mjs", "computer/schemes.mjs", "demo-frame.mjs"):
         (resources / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "ui/electron" / name, resources / name)
     (resources / "runtime-plan.json").write_text(json.dumps(plan, indent=2) + "\n")

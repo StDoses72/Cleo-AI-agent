@@ -855,6 +855,30 @@
     "zh-CN": "复制失败",
     "en": "Copy failed"
   },
+  "inlinedemo.pending": {
+    "zh-CN": "演示生成中…",
+    "en": "Building demo…"
+  },
+  "inlinedemo.loading": {
+    "zh-CN": "正在加载演示…",
+    "en": "Loading demo…"
+  },
+  "inlinedemo.empty": {
+    "zh-CN": "演示内容为空",
+    "en": "The demo is empty"
+  },
+  "inlinedemo.too_large": {
+    "zh-CN": "演示超过 256 KB，无法显示",
+    "en": "The demo is over 256 KB and cannot be shown"
+  },
+  "inlinedemo.failed": {
+    "zh-CN": "演示加载失败",
+    "en": "The demo failed to load"
+  },
+  "inlinedemo.title": {
+    "zh-CN": "交互演示",
+    "en": "Interactive demo"
+  },
   "conversation.could_not_read_the_message": {
     "zh-CN": "无法读取消息",
     "en": "Could not read the message"

@@ -23,13 +23,15 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type ComponentProps,
 } from "react";
-import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import { normalizeMath } from "../markdown-math";
+import { DEMO_LANGUAGE, InlineDemo, fenceClosed } from "./InlineDemo";
 import {
   ArrowDown,
   ArrowUp,
@@ -1316,7 +1318,8 @@ function MessageText({ item, threadId, projectPath, onOpenPath, onEdit, onReveal
   };
 
   return <div className="message-text" ref={article}>
-    {draft === null ? <div className="message-copy"><MarkdownContent content={text} projectPath={projectPath} onOpenPath={onOpenPath} /></div>
+    {draft === null ? <div className="message-copy"><MarkdownContent content={text} projectPath={projectPath} onOpenPath={onOpenPath}
+      demos={item.role !== "assistant" ? undefined : loading ? "pending" : "ready"} /></div>
       : <div className="message-edit"><textarea aria-label={tr("conversation.edit_message")} autoFocus value={draft} disabled={busy}
           onChange={event => setDraft(event.target.value)}
           onKeyDown={event => {
@@ -1348,27 +1351,49 @@ function MessageText({ item, threadId, projectPath, onOpenPath, onEdit, onReveal
 /** What right-clicking a message link does; given once for the whole conversation. */
 const LinkMenu = createContext<ConversationProps["onLinkMenu"]>(undefined);
 
+/** The markdown a reply's `cleo-demo` blocks are cut from, and whether the reply is complete
+ * (a preview still waiting for its full text is not); null where demos stay code (#177). */
+const DemoBlocks = createContext<{ source: string; ready: boolean } | null>(null);
+
+/** A code block, or in a reply, a `cleo-demo` block run in place. Defined once so a mounted demo
+ * keeps its frame while the reply around it streams. */
+function MarkdownPre({ node, ...props }: ComponentProps<"pre"> & ExtraProps) {
+  const demos = useContext(DemoBlocks);
+  const code = node?.children[0];
+  const classes = code?.type === "element" && code.tagName === "code" ? code.properties.className : undefined;
+  if (!demos || !Array.isArray(classes) || !classes.includes(`language-${DEMO_LANGUAGE}`) || code?.type !== "element") return <pre {...props} />;
+  const html = code.children.map(child => child.type === "text" ? child.value : "").join("");
+  const complete = demos.ready && fenceClosed(demos.source, node?.position?.start.offset, node?.position?.end.offset);
+  return <InlineDemo html={html} complete={complete} />;
+}
+
 function MarkdownContent({
   content,
   projectPath,
   onOpenPath,
+  demos,
 }: {
   content: string;
   projectPath: string | null;
   onOpenPath: ConversationProps["onOpenPath"];
+  /** Set for assistant replies only: "pending" while the full text of a preview is loading. */
+  demos?: "pending" | "ready";
 }) {
+  const markdown = normalizeMath(content);
   const onLinkMenu = useContext(LinkMenu);
   const linkMenu = (href: string) => onLinkMenu ? (event: MouseEvent) => {
     event.preventDefault();
     onLinkMenu(href, projectPath || "");
   } : undefined;
   return (
+    <DemoBlocks.Provider value={demos ? { source: markdown, ready: demos === "ready" } : null}>
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkMath]}
       rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: "ignore", errorColor: "#c96b63" }]]}
       skipHtml
       urlTransform={markdownUrlTransform}
       components={{
+        pre: MarkdownPre,
         img: ({ node: _node, ...props }) => <img {...props} loading="lazy" decoding="async" className="timeline-image" />,
         a: ({ node: _node, href, children, ...props }) => {
           if (!href) return <span>{children}</span>;
@@ -1416,8 +1441,9 @@ function MarkdownContent({
         },
       }}
     >
-      {normalizeMath(content)}
+      {markdown}
     </ReactMarkdown>
+    </DemoBlocks.Provider>
   );
 }
 
