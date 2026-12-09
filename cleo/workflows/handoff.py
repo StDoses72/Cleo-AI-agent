@@ -2,17 +2,32 @@
 
 from cleo.workflows.engine import NodeTask
 
+# A node runs with nobody watching its session; without this, a node has waited on a question
+# or a plan approval that nobody answers (#270).
+NODE_CONTEXT = (
+    "You are one node of a Cleo workflow, not in a conversation with the user. Nobody is "
+    "watching this session to answer questions or approve plans: do not ask the user questions "
+    "and do not call ExitPlanMode. Finish your part with what you have."
+)
+ACCESS = {
+    "read": "This node may only read: do not create or edit files, temporary ones included.",
+    "write": "Change only the files your task involves.",
+}
+
 
 def node_prompt(task: NodeTask, *, continued: bool = False) -> str:
     """Purpose: The one message a node's session is given for a round.
 
     Input: The task, and whether the session is the one the node's earlier rounds ran in.
-    Output: A new session reads everything: the node's responsibility, the task, its item, its
+    Output: A new session reads everything: that it is a workflow node and what it may change,
+    the node's responsibility, the task, its item, its
     round, what it handed back the round before and what the nodes before it produced. A
     session that goes on already holds the rest and reads only its round and what the round
     produced. Either ends with how to hand back a verdict or a list when an edge depends on it.
     """
-    parts = [] if continued else [task.node.instructions.strip(), f"Task:\n{task.task}"]
+    parts = [] if continued else [
+        f"{NODE_CONTEXT} {ACCESS[task.node.access]}",
+        task.node.instructions.strip(), f"Task:\n{task.task}"]
     if task.item and not continued:
         parts.append(f"The one item assigned to you:\n{task.item}")
     if task.round:

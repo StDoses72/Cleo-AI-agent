@@ -25,7 +25,7 @@ Issue #177：讨论界面或流程时，Agent 想在回复里直接放一个可�
    - 大小上限是 256 KB（HTML 的 UTF-8 字节数），渲染端和主进程各检查一次。
 3. **挂载时机**：自定义的 `pre` 组件（`MarkdownPre`，模块级定义，保证组件类型稳定）根据源码位置判断围栏是否闭合；没闭合时显示「演示生成中」，不创建 iframe。消息还在读取完整正文（`more.content`）时，所有演示都只显示占位。挂载后 iframe 的 URL 不再变化，之后追加的文本不会导致重载。
 4. **失败**：内容为空、超过上限、10 秒内没有收到 `ready` 时，在演示的位置显示提示，并移除 iframe。
-5. **告诉 Agent**：在 `cleo-memory` MCP 服务的 instructions 末尾加一段 `DEMO_INSTRUCTIONS`，Claude Code 和 Codex 都通过它得知格式和限制。
+5. **告诉 Agent**：在 `cleo-memory` MCP 服务的 instructions 末尾加一段 `DEMO_INSTRUCTIONS`，Claude Code 和 Codex 都通过它得知格式和限制。（ADR 0028 起，Claude Code 和 Codex 改从各自的系统提示词得知，服务只对其他 harness 说明。）
 
 ## Alternatives considered
 

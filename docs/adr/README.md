@@ -58,5 +58,6 @@
 | [0025](0025-codex-single-writer-handoff-and-send-stages.md) | Codex 会话读取不取写者，空闲或失焦即释放；发送与启动按阶段计时 | Accepted |
 | [0026](0026-root-task-harness-lifecycle.md) | 派生会话归属顶层任务，由各 Harness 适配器在任务内复用兼容的运行时 | Accepted |
 | [0027](0027-inline-demos-in-sandboxed-scheme.md) | 回复内的交互演示：`cleo-demo` 代码块，在自有协议的沙箱 iframe 里运行，围栏闭合后才挂载 | Proposed |
+| [0028](0028-append-cleo-guidance-to-harness-system-prompts.md) | 在 Claude Code 和 Codex 的原生系统提示词后追加 Cleo 的说明 | Proposed |
 
 每个引入 ADR 的 PR 自己在此表追加对应行（并行 PR 之间的小冲突在合并时解决），这样任何一个 PR 合并后索引都是完整的。0001–0006 随同一个集成 PR 合入 `main`，状态在集成时改为 Accepted；0008–0009 随 v0.13.0 的集成 PR 合入；0010 随 v0.13.1、0011 随 v0.14.0、0012–0013 随 v0.14.1、0014–0016 随 v0.14.2、0017 随 v0.14.3、0018–0019 随 v0.14.4、0020–0021 随 v0.15.0、0022–0024 随 v0.15.2、0025 随 v0.15.3 合入。
