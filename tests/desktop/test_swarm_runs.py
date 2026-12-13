@@ -173,3 +173,21 @@ def test_user_stop_cancels_the_live_worker_and_blocks_new_work(desk):
     assert desk.store.load_manifest("parent")["status"] == "cancelled"
     assert [item["status"] for item in board(desk)["tasks"]] == ["cancelled", "cancelled"]
     desk.adapter.aclose.assert_awaited_once()
+
+
+def test_planner_resolves_follow_up_without_baking_the_old_goal_into_the_draft(desk):
+    desk.store.append_event(session_id="parent", space="productivity", project="project",
+                            event_type="user_message", actor="agent",
+                            content="Investigate export.py, token=private-value")
+    desk.replies = [
+        json.dumps({"brief": "Earlier file: export.py",
+                    "tasks": [{"id": "check", "prompt": "Review the file in question"}]}),
+        "reviewed", "verified",
+    ]
+    asyncio.run(turn(desk, "/swarm finish the review"))
+    plan, worker, verifier = desk.calls
+    assert "export.py" in plan["prompt"] and "private-value" not in plan["prompt"]
+    assert "export.py" in worker["prompt"] and "export.py" in verifier["prompt"]
+    run = board(desk)
+    draft = asyncio.run(desk.service.workflow_from_swarm(thread_id="parent", swarm_id=run["id"]))
+    assert "export.py" not in str(draft) and "export.py" not in str(run)

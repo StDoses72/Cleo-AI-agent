@@ -250,7 +250,8 @@ class WorkflowRuns:
             shown = tr("workflows.fork_run", p0=role)
         elif target == "retry":
             if (run is None or run["status"] not in {"failed", "paused"} or run["id"] in self._live
-                    or run["threadId"] != manifest["id"]):
+                    or run["threadId"] != manifest["id"]
+                    or run["projectId"] != manifest["project"]):
                 raise ValueError(tr("workflows.nothing_to_take_up"))
             shown = tr("workflows.continue" if run["status"] == "paused" else "workflows.retry")
         else:

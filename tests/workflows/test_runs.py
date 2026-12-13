@@ -173,6 +173,10 @@ def test_a_failed_run_is_taken_up_again_in_the_same_card(desk) -> None:
     assert [session["status"] for session in run["sessions"]] == ["done"] + ["failed"] * 4
     assert seen[-1]["type"] == "error" and desk.store.load_manifest("talk")["status"] == "failed"
 
+    # The saved outputs and lesson snapshot must stay in the project they came from.
+    moved = {**desk.store.load_manifest("talk"), "project": "elsewhere"}
+    with pytest.raises(ValueError):
+        asyncio.run(desk.service._workflow_runs.turn(moved, "/workflow retry", AsyncMock()))
     desk.harnesses.replies["b"] = "b at last"
     seen = turn(desk, "/workflow retry")
     assert seen[0]["item"]["content"] == "从失败处重试"

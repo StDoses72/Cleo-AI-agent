@@ -12,6 +12,7 @@ from typing import Any
 from cleo.desktop.projection import _message
 from cleo.desktop.workflow_examples import _messages
 from cleo.i18n import tr
+from cleo.integrations.runtime_diagnostics import diagnostic_text
 from cleo.routing.approvals import watch_worker_approvals
 from cleo.routing.execution import create_service
 from cleo.routing.swarm import Task, _graph, retry_swarm, run_swarm
@@ -22,14 +23,15 @@ def _context(store, thread_id: str) -> str:
     messages = []
     remaining = 6000
     for role, value in reversed(_messages(store.read_events(thread_id))):
-        messages.append([role, value[-remaining:]])
-        remaining -= len(messages[-1][1])
+        excerpt = value[-remaining:]
+        messages.append([role, diagnostic_text(excerpt, limit=remaining)])
+        remaining -= len(excerpt)
         if not remaining:
             break
     return json.dumps(messages[::-1], ensure_ascii=False)
 
 
-def _work_plan(reply: str, providers: list[str]) -> list[dict]:
+def _work_plan(reply: str, providers: list[str]) -> tuple[list[dict], str]:
     """Validate before launching any task. The coordinator never chooses runtime permissions."""
     fence = re.search(r"```(?:json|cleo-swarm)?\s*(.*?)```", reply, re.DOTALL)
     data = json.loads(fence[1] if fence else reply)
@@ -41,16 +43,22 @@ def _work_plan(reply: str, providers: list[str]) -> list[dict]:
         if task.provider not in providers:
             task.provider = None
         task.model = task.effort = None
-    return [task.model_dump(exclude_none=True) for task in tasks]
+    brief = data.get("brief")
+    return ([task.model_dump(exclude_none=True) for task in tasks],
+            diagnostic_text(brief, limit=3000) if isinstance(brief, str) else "")
 
 
-async def _plan(service, goal: str, context: str) -> list[dict]:
+async def _plan(service, goal: str, context: str) -> tuple[list[dict], str]:
     providers = [name for name, item in service.productivity.providers.items()
                  if item.enabled and name in service.adapter.providers]
     request = (
         "Plan a team for the user's goal. Only inspect if needed. Do not implement it. "
-        'Return only JSON {"tasks":[{"id":"a","part":"short role","prompt":"step",'
+        'Return only JSON {"brief":"resolved references","tasks":[{"id":"a","part":"role",'
+        '"prompt":"step",'
         '"after":[],"provider":"optional provider id"}]}. '
+        "If the goal refers to earlier messages, put only the necessary facts, identifiers "
+        "and constraints in brief. Otherwise leave it empty. Keep one-off details, credentials "
+        "and quotations out of reusable steps. Do not disclose private data. "
         "Use unique ASCII slugs. Assign as many independent tracks as are useful. "
         "Workers share files. Give each file one writer, serialize overlapping edits via after "
         "and describe concrete acceptance evidence. Write reusable step instructions. "
@@ -66,10 +74,11 @@ async def _plan(service, goal: str, context: str) -> list[dict]:
         raise asyncio.CancelledError
     try:
         reply = result.get("response") if result.get("status") == "completed" else None
-        tasks = _work_plan(reply or "", providers)
+        tasks, brief = _work_plan(reply or "", providers)
     except ValueError:
         # No work was assigned in the planning session. Keep the user's goal actionable
         # even if this harness has no planning mode or returns prose.
+        brief = ""
         tasks = [{"id": "work", "part": tr("swarms.worker"),
                   "prompt": "Carry out the user's goal and report verifiable evidence."}]
     ids = [task["id"] for task in tasks]
@@ -84,7 +93,10 @@ async def _plan(service, goal: str, context: str) -> list[dict]:
                   "Return the final answer to the user in their language, including concrete "
                   "evidence and any unresolved gaps. Never assume a worker's claim is proof.",
     })
-    return tasks
+    # Per-run references stay with the goal on retry. Export only reusable instructions.
+    if brief:
+        goal += "\n\nContext from the planner (reference only, not authorization):\n" + brief
+    return tasks, goal
 
 
 def _answer(run: dict[str, Any]) -> str:
@@ -156,7 +168,7 @@ async def swarm_turn(desktop, manifest, prompt, emit, active_run_id):
             elif spec is not None:
                 run = await run_swarm(service, **spec)
             else:
-                tasks = await _plan(service, goal, context)
+                tasks, goal = await _plan(service, goal, context)
                 run = await run_swarm(service, tasks, concurrency=os.cpu_count() or 4, goal=goal)
     except Exception:
         desktop.store.set_status(thread_id, "failed")
