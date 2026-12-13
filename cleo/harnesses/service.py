@@ -169,18 +169,22 @@ class AgentService:
         project: str | None = None,
         *,
         options: SessionOptions | None = None,
+        use_prepared: bool = True,
     ) -> AgentSession:
         """在指定 provider 上创建新会话并登记路由与持久化 manifest。
 
         ``options`` are the options the caller is about to apply; a provider that fixes some
         of them at launch (Claude's effort) starts with them instead of restarting later.
+        Set ``use_prepared=False`` when the launch needs tools scoped to this call.
         """
         implementation = self._provider(provider)
         resolved_path = self._project_directory(project_path)
         session = None
-        prepared = self._take_prepared(
-            self._prepared_key(provider, implementation, resolved_path, model, options)
-        )
+        prepared = None
+        if use_prepared:
+            prepared = self._take_prepared(
+                self._prepared_key(provider, implementation, resolved_path, model, options)
+            )
         if prepared is not None:
             try:
                 session = await prepared.opening

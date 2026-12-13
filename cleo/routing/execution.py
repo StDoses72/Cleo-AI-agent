@@ -1,22 +1,31 @@
-"""One constrained delegation path over the existing adapter, with observational records."""
+"""Direct Swarm workers and policy-based delegation over the same native adapter."""
 
 import asyncio
 import hashlib
 import math
 import subprocess
 import uuid
+from contextlib import ExitStack, suppress
 from pathlib import Path
 
 from cleo.harnesses.availability import unsupported_reason
+from cleo.harnesses.capabilities import Capability
+from cleo.harnesses.control import SessionOptions
 from cleo.harnesses.events import CONTEXT_USAGE_EVENTS
 from cleo.routing.benchmarks import BenchmarkCache
-from cleo.routing.catalog import CandidateCatalog, atomic_json
+from cleo.routing.catalog import CandidateCatalog, atomic_json, candidate_id
 from cleo.routing.context import build_context, validate_recommendation
 from cleo.routing.evaluator import SubtaskEvaluator
 from cleo.routing.feedback import FeedbackStore, project_key
 from cleo.routing.models import RouteRequest, TaskAssessment, execution_mode, utcnow
-from cleo.routing.permissions import native_permissions, routing_preset
+from cleo.routing.permissions import (
+    READ_ONLY,
+    native_permissions,
+    routing_preset,
+    worker_permissions,
+)
 from cleo.routing.router import route
+from cleo.runtime.task_scopes import task_abstract
 from cleo.runtime.task_usage import normalize_call_usage
 
 
@@ -92,6 +101,7 @@ class RoutingService:
             "enabled": execution_mode(policy, store.load_manifest(parent_session_id)) == "auto",
         })
         self.adapter, self.store, self.policy = adapter, store, policy
+        self.manual_swarm = self.swarm_enabled = False
         self.permission_run_id = store.load_manifest(parent_session_id).get(
             "routing_permission_run_id")
         self.evaluator = SubtaskEvaluator(
@@ -109,6 +119,222 @@ class RoutingService:
             if settings_model else None,
         )
         self.feedback = FeedbackStore(state_path)
+
+    def _observe_attempt(self, event, task_id, attempt_record, waiters, deadline,
+                         candidate_policy=None):
+        """Bridge approvals, record native usage, and report possible tool activity."""
+        observed_tools = False
+        if event.type == "permission_request" and attempt_record.get("session_id"):
+            from cleo.routing.approvals import worker_approval
+
+            waiters.append(asyncio.create_task(worker_approval(
+                self.store, self.adapter, self.parent_session_id,
+                attempt_record["session_id"], task_id,
+                event.data.get("payload", event.data),
+                run_id=self.permission_run_id, timeout_seconds=max(1, deadline),
+            )))
+        if (
+            event.type
+            not in {
+                "turn_started",
+                "turn_completed",
+                "assistant_message_chunk",
+                "agent_message",
+                "thought",
+                "usage",
+                "token_usage",
+            }
+            and event.data.get("provider_event_type") not in CONTEXT_USAGE_EVENTS
+        ):
+            observed_tools = True
+        payload = event.data.get("payload", event.data)
+        if not isinstance(payload, dict):
+            return observed_tools
+        token_usage = payload.get("tokenUsage") or {}
+        usage = token_usage.get("total") or token_usage.get("last") or {}
+        if event.type == "usage" and isinstance(payload.get("usage"), dict):
+            usage = normalize_call_usage(payload["usage"])
+        for source, dest in (
+            ("inputTokens", "input_tokens"),
+            ("outputTokens", "output_tokens"),
+            ("cachedInputTokens", "cached_input_tokens"),
+            ("input_tokens", "input_tokens"),
+            ("output_tokens", "output_tokens"),
+            ("cache_read_input_tokens", "cached_input_tokens"),
+            ("cache_creation_input_tokens", "cache_write_input_tokens"),
+        ):
+            value = usage.get(source)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                attempt_record["usage"][dest] = value
+        if event.type == "usage":
+            cost = payload.get("total_cost_usd")
+            if (
+                isinstance(cost, (float, int))
+                and not isinstance(cost, bool)
+                and math.isfinite(cost)
+                and cost >= 0
+            ):
+                attempt_record["provider_reported_cost_usd"] = cost
+                if candidate_policy and candidate_policy.cost_type == "api":
+                    attempt_record["actual_cost_usd"] = cost
+                    attempt_record["actual_cost_source"] = "api_provider_report"
+        return observed_tools
+
+    async def run_worker(self, prompt, *, provider=None, model=None, effort=None,
+                         part=None, on_start=None, read_only=False):
+        """Run one Swarm task on the requested harness with the parent's workspace and access.
+
+        The coordinator already made the selection. This path does no discovery, inference,
+        scoring, retries or fallback. Its one native session is also the usage ledger entry.
+        """
+        from cleo.routing.scope import current_scope
+        from cleo.workflows.receipts import current_receipt, read_only_submissions
+
+        parent = self.store.load_manifest(self.parent_session_id)
+        runtime = parent.get("runtime_options") or {}
+        default = (self.productivity.default_provider if parent["provider"] == "cleo"
+                   else parent["provider"])
+        provider = provider or default
+        settings = self.productivity.providers.get(provider)
+        same_provider = provider == parent["provider"]
+        if same_provider:
+            model = model or runtime.get("model")
+            if model == runtime.get("model"):
+                effort = effort or runtime.get("effort")
+        model = model or (settings.model if settings else None)
+        selected = {"provider": provider, "model": model, "effort": effort}
+
+        def unavailable(category):
+            return {"status": "failed", "failure_category": category, "response": None,
+                    "thread_id": None, "task_id": None, "selected_candidate": selected,
+                    "retry_on_parent": category in {"provider_unavailable", "parent_permissions"}}
+
+        if parent.get("routing_task_id"):
+            return unavailable("nested_worker")
+        if not self.manual_swarm and (not (self.swarm_enabled or self.policy.enabled)
+                                      or runtime.get("routing_mode") == "manual"):
+            return unavailable("routing_disabled")
+        if self.permission_run_id != parent.get("routing_permission_run_id"):
+            return unavailable("user_cancelled")
+        if not isinstance(prompt, str) or not prompt.strip():
+            return unavailable("empty_prompt")
+        if not settings or not settings.enabled or provider not in self.adapter.providers:
+            return unavailable("provider_unavailable")
+        if not parent.get("cwd") or not Path(parent["cwd"]).is_dir():
+            return unavailable("workspace_unavailable")
+        try:
+            permissions = (dict(READ_ONLY[settings.type]) if read_only
+                           else worker_permissions(self.productivity, parent, provider))
+        except (ValueError, KeyError):
+            return unavailable("parent_permissions")
+        options = dict(permissions)
+        if effort:
+            options["effort"] = effort
+        if same_provider and model == runtime.get("model") and runtime.get("service_tier"):
+            options["service_tier"] = runtime["service_tier"]
+
+        task_id = "task_" + uuid.uuid4().hex
+        path = self.state_path / "tasks" / (task_id + ".json")
+        label = task_abstract(part or "")
+        started = utcnow().isoformat()
+        attempt = {
+            "attempt": 1, "status": "running", "started_at": started,
+            "candidate_id": candidate_id(provider, model or "default", effort),
+            "permissions": permissions, "usage": {}, "failure_category": None,
+        }
+        record = {
+            "task_id": task_id, "parent_session_id": self.parent_session_id,
+            "usage_task_id": parent.get("usage_task_id"), "created_at": started,
+            "assessment": {"part": label}, "status": "running", "attempts": [attempt],
+        }
+        waiters = []
+        session = response = None
+        dispatched = False
+
+        async def observe(event):
+            # The expiry belongs to the transient approval request, never the worker turn.
+            self._observe_attempt(event, task_id, attempt, waiters, 3600)
+
+        try:
+            with ExitStack() as scope:
+                # A worker cannot submit its coordinator's workflow verdict or use its tools.
+                scope.callback(current_scope.reset, current_scope.set(None))
+                scope.callback(current_receipt.reset, current_receipt.set(None))
+                submissions = () if permissions.get("approval_mode") == "plan" else None
+                scope.callback(read_only_submissions.reset, read_only_submissions.set(submissions))
+                session = await self.adapter.create_session(
+                    provider, project_path=parent["cwd"], project=parent["project"], model=model,
+                    options=SessionOptions(model=model, **options), use_prepared=False,
+                )
+                attempt["session_id"] = session.id
+                child = self.store.load_manifest(session.id)
+                self.store.update_manifest(
+                    session.id, parent_session_id=self.parent_session_id,
+                    routing_task_id=task_id, usage_task_id=record["usage_task_id"],
+                    routing_depth=parent.get("routing_depth", 0) + 1,
+                    runtime_options={**(child.get("runtime_options") or {}),
+                                     "routing_mode": "manual"},
+                    **({"title": label} if label else {}),
+                )
+                if self.adapter.session_provider_type(session.id) != settings.type:
+                    raise ValueError("Worker adapter changed; cannot apply parent permissions")
+                if (permissions["approval_mode"] not in {"deny_all", "plan"}
+                        and Capability.USER_APPROVALS in self.adapter.session_capabilities(
+                            session.id)):
+                    await self.adapter.enable_user_approvals(session.id)
+                native = await self.adapter.update_session_options(session.id, **options)
+                if any(getattr(native, key) != value for key, value in permissions.items()):
+                    raise ValueError("Worker cannot preserve parent permissions")
+                selected.update(model=native.model or model, effort=native.effort or effort)
+                attempt["candidate_id"] = candidate_id(
+                    provider, selected["model"] or "default", selected["effort"])
+                atomic_json(path, record)
+                dispatched = True
+                if on_start:
+                    await on_start(session.id)
+                live = self.store.load_manifest(self.parent_session_id)
+                if live.get("routing_permission_run_id") != self.permission_run_id:
+                    raise asyncio.CancelledError
+                result = await self.adapter.prompt(session.id, prompt, on_event=observe)
+                attempt["status"] = result.status
+                response = result.response
+                if result.status != "completed":
+                    attempt["failure_category"] = (
+                        "user_cancelled" if result.status == "cancelled"
+                        else unsupported_reason(result.error, model or "", effort)
+                        or failure_category(result.error)
+                    )
+        except asyncio.CancelledError:
+            attempt.update(status="cancelled", failure_category="user_cancelled")
+            if session:
+                with suppress(Exception):
+                    await self.adapter.cancel(session.id)
+            raise
+        except Exception as error:
+            reason = (unsupported_reason(str(error), model or "", effort)
+                      or failure_category(str(error)))
+            attempt.update(status="failed", failure_category=reason)
+        finally:
+            for waiter in waiters:
+                waiter.cancel()
+            if waiters:
+                await asyncio.gather(*waiters, return_exceptions=True)
+            if session:
+                try:
+                    await self.adapter.close(session.id)
+                except Exception:
+                    attempt["cleanup"] = "provider_cleanup_failed"
+            attempt["finished_at"] = utcnow().isoformat()
+            record.update(status=attempt["status"], final_candidate_id=attempt["candidate_id"],
+                          failure_category=attempt["failure_category"],
+                          ended_at=attempt["finished_at"])
+            atomic_json(path, record)
+        return {
+            "status": "completed" if attempt["status"] == "completed" else "failed",
+            "thread_id": attempt.get("session_id"), "task_id": task_id,
+            "response": response, "failure_category": attempt["failure_category"],
+            "selected_candidate": selected, "retry_on_parent": not dispatched,
+        }
 
     async def routing_context(self, assessment, candidates, root):
         """Purpose: Prepare AA metadata and local ranks without inference. Output: context."""
@@ -340,60 +566,9 @@ class RoutingService:
                               waiters=approval_waiters):
                 """Purpose: Retain minimal telemetry. Input: native event. Output: safe counters."""
                 nonlocal observed_tools
-                if event.type == "permission_request" and attempt_record.get("session_id"):
-                    from cleo.routing.approvals import worker_approval
-
-                    waiters.append(asyncio.create_task(worker_approval(
-                        self.store, self.adapter, self.parent_session_id,
-                        attempt_record["session_id"], task_id,
-                        event.data.get("payload", event.data),
-                        run_id=self.permission_run_id, timeout_seconds=max(1, deadline),
-                    )))
-                if (
-                    event.type
-                    not in {
-                        "turn_started",
-                        "turn_completed",
-                        "assistant_message_chunk",
-                        "agent_message",
-                        "thought",
-                        "usage",
-                        "token_usage",
-                    }
-                    and event.data.get("provider_event_type") not in CONTEXT_USAGE_EVENTS
-                ):
-                    observed_tools = True
-                payload = event.data.get("payload", event.data)
-                if not isinstance(payload, dict):
-                    return
-                token_usage = payload.get("tokenUsage") or {}
-                usage = token_usage.get("total") or token_usage.get("last") or {}
-                if event.type == "usage" and isinstance(payload.get("usage"), dict):
-                    usage = normalize_call_usage(payload["usage"])
-                for source, dest in (
-                    ("inputTokens", "input_tokens"),
-                    ("outputTokens", "output_tokens"),
-                    ("cachedInputTokens", "cached_input_tokens"),
-                    ("input_tokens", "input_tokens"),
-                    ("output_tokens", "output_tokens"),
-                    ("cache_read_input_tokens", "cached_input_tokens"),
-                    ("cache_creation_input_tokens", "cache_write_input_tokens"),
-                ):
-                    value = usage.get(source)
-                    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
-                        attempt_record["usage"][dest] = value
-                if event.type == "usage":
-                    cost = payload.get("total_cost_usd")
-                    if (
-                        isinstance(cost, (float, int))
-                        and not isinstance(cost, bool)
-                        and math.isfinite(cost)
-                        and cost >= 0
-                    ):
-                        attempt_record["provider_reported_cost_usd"] = cost
-                        if candidate_policy.cost_type == "api":
-                            attempt_record["actual_cost_usd"] = cost
-                            attempt_record["actual_cost_source"] = "api_provider_report"
+                observed_tools |= self._observe_attempt(
+                    event, task_id, attempt_record, waiters, deadline, candidate_policy,
+                )
 
             try:
                 remaining = deadline - (asyncio.get_running_loop().time() - started)
@@ -616,8 +791,6 @@ class RoutingService:
         parent_options = parent.get("runtime_options") or {}
         preset = routing_preset(self.policy, parent)
         if preset != "inherit":
-            from cleo.harnesses.capabilities import Capability
-
             if force_readonly or candidate.policy.replay_safe_read_only:
                 if candidate.backend != "codex_sdk":
                     raise ValueError("Cannot preserve the read-only replay boundary")

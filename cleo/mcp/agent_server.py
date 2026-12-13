@@ -50,6 +50,7 @@ class AgentTool(Tool):
     agent_tool: BaseTool = Field(exclude=True)
     mode: str = Field(exclude=True)
     scope: dict[str, str] = Field(exclude=True)
+    project_path: Path = Field(exclude=True)
 
     async def run(self, arguments: dict) -> ToolResult:
         if self.mode == "dream":
@@ -69,7 +70,15 @@ class AgentTool(Tool):
                 tool_call_id=None,
                 store=None,
             )
-        result = await item.ainvoke(arguments)
+        # Subscription tools run in a separate process. Restore the same host-bound
+        # parent that the in-process chat agent supplies to its LangChain tools.
+        if self.mode == "chat" and (session_id := self.scope.get("session_id")):
+            from cleo.routing.scope import delegation_scope
+
+            with delegation_scope(session_id, self.project_path):
+                result = await item.ainvoke(arguments)
+        else:
+            result = await item.ainvoke(arguments)
         if item.name in {"computer_tools", "computer_call"}:
             from cleo.mcp.computer_server import mcp_content
             return ToolResult(content=mcp_content(result))
@@ -88,6 +97,7 @@ def create_server(mode: str, project_path: str, scope: dict[str, str]) -> FastMC
             agent_tool=item,
             mode=mode,
             scope=scope,
+            project_path=Path(project_path),
         ))
     return server
 

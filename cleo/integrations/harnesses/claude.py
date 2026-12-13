@@ -1313,8 +1313,17 @@ class ClaudeProvider:
                 "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask"}
             }
 
-        from cleo.workflows.receipts import ITEMS_TOOL, VERDICT_TOOL, current_receipt
-        receipt_tools = [f"mcp__cleo_memory__{name}" for name in (ITEMS_TOOL, VERDICT_TOOL)
+        from cleo.workflows.receipts import (
+            ITEMS_TOOL,
+            VERDICT_TOOL,
+            current_receipt,
+            read_only_submissions,
+        )
+        # Capture the attempt at connection time. The SDK invokes the callback on its own
+        # task, and the node may switch to plan mode only after the connection opens.
+        required = read_only_submissions.get()
+        names = (ITEMS_TOOL, VERDICT_TOOL) if required is None else required
+        receipt_tools = [f"mcp__cleo_memory__{name}" for name in names
                          if current_receipt.get() and self._memory_mcp]
 
         async def can_use_tool(tool_name, input_data, context):
@@ -1347,6 +1356,15 @@ class ClaudeProvider:
                         "claude.claude_requests_your_confirmation",
                     ),
                 )
+                if tool_name == "ExitPlanMode" and required is not None:
+                    # A read-only workflow step has no plan approver. An unavailable
+                    # approval would cancel the turn before it can return its work.
+                    await approvals.record(request, "decline", source="policy", policy="plan")
+                    message = ("This workflow step is read-only. Stay in plan mode and "
+                               "complete the task directly without requesting plan approval.")
+                    if required:
+                        message += f" Before replying, call {' and '.join(required)}."
+                    return PermissionResultDeny(message=message, interrupt=False)
                 decision = await approvals.ask(request)
                 if decision == "accept":
                     return PermissionResultAllow(updated_input=input_data)
@@ -1494,7 +1512,7 @@ class ClaudeProvider:
 
     def delegation_parent_key(self, session_id: str) -> str | None:
         """Purpose: Bind child tools to their host. Input: session ID. Output: launch key."""
-        if self._memory_mcp is None or not self._memory_mcp.routing_enabled:
+        if self._memory_mcp is None:
             return None
         return self._sessions[session_id].computer_client
 

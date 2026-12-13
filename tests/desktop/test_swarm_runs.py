@@ -1,0 +1,175 @@
+"""The desktop command, parent transcript, scheduler and Swarm board share one live store."""
+
+import asyncio
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from cleo.config.settings import ClaudeHarnessSettings, CodexHarnessSettings, ProductivitySettings
+from cleo.routing.execution import RoutingService
+from tests.desktop.test_task_questions import _service
+
+
+@pytest.fixture
+def desk(monkeypatch, tmp_path):
+    service, _, workspace = _service(tmp_path)
+    service.settings.PROFILE_DIR = tmp_path / "config" / "profiles"
+    service.settings.productivity = ProductivitySettings(providers={
+        "codex": CodexHarnessSettings(), "claude": ClaudeHarnessSettings()})
+    service.store.create_session(
+        session_id="parent", space="productivity", project="project", provider="codex",
+        cwd=str(workspace), owner_type="user")
+    service.store.update_manifest("parent", runtime_options={"model": "my-model"})
+    adapter = SimpleNamespace(providers=("codex", "claude"), aclose=AsyncMock())
+    monkeypatch.setattr("cleo.integrations.harnesses.factory.build_agent_adapter",
+                        lambda *args, **kwargs: adapter)
+    script = SimpleNamespace(service=service, store=service.store, calls=[], replies=[],
+                             adapter=adapter, started=asyncio.Event())
+
+    async def worker(routing, prompt, *, on_start=None, **params):
+        assert routing.manual_swarm and not routing.policy.enabled
+        assert routing.permission_run_id == service._runs.run_id("parent")
+        thread_id = f"worker-{len(script.calls) + 1}"
+        script.calls.append({"prompt": prompt, **params})
+        if on_start:
+            await on_start(thread_id)
+        response = script.replies.pop(0)
+        if response is script.started:
+            script.started.set()
+            await asyncio.Event().wait()
+        if isinstance(response, dict):
+            return response
+        return {"status": "completed", "response": response, "thread_id": thread_id,
+                "selected_candidate": {"provider": params.get("provider") or "codex"}}
+
+    monkeypatch.setattr(RoutingService, "run_worker", worker)
+    return script
+
+
+async def turn(desk, command):
+    events = []
+
+    async def emit(event):
+        events.append(event)
+
+    await desk.service.stream_turn(thread_id="parent", prompt=command, attachments=[],
+                                   emit=emit, run_id="live-turn")
+    assert not desk.service._runs.is_running("parent")
+    assert desk.store.load_manifest("parent").get("routing_permission_run_id") is None
+    return events
+
+
+def board(desk):
+    run, = asyncio.run(desk.service.list_swarms(thread_id="parent"))
+    return run
+
+
+def test_goal_plans_in_readonly_and_verifies_the_actual_handoff(desk):
+    def append(text, **data):
+        desk.store.append_event(session_id="parent", space="productivity", project="project",
+                                event_type="user_message", actor="agent", content=text, data=data)
+
+    append("original request")
+    append("hidden message", hidden=True)
+    desk.replies = [
+        'Here is the plan.\n```json\n{"tasks":[{"id":"check","part":"审查","prompt":"Inspect",'
+        '"provider":"claude","model":"invented","effort":"made-up"},'
+        '{"id":"verify","prompt":"Fix","after":["check"]}]}\n```',
+        "inspection evidence", "changes made", "verified final answer"]
+    events = asyncio.run(turn(desk, "/swarm @goal 完成修复"))
+    assert [event["type"] for event in events] == ["queried", "turn-started", "upsert-item", "done"]
+    assert events[1]["item"]["content"] == "/swarm 完成修复"
+    assert events[2]["item"]["content"] == "verified final answer"
+    plan, inspect, fix, verify = desk.calls
+    assert plan["read_only"] and "original request" in plan["prompt"]
+    assert "hidden message" not in plan["prompt"]
+    assert inspect["provider"] == "claude" and inspect["model"] is inspect["effort"] is None
+    assert "完成修复" in inspect["prompt"] and "inspection evidence" in fix["prompt"]
+    assert "inspection evidence" in verify["prompt"] and "changes made" in verify["prompt"]
+    run = board(desk)
+    assert run["status"] == "completed"
+    assert [task["id"] for task in run["tasks"]] == ["check", "verify", "verify_"]
+    assert run["tasks"][-1]["after"] == ["check", "verify"]
+    assert "完成修复" not in str(run) and "Inspect" not in str(run)
+    assert desk.store.load_manifest("parent")["status"] == "completed"
+    messages = [item["content"] for item in desk.store.read_events("parent")
+                if item["type"] == "assistant_message"]
+    assert messages == ["verified final answer"]
+    desk.adapter.aclose.assert_awaited_once()
+    draft = asyncio.run(desk.service.workflow_from_swarm(thread_id="parent", swarm_id=run["id"]))
+    assert draft["origin"] == "drafted"
+    assert all(node["access"] == "read" for node in draft["nodes"])
+    assert [node["instructions"] for node in draft["nodes"][:2]] == ["Inspect", "Fix"]
+    assert "完成修复" not in str(draft) and "inspection evidence" not in str(draft)
+
+
+@pytest.mark.parametrize("plan", [
+    "no JSON",
+    '{"tasks":[{"id":"a","prompt":"unsafe","after":["a"]}]}',
+    '{"tasks":[{"id":"a","prompt":"unsafe","approval_mode":"bypassPermissions"}]}',
+    {"status": "failed", "failure_category": "parent_permissions"},
+    {"status": "failed", "response": '{"tasks":[{"id":"a","prompt":"unsafe"}]}'},
+])
+def test_invalid_or_unavailable_planner_runs_the_goal_then_verifies(desk, plan):
+    desk.replies = [plan, "implementation", "answer"]
+    events = asyncio.run(turn(desk, "/swarm fix issue"))
+    assert events[-1]["type"] == "done"
+    assert [row["id"] for row in board(desk)["tasks"]] == ["work", "verify"]
+    assert "fix issue" in desk.calls[1]["prompt"] and "unsafe" not in desk.calls[1]["prompt"]
+    assert "implementation" in desk.calls[2]["prompt"]
+
+
+def test_native_stop_in_planner_never_launches_workers_or_reuses_a_stale_approval_run(desk):
+    desk.store.update_manifest("parent", routing_permission_run_id="crashed-turn",
+                               routing_permission_preset="full")
+    desk.replies = [{"status": "failed", "failure_category": "user_cancelled"}]
+    events = asyncio.run(turn(desk, "/swarm fix issue"))
+    assert events[-1]["type"] == "error" and len(desk.calls) == 1
+    assert not asyncio.run(desk.service.list_swarms(thread_id="parent"))
+    assert desk.store.load_manifest("parent")["status"] == "cancelled"
+    desk.adapter.aclose.assert_awaited_once()
+
+
+def test_explicit_graph_preserves_runtime_and_retry_only_repeats_unfinished_work(desk):
+    tasks = [{"id": "start", "part": "one", "prompt": "private prompt", "provider": "claude",
+              "model": "chosen", "effort": "high"},
+             {"id": "middle", "prompt": "build", "after": ["start"]},
+             {"id": "end", "prompt": "report", "after": ["middle"]}]
+    desk.replies = ["first output", {"status": "failed", "failure_category": "network"},
+                    "second output", "last output"]
+    events = asyncio.run(turn(desk, "/swarm " + json.dumps({"tasks": tasks, "concurrency": 7})))
+    assert events[-1]["type"] == "error"
+    assert events[-2]["item"]["content"] == "first output"
+    assert "private prompt" not in str(events)
+    assert desk.calls[0] == {"prompt": "private prompt", "part": "one", "provider": "claude",
+                             "model": "chosen", "effort": "high"}
+    run = board(desk)
+    assert [item["status"] for item in run["tasks"]] == ["completed", "failed", "blocked"]
+    with pytest.raises(ValueError):
+        asyncio.run(desk.service.workflow_from_swarm(thread_id="parent", swarm_id=run["id"]))
+    retried = asyncio.run(turn(desk, f"/swarm retry {run['id']}"))
+    assert retried[-1]["type"] == "done" and retried[-2]["item"]["content"] == "last output"
+    assert "first output" in desk.calls[2]["prompt"] and "second output" in desk.calls[3]["prompt"]
+    assert [item["attempts"] for item in board(desk)["tasks"]] == [1, 2, 1]
+    assert desk.adapter.aclose.await_count == 2
+
+
+def test_user_stop_cancels_the_live_worker_and_blocks_new_work(desk):
+    async def scenario():
+        desk.replies = [desk.started]
+        task = asyncio.create_task(turn(desk, '/swarm {"tasks":[{"id":"a","prompt":"run"},'
+                                        '{"id":"b","prompt":"continue","after":["a"]}]}'))
+        await asyncio.wait_for(desk.started.wait(), 3)
+        run, = await desk.service.list_swarms(thread_id="parent")
+        assert run["status"] == "running" and run["tasks"][0]["threadId"] == "worker-1"
+        assert await desk.service.cancel_run(thread_id="parent", run_id="live-turn") == {
+            "cancelled": True}
+        assert (await task)[-1]["type"] == "error"
+
+    asyncio.run(scenario())
+    assert len(desk.calls) == 1
+    assert desk.store.load_manifest("parent")["status"] == "cancelled"
+    assert [item["status"] for item in board(desk)["tasks"]] == ["cancelled", "cancelled"]
+    desk.adapter.aclose.assert_awaited_once()

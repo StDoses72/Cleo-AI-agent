@@ -126,7 +126,7 @@ def test_agent_stream_binds_parent_without_changing_its_model(tmp_path):
     asyncio.run(scenario())
 
 
-def test_factory_only_attaches_parent_tools_when_operator_enables_routing(tmp_path):
+def test_factory_keeps_swarm_binding_separate_from_optional_routing(tmp_path):
     from cleo.config.settings import ProductivitySettings
     from cleo.integrations.harnesses.factory import build_agent_adapter
     from cleo.sessions.store import SessionStore
@@ -149,7 +149,7 @@ def test_factory_only_attaches_parent_tools_when_operator_enables_routing(tmp_pa
         assert ("--routing-parent-key" in memory.acp_servers(key)[0].args) is enabled
         assert memory.source_config_path == sources
         assert memory._tool_args(key)[-2:] == (
-            ["--routing-parent-key", key] if enabled else ["--source-config", str(sources)]
+            ["--routing-parent-key", key] if enabled else ["--swarm-parent-key", key]
         )
         assert memory.claude_servers(key)["cleo_memory"]["args"] == memory._tool_args(key)
         assert memory.acp_servers(key)[0].args == memory._tool_args(key)

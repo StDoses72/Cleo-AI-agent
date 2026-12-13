@@ -64,8 +64,9 @@ class MemoryMcp:
         """Purpose: Bind delegation to its session. Input: key. Output: stdio arguments."""
         from cleo.workflows.receipts import current_receipt
         args = self.args
-        if self.routing_enabled and parent_key:
-            args.extend(["--routing-parent-key", parent_key])
+        if parent_key:
+            args.extend(["--routing-parent-key" if self.routing_enabled else "--swarm-parent-key",
+                         parent_key])
         if path := current_receipt.get():
             args.extend(["--workflow-receipt", str(path)])
         return args

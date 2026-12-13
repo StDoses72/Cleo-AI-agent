@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -18,6 +19,7 @@ from cleo.integrations.harnesses.codex_approvals import CodexApprovalBroker
 from cleo.integrations.harnesses.memory import MemoryMcp
 from cleo.memory.reader import TOOL_NAMES
 from cleo.memory.sources import SOURCE_TOOLS
+from cleo.routing.scope import bind_parent, parent_binding_path
 from cleo.sessions.store import SessionStore
 
 
@@ -89,6 +91,19 @@ def test_stdio_tools_work_from_unrelated_cwd_without_configuration_writes(tmp_pa
         assert not (root / "sessions.sqlite3").exists()
 
 
+def _swarm_key(args):
+    assert args[-2] == "--swarm-parent-key" and re.fullmatch(r"[0-9a-f]{32}", args[-1])
+    return args[-1]
+
+
+def _assert_bound(store, provider, session, args):
+    """The server's configured key must resolve after the host registers a session."""
+    key = _swarm_key(args)
+    bind_parent(store, provider, session.id, "root-" + session.id)
+    bound = parent_binding_path(store.memory_root, key)
+    assert json.loads(bound.read_text()) == {"session_id": "root-" + session.id}
+
+
 def test_codex_override_is_client_local_and_valid_toml(tmp_path, monkeypatch):
     monkeypatch.setattr("cleo.config.settings.APP_HOME", tmp_path)
     memory = MemoryMcp(tmp_path / "memory")
@@ -98,7 +113,8 @@ def test_codex_override_is_client_local_and_valid_toml(tmp_path, monkeypatch):
     parsed = tomllib.loads("\n".join(config.config_overrides))
     server = parsed["mcp_servers"]["cleo_memory"]
     assert server["command"] == sys.executable
-    assert server["args"] == memory.args
+    _swarm_key(server["args"])
+    assert server["args"][:-2] == memory.args
     assert server["args"][:2] == ["-I", "-c"]
     assert server["required"] is True
     independent = CodexProvider(None)._client_with_approvals(CodexApprovalBroker("codex"))
@@ -152,12 +168,16 @@ def test_claude_reconnect_keeps_process_local_mcp(tmp_path, monkeypatch):
 
     async def exercise():
         session = await provider.resume_session("native", str(tmp_path))
+        store = SessionStore(tmp_path)
+        _assert_bound(store, provider, session, captured[-1].mcp_servers["cleo_memory"]["args"])
         await provider.update_session_options(session.id, effort="high")
+        _assert_bound(store, provider, session, captured[-1].mcp_servers["cleo_memory"]["args"])
         await provider.close(session.id)
 
     asyncio.run(exercise())
     assert len(captured) == 2
-    assert all(options.mcp_servers == memory.claude_servers() for options in captured)
+    key = _swarm_key(captured[0].mcp_servers["cleo_memory"]["args"])
+    assert all(options.mcp_servers == memory.claude_servers(key) for options in captured)
     assert all(options.resume == "native" for options in captured)
 
 
@@ -193,14 +213,19 @@ def test_acp_create_and_resume_receive_session_mcp(tmp_path, monkeypatch):
     monkeypatch.setattr(provider, "_connect", connect)
 
     async def exercise():
+        store = SessionStore(tmp_path)
         created = await provider.create_session(str(tmp_path))
+        _assert_bound(store, provider, created, calls[-1]["mcp_servers"][0].args)
         await provider.close(created.id)
         resumed = await provider.resume_session("old", str(tmp_path))
+        _assert_bound(store, provider, resumed, calls[-1]["mcp_servers"][0].args)
         await provider.close(resumed.id)
 
     asyncio.run(exercise())
     assert len(calls) == 2
-    assert all(call["mcp_servers"] == memory.acp_servers() for call in calls)
+    for call in calls:
+        key = _swarm_key(call["mcp_servers"][0].args)
+        assert call["mcp_servers"] == memory.acp_servers(key)
 
 
 def test_codex_create_resume_and_fork_preserve_mcp(tmp_path, monkeypatch):
@@ -234,11 +259,20 @@ def test_codex_create_resume_and_fork_preserve_mcp(tmp_path, monkeypatch):
     provider = CodexProvider(None, memory_mcp=memory)
 
     async def exercise():
+        store = SessionStore(tmp_path)
+
+        def check(session):
+            config = tomllib.loads("\n".join(clients[-1].config.config_overrides))
+            _assert_bound(store, provider, session, config["mcp_servers"]["cleo_memory"]["args"])
+
         created = await provider.create_session(str(tmp_path))
+        check(created)
         forked = await provider.fork_session(created.id)
+        check(forked)
         await provider.close(forked.id)
         await provider.close(created.id)
         resumed = await provider.resume_session(created.id, str(tmp_path))
+        check(resumed)
         await provider.close(resumed.id)
 
     asyncio.run(exercise())
@@ -246,7 +280,9 @@ def test_codex_create_resume_and_fork_preserve_mcp(tmp_path, monkeypatch):
     for client in clients:
         mcp_overrides = tuple(value for value in client.config.config_overrides
                               if value.startswith("mcp_servers."))
-        assert mcp_overrides == memory.codex_config().config_overrides
+        args = tomllib.loads("\n".join(mcp_overrides))["mcp_servers"]["cleo_memory"]["args"]
+        key = _swarm_key(args)
+        assert mcp_overrides == memory.codex_config(computer_client=key).config_overrides
         assert client.config.env["CODEX_HOME"] == str((tmp_path / "native-codex").resolve())
         assert client.closed
 

@@ -628,7 +628,7 @@ class AcpProvider:
 
     def delegation_parent_key(self, session_id: str) -> str | None:
         """Purpose: Bind child tools to their host. Input: session ID. Output: launch key."""
-        if self._memory_mcp is None or not self._memory_mcp.routing_enabled:
+        if self._memory_mcp is None:
             return None
         return self._sessions[session_id].computer_client
 

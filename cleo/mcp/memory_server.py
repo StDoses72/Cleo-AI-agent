@@ -12,14 +12,22 @@ from cleo.memory.sources import SOURCE_INSTRUCTIONS, SOURCE_TOOLS, MemorySources
 def create_server(memory_root: str, index_path: str | None = None,
                   source_config: str | None = None, *,
                   routing_parent_key: str | None = None,
+                  swarm_parent_key: str | None = None,
                   workflow_receipt: Path | None = None) -> FastMCP:
     """Purpose: Expose source readers and delegation. Input: bound launch scope. Output: MCP."""
     reader = MemoryReader(memory_root, index_path)
-    from cleo.routing.tools import ROUTING_INSTRUCTIONS, register_mcp_tools
+    from cleo.routing.tools import (
+        ROUTING_INSTRUCTIONS,
+        SWARM_INSTRUCTIONS,
+        register_mcp_tools,
+        register_swarm_tools,
+    )
 
     instructions = READING_INSTRUCTIONS + "\n" + SOURCE_INSTRUCTIONS
     if routing_parent_key:
         instructions += "\n\n" + ROUTING_INSTRUCTIONS
+    elif swarm_parent_key:
+        instructions += "\n\n" + SWARM_INSTRUCTIONS
     server = FastMCP("cleo-memory", instructions=instructions)
     for name in TOOL_NAMES:
         server.tool(
@@ -32,6 +40,8 @@ def create_server(memory_root: str, index_path: str | None = None,
             getattr(sources, name))
     if routing_parent_key:
         register_mcp_tools(server, memory_root, routing_parent_key, index_path)
+    elif swarm_parent_key:
+        register_swarm_tools(server, memory_root, swarm_parent_key, index_path)
     if workflow_receipt is not None:
         from cleo.workflows.receipts import register_tools
         register_tools(server, workflow_receipt)
@@ -46,6 +56,7 @@ def main() -> None:
     parser.add_argument("--context-session")
     parser.add_argument("--context-snapshot")
     parser.add_argument("--routing-parent-key")
+    parser.add_argument("--swarm-parent-key")
     parser.add_argument("--workflow-receipt", type=Path)
     args = parser.parse_args()
     if args.context_session or args.context_snapshot:
@@ -58,6 +69,7 @@ def main() -> None:
         server = create_server(
             args.memory_root, args.session_index_path, args.source_config,
             routing_parent_key=args.routing_parent_key, workflow_receipt=args.workflow_receipt,
+            swarm_parent_key=args.swarm_parent_key,
         )
     server.run(
         transport="stdio",

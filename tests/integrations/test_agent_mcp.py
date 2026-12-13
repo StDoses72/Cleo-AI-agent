@@ -30,6 +30,7 @@ def test_all_runtimes_launch_isolated_tools_without_changing_data_home(tmp_path,
     config = mcp.codex_config()
     codex = tomllib.loads("\n".join(config.config_overrides))["mcp_servers"]["cleo-tools"]
     servers = [codex, mcp.claude_servers()["cleo-tools"], mcp.acp_servers()[0].model_dump()]
+    assert mcp.acp_servers("unused-attribution-key") == mcp.acp_servers()
     for server in servers:
         assert server["command"] == sys.executable
         assert server["args"] == mcp.args
@@ -126,7 +127,8 @@ def test_stdio_chat_tools_work_from_unrelated_directory(tmp_path):
     async def exercise():
         async with Client(transport) as client:
             tools = await client.list_tools()
-            assert "read_file" in {tool.name for tool in tools}
+            assert {"read_file", "run_swarm", "retry_swarm", "swarm_status"} <= {
+                tool.name for tool in tools}
             assert "remember_durable_knowledge" not in {tool.name for tool in tools}
             result = await client.call_tool("read_file", {"path": "/brief.txt"})
             assert result.content[0].text == "local brief"

@@ -1272,7 +1272,7 @@ class CodexProvider:
 
     def delegation_parent_key(self, session_id: str) -> str | None:
         """Purpose: Bind child tools to their host. Input: session ID. Output: launch key."""
-        if self._memory_mcp is None or not self._memory_mcp.routing_enabled:
+        if self._memory_mcp is None:
             return None
         return getattr(self._sessions[session_id].client, "_cleo_computer_client", None)
 

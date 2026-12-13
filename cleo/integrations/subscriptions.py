@@ -248,7 +248,8 @@ class AgentMcp:
             ),
         )
 
-    def acp_servers(self) -> list[McpServerStdio]:
+    def acp_servers(self, computer_client: str | None = None) -> list[McpServerStdio]:
+        """Match the ACP launch interface. Subscription tools use their own host scope."""
         from acp.schema import McpServerStdio
 
         return [McpServerStdio(name="cleo-tools", command=sys.executable, args=self.args, env=[])]

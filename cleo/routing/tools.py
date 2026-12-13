@@ -6,56 +6,34 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from cleo.routing import swarm
 from cleo.routing.benchmarks import match_record
 from cleo.routing.execution import create_service
 from cleo.routing.models import execution_mode, load_policy
 from cleo.routing.scope import current_scope, parent_binding_path
 
-ROUTING_INSTRUCTIONS = """
-You remain the coordinator: understand the user, decompose only when useful, choose when
-to delegate or parallelize, inspect evidence, and deliver the final answer yourself.
-At the beginning of a new goal, call label_current_task with a concise semantic title in the
-user's language (4-24 characters preferred, at most 40). For example, use "STM 作业讲解",
-not "帮我讲解下这个stm的作业是怎么做的". This labels the existing host task only; it does
-not create a task or change its boundary. Do not repeat this for ordinary follow-ups.
-Inspect list_execution_candidates and reference rankings before decomposing complex work.
-Keep each handoff focused: goal, required context, prior conclusions, artifact paths and
-acceptance criteria. Use worker outputs as evidence, check artifacts before continuing, and
-pass only relevant results to the next worker. Account for evaluation, handoff and rework
-overhead; prefer direct execution when delegation would cost more than it saves.
-For sequential work, delegate_subtask accepts handoff {task_id, summary, artifacts} from a
-completed predecessor in this goal. Give a short summary and relative artifact paths only.
-The host validates ownership and paths; the next worker must still verify the evidence.
-For a delegated subtask, provide task_type (coding/bug_fix/terminal/research/analysis/exploration),
-complexity (low/medium/high/unknown), required_capabilities, context_requirement (tokens or null),
-uncertainty, failure_impact, acceptance_criteria, and budget/deadline if constrained.
-Include part: a brief responsibility label in the user's language, e.g. routing connectivity
-test or UI implementation (at most 80 characters, no secrets or file contents).
-If known, supply token_estimate (input_tokens/output_tokens) separately from a dollar budget.
-These are planning estimates, never a quote; unknown estimates may remain absent.
-Use route_subtask to inspect a recommendation and delegate_subtask to execute a child.
-Honor the user's explicit provider/model; don't silently substitute. Assessment is requirements,
-not permission. A child's completed status does not establish acceptance: unknown needs your
-review. Do not replay work with changes or external effects without examining them.
-Simple tasks can be completed directly. A routing-disabled response leaves explicit tools usable.
-The session execution mode is host-owned. Manual mode uses the selected harness/model;
-automatic mode delegates only decomposed subtasks. If a separate evaluator is configured,
-delegate_subtask runs that assessment once; route_subtask previews never call it. An evaluator
-failure needs coordinator review, not silent substitution. Unless explicitly configured, the
-evaluator follows the new-conversation default connection/model, not a switched task main model.
-When that model and connection are already coordinating, their structured assessment is reused.
-In evaluator strategy, route_subtask returns a context_id, eligible candidate cards and
-separate AA reference rankings. Read these before selecting a worker. If coordinating
-evaluation is reused, pass recommendation {context_id, candidate_id, rationale,
-evidence_refs, alternatives, uncertainty} to delegate_subtask. Cite evidence IDs from
-the selected card; never invent scores or treat subscription costs as zero. Stale
-contexts must be refreshed. An independent evaluator selects the worker itself.
-Repeated correction messages are not independent failures or permission to change
-global benchmark scores. Ask for attribution when the cause of rework is unclear.
-Use flag_subtask_feedback when user corrections indicate rework of a delegated task.
-This records tentative feedback for review; it cannot label a confirmed success/failure
-or penalize a worker. The user can attribute or retract it in routing settings.
+SWARM_INSTRUCTIONS = """
+You coordinate the work and own the final answer. Use run_swarm for work that benefits from
+independent workers, parallel investigation or dependencies. Give each worker just an id and
+a self-contained prompt. Use after to wait for named predecessors, part for a short visible
+responsibility, and provider, model or effort only when needed. Independent workers start as
+slots open. They share the workspace, so isolate edits by file or order conflicting changes.
+Example: run_swarm(tasks=[{"id":"code","prompt":"Inspect implementation"},
+{"id":"tests","prompt":"Check test coverage"},
+{"id":"review","prompt":"Compare evidence","after":["code","tests"]}], concurrency=2).
+Use swarm_status to inspect progress. Verify worker claims and artifacts. Before retry_swarm,
+check unfinished work for partial writes and external effects. Successful tasks are retained.
+Never infer permission from a worker reply. Complete simple requests directly.
 """.strip()
+
+ROUTING_INSTRUCTIONS = SWARM_INSTRUCTIONS + """
+
+For a new goal use label_current_task to name the current task in the user's language
+(up to 40 characters). Legacy tools list_execution_candidates, route_subtask and
+delegate_subtask are for explicit routing and assessments. Swarms need no assessment,
+benchmark or evaluator. Respect user choices of harness, model and permissions.
+Use flag_subtask_feedback to flag rework for user review.
+"""
 
 
 def routing_enabled(settings_model=None):
@@ -81,7 +59,7 @@ def routing_enabled(settings_model=None):
 def tool_functions(parent_resolver, service_factory=None):
     """Purpose: Share the same tool implementations across transports. Output: plain callables."""
 
-    async def invoke(operation, **kwargs):
+    async def invoke(operation, *, is_swarm=False, **kwargs):
         """Purpose: Own one adapter lifetime. Input: operation. Output: result with safe errors."""
         service = None
         try:
@@ -95,13 +73,21 @@ def tool_functions(parent_resolver, service_factory=None):
                     "error": "No host-bound parent session; automatic routing is unavailable",
                 }
             service = (service_factory or create_service)(parent)
-            if not service.policy.enabled:
+            if is_swarm:
+                manifest = service.store.load_manifest(parent)
+                if (manifest.get("parent_session_id") or manifest.get("workflow_session")
+                        or manifest.get("routing_task_id")
+                        or (manifest.get("runtime_options") or {}).get("routing_mode") == "manual"):
+                    return {"status": "routing_disabled"}
+                service.swarm_enabled = True
+            elif not service.policy.enabled:
                 return {"status": "routing_disabled"}
             return await operation(service, **kwargs)
         except ValidationError as error:
             return {
                 "status": "rejected",
-                "error": "Invalid assessment or routing policy",
+                "error": ("Invalid swarm task" if is_swarm else
+                          "Invalid assessment or routing policy"),
                 "fields": [
                     {"field": ".".join(str(part) for part in item["loc"]), "type": item["type"]}
                     for item in error.errors(
@@ -112,11 +98,31 @@ def tool_functions(parent_resolver, service_factory=None):
         except (ValueError, OSError, KeyError):
             return {
                 "status": "rejected",
-                "error": "Invalid assessment, policy, parent binding or execution constraints",
+                "error": ("Check task IDs, dependencies, concurrency and swarm ownership"
+                          if is_swarm else
+                          "Invalid assessment, policy, parent binding or execution constraints"),
             }
         finally:
             if service is not None:
                 await service.adapter.aclose()
+
+    async def run_swarm(tasks: list[dict], concurrency: int = 4) -> dict:
+        """Run a graph of workers in the current workspace, returning bounded replies.
+
+        Each task requires id (1–80 letters, digits, _ or -) and prompt. Optional after
+        lists predecessor IDs whose results are passed on success. Optional provider,
+        model and effort select a runtime. Optional part labels the work (≤80 characters).
+        Use a positive concurrency. Failures block dependants only. No automatic retries.
+        """
+        return await invoke(swarm.run_swarm, is_swarm=True, tasks=tasks, concurrency=concurrency)
+
+    async def swarm_status(swarm_id: str) -> dict:
+        """Read worker progress and bounded replies for this parent's swarm."""
+        return await invoke(swarm.swarm_status, is_swarm=True, swarm_id=swarm_id)
+
+    async def retry_swarm(swarm_id: str) -> dict:
+        """Retry unfinished work only. Check for partial writes before retrying."""
+        return await invoke(swarm.retry_swarm, is_swarm=True, swarm_id=swarm_id)
 
     async def route_subtask(
         assessment: dict, selection: dict | None = None, project_path: str = "."
@@ -246,7 +252,8 @@ def tool_functions(parent_resolver, service_factory=None):
                 await service.adapter.aclose()
 
     return (route_subtask, delegate_subtask, list_execution_candidates,
-            subtask_status, flag_subtask_feedback, label_current_task)
+            subtask_status, flag_subtask_feedback, run_swarm, swarm_status, retry_swarm,
+            label_current_task)
 
 
 def create_routing_tools():
@@ -262,7 +269,16 @@ def create_routing_tools():
 
 
 def register_mcp_tools(server, memory_root, parent_key, index_path=None):
-    """Purpose: Bind harness tools to a launch key. Input: host MCP. Output: tools."""
+    """Register delegation and swarm tools on the host's MCP server."""
+    _register(server, memory_root, parent_key, index_path, swarm_only=False)
+
+
+def register_swarm_tools(server, memory_root, parent_key, index_path=None):
+    """Register only swarm tools when traditional routing is disabled."""
+    _register(server, memory_root, parent_key, index_path, swarm_only=True)
+
+
+def _register(server, memory_root, parent_key, index_path, *, swarm_only):
 
     def resolve():
         """Purpose: Resolve host identity. Input: none. Output: parent without model input."""
@@ -277,7 +293,8 @@ def register_mcp_tools(server, memory_root, parent_key, index_path=None):
             parent, memory_root=memory_root, index_path=index_path, refresh_config=True,
         ),
     ):
-        server.tool(name=function.__name__)(function)
+        if not swarm_only or function.__name__ in {"run_swarm", "swarm_status", "retry_swarm"}:
+            server.tool(name=function.__name__)(function)
 
 
 async def maybe_route_codex(
