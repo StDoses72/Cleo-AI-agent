@@ -48,6 +48,7 @@
     "smoke:language": "node tests/language.smoke.mjs",
     "smoke:routing": "node tests/routing-settings.smoke.mjs",
     "smoke:workflows": "node tests/workflows.smoke.mjs",
+    "smoke:swarm": "node tests/swarm.smoke.mjs",
     "smoke:github": "node tests/github-usage.smoke.mjs"
   },
   "dependencies": {

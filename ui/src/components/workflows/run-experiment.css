@@ -1,0 +1,33 @@
+.wf-experiment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 12px;
+  font-size: var(--font-size-control);
+  color: var(--text-soft);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.wf-experiment-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.wf-experiment button[aria-pressed="true"] { border-color: var(--accent); }
+.wf-experiment p { margin: 0; white-space: pre-wrap; }
+.wf-experiment textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font: inherit;
+}
+.wf-experiment summary { cursor: pointer; }
+.wf-experiment small { font-size: var(--font-size-caption); color: var(--muted); }
+.wf-experiment table { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: var(--font-size-caption); }
+.wf-experiment :is(td, th) { padding: 5px; border-bottom: 1px solid var(--border); text-align: center; }
+.wf-experiment :is(td, th):first-child { text-align: left; width: 48%; }
+.wf-experiment td small { display: block; color: inherit; }
+.wf-experiment [data-change="gain"], .wf-experiment [role="status"] { color: var(--success); }
+.wf-experiment [data-change="loss"], .wf-experiment [role="alert"] { color: var(--danger); }

@@ -1,8 +1,10 @@
 import { t as tr } from "../../../electron/i18n.mjs";
-import { CircleAlert, Copy, LoaderCircle, Play, Plus, Sparkles, Trash2, Workflow, X } from "lucide-react";
+import { CircleAlert, Copy, LoaderCircle, MessagesSquare, Play, Plus, Sparkles, Trash2, Workflow, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import type { Project } from "../../types";
 import type { WorkflowClient, WorkflowDefinition, WorkflowLibrary } from "../../workflow-types";
 import { WorkflowEditor } from "./WorkflowEditor";
+import { WorkflowExamples } from "./WorkflowExamples";
 import { END, NODE_HEIGHT, NODE_WIDTH, START, TERMINAL_HEIGHT, TERMINAL_WIDTH, duplicateWorkflow, newWorkflow, workflowIssues } from "./workflow-model";
 import "./workflows.css";
 
@@ -16,6 +18,9 @@ export const workflowHome: WorkflowScreen = { name: "library" };
 
 interface WorkflowViewProps {
   client: WorkflowClient;
+  projects: Project[];
+  activeProjectId: string | null;
+  onLearn: (projectId: string, sessionIds: string[], intent: string) => void;
   screen: WorkflowScreen;
   onScreenChange: Dispatch<SetStateAction<WorkflowScreen>>;
   /** Start the workflow: it runs in a conversation, so this leaves the page for one. */
@@ -31,10 +36,11 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 
 /** Purpose: The library: the workflows the user keeps and the node definitions saved for reuse.
  * A workflow is drawn in the editor here and started in a conversation. */
-export function WorkflowView({ client, screen, onScreenChange, onRun, onAsk, onLibraryChange, onNotify }: WorkflowViewProps) {
+export function WorkflowView({ client, projects, activeProjectId, onLearn, screen, onScreenChange, onRun, onAsk, onLibraryChange, onNotify }: WorkflowViewProps) {
   const [library, setLibrary] = useState<WorkflowLibrary | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [choosingExamples, setChoosingExamples] = useState(false);
   const createMenu = useRef<HTMLDivElement>(null);
   // The menu closes on a press anywhere else, and on Escape.
   useEffect(() => {
@@ -122,6 +128,11 @@ export function WorkflowView({ client, screen, onScreenChange, onRun, onAsk, onL
     );
   }
 
+  if (choosingExamples) return (
+    <WorkflowExamples client={client} projects={projects} activeProjectId={activeProjectId} onLearn={onLearn}
+      onBack={() => setChoosingExamples(false)} />
+  );
+
   return (
     <main className="workflow-view" data-testid="workflow-view">
       <header className="wf-library-header">
@@ -139,6 +150,9 @@ export function WorkflowView({ client, screen, onScreenChange, onRun, onAsk, onL
               </button>
               <button type="button" role="menuitem" data-testid="ask-ai" onClick={() => { setCreating(false); onAsk(); }}>
                 <Sparkles size={14} />{tr("workflows.ask_ai")}
+              </button>
+              <button type="button" role="menuitem" data-testid="new-from-examples" onClick={() => { setCreating(false); setChoosingExamples(true); }}>
+                <MessagesSquare size={14} />{tr("examples.title")}
               </button>
             </div>
           ) : null}
@@ -182,6 +196,9 @@ export function WorkflowView({ client, screen, onScreenChange, onRun, onAsk, onL
         <div className="wf-empty" data-testid="workflow-empty">
           <Workflow size={20} />
           <strong>{tr("workflows.empty_title")}</strong>
+          <button type="button" className="wf-button" data-testid="empty-from-examples" onClick={() => setChoosingExamples(true)}>
+            <MessagesSquare size={14} />{tr("examples.title")}
+          </button>
         </div>
       )}
 

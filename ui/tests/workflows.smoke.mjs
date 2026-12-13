@@ -146,6 +146,36 @@ try {
   await page.getByTestId("subtask-parent").click();
   await card().waitFor();
   assert.equal(await crumb.innerText(), "评审笔记导出接口的分页改动");
+  // Save a note for the final aggregator, then fork it with withheld literal checks.
+  await card().getByTestId("workflow-run-open").click();
+  await panel.locator('[data-testid="workflow-node"]', { hasText: "汇总者" }).click();
+  await page.getByTestId("remember-step").click();
+  await page.getByTestId("lesson-text").fill("复核游标分页的边界条件");
+  await page.getByTestId("lesson-submit").click();
+  await page.getByTestId("step-experiment").getByRole("status").waitFor();
+  await page.getByTestId("fork-step").click();
+  await page.getByTestId("fork-instructions").fill("先列证据，再解释分页改动是否可以合并。");
+  await page.getByTestId("fork-checks").fill("可以合并\n!阻塞项\n游标越界");
+  await page.getByTestId("fork-submit").click();
+  await page.getByTestId("fork-comparison").getByRole("table").waitFor();
+  assert.equal(await panel.locator("tbody tr").count(), 3);
+  assert.deepEqual(await strip(), ["done", "done", "done", "done"]);
+  assert.equal(await page.getByTestId("workflow-run-card").count(), 2);
+  await page.screenshot({ path: join(output, "fork.png") });
+  await page.getByTestId("workflow-run-card").first().getByTestId("workflow-run-open").click();
+  await page.getByTestId("fork-comparison").waitFor({state: "detached"});
+  await card().getByTestId("workflow-run-open").click();
+  await page.getByTestId("fork-keep").click();
+  await editor.waitFor();
+  assert.match(await page.getByLabel("工作流名称", { exact: true }).inputValue(), /新版/);
+  await page.getByTestId("workflow-back").click();
+  await page.getByRole("button", { name: "记忆", exact: true }).click();
+  await page.getByTestId("memory-nav-lessons").click();
+  const lessons = page.getByTestId("lesson-library");
+  await lessons.getByText("复核游标分页的边界条件").waitFor();
+  await page.getByTestId("lesson-forget").click();
+  await page.getByTestId("lesson-forget-confirm").click();
+  await lessons.getByText("复核游标分页的边界条件").waitFor({state: "detached"});
   // A third was under way when the app quit: it waits where it was left, and goes on from there.
   await conversation(/给导出文件名加上日期后缀/).click();
   await card().waitFor();
@@ -173,7 +203,10 @@ try {
   await editor.locator(".wf-loop-label").click();
   const rounds = page.getByTestId("loop-rounds");
   assert.equal(await rounds.inputValue(), "3");
-  await rounds.fill("9");
+  await rounds.fill("120");
+  assert.equal(await rounds.getAttribute("max"), null);
+  assert.equal(await page.getByTestId("workflow-issues").count(), 0);
+  await rounds.fill("-1");
   assert.equal(await page.getByTestId("workflow-run").isDisabled(), true);
   await page.getByTestId("workflow-issues").click();
   assert.equal(await page.getByTestId("workflow-checks").locator("li").count(), 1);
@@ -199,6 +232,16 @@ try {
   await node("执行者").click();
   await detail.locator(".wf-card-more summary").click();
   assert.equal(await detail.getByTestId("fresh-rounds").count(), 0, "Outside a loop there are no rounds");
+  const perItem = detail.getByRole("checkbox", { name: "逐项运行" });
+  await perItem.check();
+  const itemLimit = detail.getByTestId("each-limit");
+  assert.equal(await itemLimit.inputValue(), "4");
+  assert.equal(await itemLimit.getAttribute("max"), null);
+  await itemLimit.fill("500");
+  assert.equal(await page.getByTestId("workflow-issues").count(), 0);
+  await itemLimit.fill("1");
+  assert.equal(await page.getByTestId("workflow-run").isDisabled(), true);
+  await perItem.uncheck();
   await page.getByTestId("workflow-back").click();
 
   // Building by hand. A blank node asks what it should do, and Cleo writes its definition.
@@ -459,6 +502,60 @@ try {
   assert.equal(await page.getByTestId("workflow-save").isEnabled(), true);
   await page.getByTestId("workflow-back").click();
 
+  // Draw a review between two agent steps. The connected outputs, not a runtime, configure it.
+  await page.getByTestId("new-workflow").click();
+  await page.getByTestId("new-blank").click();
+  await workflowName.fill("人工放行");
+  const append = async (out, preset) => {
+    const point = await centre(out);
+    await drag(point, { x: point.x, y: point.y + 32 });
+    await page.getByTestId(`menu-${preset}`).click();
+    await detail.waitFor();
+  };
+  await append(end("start").locator('[data-port="out"]'), "planner");
+  await page.keyboard.press("Escape");
+  await append(port("规划者"), "human");
+  assert.equal(await detail.locator('[data-field="harness"]').count(), 0);
+  assert.equal(await detail.getByTestId("node-redraft").count(), 0);
+  assert.match(await detail.getByTestId("review-sources").innerText(), /任务 · 规划者/);
+  await detail.getByLabel("审核说明").fill("确认方案符合范围");
+  await page.keyboard.press("Escape");
+  await append(port("人工审核"), "executor");
+  await page.keyboard.press("Escape");
+  await drag(await centre(port("执行者")), await centre(end("end")));
+  await page.getByTestId("workflow-run").click();
+  await page.getByTestId("workflow-chip").waitFor();
+  await send("审核分页方案");
+  await settled("waiting");
+  assert.deepEqual(await strip(), ["done", "waiting", "pending"]);
+  const review = card().getByTestId("workflow-review");
+  assert.match(await review.innerText(), /确认方案符合范围/);
+  assert.match(await review.getByTestId("workflow-review-inputs").innerText(), /审核分页方案[\s\S]*规划者[\s\S]*确认范围/);
+  await page.screenshot({ path: join(output, "human-review.png") });
+  await conversation(/修复设置页在窄屏下/).click();
+  await conversation(/审核分页方案/).click();
+  await review.getByTestId("workflow-review-note").fill("保留现有接口\n补齐测试");
+  await review.getByTestId("workflow-review-approve").click();
+  await card().locator('[data-testid="workflow-run-status"][data-status="completed"]').waitFor();
+  assert.deepEqual(await strip(), ["done", "done", "done"]);
+  assert.match(await review.innerText(), /已通过[\s\S]*保留现有接口\n补齐测试/);
+  assert.equal(await review.locator("button").count(), 0);
+  await card().getByTestId("workflow-run-open").click();
+  assert.equal(await panel.locator(".wf-run-facts dd").nth(2).innerText(), "2", "Only the downstream agent ran after approval");
+  await panel.getByTestId("workflow-node").filter({ hasText: "人工审核" }).click();
+  assert.match(await nodeRun.innerText(), /已通过[\s\S]*补齐测试[\s\S]*确认方案符合范围/);
+  assert.ok(await nodeRun.locator("time").getAttribute("datetime"));
+  await startFromLibrary("人工放行", "停止未确认的发布");
+  await settled("waiting");
+  await review.getByTestId("workflow-review-note").fill("缺少回滚方案");
+  await review.getByTestId("workflow-review-reject").click();
+  await card().locator('[data-testid="workflow-run-status"][data-status="rejected"]').waitFor();
+  assert.deepEqual(await strip(), ["done", "rejected", "pending"]);
+  assert.match(await review.innerText(), /已拒绝[\s\S]*缺少回滚方案/);
+  assert.equal(await card().getByTestId("workflow-retry").count(), 0);
+  assert.equal(await panel.locator(".wf-run-facts dd").nth(2).innerText(), "1");
+  await toLibrary();
+
   // The minimum window width keeps the editor usable.
   await page.setViewportSize({ width: 980, height: 680 });
   await tile("规划 · 反驳 · 执行").locator(".wf-tile-open").click();
@@ -478,8 +575,59 @@ try {
   assert.ok(cardBox.x >= 0 && cardBox.x + cardBox.width <= 980 && cardBox.y + cardBox.height <= 680, "The node's card stays inside the window");
   await page.screenshot({ path: join(output, "editor-minimum-window.png") });
 
+  // Choosing examples only lists conversations. The new task receives ids in selection order.
+  await page.getByTestId("workflow-back").click();
+  await page.evaluate(async () => {
+    const { cleoClient } = await import("/src/services/cleoClient.ts");
+    const examples = cleoClient.workflows.examples.bind(cleoClient.workflows);
+    cleoClient.workflows.examples = async (projectId) => projectId === "orbit-notes"
+      ? Array.from({ length: 6 }, (_, id) => ({ id: `note-${id}`, title: `笔记 ${id}`, updatedAt: new Date().toISOString() }))
+      : examples(projectId);
+    const send = cleoClient.streamTurn.bind(cleoClient);
+    window.exampleTurns = [];
+    cleoClient.streamTurn = (id, prompt, ...args) => {
+      window.exampleTurns.push({ id, prompt });
+      return send(id, prompt, ...args);
+    };
+  });
+  await page.getByTestId("new-workflow").click();
+  await page.getByTestId("new-from-examples").click();
+  const picker = page.getByTestId("workflow-examples");
+  const project = picker.getByTestId("examples-project");
+  const rows = picker.getByTestId("example-row");
+  const submit = picker.getByTestId("examples-submit");
+  await project.selectOption("orbit-notes");
+  await rows.nth(5).waitFor();
+  assert.equal(await submit.isDisabled(), true);
+  for (let i = 0; i < 5; i++) await rows.nth(i).click();
+  assert.equal(await rows.nth(5).getByRole("checkbox").isDisabled(), true);
+  await picker.getByTestId("examples-selected").getByRole("button").first().click();
+  assert.equal(await rows.nth(5).getByRole("checkbox").isEnabled(), true);
+  await picker.getByTestId("examples-intent").fill("仅限笔记项目");
+  await project.selectOption("cleo-agent");
+  await rows.filter({ hasText: "完成独立桌面 UI" }).waitFor();
+  assert.equal(await submit.isDisabled(), true, "Switching project clears selection");
+  assert.equal(await picker.getByTestId("examples-intent").inputValue(), "");
+  await picker.getByRole("searchbox").fill("session-hub");
+  assert.equal(await rows.count(), 1);
+  await rows.first().click();
+  await picker.getByRole("searchbox").fill("");
+  await rows.filter({ hasText: "完成独立桌面 UI" }).click();
+  await picker.getByTestId("examples-intent").fill("检查兼容性再实施");
+  assert.match(await picker.locator("footer").innerText(), /节选[\s\S]*工具输出和系统提示[\s\S]*用 2 段对话起草/);
+  assert.deepEqual(await page.evaluate(() => window.exampleTurns), []);
+  await page.screenshot({ path: join(output, "from-conversations.png") });
+  await submit.click();
+  await proposal.waitFor({ timeout: 10_000 });
+  const turns = await page.evaluate(() => window.exampleTurns);
+  assert.deepEqual(turns.map(turn => turn.prompt), ["/create-workflow @examples session-hub,desktop-ui 检查兼容性再实施"]);
+  assert.ok(!["session-hub", "desktop-ui"].includes(turns[0].id));
+  await page.getByTestId("workflow-proposal-open").click();
+  await editor.waitFor();
+  assert.equal(await page.getByTestId("workflow-state").innerText(), "未保存");
+
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ status: "passed", builtByHand: true, runsInConversations: 4, failedThenRetried: true, stopped: true, drafted: true, paidModelTurns: 0 }));
+  console.log(JSON.stringify({ status: "passed", builtByHand: true, runsInConversations: 6, humanReview: true, examples: true, failedThenRetried: true, stopped: true, drafted: true, paidModelTurns: 0 }));
 } finally {
   await browser?.close();
   await server.close();

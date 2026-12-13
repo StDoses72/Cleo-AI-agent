@@ -1,5 +1,4 @@
 import { t as tr } from "../../electron/i18n.mjs";
-import { CREATE_WORKFLOW_SKILL } from "../workflow-command";
 import type {
   ChangeFile,
   MemoryEntry,
@@ -570,7 +569,7 @@ export const snapshot: WorkspaceSnapshot = {
   backend: {
     connected: false,
     mode: "mock",
-    commands: { chat: [], productivity: [CREATE_WORKFLOW_SKILL] },
+    commands: { chat: [], productivity: ["/create-workflow", "/swarm"] },
   },
   projects,
   threads,

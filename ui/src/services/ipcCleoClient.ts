@@ -24,6 +24,7 @@ import type {
   MemoryReviewAction,
   MemoryReviewDetails,
   MemoryReviewSource,
+  PreferenceEdit,
   RuntimeProfile,
   HarnessPermissions,
   RuntimeUpdate,
@@ -48,6 +49,9 @@ export class IpcCleoClient implements CleoClient {
   private readonly bridge = window.cleoDesktop!;
   readonly workflows = new IpcWorkflowClient((method, params) => this.bridge.request(method, params));
   readonly usage = new IpcUsageClient((method, params) => this.bridge.request(method, params));
+  listSwarms(threadId: string): ReturnType<CleoClient["listSwarms"]> {
+    return this.bridge.request("list_swarms", { thread_id: threadId });
+  }
   readonly github = new IpcGitHubClient((op, params) => this.sourceControl(op, params));
 
   getUiLanguage(): Promise<"zh-CN" | "en"> {
@@ -400,6 +404,10 @@ export class IpcCleoClient implements CleoClient {
 
   saveAgentInstructions(content: string): Promise<AgentInstructions> {
     return this.bridge.request("save_agent_instructions", { content });
+  }
+
+  editPreference(change: PreferenceEdit): Promise<void> {
+    return this.bridge.request("edit_preference", change);
   }
 
   getMemoryReviewDetails(source: MemoryReviewSource): Promise<MemoryReviewDetails> {

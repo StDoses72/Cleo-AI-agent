@@ -1,5 +1,5 @@
 import { t as tr } from "../../../electron/i18n.mjs";
-import { Ban, Check, CircleAlert, Copy, LoaderCircle, Maximize, Minus, Network, Pencil, Plus, Repeat, Sparkles, Trash2 } from "lucide-react";
+import { Ban, Check, CircleAlert, Copy, LoaderCircle, Maximize, Minus, Network, Pencil, Plus, Repeat, Sparkles, Trash2, UserRoundCheck } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import type {
   WorkflowDefinition,
@@ -80,11 +80,18 @@ interface Menu {
 const MIN_ZOOM = 0.4;
 const MAX_ZOOM = 1.6;
 /** A run is shown no smaller than this, so node names stay readable in a narrow pane. */
-const READABLE_ZOOM = 0.7;
+const READABLE_ZOOM = 0.47;
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
 /** Where a run has got to on one node: running while any of its sessions is, otherwise how the latest ended. */
 export function nodeStatus(run: WorkflowRun, node: WorkflowNode): WorkflowNodeStatus {
+  if (run.fork?.reused.includes(node.id)) return "done";
+  if (node.human) {
+    const review = run.reviews?.find((entry) => entry.nodeId === node.id);
+    if (!review) return "pending";
+    if (review.decision) return review.decision === "approve" ? "done" : "rejected";
+    return run.status === "rejected" || run.status === "cancelled" ? "cancelled" : "waiting";
+  }
   const sessions = run.sessions.filter((session) => session.nodeId === node.id);
   if (!sessions.length) return "pending";
   if (sessions.some((session) => session.status === "running")) return "running";
@@ -140,11 +147,13 @@ export function WorkflowCanvas({ definition, harnesses, selection, onSelect, onC
     return { x: (clientX - box.left - view.x) / view.k, y: (clientY - box.top - view.y) / view.k };
   };
 
-  // Where a run is: the first node at work, else the one that failed.
+  // Follow the work, then the node that stopped it or requires a decision.
   const focusId = useMemo(() => {
     if (!run) return null;
     const states = definition.nodes.map((node) => [node.id, nodeStatus(run, node)] as const);
-    return (states.find(([, status]) => status === "running") ?? states.find(([, status]) => status === "failed"))?.[0] ?? null;
+    return (states.find(([, status]) => status === "running")
+      ?? states.find(([, status]) => status === "failed" || status === "rejected")
+      ?? states.find(([, status]) => status === "waiting"))?.[0] ?? null;
   }, [run, definition.nodes]);
   const focusRef = useRef(focusId);
   focusRef.current = focusId;
@@ -163,7 +172,7 @@ export function WorkflowCanvas({ definition, harnesses, selection, onSelect, onC
     const top = Math.min(...boxes.map((box) => box.y));
     const spanX = Math.max(...boxes.map((box) => box.x + box.w)) - left;
     const spanY = Math.max(...boxes.map((box) => box.y + box.h)) - top;
-    const k = clamp(Math.min((width - 64) / spanX, (height - 64) / spanY, 1), run ? READABLE_ZOOM : MIN_ZOOM, 1);
+    const k = clamp(Math.min((width - (run ? 32 : 64)) / spanX, (height - 64) / spanY, 1), run ? READABLE_ZOOM : MIN_ZOOM, 1);
     // A graph too large to read whole in its pane is shown around where the run is, from its start.
     const focus = (run && definition.nodes.find((node) => node.id === focusRef.current)) || { ...definition.start, w: TERMINAL_WIDTH, h: TERMINAL_HEIGHT };
     const along = (pane: number, low: number, span: number, at: number) => span * k <= pane - 32
@@ -446,7 +455,7 @@ export function WorkflowCanvas({ definition, harnesses, selection, onSelect, onC
   const kept = presets.filter((preset) => preset.saved);
   const presetButton = (preset: NodePreset) => (
     <button type="button" role="menuitem" key={preset.key} data-testid={`menu-${preset.key}`} onClick={() => menuPreset(preset)}>
-      {preset.key === "blank" ? <Plus size={14} /> : <span className="wf-menu-dot" />}{preset.label}
+      {preset.key === "blank" ? <Plus size={14} /> : preset.fields.human ? <UserRoundCheck size={14} /> : <span className="wf-menu-dot" />}{preset.label}
     </button>
   );
 
@@ -545,7 +554,7 @@ export function WorkflowCanvas({ definition, harnesses, selection, onSelect, onC
               ) : (
                 <span className="wf-cnode-copy">
                   <strong>{writing ? tr("workflows.drafting_node") : name}</strong>
-                  <small>{harnessName(node, harnesses)}</small>
+                  <small>{node.human ? <UserRoundCheck size={12} /> : null}{harnessName(node, harnesses)}</small>
                 </span>
               )}
               <span className="wf-cnode-marks">
@@ -629,15 +638,18 @@ export function StatusMark({ status }: { status: WorkflowNodeStatus }) {
   return (
     <span className="wf-status-mark" data-status={status} title={label} aria-label={label} role="img">
       {status === "running" ? <LoaderCircle size={13} className="spin" />
+        : status === "waiting" ? <UserRoundCheck size={14} />
         : status === "done" ? <Check size={13} />
         : status === "failed" ? <CircleAlert size={13} />
-        : status === "cancelled" ? <Ban size={12} /> : <span className="wf-status-dot" />}
+        : status === "cancelled" || status === "rejected" ? <Ban size={12} /> : <span className="wf-status-dot" />}
     </span>
   );
 }
 
 export function statusLabel(status: WorkflowNodeStatus) {
   return status === "running" ? tr("workflows.status_running")
+    : status === "waiting" ? tr("workflows.waiting_review")
+    : status === "rejected" ? tr("workflows.rejected_by_user")
     : status === "done" ? tr("workflows.status_done")
     : status === "failed" ? tr("workflows.status_failed")
     : status === "cancelled" ? tr("workflows.status_cancelled") : tr("workflows.status_pending");

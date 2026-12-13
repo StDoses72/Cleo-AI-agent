@@ -9,8 +9,6 @@ export const NODE_HEIGHT = 64;
 export const TERMINAL_WIDTH = 64;
 export const TERMINAL_HEIGHT = 30;
 export const GRID = 8;
-export const MAX_ROUNDS = 5;
-export const MAX_ITEMS = 8;
 
 export type WorkflowIssueCode =
   | "name_missing"
@@ -30,6 +28,8 @@ export type WorkflowIssueCode =
   | "loop_rounds"
   | "loop_leak"
   | "loop_overlap"
+  | "human_loop"
+  | "human_settings"
   | "tools_missing"
   | "each_predecessor"
   | "each_range";
@@ -181,17 +181,7 @@ export function freeSpot(definition: WorkflowDefinition) {
 /** Purpose: The nodes in the order they can run: a row per step away from the task, counted
  * along the longest path. A node nothing leads to sits in the first row. */
 export function layers(definition: WorkflowDefinition): WorkflowNode[][] {
-  const next = successors(definition);
-  const depth = new Map<string, number>();
-  const walk = (id: string, level: number, trail: Set<string>) => {
-    if (trail.has(id) || (depth.get(id) ?? -1) >= level) return;
-    depth.set(id, level);
-    trail.add(id);
-    for (const follower of next.get(id) ?? []) if (follower !== END) walk(follower, level + 1, trail);
-    trail.delete(id);
-  };
-  walk(START, 0, new Set());
-  for (const node of definition.nodes) if (!depth.has(node.id)) walk(node.id, 1, new Set());
+  const { depth } = levels(definition);
   const columns: WorkflowNode[][] = [];
   for (const node of definition.nodes) (columns[depth.get(node.id)! - 1] ??= []).push(node);
   return columns.filter(Boolean).map((column) => column.sort((left, right) => left.x - right.x || left.y - right.y));
@@ -204,21 +194,30 @@ export function agentBound(definition: WorkflowDefinition) {
   for (const edge of loopEdges(definition)) {
     for (const id of loopBody(definition, edge)) rounds.set(id, Math.max(rounds.get(id) ?? 1, edge.loop!.maxRounds));
   }
-  return definition.nodes.reduce((total, node) => total + (node.each ?? 1) * (rounds.get(node.id) ?? 1), 0);
+  return definition.nodes.reduce((total, node) => node.human ? total : total + (node.each ?? 1) * (rounds.get(node.id) ?? 1), 0);
 }
 
-function hasCycle(definition: WorkflowDefinition) {
+/** Match the server's forward-only layout, including deep chains and incomplete drafts. */
+function levels(definition: WorkflowDefinition) {
   const next = successors(definition);
-  const state = new Map<string, "open" | "closed">();
-  const visit = (id: string): boolean => {
-    if (state.get(id) === "open") return true;
-    if (state.get(id) === "closed") return false;
-    state.set(id, "open");
-    const found = (next.get(id) ?? []).some(visit);
-    state.set(id, "closed");
-    return found;
-  };
-  return [START, ...definition.nodes.map((node) => node.id)].some(visit);
+  const degree = new Map([[START, 0]]);
+  for (const node of definition.nodes) degree.set(node.id, 0);
+  for (const edge of forwardEdges(definition)) degree.set(edge.to, (degree.get(edge.to) ?? 0) + 1);
+  const depth = new Map<string, number>();
+  const queue: string[] = [];
+  for (const [id, count] of degree) {
+    depth.set(id, id === START ? 0 : 1);
+    if (!count) queue.push(id);
+  }
+  for (const id of queue) {
+    for (const target of next.get(id) ?? []) {
+      depth.set(target, Math.max(depth.get(target)!, depth.get(id)! + 1));
+      const incoming = degree.get(target)! - 1;
+      degree.set(target, incoming);
+      if (!incoming) queue.push(target);
+    }
+  }
+  return { depth, cyclic: queue.length !== degree.size };
 }
 
 /** Purpose: Everything that keeps a workflow from running, found before any agent starts.
@@ -237,15 +236,23 @@ export function workflowIssues(definition: WorkflowDefinition, harnesses: readon
   }
   if (!forward.some((edge) => edge.from === START)) issues.push({ code: "start_unconnected" });
   if (!forward.some((edge) => edge.to === END)) issues.push({ code: "end_unconnected" });
-  if (hasCycle(definition)) issues.push({ code: "cycle" });
+  if (levels(definition).cyclic) issues.push({ code: "cycle" });
   const known = new Map(harnesses.map((harness) => [harness.id, harness]));
   const roles = new Map(definition.nodes.map((node) => [node.id, node.role.trim()]));
+  const lists = new Set(definition.nodes.filter((node) => node.each !== null).map((node) => node.id));
   for (const node of definition.nodes) {
     const subject = roles.get(node.id)!;
     // A node without a name is reported once; its other gaps show when it can be named in a message.
     if (!subject) { issues.push({ code: "role_missing", nodeId: node.id }); continue; }
     if (!node.instructions.trim()) issues.push({ code: "instructions_missing", nodeId: node.id, subject });
-    if (node.harness !== null) {
+    const producesList = forward.some((edge) => edge.from === node.id && lists.has(edge.to));
+    if (node.human) {
+      if (node.harness !== null || node.model !== null || node.effort !== null || node.speed !== null
+          || node.access !== "read" || node.workspace !== "shared" || node.delegation !== "default"
+          || node.permission !== "review" || node.fresh || node.each !== null || producesList) {
+        issues.push({ code: "human_settings", nodeId: node.id, subject });
+      }
+    } else if (node.harness !== null) {
       const harness = known.get(node.harness);
       // Models still being read cannot judge the node yet; the run checks it again when it starts.
       if (!harness?.pending) {
@@ -255,26 +262,26 @@ export function workflowIssues(definition: WorkflowDefinition, harnesses: readon
       if (harness && !harness.readOnly && node.access === "read") issues.push({ code: "read_only_unavailable", nodeId: node.id, subject });
     }
     // A verdict or a list comes back through a tool; a node that follows the conversation is checked when it starts.
-    const returns = definition.edges.some((edge) => edge.from === node.id
-      && (edge.loop || definition.nodes.some((other) => other.id === edge.to && other.each !== null)));
-    if (returns && known.get(node.harness ?? "")?.tools === false) issues.push({ code: "tools_missing", nodeId: node.id, subject });
+    const returns = producesList || definition.edges.some((edge) => edge.from === node.id && edge.loop);
+    if (!node.human && returns && known.get(node.harness ?? "")?.tools === false) issues.push({ code: "tools_missing", nodeId: node.id, subject });
     const sources = forward.filter((edge) => edge.to === node.id);
     if (!sources.length) issues.push({ code: "node_no_input", nodeId: node.id, subject });
     if (!forward.some((edge) => edge.from === node.id)) issues.push({ code: "node_no_output", nodeId: node.id, subject });
-    if (node.each !== null) {
+    if (!node.human && node.each !== null) {
       // The list comes from one node; the task itself is not a list, and a join has no single list.
       if (sources.length !== 1 || sources[0].from === START) issues.push({ code: "each_predecessor", nodeId: node.id, subject });
-      if (!Number.isInteger(node.each) || node.each < 2 || node.each > MAX_ITEMS) issues.push({ code: "each_range", nodeId: node.id, subject });
+      if (!Number.isInteger(node.each) || node.each < 2) issues.push({ code: "each_range", nodeId: node.id, subject });
     }
   }
   const bodies: string[][] = [];
   for (const edge of loopEdges(definition)) {
     const subject = `${roles.get(edge.to) ?? ""} ⇄ ${roles.get(edge.from) ?? ""}`;
     const rounds = edge.loop!.maxRounds;
-    if (!Number.isInteger(rounds) || rounds < 1 || rounds > MAX_ROUNDS) issues.push({ code: "loop_rounds", edgeId: edge.id, subject });
+    if (!Number.isInteger(rounds) || rounds < 1) issues.push({ code: "loop_rounds", edgeId: edge.id, subject });
     const body = loopBody(definition, edge);
     if (!body.length) { issues.push({ code: "loop_target", edgeId: edge.id, subject }); continue; }
     const inside = new Set(body);
+    if (definition.nodes.some((node) => node.human && inside.has(node.id))) issues.push({ code: "human_loop", edgeId: edge.id, subject });
     // What repeats must be closed: work leaves it only through the judge and enters only at its first node.
     const leaks = forward.some((link) => (inside.has(link.from) && link.from !== edge.from && !inside.has(link.to))
       || (inside.has(link.to) && link.to !== edge.to && !inside.has(link.from)));

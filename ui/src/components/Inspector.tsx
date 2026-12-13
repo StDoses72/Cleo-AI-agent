@@ -11,19 +11,24 @@ import {
   FileCode2,
   FolderOpen,
   GitBranch,
+  Info,
   Maximize2,
   MessageSquare,
   Minimize2,
+  Monitor,
+  Network,
   RotateCcw,
   ShieldCheck,
   Terminal,
+  Workflow,
   X,
   FolderMinus,
 } from "lucide-react";
-import type { ChangeFile, MemoryEntry, Project, RuntimeProfile, RuntimeUpdate, Thread } from "../types";
+import type { ChangeFile, MemoryEntry, Project, RuntimeCatalog, RuntimeProfile, RuntimeUpdate, Thread } from "../types";
 import { accessLabel, approvalLabel, effortLabels, isGeneralProject, projectLabel, projectPathLabel } from "../runtime-labels";
 import { TaskTokenUsage } from "./TaskTokenUsage";
 import { ComputerPanel } from "./ComputerPanel";
+import { SwarmPanel } from "./SwarmPanel";
 import { FilesPanel, type FileReveal } from "./FilesPanel";
 import { BranchHoldNotice, CommentForm, ReviewCommentsBar, SourceControlRow, type BranchHold, type ReviewComment, type RunSourceControl } from "./ReviewActions";
 import { RuntimePermissions } from "./Overlays";
@@ -31,11 +36,15 @@ import type { WorkflowRun } from "../workflow-types";
 import { WorkflowRunPanel } from "./workflows/WorkflowRun";
 
 /** "details" holds what used to be two tabs (run output and context); the old ids still open it. */
-export type InspectorTab = "changes" | "details" | "files" | "computer" | "workflow";
+export type InspectorTab = "changes" | "details" | "files" | "computer" | "workflow" | "swarm";
+
+const tabIcons = { changes: GitBranch, details: Info, files: FolderOpen, computer: Monitor, workflow: Workflow, swarm: Network };
 
 interface InspectorProps {
   /** The workflow run this conversation shows: its own, or the one a node session belongs to. */
   workflowRun?: WorkflowRun | null;
+  onWorkflowCommand?: (command: string) => Promise<boolean>;
+  onKeepVariant?: (definition: WorkflowRun["definition"]) => void;
   /** Open one of the run's node sessions as a conversation. */
   onOpenThread?: (threadId: string) => void;
   running: boolean;
@@ -44,6 +53,7 @@ interface InspectorProps {
   thread: Thread | null;
   project: Project | null;
   runtime: RuntimeProfile;
+  runtimeCatalog?: RuntimeCatalog | null;
   memories: MemoryEntry[];
   activeTab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
@@ -85,6 +95,8 @@ interface InspectorProps {
  */
 export function Inspector({
   workflowRun = null,
+  onWorkflowCommand,
+  onKeepVariant,
   onOpenThread,
   running,
   onStop,
@@ -92,6 +104,7 @@ export function Inspector({
   thread,
   project,
   runtime,
+  runtimeCatalog,
   memories,
   activeTab,
   onTabChange,
@@ -120,11 +133,15 @@ export function Inspector({
 }: InspectorProps) {
   // A conversation that ran a workflow, or is one of its node sessions, shows the run's graph;
   // the tab exists only then.
+  const swarmThread = thread?.space === "productivity" && !thread.workflowSession
+    ? thread.parentId ? (thread.routingTaskId ? thread.parentId : null) : thread.id
+    : null;
   const tabs: { id: InspectorTab; label: string; count?: number }[] = [
     ...(workflowRun ? [{ id: "workflow" as const, label: tr("workflows.flow") }] : []),
     { id: "changes", label: tr("inspector.changes"), count: thread?.changes.length || undefined },
     ...(window.cleoDesktop?.files || activeTab === "files" ? [{ id: "files" as const, label: tr("approvalprompt.file") }] : []),
     { id: "details", label: tr("inspector.details") },
+    ...(swarmThread ? [{ id: "swarm" as const, label: tr("swarms.tab") }] : []),
     ...(computerAvailable || activeTab === "computer" ? [{ id: "computer" as const, label: tr("inspector.computer") }] : []),
   ];
   return (
@@ -140,14 +157,17 @@ export function Inspector({
           onTabChange(tabs[next].id);
           (event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next])?.focus();
         }}>
-          {tabs.map(tab => (
-            <button key={tab.id} id={`inspector-tab-${tab.id}`} className={activeTab === tab.id ? "active" : ""} type="button"
+          {tabs.map(tab => {
+            const Icon = tabIcons[tab.id];
+            const label = tab.count ? `${tab.label} ${tab.count}` : tab.label;
+            return <button key={tab.id} id={`inspector-tab-${tab.id}`} className={activeTab === tab.id ? "active" : ""} type="button"
+              aria-label={label} title={label}
               role="tab" aria-selected={activeTab === tab.id} aria-controls="inspector-panel" data-tab={tab.id}
               tabIndex={activeTab === tab.id ? 0 : -1}
               onClick={() => onTabChange(tab.id)}>
-              {tab.label}{tab.count ? <small>{tab.count}</small> : null}
-            </button>
-          ))}
+              <Icon size={14} /><span>{tab.label}</span>{tab.count ? <small>{tab.count}</small> : null}
+            </button>;
+          })}
         </div>
         <div className="inspector-actions">
           {onToggleWide ? (
@@ -163,7 +183,12 @@ export function Inspector({
       </header>
       <div className="inspector-panel" id="inspector-panel" role="tabpanel" aria-labelledby={`inspector-tab-${activeTab}`}>
         {activeTab === "workflow" && workflowRun ? (
-          <WorkflowRunPanel run={workflowRun} viewing={thread?.workflowSession ?? null} onOpenSession={onOpenThread} />
+          <WorkflowRunPanel run={workflowRun} viewing={thread?.workflowSession ?? null} onOpenSession={onOpenThread}
+            onCommand={running || thread?.workflowSession ? undefined : onWorkflowCommand} onKeepVariant={onKeepVariant} />
+        ) : activeTab === "swarm" && swarmThread ? (
+          <SwarmPanel key={swarmThread} threadId={swarmThread} catalog={runtimeCatalog} running={running}
+            onKeepVariant={onKeepVariant}
+            onOpenThread={onOpenThread} onCommand={thread?.parentId || thread?.routingTaskId ? undefined : onWorkflowCommand} />
         ) : activeTab === "computer" ? (
           <ComputerPanel thread={thread} running={running} onStop={onStop} />
         ) : activeTab === "files" ? (

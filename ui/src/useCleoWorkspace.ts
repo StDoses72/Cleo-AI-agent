@@ -33,7 +33,7 @@ import type {
 } from "./types";
 import { projectsInSpace } from "./runtime-labels";
 import { nextPendingSwitch, runtimeWithPendingSwitch, type PendingHarnessSwitch } from "./harness-handoff";
-import { workflowCommand, workflowNeeds } from "./workflow-command";
+import { displayCommand, workflowCommand, workflowNeeds } from "./workflow-command";
 
 function currentTime() {
   return new Date().toLocaleTimeString(getLanguage(), { hour: "2-digit", minute: "2-digit" });
@@ -100,6 +100,7 @@ export function projectBranchName(branch: string | null | undefined): string | n
 
 export function useCleoWorkspace() {
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
+  const [swarmLaunch, setSwarmLaunch] = useState<{ threadId: string }>();
   /** Threads whose latest reply finished while the user was not looking at them. */
   const [unreadThreadIds, setUnreadThreadIds] = useState<string[]>([]);
   const focusRef = useRef<{ activeThreadId: string | null; attentive: () => boolean }>({ activeThreadId: null, attentive: () => true });
@@ -793,18 +794,30 @@ export function useCleoWorkspace() {
   const selectThread = (threadId: string) => {
     clearLoadingError();
     const thread = snapshot?.threads.find((candidate) => candidate.id === threadId);
-    if (!thread) return;
+    // The swarm board may get a new worker's id before the next workspace refresh.
+    // Keep the current task visible until that worker has actually been loaded.
+    if (!thread && activeThread?.space !== "productivity") return;
     const selection = ++selectionRef.current;
     const version = threadVersions.current.get(threadId);
-    setActiveSpace(thread.space);
-    setActiveProjectId(thread.projectId);
-    setActiveThreadId(threadId);
-    markThreadRead(threadId);
+    if (thread) {
+      setActiveSpace(thread.space);
+      setActiveProjectId(thread.projectId);
+      setActiveThreadId(threadId);
+      markThreadRead(threadId);
+    }
     void cleoClient
       .loadThread(threadId)
       .then((loaded) => {
         loaded.items.forEach(item => acknowledgeSteer(threadId, item));
         if (selectionRef.current !== selection || runLocks.current.has(threadId)) return;
+        if (!thread) {
+          if (!activeThread || loaded.id !== threadId || !loaded.routingTaskId || loaded.space !== "productivity"
+              || loaded.projectId !== activeThread.projectId || loaded.parentId !== (activeThread.parentId || activeThread.id)) return;
+          setSnapshot(current => current && !current.threads.some(item => item.id === threadId)
+            ? { ...current, threads: [...current.threads, loaded] } : current);
+          setActiveThreadId(threadId);
+          markThreadRead(threadId);
+        }
         // A run found going when its conversation is opened is watched from here on, as one
         // found going when the app starts is.
         if (loaded.activeRunId) {
@@ -817,7 +830,7 @@ export function useCleoWorkspace() {
         // was changed here while it was on its way is newer than the view and stays: the timeline
         // that is loaded by now, a new name, new settings.
         const moved = threadVersions.current.get(threadId) !== version;
-        const asked = thread as unknown as Record<string, unknown>;
+        const asked = (thread ?? loaded) as unknown as Record<string, unknown>;
         updateThread(threadId, current => {
           if (!moved) return loaded;
           const newer = Object.fromEntries(Object.entries(current).filter(([field, value]) =>
@@ -1088,7 +1101,9 @@ export function useCleoWorkspace() {
     // A workflow command shows as the task it was given, here as in the saved conversation.
     const workflow = workflowCommand(prompt);
     const paused = thread.items.findLast((item) => item.type === "workflow")?.run.status === "paused";
-    const shown = workflow ? workflow.task || tr(paused ? "workflows.continue_run" : "workflows.retry_failed") : prompt;
+    const shown = workflow?.target === "@fork" ? displayCommand(prompt) : workflow?.target === "@review"
+      ? tr(workflow.task.split(/\s+/, 3)[2] === "approve" ? "workflows.approved_by_user" : "workflows.rejected_by_user")
+      : workflow ? workflow.task || tr(paused ? "workflows.continue_run" : "workflows.retry_failed") : displayCommand(prompt);
     const userItem: TimelineItem = {
       id: `${threadId}-user-${Date.now()}`,
       type: "message",
@@ -1128,7 +1143,9 @@ export function useCleoWorkspace() {
     let delivery: "received" | "not-received" | "unknown" | "already-delivered" | null = null;
     // Subtask routing creates and runs child sessions during this turn. While it delegates, the
     // task list is reloaded every few seconds so new subtasks and their states appear as they happen.
-    let delegating = false;
+    let delegating = /^\/swarm\s/.test(prompt) && thread.space === "productivity" && !thread.parentId
+      && !thread.routingTaskId && !thread.workflowSession;
+    if (delegating && canNavigate()) setSwarmLaunch({ threadId });
     let lastListRefresh = 0;
     const refreshSubtasks = () => {
       lastListRefresh = Date.now();
@@ -1157,7 +1174,7 @@ export function useCleoWorkspace() {
           const projected = { ...event.item, turnId: event.item.turnId ?? turnId };
           upsertTimelineItem(threadId, projected);
           noteWorkflowRun(projected);
-          if (event.item.type === "tool" && /subtask/i.test(event.item.name)) {
+          if (event.item.type === "tool" && /subtask|swarm/i.test(event.item.name)) {
             delegating = true;
             if (Date.now() - lastListRefresh > 1500) refreshSubtasks();
           }
@@ -2168,6 +2185,7 @@ export function useCleoWorkspace() {
 
   return {
     history,
+    swarmLaunch,
     refreshLanguage,
     questions,
     skills: activeThread?.skills ?? (draftSkills?.key === skillKey ? draftSkills.skills : []),

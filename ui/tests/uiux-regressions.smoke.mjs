@@ -258,6 +258,50 @@ try {
     assert.deepEqual(await page.evaluate(() => window.reviewCalls),
       [["non_productivity:general:product-tone", "consolidate"], ["non_productivity:general:product-tone", "consolidate"]]);
   });
+  await check("memory: edit one preference and require a separate confirmation to remove it", async page => {
+    await page.evaluate(async () => {
+      const { cleoClient } = await import("/src/services/cleoClient.ts");
+      const edit = cleoClient.editPreference.bind(cleoClient);
+      window.preferenceChanges = [];
+      cleoClient.editPreference = async change => {
+        window.preferenceChanges.push(change);
+        if (window.preferenceChanges.length === 1) throw new Error("Memory changed");
+        return edit(change);
+      };
+    });
+    await page.getByRole("button", { name: "记忆", exact: true }).click();
+    const ledger = page.getByTestId("memory-ledger");
+    await ledger.locator(".memory-entry-toggle").filter({ hasText: "修改后列出变更文件" }).click();
+    await ledger.getByText("项目记忆变更记录").waitFor();
+    await ledger.getByRole("button", { name: "编辑偏好" }).click();
+    const draft = ledger.getByRole("textbox");
+    const original = await draft.inputValue();
+    const save = ledger.getByRole("button", { name: "保存", exact: true });
+    await draft.fill("  ");
+    assert.equal(await save.isDisabled(), true);
+    await draft.fill("摘要\n- 新条目");
+    assert.equal(await save.isDisabled(), true);
+    await draft.fill("只列出测试结果。");
+    await save.click();
+    await ledger.getByRole("alert").filter({ hasText: "Memory changed" }).waitFor();
+    assert.equal(await draft.inputValue(), "只列出测试结果。");
+    await save.click();
+    await ledger.getByText("只列出测试结果。", { exact: true }).waitFor();
+    if (!await ledger.getByRole("button", { name: "移除偏好" }).count()) {
+      await ledger.locator(".memory-entry-toggle").filter({ hasText: "只列出测试结果。" }).click();
+    }
+    await ledger.getByRole("button", { name: "移除偏好" }).click();
+    await ledger.getByRole("button", { name: "取消" }).click();
+    assert.equal(await page.evaluate(() => window.preferenceChanges.length), 2);
+    await ledger.getByRole("button", { name: "移除偏好" }).click();
+    await ledger.getByRole("button", { name: "确认移除" }).click();
+    await ledger.getByText("只列出测试结果。").waitFor({ state: "detached" });
+    const scope = { space: "productivity", project: "Cleo-AI-agent" };
+    assert.deepEqual(await page.evaluate(() => window.preferenceChanges.slice(1)), [
+      { ...scope, original, replacement: "只列出测试结果。" },
+      { ...scope, original: "只列出测试结果。", replacement: null },
+    ]);
+  });
   await check("information: open memory details follow source revisions and reject stale reads", async page => {
     await page.evaluate(async () => {
       const { cleoClient } = await import("/src/services/cleoClient.ts");

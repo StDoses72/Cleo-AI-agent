@@ -337,6 +337,18 @@ export interface TaskUsage {
   history?: TaskUsage[];
 }
 
+export interface SwarmTask {
+  id: string; part: string; after: string[];
+  status: "queued" | "running" | "completed" | "failed" | "blocked" | "cancelled";
+  threadId?: string; attempts: number; error?: string; provider?: string; output?: string;
+}
+
+export interface SwarmRun {
+  planned?: boolean;
+  id: string; status: string; manual: boolean; createdAt: number; updatedAt: number;
+  concurrency: number; tasks: SwarmTask[];
+}
+
 export interface Thread {
   canUndo?: boolean;
   /** User turns the current native session can rewind; editing one resends from there. */
@@ -679,6 +691,14 @@ export interface MemoryEvidence {
   observed_at: string;
 }
 
+export type PreferenceEdit = {
+  space: MemoryEvidence["space"];
+  project: string;
+  original: string;
+  /** Only null removes a preference. */
+  replacement: string | null;
+};
+
 export interface MemoryProjectSummary {
   space: "non_productivity" | "productivity";
   project: string;
@@ -722,7 +742,7 @@ export interface MemoryReviewDetails {
   }>;
 }
 
-export type MemoryViewMode = "all" | "projects" | "pending";
+export type MemoryViewMode = "all" | "projects" | "pending" | "lessons";
 export type MemoryReviewAction = "consolidate" | "skip";
 
 export interface MemoryOverview {
@@ -823,6 +843,7 @@ export interface CleoClient {
   /** Let go of idle harness sessions only one process may write (Codex), for other clients. */
   releaseIdleSessions(): Promise<{ released: string[] }>;
   loadWorkspace(): Promise<WorkspaceSnapshot>;
+  listSwarms(threadId: string): Promise<SwarmRun[]>;
   loadMemory(): Promise<Pick<WorkspaceSnapshot, "memories" | "memoryOverview">>;
   loadThread(threadId: string, activate?: boolean): Promise<Thread>;
   /** What the conversation's task has consumed. Read apart from the thread: it sums the whole event log. */
@@ -887,6 +908,7 @@ export interface CleoClient {
   readSubscriptionLogin(loginId: string): Promise<SubscriptionLogin>;
   cancelSubscriptionLogin(loginId: string): Promise<SubscriptionLogin>;
   saveAgentInstructions(content: string): Promise<AgentInstructions>;
+  editPreference(change: PreferenceEdit): Promise<void>;
   getMemoryReviewDetails(source: MemoryReviewSource): Promise<MemoryReviewDetails>;
   reviewMemorySource(
     source: MemoryReviewSource,

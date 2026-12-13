@@ -191,11 +191,29 @@ test("nodes started by the same node run side by side and are joined by the node
   assert.equal(agentBound(definition), 3);
 });
 
+test("a human review joins upstream outputs without starting another agent", () => {
+  const review = agent("review", { human: true });
+  const definition = graph([agent("left"), agent("right"), review, agent("deploy")],
+    ["start>left", "start>right", "left>review", "right>review", "review>deploy", "deploy>end"]);
+  assert.deepEqual(codes(definition), []);
+  assert.equal(agentBound(definition), 3);
+  assert.equal(duplicateWorkflow(definition, "copy").nodes[2].human, true);
+  assert.equal(fieldsOf(review).human, true);
+  const loop = graph([agent("plan"), review, agent("judge")],
+    ["start>plan", "plan>review", "review>judge", "judge>plan", "judge>end"]);
+  assert.deepEqual(codes(loop), ["human_loop"]);
+  const each = graph([review, agent("item", { each: 3 })], ["start>review", "review>item", "item>end"]);
+  assert.deepEqual(codes(each), ["human_settings"]);
+  for (const extra of [{ harness: "unknown" }, { access: "write" }, { permission: "full" }, { each: 3 }, { fresh: true }]) {
+    assert.deepEqual(codes(graph([{ ...review, ...extra }], ["start>review", "review>end"])), ["human_settings"]);
+  }
+});
+
 test("a loop must be closed, bounded and apart from other loops", () => {
   const of = (definition) => codes(definition).filter((code) => code.startsWith("loop"));
   const rounds = (definition, maxRounds) => ({ ...definition, edges: definition.edges.map((edge) => edge.loop ? { ...edge, loop: { ...edge.loop, maxRounds } } : edge) });
   assert.deepEqual(of(rounds(planRefute(), 0)), ["loop_rounds"]);
-  assert.deepEqual(of(rounds(planRefute(), 6)), ["loop_rounds"]);
+  assert.deepEqual(of(rounds(planRefute(), 120)), []);
   assert.deepEqual(of(rounds(planRefute(), 1.5)), ["loop_rounds"]);
   // Work leaves the loop from the planner, before the refuter has judged it.
   assert.deepEqual(of(graph([agent("planner"), agent("refuter"), agent("executor")],
@@ -217,7 +235,9 @@ test("a node that runs per item needs one node before it that returns the list",
   assert.deepEqual(each(["start>lister", "lister>fixer", "fixer>end", "start>other", "other>end"]), []);
   assert.deepEqual(each(["start>fixer", "fixer>end", "start>lister", "lister>end", "start>other", "other>end"]), ["each_predecessor"]);
   assert.deepEqual(each(["start>lister", "start>other", "lister>fixer", "other>fixer", "fixer>end"]), ["each_predecessor"]);
-  assert.deepEqual(each(["start>lister", "lister>fixer", "fixer>end", "start>other", "other>end"], { each: 9 }), ["each_range"]);
+  const links = ["start>lister", "lister>fixer", "fixer>end", "start>other", "other>end"];
+  assert.deepEqual(each(links, { each: 500 }), []);
+  for (const count of [1, 2.5]) assert.deepEqual(each(links, { each: count }), ["each_range"]);
   const definition = graph([agent("lister"), agent("fixer", { each: 4 })], ["start>lister", "lister>fixer", "fixer>end"]);
   assert.equal(agentBound(definition), 1 + 4);
 });

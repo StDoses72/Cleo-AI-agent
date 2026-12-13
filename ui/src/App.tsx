@@ -76,6 +76,14 @@ export function App() {
     }).catch((error: unknown) => notify(error instanceof Error ? error.message : String(error), "error"));
   };
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+  const [examples, setExamples] = useState<{projectId: string; prompt: string} | null>(null);
+  useEffect(() => {
+    if (!examples || showWorkflows || workspace.activeThreadId || workspace.activeSpace !== "productivity"
+      || workspace.activeProjectId !== examples.projectId) return;
+    setExamples(null);
+    // The selection is a complete request. Leave the project's unsent composer draft alone.
+    void workspace.sendPrompt(examples.prompt, undefined, { attachments: [], preserveDraft: true });
+  }, [examples, showWorkflows, workspace.activeThreadId, workspace.activeSpace, workspace.activeProjectId]);
   const startTaskWith = (prompt: string, projectId?: string) => {
     setWorkflowsOpen(false);
     workspace.selectSpace("productivity");
@@ -202,7 +210,11 @@ export function App() {
   for (const thread of workspace.snapshot?.threads ?? []) {
     for (const item of thread.items) if (item.type === "workflow") seenRuns.current.set(item.run.id, item.run);
   }
-  const activeRun = latestWorkflowRun(workspace.activeThread?.items)
+  const [selectedRun, setSelectedRun] = useState<string>();
+  const latestRun = latestWorkflowRun(workspace.activeThread?.items);
+  useEffect(() => { setSelectedRun(undefined); }, [workspace.activeThreadId, latestRun?.id]);
+  const selectedCard = workspace.activeThread?.items.find(item => item.type === "workflow" && item.run.id === selectedRun);
+  const activeRun = (selectedCard?.type === "workflow" ? selectedCard.run : latestRun)
     ?? (workspace.activeThread?.workflowSession ? seenRuns.current.get(workspace.activeThread.workflowSession.runId) ?? null : null);
   activeRunRef.current = activeRun;
   const shownRun = useRef<string | null>(null);
@@ -215,6 +227,15 @@ export function App() {
     if (activeRun.status === "running") setInspectorBySpace(current => ({ ...current, productivity: true }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeRun?.id, activeRun?.status]);
+  // Open once at submission, including a slash command that created a new task.
+  // Switching tabs or returning to an old conversation should not reopen the board.
+  useEffect(() => {
+    if (!workspace.swarmLaunch || workspace.swarmLaunch.threadId !== inspectedThreadId) return;
+    tabChosenFor.current = inspectedThreadId;
+    setInspectorTab("swarm");
+    setInspectorBySpace(current => ({ ...current, productivity: true }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspace.swarmLaunch]);
   const sidebarHidden = sidebarCollapsed || (compactColumns && showInspector);
   const inspectorResize = useInspectorResize(String(sidebarHidden), showInspector);
   const [commandOpen, setCommandOpen] = useState(false);
@@ -786,6 +807,14 @@ export function App() {
       {showWorkflows && workflowClient ? (
         <WorkflowView
           client={workflowClient}
+          projects={workspace.snapshot.projects}
+          activeProjectId={workspace.activeProjectId}
+          onLearn={(projectId, ids, intent) => {
+            setWorkflowsOpen(false);
+            workspace.selectSpace("productivity");
+            workspace.createThread(projectId);
+            setExamples({ projectId, prompt: `${CREATE_WORKFLOW_SKILL} @examples ${ids.join(",")} ${intent}`.trim() });
+          }}
           screen={workflowScreen}
           onScreenChange={setWorkflowScreen}
           onRun={(definition) => runWorkflow(definition.id)}
@@ -798,6 +827,7 @@ export function App() {
           overview={workspace.snapshot.memoryOverview}
           mode={memoryView}
           onModeChange={setMemoryView}
+          onOpenThread={openThread}
           refreshError={workspace.memoryError}
           refreshing={workspace.memoryRefreshing}
           onRetryRefresh={() => void workspace.refreshMemory()}
@@ -916,10 +946,10 @@ export function App() {
           }}
           onLinkMenu={workspace.showLinkMenu && ((href, workspacePath) => void workspace.showLinkMenu!(href, workspacePath)
             .catch((error: unknown) => notify(error instanceof Error ? error.message : tr("app.could_not_open_the_local_file"), "error")))}
-          onThreadCommand={(command) => void workspace.sendPrompt(command)}
+          onThreadCommand={(command) => void workspace.sendPrompt(command, undefined, { preserveDraft: true })}
           commands={workspace.snapshot.backend?.commands[workspace.activeSpace === "chat" ? "chat" : "productivity"] ?? []}
           workflows={workflowChoices}
-          onShowWorkflow={() => showInspectorTab("workflow")}
+          onShowWorkflow={id => { setSelectedRun(id); showInspectorTab("workflow"); }}
           onOpenWorkflow={workflowClient ? openWorkflow : undefined}
           history={workspace.history}
           questionUI={<QuestionDialog questions={workspace.questions} />}
@@ -931,6 +961,9 @@ export function App() {
       )}
       {showInspector ? (
         <Inspector
+          runtimeCatalog={workspace.runtimeCatalog}
+          onKeepVariant={workflowClient ? openWorkflow : undefined}
+          onWorkflowCommand={command => workspace.sendPrompt(command, undefined, { preserveDraft: true, attachments: [] })}
           running={workspace.running}
           onStop={() => void workspace.cancelRun()}
           resizeHandle={<div className="inspector-resize-handle" {...inspectorResize.handleProps} />}

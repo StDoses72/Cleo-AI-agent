@@ -196,7 +196,7 @@ interface ConversationProps {
   /** Saved workflows the composer can start with `/workflow`. */
   workflows?: { id: string; name: string }[];
   /** Show the conversation's workflow run in the details panel. */
-  onShowWorkflow?: () => void;
+  onShowWorkflow?: (runId: string) => void;
   /** Open a workflow an agent wrote on the canvas, where it is kept or not. */
   onOpenWorkflow?: (definition: WorkflowDefinition) => void;
   approvalRequest: ApprovalRequest | null;
@@ -700,8 +700,8 @@ export function Conversation({
       onEditMessage={onEditMessage} onRevealPath={onRevealPath}
       onShowWorkflow={onShowWorkflow} savedWorkflows={workflows} onOpenWorkflow={onOpenWorkflow}
       // Only the latest run can be resumed, and not while the conversation is busy.
-      onRetryWorkflow={!running && row.type === "workflow" && row.id === timelineItems.findLast(item => item.type === "workflow")?.id
-        ? () => onThreadCommand("/workflow retry") : undefined}
+      onWorkflowCommand={!running && row.type === "workflow" && row.id === timelineItems.findLast(item => item.type === "workflow")?.id
+        ? onThreadCommand : undefined}
       steeringBusy={steeringBusy} onRetrySteer={onRetrySteer} onRestoreSteer={onRestoreSteer} />; }
     return <>{content}{item?.more && Object.keys(item.more).filter(field => field === "output" || field === "command").map(field =>
       <button className="history-content-link" key={field} onClick={() => void readContent(item!, field)}>
@@ -1144,13 +1144,13 @@ function TimelineEntry({
   onEditMessage,
   onRevealPath,
   onShowWorkflow,
-  onRetryWorkflow,
+  onWorkflowCommand,
   savedWorkflows = [],
   onOpenWorkflow,
 }: {
   item: Exclude<TimelineBlock, WorkGroupBlock>;
-  onShowWorkflow?: () => void;
-  onRetryWorkflow?: () => void;
+  onShowWorkflow?: (runId: string) => void;
+  onWorkflowCommand?: (command: string) => void;
   savedWorkflows?: readonly { id: string; name: string }[];
   onOpenWorkflow?: (definition: WorkflowDefinition) => void;
   /** False when a later message of the turn shows the same duration. */
@@ -1167,7 +1167,10 @@ function TimelineEntry({
   activeTurnId?: string | null;
 }) {
   if (item.type === "plan") return <PlanEntry item={item} />;
-  if (item.type === "workflow") return <WorkflowRunCard run={item.run} onOpen={onShowWorkflow} onRetry={onRetryWorkflow} />;
+  if (item.type === "workflow") return <WorkflowRunCard run={item.run} onOpen={onShowWorkflow ? () => onShowWorkflow(item.run.id) : undefined}
+    onRetry={onWorkflowCommand && (() => onWorkflowCommand("/workflow retry"))}
+    onReview={onWorkflowCommand && ((id, decision, note) =>
+      onWorkflowCommand(`/workflow @review ${item.run.id} ${id} ${decision} ${note}`.trim()))} />;
   if (item.type === "workflow-proposal") return <WorkflowProposalCard definition={item.definition}
     saved={savedWorkflows.some((saved) => saved.id === item.definition.id)} onOpen={onOpenWorkflow ? () => onOpenWorkflow(item.definition) : undefined} />;
   if (item.type === "question") return <section className="question-history" data-testid="question-history">

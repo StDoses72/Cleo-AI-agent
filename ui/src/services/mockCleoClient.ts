@@ -23,6 +23,7 @@ import type {
   MemoryReviewAction,
   MemoryReviewDetails,
   MemoryReviewSource,
+  PreferenceEdit,
   RuntimeProfile,
   HarnessPermissions,
   RuntimeUpdate,
@@ -38,12 +39,13 @@ import type {
   TimelineContent,
   QuestionRequest,
 } from "../types";
+import { t as tr } from "../../electron/i18n.mjs";
 import { mockThumbnail, permissionPresets, snapshot, uiChanges } from "./mockData";
 import { runtimeWithPendingSwitch } from "../harness-handoff";
 import { MockWorkflowClient } from "./mockWorkflows";
 import { MockGitHubClient } from "./mockGitHub";
 import { MockUsageClient } from "./mockUsage";
-import { workflowCommand, workflowNeeds } from "../workflow-command";
+import { displayCommand, workflowCommand, workflowNeeds } from "../workflow-command";
 import type { WorkflowRun } from "../workflow-types";
 import type { LocalSkill } from "../types";
 
@@ -57,7 +59,9 @@ const clone = <T,>(value: T): T => structuredClone(value);
 const workflowReply = (result: string) => result.replace(/^· /gm, "- ").replace(/\n(?!- |\d+\. |\n)/g, "\n\n");
 
 export class MockCleoClient implements CleoClient {
-  readonly workflows = new MockWorkflowClient();
+  readonly workflows = new MockWorkflowClient((thread, id) => this.swarms.get(thread)?.find(run => run.id === id));
+  private readonly swarms = new Map<string, import("../types").SwarmRun[]>();
+  async listSwarms(threadId: string) { return clone(this.swarms.get(threadId) ?? []); }
   readonly github = new MockGitHubClient();
   readonly usage = new MockUsageClient();
   /** Settles once the conversations that open with a workflow run in them are in place. */
@@ -486,7 +490,9 @@ export class MockCleoClient implements CleoClient {
       // A workflow command shows as the task it was started with, as the backend folds its own commands.
       const workflow = workflowCommand(prompt);
       const paused = this.workflows.run(this.workflowRuns.get(threadId) ?? "")?.status === "paused";
-      const shown = workflow ? workflow.task || (paused ? "继续" : "从失败处重试") : prompt;
+      const shown = workflow?.target === "@fork" ? displayCommand(prompt) : workflow?.target === "@review"
+        ? (workflow.task.split(" ")[2] === "approve" ? tr("workflows.approved_by_user") : tr("workflows.rejected_by_user"))
+        : workflow ? workflow.task || (paused ? "继续" : "从失败处重试") : displayCommand(prompt);
       // As the backend does: a conversation is named after the first thing asked in it.
       if (!items.length) {
         storedThread.title = (workflowNeeds(prompt) || shown).slice(0, 26);
@@ -538,6 +544,32 @@ export class MockCleoClient implements CleoClient {
     prompt: string,
     _attachments: Attachment[] = [],
   ): AsyncGenerator<StreamEvent> {
+    if (prompt.startsWith("/swarm ")) {
+      const spec = prompt.slice(7).trim();
+      const previous = this.swarms.get(threadId) ?? [];
+      const plan = spec.startsWith("{") ? JSON.parse(spec) : { tasks: [
+        {id: "research", prompt: "调查需求"}, {id: "risks", prompt: "检查边界"},
+        {id: "verify", prompt: "交叉验证", after: ["research", "risks"]},
+      ], concurrency: 4 };
+      const run: import("../types").SwarmRun = spec.startsWith("retry ")
+        ? previous.find(item => item.id === spec.slice(6))!
+        : { id: crypto.randomUUID(), manual: true, planned: !spec.startsWith("{"), status: "running", createdAt: Date.now(), updatedAt: Date.now(),
+          concurrency: Math.min(plan.concurrency, plan.tasks.length),
+          tasks: plan.tasks.map((t: {id:string;prompt:string;part?:string;provider?:string;after?:string[]}) => ({
+            id: t.id, part: t.part || t.prompt.slice(0, 80), after: t.after ?? [], provider: t.provider, status: "queued", attempts: 0,
+          })) };
+      this.swarms.set(threadId, [run, ...previous.filter(item => item.id !== run.id)]);
+      for (const task of run.tasks.filter(task => task.status !== "completed")) {
+        task.status = "running"; task.attempts++;
+        await delay(400);
+        task.status = "completed"; task.output = task.part + " · 完成";
+      }
+      run.status = "completed"; run.updatedAt = Date.now();
+      yield { type: "upsert-item", item: {id: run.id, type: "message", role: "assistant", time: "",
+        content: run.tasks.map(t => t.output).join("\n\n") } };
+      yield { type: "done", summary: "Swarm" };
+      return;
+    }
     const workflow = workflowCommand(prompt);
     if (workflow) { yield* this.workflowTurn(threadId, workflow.target, workflow.task); return; }
     if (workflowNeeds(prompt) !== null) { yield* this.createWorkflowTurn(prompt); return; }
@@ -788,9 +820,16 @@ export class MockCleoClient implements CleoClient {
    * advances; what reaches the result becomes the reply. `retry` resumes the conversation's last run. */
   private async *workflowTurn(threadId: string, target: string, task: string): AsyncGenerator<StreamEvent> {
     let runId = this.workflowRuns.get(threadId) ?? "";
-    if (target === "retry") {
+    if (target === "@review") {
+      if (!this.workflows.review(runId, task)) { yield { type: "error", message: tr("workflows.review_unavailable") }; return; }
+    } else if (target === "@fork") {
+      const { runId: source, nodeId, instructions, checks } = JSON.parse(task);
+      runId = await this.workflows.fork(source, nodeId, instructions, checks);
+      this.workflowRuns.set(threadId, runId);
+    } else if (target === "retry") {
       if (!runId || !(await this.workflows.resume(runId))) { yield { type: "error", message: "没有可以重试的运行。" }; return; }
     } else {
+      if (this.workflows.run(runId)?.status === "waiting") { yield { type: "error", message: tr("workflows.review_required") }; return; }
       const definition = this.workflows.definition(target);
       if (!definition) { yield { type: "error", message: "工作流不存在。" }; return; }
       if (!task) { yield { type: "error", message: "需要一个任务。" }; return; }
@@ -1089,6 +1128,32 @@ export class MockCleoClient implements CleoClient {
       content,
       exists: true,
     };
+  }
+
+  async editPreference({ space, project, original, replacement }: PreferenceEdit): Promise<void> {
+    const overview = snapshot.memoryOverview;
+    const entries = overview.entries.filter(entry => entry.space === space && entry.project === project);
+    const matches = entries.filter(entry => entry.content === original);
+    if (matches.length !== 1 || (replacement !== null && (!replacement.trim() || entries.some(entry => entry.content === replacement)))) {
+      throw new Error(tr("preferences.invalid_change"));
+    }
+    const entry = matches[0];
+    const short = snapshot.memories.find(memory => memory.id === entry.id);
+    if (replacement === null) {
+      overview.entries = overview.entries.filter(item => item !== entry);
+      snapshot.memories = snapshot.memories.filter(item => item !== short);
+      overview.summary.active_memories--;
+      overview.summary.project_memories--;
+      const group = overview.project_summaries.find(item => item.space === space && item.project === project);
+      if (group && --group.memory_count === 0) {
+        overview.project_summaries = overview.project_summaries.filter(item => item !== group);
+        overview.summary.project_scopes--;
+      }
+    } else {
+      entry.content = entry.title = replacement;
+      entry.updated_at = new Date().toISOString();
+      if (short) short.content = short.title = replacement;
+    }
   }
 
   async getMemoryReviewDetails(source: MemoryReviewSource): Promise<MemoryReviewDetails> {

@@ -1,4 +1,4 @@
-import { translator } from "../electron/i18n.mjs";
+import { t as tr, translator } from "../electron/i18n.mjs";
 
 /** Purpose: The message that runs a workflow in a conversation. `/workflow <id> <task>` starts a
  * saved workflow on a task; `/workflow retry` resumes the conversation's last run. */
@@ -15,6 +15,17 @@ export const CREATE_WORKFLOW_SKILL = "/create-workflow";
 export function workflowNeeds(prompt: string): string | null {
   if (!prompt.startsWith(CREATE_WORKFLOW_SKILL)) return null;
   const said = prompt.slice(CREATE_WORKFLOW_SKILL.length).trim();
+  if (said.startsWith("@examples ")) return displayCommand(prompt);
   const opening = (["zh-CN", "en"] as const).map((language) => translator(language)("workflows.ask_prompt")).find((line) => said.startsWith(line));
   return (opening ? said.slice(opening.length) : said).trim();
+}
+
+/** Keep private checklists, provider options and selected session IDs off the timeline. */
+export function displayCommand(prompt: string): string {
+  if (/^\/workflow\s+@fork\b/.test(prompt)) return tr("experiments.fork");
+  const examples = /^\/create-workflow\s+@examples\s+(\S+)\s*([\s\S]*)$/.exec(prompt);
+  if (examples) return [tr("experiments.examples", {p0: examples[1].split(",").length}), examples[2]].filter(Boolean).join("\n");
+  if (/^\/swarm\s+\{/.test(prompt)) return tr("experiments.swarm");
+  if (/^\/swarm\s+retry\s/.test(prompt)) return tr("experiments.retry");
+  return prompt.replace(/^\/swarm\s+@goal\s+/, "/swarm ");
 }

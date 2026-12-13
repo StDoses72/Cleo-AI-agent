@@ -3,6 +3,8 @@ import { t as tr } from "../../electron/i18n.mjs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dreamStatusLabel } from "../memoryStatus";
 import { Timing } from "./Timing";
+import { LessonLibrary } from "./LessonLibrary";
+import { PreferenceEditor } from "./PreferenceEditor";
 import {
   Brain,
   CheckCircle2,
@@ -25,6 +27,7 @@ import type {
 interface MemoryViewProps {
   overview: MemoryOverview;
   mode: MemoryViewMode;
+  onOpenThread?: (id: string) => void;
   /** Switch between all memories, project memories and the consolidation queue. */
   onModeChange?: (mode: MemoryViewMode) => void;
   refreshError?: string | null;
@@ -47,6 +50,7 @@ const viewCopy = {
     title: tr("memoryview.project_memories"),
     section: tr("memoryview.project_entries"),
   }; },
+  get lessons() { return { title: tr("experiments.lessons"), section: tr("experiments.lessons") }; },
   get pending() { return {
     title: tr("memoryview.pending_sources"),
     section: tr("memoryview.pending_sources"),
@@ -57,6 +61,7 @@ export function MemoryView({
   overview,
   mode,
   onModeChange,
+  onOpenThread,
   refreshError,
   refreshing,
   onRetryRefresh,
@@ -151,12 +156,13 @@ export function MemoryView({
               {([
                 ["all", tr("threadsidebar.all_memories"), summary.active_memories],
                 ["projects", tr("memoryview.project_memories"), summary.project_memories],
+                ["lessons", tr("experiments.lessons"), null],
                 ["pending", tr("memoryview.pending_sources"), summary.pending_sources],
               ] as const).map(([value, label, count]) => (
                 <button key={value} type="button" role="tab" aria-selected={mode === value}
                   className={mode === value ? "active" : ""} data-testid={`memory-nav-${value}`}
                   onClick={() => onModeChange(value)}>
-                  {label}<small>{count}</small>
+                  {label}{count !== null && <small>{count}</small>}
                 </button>
               ))}
             </div>
@@ -223,7 +229,9 @@ export function MemoryView({
         </nav>
       ) : null}
 
-      {mode === "pending" ? (
+      {mode === "lessons" ? (
+        <LessonLibrary query={normalizedQuery} onOpenThread={onOpenThread} />
+      ) : mode === "pending" ? (
         <ReviewQueue
           sources={visibleReviewSources}
           filtered={Boolean(normalizedQuery)}
@@ -239,6 +247,7 @@ export function MemoryView({
         />
       ) : (
         <MemoryLedger
+          onChanged={onRetryRefresh}
           entries={visibleEntries}
           filtered={Boolean(normalizedQuery) || (mode === "projects" && projectKey !== "all")}
           title={copy.section}
@@ -257,12 +266,14 @@ function MemoryLedger({
   title,
   expandedId,
   onToggle,
+  onChanged,
 }: {
   entries: MemoryOverviewEntry[];
   filtered: boolean;
   title: string;
   expandedId: string | null;
   onToggle: (id: string) => void;
+  onChanged?: () => void;
 }) {
   return (
     <section className="memory-list-section">
@@ -287,7 +298,7 @@ function MemoryLedger({
                   <span>{`${spaceLabel(memory.space)} / ${memory.project}`}</span>
                   <time>{formatRelativeTime(memory.updated_at)}</time>
                 </footer>
-                {expanded ? <MemoryDetails memory={memory} /> : null}
+                {expanded ? <MemoryDetails memory={memory} onChanged={onChanged} /> : null}
               </div>
             </article>
           );
@@ -297,11 +308,15 @@ function MemoryLedger({
   );
 }
 
-function MemoryDetails({ memory }: { memory: MemoryOverviewEntry }) {
+function MemoryDetails({ memory, onChanged }: { memory: MemoryOverviewEntry; onChanged?: () => void }) {
   if (memory.scope === "project") {
     return (
       <div className="memory-entry-details">
-        <small>{tr("memoryview.recent_changes")}</small>
+        {memory.project && memory.space && memory.category === "preference" && onChanged ? (
+          <PreferenceEditor key={memory.content} space={memory.space} project={memory.project}
+            original={memory.content} onChanged={onChanged} />
+        ) : null}
+        <small>{tr("preferences.project_history")}</small>
         {memory.history?.length ? memory.history.map((entry) => (
           <p key={entry.commit}>
             <code>{entry.commit.slice(0, 8)}</code> {entry.summary}

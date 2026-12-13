@@ -1,11 +1,14 @@
+import { t as tr } from "../../electron/i18n.mjs";
 import { END, START, autoLayout, forwardEdges, loopBody, loopEdges, roundLimit } from "../components/workflows/workflow-model";
 import type { ReasoningEffort, TimelineItem } from "../types";
+import { snapshot } from "./mockData";
 import type {
   WorkflowClient,
   WorkflowDefinition,
   WorkflowEdge,
   WorkflowHarness,
   WorkflowLibrary,
+  WorkflowLesson,
   WorkflowNode,
   WorkflowNodeFields,
   WorkflowRole,
@@ -185,6 +188,7 @@ function excerpt(text: string, length: number) {
 
 /** What a run has finished so far; kept between attempts so a retry resumes instead of starting over. */
 interface Progress {
+  checks?: {text: string; before: boolean}[];
   done: Set<string>;
   outputs: Map<string, Handoff>;
   rounds: Map<string, number>;
@@ -195,6 +199,59 @@ interface Progress {
 }
 
 export class MockWorkflowClient implements WorkflowClient {
+  constructor(private readonly swarm?: (thread: string, id: string) => import("../types").SwarmRun | undefined) {}
+  async fromSwarm(threadId: string, swarmId: string) {
+    const run = this.swarm?.(threadId, swarmId);
+    if (run?.status !== "completed") throw new Error("Missing completed swarm");
+    const steps = run.tasks.map(t => node(t.id, t.part.slice(0, 24),
+      { harness: null, model: null, effort: null, speed: null }, t.part));
+    const used = new Set(run.tasks.flatMap(t => t.after));
+    const links = run.tasks.flatMap(t => [
+      ...(t.after.length ? t.after : [START]).map(from => edge(crypto.randomUUID(), from, t.id)),
+      ...(!used.has(t.id) ? [edge(crypto.randomUUID(), t.id, END)] : []),
+    ]);
+    return workflow({id: crypto.randomUUID(), name: "Swarm", description: "", origin: "drafted"}, steps, links);
+  }
+  private notes: WorkflowLesson[] = [];
+  async examples(projectId: string) {
+    return snapshot.threads.filter(t => t.space === "productivity" && t.projectId === projectId && !t.parentId)
+      .map(t => ({id: t.id, title: t.title, updatedAt: new Date(t.lastQueryAt ?? Date.now()).toISOString()}));
+  }
+  async lessons() { return clone(this.notes); }
+  async remember(runId: string, nodeId: string, text: string) {
+    const run = this.runs.get(runId)!;
+    const threadId = snapshot.threads.find(t => t.items.some(i => i.type === "workflow" && i.run.id === runId))?.id ?? "";
+    const note = { id: crypto.randomUUID(), project: run.projectId, workflowId: run.definition.id,
+      workflowName: run.definition.name, nodeId, role: run.definition.nodes.find(n => n.id === nodeId)!.role,
+      text, threadId, runId, createdAt: Date.now() };
+    this.notes.unshift(note);
+    return clone(note);
+  }
+  async forget(id: string) { this.notes = this.notes.filter(n => n.id !== id); }
+  async planFork(runId: string, nodeId: string) {
+    const { nodes, edges } = this.runs.get(runId)!.definition;
+    const rerun = new Set([nodeId]);
+    for (const id of rerun) for (const edge of edges) if (edge.from === id && edge.to !== END) rerun.add(edge.to);
+    return { reused: nodes.filter(n => !rerun.has(n.id)).map(n => n.id), rerun: [...rerun],
+      writes: nodes.filter(n => rerun.has(n.id) && n.access === "write").map(n => n.id) };
+  }
+  async fork(sourceId: string, nodeId: string, instructions: string, checks: string[]) {
+    const source = this.runs.get(sourceId)!;
+    const { reused, writes } = await this.planFork(sourceId, nodeId);
+    if (writes.length || source.status !== "completed") throw new Error("Cannot replay this selection");
+    const run = this.createRun(source.definition, source.task, source.projectId, Date.now());
+    run.definition.nodes.find(n => n.id === nodeId)!.instructions = instructions;
+    run.lessons = clone(source.lessons);
+    run.reviews = source.reviews?.filter(review => reused.includes(review.nodeId));
+    run.fork = { runId: sourceId, nodeId, reused, originalResult: source.result!, truncated: false };
+    this.progress.get(run.id)!.checks = checks.map(text => ({text, before: matches(source.result!, text)}));
+    for (const key of reused) {
+      this.progress.get(run.id)!.done.add(key);
+      this.progress.get(run.id)!.outputs.set(key, clone(this.progress.get(sourceId)!.outputs.get(key)!));
+    }
+    void this.execute(run.id);
+    return run.id;
+  }
   private workflows = clone(seedWorkflows);
   private roles: WorkflowRole[] = [{ id: "role-security", fields: {
     role: "安全审查", ...OPUS, access: "read", workspace: "shared", delegation: "off", permission: "review", each: null, fresh: false,
@@ -332,6 +389,7 @@ export class MockWorkflowClient implements WorkflowClient {
     await delay(240);
     if (!task.trim()) throw new Error("需要一个任务。");
     const run = this.createRun(definition, task.trim(), projectId, Date.now());
+    run.lessons = clone(this.notes.filter(note => note.workflowId === definition.id && note.project === projectId));
     void this.execute(run.id);
     return clone(run);
   }
@@ -458,6 +516,32 @@ export class MockWorkflowClient implements WorkflowClient {
     return true;
   }
 
+  review(runId: string, task: string) {
+    const [expected, id, decision, ...rest] = task.split(" ");
+    const note = rest.join(" ").trim();
+    const run = this.runs.get(runId);
+    const review = run?.reviews?.find((item) => item.id === id);
+    if (expected !== runId || run?.status !== "waiting" || !review || review.decision
+        || (decision !== "approve" && decision !== "reject") || note.length > 2000) return false;
+    review.decision = decision;
+    review.note = note;
+    review.decidedAt = Date.now();
+    if (decision === "reject") {
+      run.status = "rejected";
+      run.finishedAt = review.decidedAt;
+      this.changed(runId);
+    } else {
+      const progress = this.progress.get(runId)!;
+      const text = review.inputs.length === 1 ? review.inputs[0].text
+        : review.inputs.map((item) => `【${item.role}】\n${item.text}`).join("\n\n");
+      progress.done.add(review.nodeId);
+      progress.outputs.set(review.nodeId, { items: [], text: note || !text
+        ? [text, tr("workflows.approved_by_user"), note].filter(Boolean).join("\n\n") : text });
+      void this.restart(runId);
+    }
+    return true;
+  }
+
   private restart(runId: string) {
     const run = this.runs.get(runId)!;
     const progress = this.progress.get(runId)!;
@@ -504,13 +588,22 @@ export class MockWorkflowClient implements WorkflowClient {
     const sources = (id: string) => forward.filter((link) => link.to === id).map((link) => link.from);
     const finished = (id: string) => id === START || progress.done.has(id);
     const running = new Map<string, Promise<{ id: string; error?: unknown }>>();
+    const waiting = new Set(run.reviews?.filter((review) => !review.decision).map((review) => review.nodeId));
     let failure: unknown = null;
     for (;;) {
       if (!failure) {
         for (const current of definition.nodes) {
-          if (progress.done.has(current.id) || running.has(current.id)) continue;
+          if (progress.done.has(current.id) || running.has(current.id) || waiting.has(current.id)) continue;
           const before = sources(current.id);
           if (!before.length || !before.every(finished)) continue;
+          if (current.human) {
+            waiting.add(current.id);
+            (run.reviews ??= []).push({ id: crypto.randomUUID(), nodeId: current.id, requestedAt: Date.now(),
+              inputs: before.filter((id) => id !== START).map((id) => ({
+                role: definition.nodes.find((item) => item.id === id)!.role, text: progress.outputs.get(id)!.text,
+              })) });
+            continue;
+          }
           running.set(current.id, this.runNode(run, progress, current)
             .then(() => ({ id: current.id }), (error: unknown) => ({ id: current.id, error })));
         }
@@ -542,6 +635,7 @@ export class MockWorkflowClient implements WorkflowClient {
     if (failure instanceof Stopped) run.status = "cancelled";
     else if (failure instanceof Paused) run.status = "paused";
     else if (failure) { run.status = "failed"; run.error = failure instanceof Error ? failure.message : String(failure); }
+    else if (waiting.size) run.status = "waiting";
     else if (!last.length || !last.every(finished)) { run.status = "failed"; run.error = "流程没有到达结果：有节点没有接到前面的输出。"; }
     else {
       run.status = "completed";
@@ -549,7 +643,10 @@ export class MockWorkflowClient implements WorkflowClient {
       run.result = outputs.length === 1 ? outputs[0].text
         : last.filter((id) => id !== START).map((id, index) => `【${definition.nodes.find((item) => item.id === id)?.role ?? ""}】\n${outputs[index].text}`).join("\n\n");
     }
-    run.finishedAt = this.instant.has(runId) ? progress.clock : Date.now();
+    if (run.fork && run.status === "completed") {
+      run.fork.checks = progress.checks?.map(check => ({...check, after: matches(run.result ?? "", check.text)}));
+    }
+    if (run.status !== "waiting") run.finishedAt = this.instant.has(runId) ? progress.clock : Date.now();
     this.stopRequests.delete(runId);
     this.changed(runId);
   }
@@ -682,4 +779,8 @@ export class MockWorkflowClient implements WorkflowClient {
     finish("done");
     return { ...script, verdict: record.verdict };
   }
+}
+
+function matches(result: string, check: string) {
+  return check.startsWith("!") ? !result.includes(check.slice(1)) : result.includes(check);
 }
