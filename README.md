@@ -58,6 +58,10 @@ Choose another harness in a development task and it takes over with the next mes
 
 With routing on, the conversation's model stays the coordinator and delegates subtasks to the other harnesses you have connected. Subtasks appear under their task in the sidebar, each with its own conversation, and a ledger shows what every model spent. See [subtask routing](docs/benchmark-routing.md) (Chinese).
 
+### Swarm
+
+Type `/swarm` and a goal in a development conversation. Cleo plans the work, runs independent steps in parallel and verifies the result in a separate session. Open worker threads, retry unfinished work or [turn the run into an editable workflow](docs/swarm.en.md) from the inspector.
+
 ### Workflows
 
 A workflow is a graph of steps, each run by an agent you choose. Draw it on the canvas, or type `/create-workflow` in a development conversation and describe it; the draft is yours to edit before saving.

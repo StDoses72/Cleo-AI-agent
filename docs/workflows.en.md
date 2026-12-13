@@ -11,7 +11,8 @@ A workflow splits a development task into steps and gives each step to an agent 
 
 ## Create one
 
-Both ways produce the same kind of workflow:
+- **Reuse a team.** Open a completed [Swarm](swarm.en.md) and save it as an editable workflow draft.
+- **Learn from conversations.** Pick one to five development conversations in the same project and describe which practices to keep. Sending this request shares selected text excerpts with the drafting model.
 
 - **Draw it on the canvas.** Open **Workflows** in the sidebar, create one, add steps and connect them. Open a step to write what it is responsible for, or write one sentence and let AI draft the step.
 - **Let AI draft it.** In a development conversation, type `/create`, select `/create-workflow`, describe the workflow and send. Open the draft in the reply, edit it, then save it to your library.
@@ -23,9 +24,9 @@ A step you use often can be saved and reused in other workflows.
 | Structure | Behaviour | Limit |
 | --- | --- | --- |
 | Sequence | A step hands its final reply to the next step | |
-| Parallel and join | Several steps run at once and hand over when all are done | 4 sessions at a time |
-| Review loop | A reviewer returns pass or revise; revise goes back to the first step of the loop with the feedback | 5 rounds |
-| Once per item | The step before returns a list, and this step starts one session for each item | 8 items |
+| Parallel and join | Several steps run at once and hand over when all are done | Host CPU count |
+| Review loop | A reviewer returns pass or revise; revise goes back to the first step of the loop with the feedback | Any positive round count |
+| Once per item | The step before returns a list, and this step starts one session for each item | Set a limit of at least 2 |
 
 A step receives the task as written, plus the final reply of each step directly before it. It does not see how other steps worked. Steps in a loop are also told the current round and the round limit, and a step sent back for changes receives the reviewer's feedback and its own previous output.
 
@@ -59,6 +60,16 @@ Select **Run** in the library, or type in a development conversation:
 - Approval requests and questions from steps, and from the subtasks they delegate, appear in the conversation that started the workflow.
 - The definition does not change once a run has started. To change the workflow, stop the run and start it again.
 - Closing the window does not stop a run. Quitting Cleo interrupts it.
+
+## Review, fork and remember
+
+Add a human review step when a decision belongs to you. The run card shows the incoming work. Independent branches continue. Approve with an optional note or reject the run, even after restarting the app.
+
+Select a step on a completed run and choose **Fork and rerun**. Preview the affected steps and edit the instructions. A new run reuses unaffected outputs, repeats downstream reviews and replays any affected loop. Only read-only steps can be rerun. Completed upstream edits can be reused.
+
+Each optional local check is a case-sensitive literal on a separate line. Prefix with `!` to require absence. The host checks both full results without including the checks in worker prompts. Compare the answers and save a variant as a new workflow.
+
+Choose **Save lesson** to write a note for future runs of that step. The project, workflow, step ID and role must all match. View sources or forget a lesson under **Memory → Step lessons**. Retries and forks keep their original snapshot.
 
 ## Failures, retries and resuming
 
