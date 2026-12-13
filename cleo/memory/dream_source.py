@@ -7,6 +7,12 @@ from cleo.memory.paths import events_path, memory_state_path
 from cleo.memory.state import SCHEMA_VERSION, touch_session_source
 
 
+def generated_task(manifest):
+    """Keep machine-authored task prompts searchable but out of preference extraction."""
+    return (manifest.get("workflow_session") is not None
+            or manifest.get("routing_task_id") is not None)
+
+
 def validate_dream_state(memory_root, space):
     """Purpose: Refuse unsafe state before existing consolidation writers run.
     Input: Memory root and space. Output: No writes; malformed/newer state raises.
@@ -29,6 +35,8 @@ def read_dream_source(store, space, project, session_id):
     manifest = store.load_manifest(session_id)
     if (manifest["space"], manifest["project"], manifest["id"]) != (space, project, session_id):
         raise ValueError("session manifest binding does not match")
+    if generated_task(manifest):
+        raise ValueError("Generated tasks cannot supply user preferences")
     events = load_events(events_path(store.memory_root, space, project, session_id))
     if any(event.get("schema_version", EVENT_SCHEMA_VERSION) != EVENT_SCHEMA_VERSION
            for event in events):

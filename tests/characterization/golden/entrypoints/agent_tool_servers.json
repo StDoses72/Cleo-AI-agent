@@ -537,6 +537,25 @@
     },
     {
       "annotations": null,
+      "description": "Retry unfinished work only. Check for partial writes before retrying.",
+      "input_schema": {
+        "description": "Retry unfinished work only. Check for partial writes before retrying.",
+        "properties": {
+          "swarm_id": {
+            "title": "Swarm Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "swarm_id"
+        ],
+        "title": "retry_swarm",
+        "type": "object"
+      },
+      "name": "retry_swarm"
+    },
+    {
+      "annotations": null,
       "description": "Recommend a child from requirements. The coordinating model remains unchanged.",
       "input_schema": {
         "description": "Recommend a child from requirements. The coordinating model remains unchanged.",
@@ -596,6 +615,34 @@
         "type": "object"
       },
       "name": "run_shell_command"
+    },
+    {
+      "annotations": null,
+      "description": "Run a graph of workers in the current workspace, returning bounded replies.\n\n        Each task requires id (1–80 letters, digits, _ or -) and prompt. Optional after\n        lists predecessor IDs whose results are passed on success. Optional provider,\n        model and effort select a runtime. Optional part labels the work (≤80 characters).\n        Use a positive concurrency. Failures block dependants only. No automatic retries.",
+      "input_schema": {
+        "description": "Run a graph of workers in the current workspace, returning bounded replies.\n\nEach task requires id (1–80 letters, digits, _ or -) and prompt. Optional after\nlists predecessor IDs whose results are passed on success. Optional provider,\nmodel and effort select a runtime. Optional part labels the work (≤80 characters).\nUse a positive concurrency. Failures block dependants only. No automatic retries.",
+        "properties": {
+          "concurrency": {
+            "default": 4,
+            "title": "Concurrency",
+            "type": "integer"
+          },
+          "tasks": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tasks"
+        ],
+        "title": "run_swarm",
+        "type": "object"
+      },
+      "name": "run_swarm"
     },
     {
       "annotations": null,
@@ -766,6 +813,25 @@
         "type": "object"
       },
       "name": "subtask_status"
+    },
+    {
+      "annotations": null,
+      "description": "Read worker progress and bounded replies for this parent's swarm.",
+      "input_schema": {
+        "description": "Read worker progress and bounded replies for this parent's swarm.",
+        "properties": {
+          "swarm_id": {
+            "title": "Swarm Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "swarm_id"
+        ],
+        "title": "swarm_status",
+        "type": "object"
+      },
+      "name": "swarm_status"
     }
   ],
   "dream": [

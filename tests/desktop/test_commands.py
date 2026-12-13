@@ -11,8 +11,9 @@ from cleo.desktop.service import CHAT_COMMANDS, PRODUCTIVITY_COMMANDS
 @pytest.mark.parametrize(("registry", "listed"), [(CHAT, CHAT_COMMANDS),
                                                   (PRODUCTIVITY, PRODUCTIVITY_COMMANDS)])
 def test_every_advertised_command_is_registered(registry, listed) -> None:
-    advertised = {entry.split()[0] for entry in listed} - {"/computeruse"}
-    # /computeruse is expanded before commands run; /exit is a hidden alias of /quit.
+    advertised = {entry.split()[0] for entry in listed}
+    # These go through the turn hooks or the turn slot before registry dispatch.
+    advertised -= {"/computeruse", "/create-workflow", "/swarm"}
     assert set(registry.names()) == advertised | {"/exit"}
 
 

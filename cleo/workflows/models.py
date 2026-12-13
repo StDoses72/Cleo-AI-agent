@@ -11,8 +11,6 @@ from pydantic.alias_generators import to_camel
 
 START = "start"
 END = "end"
-MAX_ROUNDS = 5
-MAX_ITEMS = 8
 
 Identifier = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
 
@@ -26,7 +24,9 @@ class NodeFields(Schema):
     """What a node is, apart from where it sits: the part that can be kept and used again."""
 
     role: str = Field(default="", max_length=24)
-    instructions: str = Field(default="", max_length=2000)
+    instructions: str = ""
+    # A human reviews the incoming replies without a harness. Keep agent-only files compatible.
+    human: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
     # None runs on the harness and model of the conversation that starts the workflow.
     harness: str | None = Field(default=None, max_length=80)
     model: str | None = Field(default=None, max_length=120)
@@ -38,7 +38,7 @@ class NodeFields(Schema):
     # The session permission preset the node runs under, where it may edit files.
     permission: Literal["ask", "review", "full"] = "review"
     # One copy per item of the list the node before it returned, up to this many; None runs once.
-    each: int | None = None
+    each: int | None = Field(default=None, strict=True)
     # Inside a loop: a new session every round, instead of going on in the session it has.
     fresh: bool = False
 
@@ -51,7 +51,7 @@ class Node(NodeFields):
 
 
 class Loop(Schema):
-    max_rounds: int
+    max_rounds: int = Field(strict=True)
     on_exhausted: Literal["stop", "continue"] = "stop"
 
 
@@ -72,8 +72,8 @@ class Definition(Schema):
     id: str = Identifier
     name: str = Field(max_length=60)
     description: str = Field(default="", max_length=400)
-    nodes: list[Node] = Field(max_length=40)
-    edges: list[Edge] = Field(max_length=120)
+    nodes: list[Node]
+    edges: list[Edge]
     start: Point
     end: Point
     origin: Literal["user", "drafted"] = "user"

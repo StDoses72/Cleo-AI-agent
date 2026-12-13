@@ -82,7 +82,12 @@ from cleo.integrations.git import (
 )
 from cleo.memory.compaction import load_events
 from cleo.memory.consolidation import finish_write, invalidate_rewound_pending, project_lock
-from cleo.memory.dream_source import read_dream_source, register_dream_source, validate_dream_state
+from cleo.memory.dream_source import (
+    generated_task,
+    read_dream_source,
+    register_dream_source,
+    validate_dream_state,
+)
 from cleo.memory.overview import build_memory_overview
 from cleo.memory.paths import MEMORY_SPACES, memory_state_path, project_directory, session_directory
 from cleo.memory.state import (
@@ -167,6 +172,7 @@ PRODUCTIVITY_COMMANDS = (
     "/help",
     "/computeruse",
     WorkflowAuthor.COMMAND,
+    "/swarm",
     "/new",
     "/cwd",
     "/project",
@@ -373,18 +379,32 @@ class DesktopService:
     async def load_memory(self) -> dict[str, Any]:
         """Refresh memory without reloading or activating any conversation."""
         def read():
-            overview = build_memory_overview(memory_root=self.settings.MEMORY_DIR)
-            for source in overview["review_sources"]:
+            titles = {}
+
+            def include(source):
+                # Only active queue entries need a manifest. Completed history never
+                # triggers extra I/O here. Keep a missing source available for dismissal.
+                if source["status"] not in {"pending", "failed", "running"}:
+                    return True
                 try:
                     manifest = self.store.load_manifest(source["session_id"])
-                except (FileNotFoundError, OSError, ValueError):
-                    continue
+                except (OSError, ValueError):
+                    return True
+                if generated_task(manifest):
+                    return False
                 if (
                     manifest["space"] == source["space"]
                     and manifest["project"] == source["project"]
                     and manifest.get("title")
                 ):
-                    source["title"] = manifest.get("title")
+                    titles[source["session_id"]] = manifest["title"]
+                return True
+
+            overview = build_memory_overview(memory_root=self.settings.MEMORY_DIR,
+                                             source_filter=include)
+            for source in overview["review_sources"]:
+                if source["session_id"] in titles:
+                    source["title"] = titles[source["session_id"]]
             return overview
 
         overview = await asyncio.to_thread(read)
@@ -882,6 +902,12 @@ class DesktopService:
         source = get_session_source(space, project, session_id, path=state_path)
         if source is None:
             raise ValueError(tr("service.the_memory_source_awaiting_confirmation_does_not"))
+        try:
+            manifest = await asyncio.to_thread(self.store.load_manifest, session_id)
+        except FileNotFoundError:
+            manifest = {}  # An orphan can still be dismissed from the queue.
+        if generated_task(manifest):
+            raise ValueError(tr("service.the_memory_source_awaiting_confirmation_does_not"))
         if source.get("status") not in {"pending", "failed"}:
             raise ValueError(tr("service.this_memory_source_was_already_processed_refresh"))
 
@@ -1005,6 +1031,7 @@ class DesktopService:
                 except (OSError, ValueError):
                     continue
                 if (manifest.get("owner_type") == "user"
+                        and not generated_task(manifest)
                         and (manifest["space"], manifest["project"]) == (space, source["project"])
                         and not self._is_removed_project(manifest)):
                     sources.append(source)
@@ -1019,7 +1046,8 @@ class DesktopService:
         failures_before = int((before or {}).get("failure_count") or 0)
         try:
             manifest = self.store.load_manifest(session_id)
-            if manifest.get("owner_type") != "user" or self._is_removed_project(manifest):
+            if (manifest.get("owner_type") != "user" or self._is_removed_project(manifest)
+                    or generated_task(manifest)):
                 return
             factory = self._dream_agent_factory or _create_default_dream_agent
             agent = await asyncio.to_thread(factory)
@@ -1423,6 +1451,9 @@ class DesktopService:
             if not await hook.prepare(request):
                 return
         prompt, display_prompt = request.prompt, request.display_prompt
+        # Reading selected examples may yield while another turn starts.
+        if self._runs.unfinished(thread_id) is not None:
+            raise RuntimeError(tr("service.the_current_run_has_not_ended_wait_for_the_stop"))
         active_run_id = self._runs.start(thread_id, asyncio.current_task(), run_id)
         # Only an id the caller chose can be sent again; one made up here names no operation.
         (self._handoff_state("named").add if run_id else self._handoff_state("named").discard)(
@@ -1433,6 +1464,12 @@ class DesktopService:
             if manifest["space"] == "productivity" and prompt.split(maxsplit=1)[0] == "/workflow":
                 await self._note_query(thread_id, emit)
                 await self._workflow_runs.turn(manifest, prompt, emit)
+                return
+            if manifest["space"] == "productivity" and prompt.split(maxsplit=1)[0] == "/swarm":
+                from cleo.desktop.swarm_runs import swarm_turn
+
+                await self._note_query(thread_id, emit)
+                await swarm_turn(self, manifest, prompt, emit, active_run_id)
                 return
             # Commands such as /rename only change the conversation; a skill or a workflow to
             # write was expanded into a message by the hooks above.
@@ -1576,7 +1613,7 @@ class DesktopService:
         return [
             ComputerUseHook(self._computer_command),
             WorkflowAuthor(lambda: [item["id"] for item in
-                                    self._workflow_library().view()["harnesses"]]),
+                                    self._workflow_library().view()["harnesses"]], self.store),
             SkillExpander(self._local_skills),
         ]
 
@@ -2097,6 +2134,61 @@ class DesktopService:
             "defaultProductivityProvider": self.settings.productivity.default_provider,
             "defaultRoutingMode": self._routing_mode(None),
         }
+
+    async def edit_preference(
+        self, *, space: str, project: str, original: str, replacement: str | None,
+    ) -> None:
+        from cleo.desktop.preferences import edit_preference
+
+        if self._memory_closed:
+            raise ValueError("Memory consolidation is stopped for shutdown")
+        async with self._memory_operation():
+            await finish_write(edit_preference, self.settings.MEMORY_DIR, space=space,
+                               project=project, original=original, replacement=replacement)
+
+    async def get_workflow_examples(self, *, project_id_value: str) -> list[dict[str, Any]]:
+        from cleo.desktop.workflow_examples import list_examples
+
+        name = project_name_from_id(project_id_value)
+        if (project_id("productivity", name) != project_id_value
+                or self.runtime.is_project_removed("productivity", name)):
+            raise ValueError(tr("workflows.examples_invalid"))
+        return await asyncio.to_thread(list_examples, self.store, name)
+
+    async def list_swarms(self, *, thread_id: str) -> list[dict[str, Any]]:
+        from cleo.routing.swarm import list_swarms
+
+        manifest = self.store.load_manifest(thread_id)
+        return await asyncio.to_thread(
+            list_swarms, self.store.memory_root / ".routing", manifest["id"])
+
+    async def workflow_from_swarm(self, *, thread_id: str, swarm_id: str) -> dict[str, Any]:
+        from cleo.desktop.swarm_export import swarm_draft
+
+        manifest = self.store.load_manifest(thread_id)
+        return await asyncio.to_thread(
+            swarm_draft, self.store.memory_root / ".routing", manifest["id"], swarm_id)
+
+    async def get_workflow_lessons(self) -> list[dict[str, Any]]:
+        from cleo.workflows.lessons import list_lessons
+
+        return await asyncio.to_thread(list_lessons, self.settings.DATA_DIR)
+
+    async def save_workflow_lesson(self, *, run_id: str, node_id: str, text: str) -> dict[str, Any]:
+        from cleo.workflows.lessons import save_lesson
+
+        run = self._workflow_runs.completed(run_id)
+        return await asyncio.to_thread(save_lesson, self.settings.DATA_DIR, run, node_id, text)
+
+    async def forget_workflow_lesson(self, *, lesson_id: str) -> None:
+        from cleo.workflows.lessons import forget_lesson
+
+        await asyncio.to_thread(forget_lesson, self.settings.DATA_DIR, lesson_id)
+
+    async def plan_workflow_fork(self, *, run_id: str, node_id: str) -> dict[str, list[str]]:
+        from cleo.workflows.fork import plan_fork
+
+        return plan_fork(self._workflow_runs.completed(run_id), node_id)
 
     def _workflow_library(self) -> WorkflowLibrary:
         return WorkflowLibrary(self.settings.DATA_DIR / "workflows", self.settings.productivity)

@@ -14,7 +14,9 @@ from cleo.memory.provenance import MEMORY_CONTEXT_EVENT
 from cleo.memory.tool_body import bounded_tool_text
 from cleo.sessions.rewind import active_events
 
-PROJECTION_VERSION = 2
+# Invalidate unfinished extractions that may have treated a generated workflow prompt
+# as the user's own words. Checkpoint format and the raw source hash are unchanged.
+PROJECTION_VERSION = 3
 BLOCK_BUDGET = 20_000
 MAX_BLOCK_BYTES = 64_000
 # Injected-memory records repeat existing preferences; consolidating them would feed memory back
@@ -123,7 +125,15 @@ def project_events(events: list[dict]) -> list[Record]:
         payload = data.get("payload") or {}
         item = payload.get("item") or {}
         method = str(data.get("provider_event_type") or "")
-        if method in _NOISE or event.get("type") == "steer":
+        if method in _NOISE or event.get("type") in {"steer", "workflow_run", "workflow_proposal"}:
+            continue
+        # Workflow authoring prompts contain a generated guide and possibly excerpts
+        # from other sessions. Only the message the user saw belongs in their evidence.
+        shown = data.get("display_prompt")
+        if (event.get("type") == "user_message" and isinstance(shown, str)
+                and shown.split(maxsplit=1)[:1] == ["/create-workflow"]):
+            records.append(Record(seq, seq, "user_message", {"content": shown},
+                                  [str(event["id"])], created_at=event.get("created_at")))
             continue
         key = (
             data.get("provider"), payload.get("threadId"), payload.get("turnId"),

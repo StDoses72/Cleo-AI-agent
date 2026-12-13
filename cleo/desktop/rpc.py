@@ -61,8 +61,10 @@ DESKTOP_METHODS: tuple[RpcMethod, ...] = (
     *_methods("renderer", "get_routing_settings", "save_routing_settings",
               "refresh_routing_benchmarks", "save_benchmark_connection", "submit_routing_feedback"),
     # Workflows.
-    *_methods("renderer", "get_workflow_library", "save_workflow", "remove_workflow",
-              "save_workflow_role", "remove_workflow_role", "draft_workflow_node"),
+    *_methods("renderer", "get_workflow_library", "save_workflow", "remove_workflow", "list_swarms",
+              "save_workflow_role", "remove_workflow_role", "draft_workflow_node",
+              "get_workflow_examples", "get_workflow_lessons", "save_workflow_lesson",
+              "forget_workflow_lesson", "plan_workflow_fork", "workflow_from_swarm"),
     # Model connections (configuration writes).
     *_methods("renderer", "save_model_profile", "save_dream_settings", "check_model_connection",
               "create_model_connection", "select_chat_model", "rename_model_connection",
@@ -72,7 +74,7 @@ DESKTOP_METHODS: tuple[RpcMethod, ...] = (
               "start_subscription_login", "read_subscription_login",
               "cancel_subscription_login"),
     # Memory review.
-    *_methods("renderer", "get_memory_review_details", "review_memory_source",
+    *_methods("renderer", "get_memory_review_details", "review_memory_source", "edit_preference",
               "get_background_memory_state", "save_background_memory_settings",
               "get_memory_sources", "save_memory_sources"),
     # Electron main process only: computer use and lifecycle.

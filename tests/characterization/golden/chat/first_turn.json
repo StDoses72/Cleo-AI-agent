@@ -131,7 +131,8 @@
         "productivity": []
       },
       "schema_version": 3,
-      "ui_language": "zh-CN"
+      "ui_language": "zh-CN",
+      "ui_theme": null
     },
     "session": {
       "compact.json": {
@@ -238,8 +239,7 @@
               "response_metadata": {
                 "finish_reason": "stop",
                 "model_name": "fake-chat",
-                "model_provider": "openai",
-                "normalized_finish_reason": "stop"
+                "model_provider": "openai"
               },
               "tool_calls": [],
               "type": "ai",
@@ -359,11 +359,14 @@
         "read_memory_source",
         "read_project_memory",
         "read_thread",
+        "retry_swarm",
         "route_subtask",
         "run_shell_command",
+        "run_swarm",
         "search_conversation_history",
         "search_long_term_memory",
         "subtask_status",
+        "swarm_status",
         "task",
         "write_file"
       ]
@@ -381,6 +384,7 @@
       "kind": "reply",
       "persistenceError": null,
       "phase": null,
+      "phaseLabels": null,
       "project": "general",
       "sessionId": "<thread:1>",
       "space": "non_productivity",
@@ -388,6 +392,12 @@
       "turnId": "<turn:1>",
       "unavailable": [
         "模型服务内部阶段"
+      ],
+      "unavailableLabels": [
+        {
+          "en": "Internal model service stage",
+          "zh-CN": "模型服务内部阶段"
+        }
       ],
       "updatedAt": "<time>"
     },
@@ -429,6 +439,7 @@
           "kind": "reply",
           "persistenceError": null,
           "phase": null,
+          "phaseLabels": null,
           "project": "general",
           "sessionId": "<thread:1>",
           "space": "non_productivity",
@@ -436,6 +447,12 @@
           "turnId": "<turn:1>",
           "unavailable": [
             "模型服务内部阶段"
+          ],
+          "unavailableLabels": [
+            {
+              "en": "Internal model service stage",
+              "zh-CN": "模型服务内部阶段"
+            }
           ],
           "updatedAt": "<time>"
         },
@@ -554,6 +571,7 @@
         "kind": "reply",
         "persistenceError": null,
         "phase": null,
+        "phaseLabels": null,
         "project": "general",
         "sessionId": "<thread:1>",
         "space": "non_productivity",
@@ -561,6 +579,12 @@
         "turnId": "<turn:1>",
         "unavailable": [
           "模型服务内部阶段"
+        ],
+        "unavailableLabels": [
+          {
+            "en": "Internal model service stage",
+            "zh-CN": "模型服务内部阶段"
+          }
         ],
         "updatedAt": "<time>"
       },

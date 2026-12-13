@@ -191,11 +191,14 @@
       "read_memory_source",
       "read_project_memory",
       "read_thread",
+      "retry_swarm",
       "route_subtask",
       "run_shell_command",
+      "run_swarm",
       "search_conversation_history",
       "search_long_term_memory",
       "subtask_status",
+      "swarm_status",
       "task",
       "write_file"
     ]

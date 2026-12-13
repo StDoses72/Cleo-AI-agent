@@ -36,6 +36,17 @@ def test_a_workflow_an_agent_wrote_opens_as_a_laid_out_definition() -> None:
     assert codes == ["runtime_unknown"]
 
 
+def test_authored_limits_preserve_large_integers_and_never_round_invalid_values() -> None:
+    definition = read_workflow(REPLY.replace('"maxRounds": 2', '"maxRounds": 120')
+                               .replace('"each": 3', '"each": 500'))
+    assert definition.nodes[-1].each == 500
+    assert next(edge.loop.max_rounds for edge in definition.edges if edge.loop) == 120
+    for field, before in (("maxRounds", 2), ("each", 3)):
+        for invalid in ("1.5", "true"):
+            with pytest.raises(ValueError):
+                read_workflow(REPLY.replace(f'"{field}": {before}', f'"{field}": {invalid}'))
+
+
 def test_a_reply_without_a_workflow_is_only_a_reply() -> None:
     assert read_workflow("What is the workflow for?") is None
     fence = "```cleo-workflow\n%s\n```"
@@ -45,6 +56,19 @@ def test_a_reply_without_a_workflow_is_only_a_reply() -> None:
         broken = fence % broken
         with pytest.raises(ValueError):
             read_workflow(broken)
+
+
+def test_drafted_human_review_keeps_the_decision_with_the_user() -> None:
+    assert '"human": true' in workflow_request("Ask me before editing", ["codex"])
+    reply = """```cleo-workflow
+    {"name":"Confirm", "nodes":[{"key":"sign", "role":"Sign-off", "human":true,
+     "instructions":"Check the task before it runs."}],
+     "edges":[{"from":"start","to":"sign"},{"from":"sign","to":"end"}]}
+```"""
+    draft = read_workflow(reply)
+    assert draft.nodes[0].human and workflow_issues(draft, [], inherited="unknown") == []
+    with pytest.raises(ValueError):
+        read_workflow(reply.replace('"human":true', '"human":"ask"'))
 
 
 def test_example_shown_to_the_author_builds_a_runnable_review_loop() -> None:

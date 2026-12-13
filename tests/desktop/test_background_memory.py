@@ -673,3 +673,45 @@ def test_new_source_revision_resets_the_automatic_retry_budget(tmp_path):
     stale = mark_consolidation_failed("non_productivity", "general", "one", "old",
                                       "late error", path=path)
     assert stale["failure_count"] == 1 and stale["source_hash"] == "new"
+
+
+@pytest.mark.parametrize("status", ["pending", "running", "failed"])
+@pytest.mark.parametrize("marker", [
+    {"workflow_session": {"runId": "past"}}, {"routing_task_id": "worker"},
+])
+def test_generated_tasks_remain_searchable_without_becoming_preferences(tmp_path, status, marker):
+    from cleo.memory.reader import MemoryReader
+
+    factory = Mock(side_effect=AssertionError("a generated task reached the extractor"))
+    service, _ = make_service(tmp_path, factory)
+    scope = {"space": "productivity", "project": "workspace", "session_id": "child"}
+    service.store.create_session(**scope, provider="codex", owner_type="user",
+                                 parent_session_id="parent")
+    service.store.update_manifest("child", **marker)
+    service.store.append_event(**scope, event_type="user_message", actor="agent",
+                               content="GeneratedOnlyInWorkflow")
+    service.store.refresh_compact("child")
+    path = memory_state_path(service.settings.MEMORY_DIR, "productivity")
+    source = get_session_source(**scope, path=path)
+    if status == "running":
+        mark_consolidation_started(**scope, source_hash=source["source_hash"], path=path)
+    elif status == "failed":
+        mark_consolidation_failed(**scope, source_hash=source["source_hash"], path=path,
+                                  error="failure")
+    snapshot = path.read_bytes()
+    overview = asyncio.run(service.load_memory())["memoryOverview"]
+    assert [item["session_id"] for item in overview["review_sources"]] == ["one"]
+    assert overview["summary"]["pending_sources"] == 1
+    assert overview["dream_agent"]["pending_count"] == 1
+    assert overview["dream_agent"]["failed_count"] == overview["dream_agent"]["running_count"] == 0
+    assert [item["session_id"] for item in service._background_memory_sources()] == ["one"]
+    asyncio.run(service._review_background_memory_source(source))
+    with pytest.raises(ValueError):
+        asyncio.run(service.review_memory_source(**scope, action="consolidate"))
+    with pytest.raises(ValueError):
+        asyncio.run(service.get_memory_review_details(**scope))
+    factory.assert_not_called()
+    assert path.read_bytes() == snapshot
+    reader = MemoryReader(service.settings.MEMORY_DIR, service.settings.SESSION_INDEX_PATH)
+    result = reader.search_conversation_history("GeneratedOnlyInWorkflow")
+    assert result["results"][0]["session_id"] == "child"

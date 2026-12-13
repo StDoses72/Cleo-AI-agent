@@ -281,6 +281,48 @@
         "name": "read_thread"
       },
       {
+        "annotations": null,
+        "description": "Retry unfinished work only. Check for partial writes before retrying.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "swarm_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "swarm_id"
+          ],
+          "type": "object"
+        },
+        "name": "retry_swarm"
+      },
+      {
+        "annotations": null,
+        "description": "Run a graph of workers in the current workspace, returning bounded replies.\n\nEach task requires id (1–80 letters, digits, _ or -) and prompt. Optional after\nlists predecessor IDs whose results are passed on success. Optional provider,\nmodel and effort select a runtime. Optional part labels the work (≤80 characters).\nUse a positive concurrency. Failures block dependants only. No automatic retries.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "concurrency": {
+              "default": 4,
+              "type": "integer"
+            },
+            "tasks": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "tasks"
+          ],
+          "type": "object"
+        },
+        "name": "run_swarm"
+      },
+      {
         "annotations": {
           "open_world_hint": false,
           "read_only_hint": true
@@ -422,6 +464,23 @@
           "type": "object"
         },
         "name": "search_long_term_memory"
+      },
+      {
+        "annotations": null,
+        "description": "Read worker progress and bounded replies for this parent's swarm.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "swarm_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "swarm_id"
+          ],
+          "type": "object"
+        },
+        "name": "swarm_status"
       }
     ]
   },
@@ -439,7 +498,9 @@
             "--session-index-path",
             "<HOME>/memory/sessions.sqlite3",
             "--source-config",
-            "<HOME>/config/memory-sources.json"
+            "<HOME>/config/memory-sources.json",
+            "--swarm-parent-key",
+            "<hex:1>"
           ],
           "command": "<PYTHON>",
           "env": [],

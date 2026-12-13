@@ -36,12 +36,12 @@ def test_scoped_stdio_submission_is_typed_idempotent_and_expires(tmp_path):
                 for name, invalid in [(VERDICT_TOOL, {**args, "verdict": "pass"}),
                                       (VERDICT_TOOL, {**args, "verdict": "maybe"}),
                                       (ITEMS_TOOL, {"items": ["   "]}),
-                                      (ITEMS_TOOL, {"items": ["x"] * 9})]:
+                                      (ITEMS_TOOL, {"items": []})]:
                     assert (await client.call_tool(name, invalid, raise_on_error=False)).is_error
-                await client.call_tool(ITEMS_TOOL, {"items": [" one ", "two"]})
+                await client.call_tool(ITEMS_TOOL, {"items": [f" {n} " for n in range(20)]})
         asyncio.run(submit())
         result = collect(path, "Review complete")
         assert (result.verdict, result.text, result.items) == (
-            "revise", "Review complete\n\nMissing case", ("one", "two"))
+            "revise", "Review complete\n\nMissing case", tuple(str(n) for n in range(20)))
     assert not path.exists()
     assert "--workflow-receipt" not in memory.claude_servers()["cleo_memory"]["args"]

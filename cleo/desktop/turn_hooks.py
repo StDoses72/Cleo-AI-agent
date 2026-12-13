@@ -11,13 +11,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from cleo.i18n import tr_all
+from cleo.i18n import tr, tr_all
 
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -66,17 +67,34 @@ class WorkflowAuthor(TurnHook):
 
     COMMAND = "/create-workflow"
 
-    def __init__(self, harnesses: Callable[[], list[str]]) -> None:
+    def __init__(self, harnesses: Callable[[], list[str]], store: Any) -> None:
         self._harnesses = harnesses
+        self._store = store
 
     async def prepare(self, request: TurnRequest) -> bool:
         if (request.manifest["space"] == "productivity"
                 and request.prompt.split(maxsplit=1)[0] == self.COMMAND):
             from cleo.workflows.authoring import workflow_request
 
-            request.display_prompt = request.prompt
-            request.prompt = workflow_request(
-                request.prompt.removeprefix(self.COMMAND).strip(), self._harnesses())
+            needs = request.prompt.removeprefix(self.COMMAND).strip()
+            if needs.split(maxsplit=1)[:1] == ["@examples"]:
+                from cleo.desktop.workflow_examples import example_request
+
+                parts = needs.split(maxsplit=2)
+                ids = parts[1].split(",") if len(parts) > 1 else []
+                if request.manifest["id"] in ids:
+                    raise ValueError(tr("workflows.examples_invalid"))
+                intent = parts[2] if len(parts) > 2 else ""
+                request.prompt = await asyncio.to_thread(
+                    example_request, self._store, request.manifest["project"], ids,
+                    intent, self._harnesses(),
+                )
+                request.display_prompt = tr("workflows.from_examples", p0=len(ids))
+                if intent:
+                    request.display_prompt += "\n" + intent
+            else:
+                request.display_prompt = request.prompt
+                request.prompt = workflow_request(needs, self._harnesses())
         return True
 
 
@@ -168,7 +186,8 @@ async def timed_reply(
                 key = event["type"].split("-")[0] + request["id"]
                 if key not in observed:
                     observed[key] = timing.start(
-                        tr_all("turn_hooks.awaiting_approval") if event["type"] == "approval-request"
+                        tr_all("turn_hooks.awaiting_approval")
+                        if event["type"] == "approval-request"
                         else tr_all("turn_hooks.waiting_for_an_answer"),
                         category="wait",
                     )
