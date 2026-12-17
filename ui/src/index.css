@@ -1,9 +1,10 @@
 /*
  * Cleo desktop stylesheet.
- * Order matters: tokens → base → frame → surfaces → preserved panels → overlays → breakpoints.
+ * Order matters: tokens → base → controls → frame → surfaces → preserved panels → overlays → breakpoints.
  */
 @import "./styles/tokens.css";
 @import "./styles/base.css";
+@import "./styles/controls.css";
 @import "./styles/legacy-helpers.css";
 @import "./styles/shell.css";
 @import "./styles/sidebar.css";

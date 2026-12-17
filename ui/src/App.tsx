@@ -220,15 +220,6 @@ export function App() {
     if (activeRun.status === "running") setInspectorBySpace(current => ({ ...current, productivity: true }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeRun?.id, activeRun?.status]);
-  // Open once at submission, including a slash command that created a new task.
-  // Switching tabs or returning to an old conversation should not reopen the board.
-  useEffect(() => {
-    if (!workspace.swarmLaunch || workspace.swarmLaunch.threadId !== inspectedThreadId) return;
-    tabChosenFor.current = inspectedThreadId;
-    setInspectorTab("swarm");
-    setInspectorBySpace(current => ({ ...current, productivity: true }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspace.swarmLaunch]);
   const sidebarHidden = sidebarCollapsed || (compactColumns && showInspector);
   const inspectorResize = useInspectorResize(String(sidebarHidden), showInspector);
   const [commandOpen, setCommandOpen] = useState(false);
@@ -924,7 +915,6 @@ export function App() {
       )}
       {showInspector ? (
         <Inspector
-          runtimeCatalog={workspace.runtimeCatalog}
           onKeepVariant={workflowClient ? openWorkflow : undefined}
           onSwarmModeChange={async routingMode => workspace.updateRuntime({ routingMode })}
           onWorkflowCommand={command => workspace.sendPrompt(command, undefined, { preserveDraft: true, attachments: [] })}

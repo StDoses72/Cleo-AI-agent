@@ -1,24 +1,4 @@
 {
-  "swarms.stages": {
-    "zh-CN": "按依赖查看任务",
-    "en": "Explore task dependencies"
-  },
-  "swarms.stage": {
-    "zh-CN": "第 {p0} 组",
-    "en": "Stage {p0}"
-  },
-  "swarms.all": {
-    "zh-CN": "显示全部任务",
-    "en": "Show all tasks"
-  },
-  "swarms.goal_plan": {
-    "zh-CN": "自动分工",
-    "en": "Goal plan"
-  },
-  "swarms.planning": {
-    "zh-CN": "正在分析目标、分工并核验结果…",
-    "en": "Planning, assigning and checking work…"
-  },
   "experiments.remember": {
     "zh-CN": "留下经验",
     "en": "Save lesson"
@@ -83,14 +63,6 @@
     "zh-CN": "步骤经验",
     "en": "Step lessons"
   },
-  "experiments.usage": {
-    "zh-CN": "只在相同项目、工作流和步骤中使用。删除不影响已有运行记录。",
-    "en": "Applies only to this project, workflow and step. Removing a lesson keeps past runs intact."
-  },
-  "experiments.empty": {
-    "zh-CN": "没有找到步骤经验。可以在已完成工作流的节点上留下经验。",
-    "en": "No lessons here. Select a step in a completed workflow to save one."
-  },
   "experiments.source": {
     "zh-CN": "查看来源",
     "en": "View source"
@@ -106,10 +78,6 @@
   "experiments.cancel": {
     "zh-CN": "取消",
     "en": "Cancel"
-  },
-  "experiments.inspect": {
-    "zh-CN": "选中一个节点可分叉重跑，或为下一次执行留下经验。",
-    "en": "Select a step to fork this run or save a lesson for next time."
   },
   "experiments.applied": {
     "zh-CN": "本次使用的经验",
@@ -7251,45 +7219,9 @@
     "zh-CN": "拖出连线",
     "en": "Drag to connect"
   },
-  "swarms.tab": {
-    "zh-CN": "蜂群",
-    "en": "Swarm"
-  },
   "swarms.keep": {
     "zh-CN": "保存为工作流",
     "en": "Save as workflow"
-  },
-  "swarms.title": {
-    "zh-CN": "蜂群协作",
-    "en": "Swarm"
-  },
-  "swarms.refresh": {
-    "zh-CN": "刷新蜂群状态",
-    "en": "Refresh swarm status"
-  },
-  "swarms.empty": {
-    "zh-CN": "本对话暂无蜂群任务",
-    "en": "No swarms in this conversation"
-  },
-  "swarms.history": {
-    "zh-CN": "最近的蜂群",
-    "en": "Recent swarms"
-  },
-  "swarms.manual": {
-    "zh-CN": "手动发起",
-    "en": "Manual"
-  },
-  "swarms.automatic": {
-    "zh-CN": "由智能体发起",
-    "en": "Agent-led"
-  },
-  "swarms.parallel": {
-    "zh-CN": "并发 {p0}",
-    "en": "Concurrency {p0}"
-  },
-  "swarms.progress": {
-    "zh-CN": "已完成 {p0} / {p1}",
-    "en": "{p0} of {p1} done"
   },
   "swarms.queued": {
     "zh-CN": "排队中",
@@ -7315,49 +7247,9 @@
     "zh-CN": "已取消",
     "en": "Cancelled"
   },
-  "swarms.open": {
-    "zh-CN": "打开子任务「{p0}」",
-    "en": "Open subtask “{p0}”"
-  },
-  "swarms.after": {
-    "zh-CN": "依赖 {p0}",
-    "en": "After {p0}"
-  },
-  "swarms.attempts": {
-    "zh-CN": "第 {p0} 次尝试",
-    "en": "Attempt {p0}"
-  },
-  "swarms.output": {
-    "zh-CN": "结果摘要",
-    "en": "Output preview"
-  },
-  "swarms.goal": {
-    "zh-CN": "想让多个智能体一起完成什么？",
-    "en": "What should the agents accomplish together?"
-  },
-  "swarms.define_tasks": {
-    "zh-CN": "手动拆分任务",
-    "en": "Define tasks manually"
-  },
-  "swarms.label": {
-    "zh-CN": "名称（选填）",
-    "en": "Name (optional)"
-  },
-  "swarms.provider": {
-    "zh-CN": "{p0} 的运行环境",
-    "en": "Harness for {p0}"
-  },
   "swarms.mode": {
     "zh-CN": "允许本对话自动启动蜂群",
     "en": "Allow agents to start swarms in this chat"
-  },
-  "swarms.parent": {
-    "zh-CN": "返回上一级",
-    "en": "Back"
-  },
-  "swarms.inspect": {
-    "zh-CN": "查看子蜂群",
-    "en": "View swarms"
   },
   "swarms.planner": {
     "zh-CN": "规划者",
@@ -7370,74 +7262,6 @@
   "swarms.verifier": {
     "zh-CN": "验证者",
     "en": "Verifier"
-  },
-  "swarms.role": {
-    "zh-CN": "{p0} 的角色",
-    "en": "Role for {p0}"
-  },
-  "swarms.roles_hint": {
-    "zh-CN": "只有规划者可以继续拆分任务。执行者负责实施，验证者负责检查结果。",
-    "en": "Only planners can start nested swarms. Workers carry out tasks and verifiers check results."
-  },
-  "swarms.model": {
-    "zh-CN": "{p0} 的模型",
-    "en": "Model for {p0}"
-  },
-  "swarms.inherit": {
-    "zh-CN": "跟随当前对话",
-    "en": "Follow this conversation"
-  },
-  "swarms.auto_pick": {
-    "zh-CN": "由智能体选择 · 可参考 AA",
-    "en": "Agent choice · AA guidance"
-  },
-  "swarms.team_choice": {
-    "zh-CN": "这项选择适用于整个蜂群，包括子蜂群。",
-    "en": "This choice applies to every agent, including nested swarms."
-  },
-  "swarms.default_model": {
-    "zh-CN": "默认模型",
-    "en": "Default model"
-  },
-  "swarms.model_id": {
-    "zh-CN": "模型 ID（选填）",
-    "en": "Model ID (optional)"
-  },
-  "swarms.remove": {
-    "zh-CN": "移除任务 {p0}",
-    "en": "Remove task {p0}"
-  },
-  "swarms.prompt": {
-    "zh-CN": "任务 {p0} 的目标",
-    "en": "Task {p0} goal"
-  },
-  "swarms.dependencies": {
-    "zh-CN": "依赖",
-    "en": "Depends on"
-  },
-  "swarms.add": {
-    "zh-CN": "添加任务",
-    "en": "Add task"
-  },
-  "swarms.concurrency": {
-    "zh-CN": "并发数",
-    "en": "Concurrency"
-  },
-  "swarms.workspace": {
-    "zh-CN": "子任务共享当前工作区，可能修改文件。",
-    "en": "Subtasks share this workspace and may edit files."
-  },
-  "swarms.start": {
-    "zh-CN": "启动蜂群",
-    "en": "Start swarm"
-  },
-  "swarms.start_tasks": {
-    "zh-CN": "启动 {p0} 个任务",
-    "en": "Start {p0} tasks"
-  },
-  "swarms.start_tasks_one": {
-    "zh-CN": "启动 {p0} 个任务",
-    "en": "Start {p0} task"
   },
   "swarms.retry": {
     "zh-CN": "重试未完成的任务",

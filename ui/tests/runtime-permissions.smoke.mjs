@@ -126,15 +126,15 @@ try {
     if (!await settings.count()) await page.getByRole("button", { name: "打开检查器", exact: true }).click();
     await settings.getByRole("tab", { name: "概况", exact: true }).click();
   };
+  const details = settings.locator('[role="tabpanel"][aria-labelledby="inspector-tab-details"]');
   const access = settings.getByLabel("文件访问", { exact: true });
   const approval = settings.getByLabel("审批方式", { exact: true });
   await open();
-  await settings.getByText("运行参数", { exact: true }).waitFor();
+  await details.waitFor();
   assert.equal(await settings.getByTestId("permission-selector").count(), 0,
     "The details panel repeats the composer's permission preset");
   assert.equal(await access.count(), 0, "The details panel repeats file access beside the composer preset");
   assert.equal(await approval.count(), 0, "The details panel repeats the approval policy beside the composer preset");
-  assert.equal(await settings.locator(".details-permissions").isVisible(), false);
 
   await choose("full"); await presetSettled();
   await page.getByRole("button", { name: /^统一 managed 与 native sessions/ }).click();
@@ -150,7 +150,7 @@ try {
   // A compact window gives the open details panel the sidebar's room; wait for that before measuring.
   await page.waitForFunction(() => document.querySelector(".app-shell").classList.contains("sidebar-collapsed"));
   if (process.env.CLEO_SMOKE_OUTPUT) await page.screenshot({ path: join(process.env.CLEO_SMOKE_OUTPUT, "permissions-light-narrow.png") });
-  assert.equal(await settings.locator(".details-panel").evaluate(el => el.scrollWidth <= el.clientWidth), true);
+  assert.equal(await details.evaluate(el => [el, ...el.children].every(item => item.scrollWidth <= item.clientWidth)), true);
   if (!await page.locator(".thread-sidebar").isVisible()) {
     await page.getByRole("button", { name: "展开侧栏", exact: true }).click();
   }
@@ -161,7 +161,7 @@ try {
   });
   await page.getByRole("button", { name: /^完成独立桌面 UI/ }).click();
   await open();
-  await settings.locator(".details-permissions").waitFor();
+  await details.waitFor();
   assert.equal(await settings.getByText("此任务使用运行后端的权限配置。").count(), 0, "The backend's note about its own permissions is not shown");
   assert.equal(await access.count(), 0, "Unsupported permission controls must not be offered");
   assert.equal(await approval.count(), 0);

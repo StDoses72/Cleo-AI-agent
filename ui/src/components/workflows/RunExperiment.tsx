@@ -60,36 +60,44 @@ export function StepExperiment({ run, node, onCommand }: RunActions & { run: Wor
     }
   };
   return <section className="wf-experiment" data-testid="step-experiment">
-    {applied?.length ? <details><summary>{tr("experiments.applied")} · {applied.length}</summary>
+    {applied?.length ? <details className="disclosure"><summary>{tr("experiments.applied")} · {applied.length}</summary>
       {applied.map(note => <p key={note.id}>{note.text}</p>)}</details> : null}
     {editable && <div className="wf-experiment-actions">
-      <button type="button" className="wf-button" aria-pressed={mode === "fork"} data-testid="fork-step"
+      <button type="button" className="wf-button small" aria-pressed={mode === "fork"} data-testid="fork-step"
         disabled={busy} onClick={() => toggle("fork")}><GitFork size={13}/>{tr("experiments.fork")}</button>
-      {run.workflowId && !run.fork?.reused.includes(node.id) && <button type="button" className="wf-button" aria-pressed={mode === "remember"}
+      {run.workflowId && !run.fork?.reused.includes(node.id) && <button type="button" className="wf-button small" aria-pressed={mode === "remember"}
         data-testid="remember-step" disabled={busy} onClick={() => toggle("remember")}><BookmarkPlus size={13}/>{tr("experiments.remember")}</button>}
     </div>}
     {mode === "fork" && <>
       {!plan && !error && <small>{tr("experiments.preview")}</small>}
       {plan && <>
-        {plan.reused.length > 0 && <p><b>{tr("experiments.reused")}</b> · {names(plan.reused)}</p>}
-        <p><b>{tr("experiments.rerun")}</b> · {names(plan.rerun)}</p>
+        <dl>
+          {plan.reused.length > 0 && <div><dt>{tr("experiments.reused")}</dt><dd>{names(plan.reused)}</dd></div>}
+          <div><dt>{tr("experiments.rerun")}</dt><dd>{names(plan.rerun)}</dd></div>
+        </dl>
         {plan.writes.length > 0 ? <p role="alert">{tr("experiments.write")} · {names(plan.writes)}</p> : <>
           <label>{tr("workflows.instructions")}
-            <textarea data-testid="fork-instructions" rows={5} value={instructions} onChange={e => setInstructions(e.target.value)} />
+            <textarea className="wf-card-text" data-testid="fork-instructions" rows={5} value={instructions} onChange={e => setInstructions(e.target.value)} />
           </label>
           <label>{tr("experiments.criteria")}
-            <textarea data-testid="fork-checks" rows={3} value={rubric} onChange={e => setRubric(e.target.value)} />
+            <textarea className="wf-card-text" data-testid="fork-checks" rows={3} value={rubric} onChange={e => setRubric(e.target.value)} />
+            <small>{tr("experiments.help")}</small>
           </label>
-          <small>{tr("experiments.help")}</small>
-          <button type="button" data-testid="fork-submit" className="wf-button primary" onClick={() => void submit()}
-            disabled={busy || !instructions.trim() || checks.includes("!")}>{tr("experiments.run")}</button>
+          <footer className="pane-footer">
+            <button type="button" data-testid="fork-submit" className="wf-button primary" onClick={() => void submit()}
+              disabled={busy || !instructions.trim() || checks.includes("!")}>{tr("experiments.run")}</button>
+          </footer>
         </>}
       </>}
     </>}
     {mode === "remember" && <>
-      <label>{tr("experiments.tip")}<textarea data-testid="lesson-text" rows={4} maxLength={2000} value={text} onChange={e => setText(e.target.value)} /></label>
-      <button type="button" data-testid="lesson-submit" className="wf-button primary" disabled={busy || !text.trim()}
-        onClick={() => void submit()}>{tr("experiments.remember")}</button>
+      <label>{tr("experiments.tip")}
+        <textarea className="wf-card-text" data-testid="lesson-text" rows={4} maxLength={2000} value={text} onChange={e => setText(e.target.value)} />
+      </label>
+      <footer className="pane-footer">
+        <button type="button" data-testid="lesson-submit" className="wf-button primary" disabled={busy || !text.trim()}
+          onClick={() => void submit()}>{tr("workflows.save")}</button>
+      </footer>
     </>}
     {saved && <p role="status">{tr("experiments.saved")}</p>}
     {error && <p role="alert">{error}</p>}
@@ -104,7 +112,7 @@ export function Comparison({ run, onKeepVariant }: RunActions & { run: WorkflowR
   const checks = fork.checks ?? [];
   const score = (key: "before" | "after") => checks.filter(c => c[key]).length + "/" + checks.length;
   return <div className="wf-experiment" data-testid="fork-comparison">
-    <strong>{tr("experiments.fork")} · {step?.role}</strong>
+    <h4>{tr("experiments.fork")} · {step?.role}</h4>
     {checks.length > 0 && <table>
       <thead><tr><th>{tr("experiments.verdict")}</th>
         <th>{tr("experiments.original")} {score("before")}</th><th>{tr("experiments.variant")} {score("after")}</th></tr></thead>
@@ -113,13 +121,14 @@ export function Comparison({ run, onKeepVariant }: RunActions & { run: WorkflowR
         <td>{c.before ? "✓" : "×"}</td><td>{c.after ? "✓" : "×"}</td>
       </tr>)}</tbody>
     </table>}
-    <details><summary>{tr("experiments.original")}</summary>
+    <details className="disclosure"><summary>{tr("experiments.original")}</summary>
       {fork.truncated && <small>{tr("experiments.partial")}</small>}<pre className="wf-run-output">{fork.originalResult}</pre>
     </details>
-    {run.status === "completed" && <>
-      {onKeepVariant && <button type="button" className="wf-button" data-testid="fork-keep"
+    {/* The variant's own result follows directly, under its name. */}
+    {run.status === "completed" && <header>
+      <h4>{tr("experiments.variant")}</h4>
+      {onKeepVariant && <button type="button" className="wf-button small" data-testid="fork-keep"
         onClick={() => onKeepVariant(duplicateWorkflow(run.definition, name))}><Save size={13}/>{tr("experiments.keep")}</button>}
-      <strong>{tr("experiments.variant")}</strong>
-    </>}
+    </header>}
   </div>;
 }

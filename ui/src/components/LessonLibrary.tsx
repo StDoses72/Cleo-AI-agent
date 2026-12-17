@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { t as tr } from "../../electron/i18n.mjs";
+import { dateTime } from "../i18n";
 
 import type { WorkflowClient, WorkflowLesson } from "../workflow-types";
 
+/** What steps were told to remember, each with where it applies. The section appears once there
+ * is a lesson to show: one is left from a step of a finished run, not from here. */
 export function LessonLibrary({ client, onOpenThread }: { client: WorkflowClient; onOpenThread: (id: string) => void }) {
   const [lessons, setLessons] = useState<WorkflowLesson[]>();
   const [error, setError] = useState("");
@@ -28,25 +31,23 @@ export function LessonLibrary({ client, onOpenThread }: { client: WorkflowClient
       setBusy(false);
     }
   };
-  return <section className="lesson-list-section" data-testid="lesson-library">
-    <p className="lesson-explanation">{tr("experiments.usage")}</p>
-    {error && <p role="alert">{error}</p>}
-    <div className="lesson-list">
-      {lessons?.length === 0 && <p className="lesson-explanation">{tr("experiments.empty")}</p>}
-      {lessons?.map(item => <article key={item.id}>
-        <div className="lesson-scope project">{item.role}</div>
-        <div className="lesson-copy">
-          <h3>{item.text}</h3>
-          <footer><span>{item.project} / {item.workflowName}</span><time>{new Date(item.createdAt).toLocaleDateString()}</time></footer>
-          <div className="lesson-actions">
-            {item.threadId && <button type="button" onClick={() => onOpenThread(item.threadId)}>{tr("experiments.source")}</button>}
-            {removing === item.id ? <>
-              <button type="button" disabled={busy} onClick={() => setRemoving(undefined)}>{tr("experiments.cancel")}</button>
-              <button type="button" disabled={busy} data-testid="lesson-forget-confirm" onClick={() => void forget(item.id)}>{tr("experiments.confirm")}</button>
-            </> : <button type="button" data-testid="lesson-forget" onClick={() => setRemoving(item.id)}>{tr("experiments.forget")}</button>}
-          </div>
+  if (!lessons?.length && !error) return null;
+  return <section className="wf-lessons" aria-label={tr("experiments.lessons")} data-testid="lesson-library">
+    <h3>{tr("experiments.lessons")}</h3>
+    {error && <p className="wf-inline-error" role="alert">{error}</p>}
+    <ul>
+      {lessons?.map(item => <li key={item.id}>
+        <div>
+          <p>{item.text}</p>
+          <small>{[item.role, item.workflowName, item.project, dateTime(item.createdAt)].join(" · ")}</small>
         </div>
-      </article>)}
-    </div>
+        {item.threadId && <button type="button" onClick={() => onOpenThread(item.threadId)}>{tr("experiments.source")}</button>}
+        {/* Cancel takes the place Forget had, so a second click there removes nothing. */}
+        {removing === item.id ? <>
+          <button type="button" className="danger" disabled={busy} data-testid="lesson-forget-confirm" onClick={() => void forget(item.id)}>{tr("experiments.confirm")}</button>
+          <button type="button" disabled={busy} onClick={() => setRemoving(undefined)}>{tr("experiments.cancel")}</button>
+        </> : <button type="button" data-testid="lesson-forget" onClick={() => setRemoving(item.id)}>{tr("experiments.forget")}</button>}
+      </li>)}
+    </ul>
   </section>;
 }

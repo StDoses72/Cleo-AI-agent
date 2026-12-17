@@ -61,12 +61,12 @@ export function RoutingSettingsPanel({ active, client = cleoClient, onSaved }: {
   const groups = modelGroups(value.candidates);
   const benchmark = value.benchmark;
   return <div className="routing-panel routing-compact" aria-busy={busy}>
-    <div className="routing-row">
-      <div><h3>{tr("routing.auto")}</h3><p>{tr("routing.auto_hint")}</p></div>
+    <div className="settings-row">
+      <div><strong>{tr("routing.auto")}</strong><p>{tr("routing.auto_hint")}</p></div>
       <label className="switch"><input type="checkbox" aria-label={tr("routing.auto")} checked={value.defaultMode !== "manual"}
         disabled={busy} onChange={event => edit({ defaultMode: event.target.checked ? "auto" : "manual" })} /><span /></label>
     </div>
-    <div className="routing-section">
+    <section className="routing-section">
       <div className="routing-section-heading">
         <h3>{tr("routing.reference")}</h3>
         <button className="settings-action" disabled={busy || dirty} onClick={() => void run(() => client.getRoutingSettings(true))}>
@@ -74,19 +74,19 @@ export function RoutingSettingsPanel({ active, client = cleoClient, onSaved }: {
         </button>
       </div>
       <p>{tr("routing.reference_hint")}</p>
-    </div>
-    <div className="routing-row routing-field"><label>{tr("routing.models")}</label>
-      <SearchablePicker label={tr("routing.models")} multiple disabled={busy} selected={groups.filter(group => group.enabled).map(group => group.id)}
-        options={groups.map(group => ({ value: group.id, label: group.model, group: `${group.connection} · ${group.backend}`, disabled: !group.available,
-          detail: group.available ? undefined : supportLabel(group.variants[0]) }))}
-        onChange={selected => edit({ candidates: selectModels(value.candidates, selected) })} />
-    </div>
-    <div className="routing-row routing-field"><label htmlFor="routing-preference">{tr("routing.preference")}</label>
-      <select id="routing-preference" value={value.preference} disabled={busy}
-        onChange={event => edit({ preference: event.target.value as RoutingSettings["preference"] })}>
-        {(["quality", "cost", "latency"] as const).map(key => <option key={key} value={key}>{tr(`routing.${key}`)}</option>)}
-      </select>
-    </div>
+      <div className="settings-row routing-field"><strong>{tr("routing.models")}</strong>
+        <SearchablePicker label={tr("routing.models")} multiple disabled={busy} selected={groups.filter(group => group.enabled).map(group => group.id)}
+          options={groups.map(group => ({ value: group.id, label: group.model, group: `${group.connection} · ${group.backend}`, disabled: !group.available,
+            detail: group.available ? undefined : supportLabel(group.variants[0]) }))}
+          onChange={selected => edit({ candidates: selectModels(value.candidates, selected) })} />
+      </div>
+      <div className="settings-row routing-field"><label htmlFor="routing-preference">{tr("routing.preference")}</label>
+        <select id="routing-preference" value={value.preference} disabled={busy}
+          onChange={event => edit({ preference: event.target.value as RoutingSettings["preference"] })}>
+          {(["quality", "cost", "latency"] as const).map(key => <option key={key} value={key}>{tr(`routing.${key}`)}</option>)}
+        </select>
+      </div>
+    </section>
     <section className="routing-section" aria-label="Artificial Analysis">
       <div className="routing-section-heading"><h3>Artificial Analysis</h3>
         <button className="settings-action" disabled={busy || dirty || !benchmark.keyConfigured} onClick={() => void run(() => client.refreshRoutingBenchmarks())}>
@@ -94,7 +94,7 @@ export function RoutingSettingsPanel({ active, client = cleoClient, onSaved }: {
         </button>
       </div>
       <BenchmarkConnectionPanel value={value} disabled={busy || dirty} onSave={update => run(() => client.saveBenchmarkConnection(update))} />
-      <details className="routing-details"><summary>{tr("routing.calibrate")}</summary>
+      <details className="disclosure"><summary>{tr("routing.calibrate")}</summary>
         <label className="routing-show-all"><input type="checkbox" checked={showAll} onChange={event => setShowAll(event.target.checked)} />{tr("routing.all")}</label>
         {(showAll ? value.candidates : enabled).map(item => <div className="routing-candidate" key={item.id}>
           <input type="checkbox" aria-label={tr("routing.enable", { p0: label(item) })} checked={item.enabled} disabled={busy || (item.available !== true && !item.enabled)} onChange={event => changeCandidate(item.id, { enabled: event.target.checked })} />
@@ -105,10 +105,15 @@ export function RoutingSettingsPanel({ active, client = cleoClient, onSaved }: {
           <BenchmarkCalibration key={`${item.id}:${item.benchmarkRecordId}`} candidate={item} records={benchmark.records ?? []} disabled={busy} onChange={patch => changeCandidate(item.id, patch)} />
         </div>)}
       </details>
+      <p className="benchmark-source"><a href="https://artificialanalysis.ai/data-api/docs" target="_blank" rel="noreferrer">{tr("benchmark.source")}</a></p>
     </section>
     <section className="routing-section">
-      <label className="routing-show-all"><input type="checkbox" checked={value.taskTrackingEnabled ?? false} disabled={busy} onChange={event => edit({ taskTrackingEnabled: event.target.checked })} />{tr("routing.track")}</label>
-      {!!value.recentTasks.length && <details className="routing-details">
+      <div className="settings-row">
+        <div><strong>{tr("routing.track")}</strong></div>
+        <label className="switch"><input type="checkbox" aria-label={tr("routing.track")} checked={value.taskTrackingEnabled ?? false}
+          disabled={busy} onChange={event => edit({ taskTrackingEnabled: event.target.checked })} /><span /></label>
+      </div>
+      {!!value.recentTasks.length && <details className="disclosure">
         <summary>{tr("routing.history")}</summary>
         {value.recentTasks.map(task => <div className="routing-task" key={task.id}>
           <strong>{task.candidate || tr("routing.unknown")}</strong>

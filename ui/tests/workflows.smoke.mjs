@@ -169,7 +169,6 @@ try {
   await editor.waitFor();
   assert.match(await page.getByLabel("工作流名称", { exact: true }).inputValue(), /新版/);
   await page.getByTestId("workflow-back").click();
-  await page.locator(".wf-lessons > summary").click();
   const lessons = page.getByTestId("lesson-library");
   await lessons.getByText("复核游标分页的边界条件").waitFor();
   await page.getByTestId("lesson-forget").click();

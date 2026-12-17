@@ -1,4 +1,5 @@
-import { getLanguage, t as tr } from "../../../electron/i18n.mjs";
+import { t as tr } from "../../../electron/i18n.mjs";
+import { dateTime } from "../../i18n";
 import { Check, ChevronDown, CircleAlert, PanelRight, Pencil, Play, Repeat, RotateCcw, UserRoundCheck, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { cleoClient } from "../../services/cleoClient";
@@ -103,7 +104,7 @@ function HumanReview({ review, node, task, inCard, onReview }: {
             {decision === "approve" ? tr("workflows.approved_by_user") : tr("workflows.rejected_by_user")}
           </span>
         ) : null}
-        <time dateTime={at.toISOString()}>{at.toLocaleString(getLanguage())}</time>
+        <time dateTime={at.toISOString()}>{dateTime(at)}</time>
       </header>
       {review.note ? <pre className="wf-run-output">{review.note}</pre> : null}
       {!inCard || !decision ? (
@@ -183,7 +184,6 @@ export function WorkflowRunPanel({ run, viewing, onOpenSession, onCommand, onKee
             <p className="wf-run-task">{run.task}</p>
             {run.status === "failed" ? <p className="wf-run-error"><CircleAlert size={14} /><span>{run.error}</span></p> : null}
             <Comparison run={run} onKeepVariant={onKeepVariant} />
-            {run.status === "completed" && onCommand && <p className="wf-rule">{tr("experiments.inspect")}</p>}
             {run.result ? <pre className="wf-run-output">{run.result}</pre> : <p className="wf-rule">{tr("workflows.pick_node")}</p>}
           </>
         )}

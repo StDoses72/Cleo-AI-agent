@@ -225,8 +225,9 @@ try {
     await page.getByTestId("composer-input").click();
     await panel.waitFor({ state: "detached" });
     await page.getByRole("tab", { name: "概况", exact: true }).click();
-    await page.locator(".details-panel").waitFor();
-    assert.equal(await page.locator(".details-panel").getByText("上下文", { exact: true }).count(), 0);
+    const details = page.locator('[role="tabpanel"][aria-labelledby="inspector-tab-details"]');
+    await details.waitFor();
+    assert.equal(await details.getByText("上下文", { exact: true }).count(), 0);
   });
   await check("settings traps and restores keyboard focus", async page => {
     await page.getByRole("button", { name: "设置", exact: true }).click();

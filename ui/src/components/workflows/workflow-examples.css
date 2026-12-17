@@ -15,18 +15,7 @@
 .wf-examples > footer { display: flex; align-items: center; gap: 10px; }
 .wf-examples > header { margin-left: -6px; }
 .wf-example-project { color: var(--muted); }
-.wf-example-project select {
-  max-width: min(100% - 32px, 340px);
-  min-width: 0;
-  height: 32px;
-  padding: 0 30px 0 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  appearance: none;
-  color: var(--text);
-  background: var(--canvas) var(--wf-chevron) no-repeat right 9px center / 12px;
-  text-overflow: ellipsis;
-}
+.wf-example-project select.popup { max-width: min(100% - 32px, 340px); height: 32px; font-size: var(--font-size-control); }
 .wf-example-project small,
 .wf-example-rows span,
 .wf-example-selected span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -9,6 +9,7 @@ import "./timeline.css";
 import type { WorkflowDefinition } from "../workflow-types";
 import { WorkflowProposalCard } from "./workflows/WorkflowProposal";
 import { WorkflowRunCard } from "./workflows/WorkflowRun";
+import { SubtaskList } from "./SubtaskList";
 import {
   createContext,
   useContext,
@@ -667,6 +668,13 @@ export function Conversation({
   }, [thread?.id, thread?.items.length, thread?.history?.before, thread?.history?.after, history?.busy, history?.error, bottomInset]);
 
   const editableTurns = useMemo(() => new Set(thread?.editableTurnIds ?? []), [thread?.editableTurnIds]);
+  // A development task that is nobody's subtask can hold a swarm. Its tasks are read only once the
+  // conversation has asked for one or already has the subtasks of one.
+  const swarmed = useMemo(() => Boolean(thread && space === "productivity" && !thread.parentId && !thread.routingTaskId && !thread.workflowSession
+    && (subtasks.some(item => item.routingTaskId)
+      || thread.items.some(item => item.type === "message" && item.role === "user" && /^\/swarm\s/.test(item.content)))),
+  [thread, space, subtasks]);
+  const swarm = swarmed && thread ? { threadId: thread.id, running, onCommand: onThreadCommand, onKeep: onOpenWorkflow } : undefined;
   // A turn's duration sits under its last message. The user message carries it until the reply
   // arrives and may still hold it afterwards; it is shown once, where it ends up.
   const timingOwners = useMemo(() => {
@@ -746,7 +754,7 @@ export function Conversation({
             <VirtualTimeline rows={rows} viewport={viewportRef} follow={stickToBottomRef} bottomInset={bottomInset} threadId={thread.id} render={renderRow} onScroll={trackScrollPosition}
               hidden={unloaded} items={thread.items.length} gaps={gaps} pin={pin}
               footer={<>{showActivity && <div className="turn-activity" role="status"><LoaderCircle className="spin" size={14} /><span>{tr("conversation.working")}</span></div>}
-                <SubtaskList subtasks={subtasks} onOpen={onOpenThread} />
+                <SubtaskList key={thread.id} subtasks={subtasks} onOpen={onOpenThread} swarm={swarm} />
                 {/* Who is doing the work shows while the run is live too, next to its subtasks. */}
                 <CollaborationLine usage={thread.taskUsage} listed={subtasks} onOpen={onShowContext} />
                 {/* The one way from the conversation into review. With the Changes tab open beside
@@ -1740,33 +1748,6 @@ function CollaborationLine({ usage, listed = [], onOpen }: {
         </small>
       ))}
     </button>
-  );
-}
-
-/** Swarm tasks and earlier delegations. A row opens the child conversation. */
-function SubtaskList({ subtasks, onOpen }: { subtasks: Thread[]; onOpen?: (threadId: string) => void }) {
-  if (!subtasks.length) return null;
-  const stateOf = (thread: Thread) => thread.waitingFor === "approval" ? tr("threadsidebar.awaiting_approval")
-    : thread.waitingFor === "question" ? tr("conversation.waiting_for_an_answer")
-      : thread.status === "running" ? tr("conversation.running")
-        : thread.status === "attention" ? tr("threadsidebar.needs_attention")
-          : thread.status === "completed" ? tr("conversation.subtask_completed") : tr("conversation.subtask_not_started");
-  return (
-    <section className="subtask-list" data-testid="subtask-list" aria-label={tr("conversation.subtasks")}>
-      <header><GitFork size={13} /><span>{tr("conversation.subtasks")}</span><small>{subtasks.length}</small></header>
-      {subtasks.map((subtask) => (
-        <button type="button" className="subtask-row" key={subtask.id} data-status={subtask.waitingFor ? "attention" : subtask.status}
-          onClick={() => onOpen?.(subtask.id)} title={subtask.summary}>
-          {subtask.status === "running" && !subtask.waitingFor ? <LoaderCircle className="spin" size={13} />
-            : subtask.status === "attention" || subtask.waitingFor ? <CircleAlert size={13} />
-              : subtask.status === "completed" ? <CircleCheck size={13} /> : <Circle size={13} />}
-          <strong>{subtask.title}</strong>
-          <small>{[subtask.runtime?.provider, subtask.runtime?.model].filter(Boolean).join(" · ")}</small>
-          <em>{stateOf(subtask)}</em>
-          <ChevronRight size={13} />
-        </button>
-      ))}
-    </section>
   );
 }
 

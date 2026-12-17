@@ -209,7 +209,7 @@ export function WorkflowEditor({ definition, onChange, harnesses, roles, saved, 
                   <label>{tr("workflows.max_rounds")}
                     <input type="number" min={1} value={edge.loop.maxRounds || ""} data-testid="loop-rounds"
                       onChange={(event) => editEdge({ ...edge, loop: { ...edge.loop!, maxRounds: Number(event.target.value) } }, "rounds")} /></label>
-                  <select value={edge.loop.onExhausted} aria-label={tr("workflows.on_exhausted")} title={tr("workflows.on_exhausted")}
+                  <select className="popup" value={edge.loop.onExhausted} aria-label={tr("workflows.on_exhausted")} title={tr("workflows.on_exhausted")}
                     onChange={(event) => editEdge({ ...edge, loop: { ...edge.loop!, onExhausted: event.target.value as "stop" | "continue" } }, "exhausted")}>
                     <option value="stop">{tr("workflows.on_exhausted_stop")}</option>
                     <option value="continue">{tr("workflows.on_exhausted_continue")}</option>
@@ -288,7 +288,7 @@ function AgentSettings({ node, definition, harnesses, busy, onChange, onRedraft 
       </form>
 
       <div className="wf-card-runtime">
-        <select value={node.harness ?? ""} aria-label={tr("workflows.harness")} title={tr("workflows.harness")} data-field="harness"
+        <select className="popup" value={node.harness ?? ""} aria-label={tr("workflows.harness")} title={tr("workflows.harness")} data-field="harness"
           onChange={(event) => runtime({ harness: event.target.value || null }, "harness")}>
           <option value="">{tr("workflows.runtime_inherit")}</option>
           {node.harness && !harness ? <option value={node.harness}>{node.harness}</option> : null}
@@ -300,21 +300,21 @@ function AgentSettings({ node, definition, harnesses, busy, onChange, onRedraft 
           ))}
         </select>
         {harness ? (
-          <select value={node.model ?? ""} aria-label={tr("workflows.model")} title={tr("workflows.model")} data-field="model"
+          <select className="popup" value={node.model ?? ""} aria-label={tr("workflows.model")} title={tr("workflows.model")} data-field="model"
             disabled={harness.pending} onChange={(event) => runtime({ model: event.target.value }, "model")}>
             {harness.pending ? <option value={node.model ?? ""}>{node.model ?? tr("overlays.loading")}</option> : null}
             {harness.models.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         ) : null}
         {model?.supportedEfforts.length ? (
-          <select value={node.effort ?? ""} aria-label={tr("workflows.effort")} title={tr("workflows.effort")} data-field="effort"
+          <select className="popup" value={node.effort ?? ""} aria-label={tr("workflows.effort")} title={tr("workflows.effort")} data-field="effort"
             onChange={(event) => runtime({ effort: (event.target.value || null) as WorkflowNodeFields["effort"] }, "effort")}>
             <option value="">{tr("workflows.effort_default")}</option>
             {model.supportedEfforts.map((effort) => <option key={effort} value={effort}>{effortLabels[effort]}</option>)}
           </select>
         ) : null}
         {model?.serviceTiers?.length ? (
-          <select value={node.speed ?? ""} aria-label={tr("workflows.speed")} title={tr("workflows.speed")} data-field="speed"
+          <select className="popup" value={node.speed ?? ""} aria-label={tr("workflows.speed")} title={tr("workflows.speed")} data-field="speed"
             onChange={(event) => runtime({ speed: (event.target.value || null) as WorkflowNodeFields["speed"] }, "speed")}>
             <option value="">{tr("workflows.speed_standard")}</option>
             {model.serviceTiers.map((tier) => <option key={tier.id} value={tier.id}>{tier.label}</option>)}

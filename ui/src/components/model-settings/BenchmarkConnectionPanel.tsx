@@ -38,7 +38,7 @@ export function BenchmarkConnectionPanel({ value, disabled, onSave }: {
       {tr(benchmark.error === "aa_http_401" ? "benchmark.key_error" : benchmark.error === "aa_http_403" ? "benchmark.forbidden"
         : benchmark.error === "aa_http_429" ? "benchmark.quota" : "benchmark.error")}
     </p>}
-    <details className="routing-details"><summary>{tr("benchmark.reference")}</summary>
+    <details className="disclosure"><summary>{tr("benchmark.reference")}</summary>
       <div className="benchmark-models">{groups.map(group => {
         const exact = group.variants.find(item => item.referenceGrade === "exact");
         const variant = exact ?? group.variants.find(item => item.referenceGrade === "family");
@@ -50,7 +50,7 @@ export function BenchmarkConnectionPanel({ value, disabled, onSave }: {
         </div>;
       })}</div>
     </details>
-    <details className="routing-details"><summary>{tr("benchmark.connection")}</summary>
+    <details className="disclosure"><summary>{tr("benchmark.connection")}</summary>
       <form onSubmit={event => { event.preventDefault(); void save(); }}>
         <label>API Key<input type="password" autoComplete="off" aria-label="Artificial Analysis API Key" value={key} onChange={event => setKey(event.target.value)} placeholder={tr(benchmark.keyConfigured ? "benchmark.replace" : "benchmark.enter")} disabled={disabled} /></label>
         <div className="benchmark-connection-row"><label>{tr("benchmark.access")}<select value={access} disabled={disabled} onChange={event => setAccess(event.target.value as "free" | "pro")}><option value="free">Free</option><option value="pro">Pro / Commercial</option></select></label>
@@ -59,6 +59,5 @@ export function BenchmarkConnectionPanel({ value, disabled, onSave }: {
           {benchmark.keyConfigured && <button type="button" className="settings-action" disabled={disabled} onClick={() => void save(true)}>{tr("benchmark.remove")}</button>}</div>
       </form>
     </details>
-    <p className="benchmark-source"><a href="https://artificialanalysis.ai/data-api/docs" target="_blank" rel="noreferrer">{tr("benchmark.source")}</a></p>
   </div>;
 }

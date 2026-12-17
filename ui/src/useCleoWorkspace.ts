@@ -99,7 +99,6 @@ export function projectBranchName(branch: string | null | undefined): string | n
 
 export function useCleoWorkspace() {
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
-  const [swarmLaunch, setSwarmLaunch] = useState<{ threadId: string }>();
   /** Threads whose latest reply finished while the user was not looking at them. */
   const [unreadThreadIds, setUnreadThreadIds] = useState<string[]>([]);
   const focusRef = useRef<{ activeThreadId: string | null; attentive: () => boolean }>({ activeThreadId: null, attentive: () => true });
@@ -1137,7 +1136,6 @@ export function useCleoWorkspace() {
     // Refresh the task list as a swarm creates child sessions and reports their progress.
     let delegating = /^\/swarm\s/.test(prompt) && thread.space === "productivity" && !thread.parentId
       && !thread.routingTaskId && !thread.workflowSession;
-    if (delegating && canNavigate()) setSwarmLaunch({ threadId });
     let lastListRefresh = 0;
     const refreshSubtasks = () => {
       lastListRefresh = Date.now();
@@ -2151,7 +2149,6 @@ export function useCleoWorkspace() {
 
   return {
     history,
-    swarmLaunch,
     refreshLanguage,
     questions,
     skills: activeThread?.skills ?? (draftSkills?.key === skillKey ? draftSkills.skills : []),

@@ -1,33 +1,31 @@
+/* Forking a step and leaving it a lesson, beside the run; then the two versions compared.
+ * Buttons, fields and disclosures come from styles/controls.css. */
 .wf-experiment {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
-  margin-top: 12px;
-  font-size: var(--font-size-control);
+  margin-top: 14px;
   color: var(--text-soft);
+  font-size: var(--font-size-control);
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
 .wf-experiment-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.wf-experiment button[aria-pressed="true"] { border-color: var(--accent); }
 .wf-experiment p { margin: 0; white-space: pre-wrap; }
-.wf-experiment textarea {
-  display: block;
-  width: 100%;
-  resize: vertical;
-  margin-top: 4px;
-  padding: 8px 10px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font: inherit;
-}
-.wf-experiment summary { cursor: pointer; }
-.wf-experiment small { font-size: var(--font-size-caption); color: var(--muted); }
-.wf-experiment table { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: var(--font-size-caption); }
-.wf-experiment :is(td, th) { padding: 5px; border-bottom: 1px solid var(--border); text-align: center; }
-.wf-experiment :is(td, th):first-child { text-align: left; width: 48%; }
+.wf-experiment h4 { margin: 0; color: var(--muted); font-size: var(--font-size-caption); font-weight: 600; }
+.wf-experiment label { display: grid; gap: 4px; color: var(--muted); font-size: var(--font-size-caption); }
+.wf-experiment small { color: var(--muted-2); font-size: var(--font-size-caption); }
+.wf-experiment dl { display: grid; gap: 2px; margin: 0; font-size: var(--font-size-caption); }
+.wf-experiment dl > div { display: flex; gap: 10px; }
+.wf-experiment dt { flex: none; color: var(--muted); }
+.wf-experiment dd { margin: 0; }
+.wf-experiment .wf-run-output { margin-top: 6px; }
+.wf-experiment > header { gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.wf-experiment > header h4 { flex: 1; }
+.wf-experiment table { width: 100%; border-collapse: collapse; font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }
+.wf-experiment :is(td, th) { padding: 6px 4px; border-bottom: 1px solid var(--border); text-align: center; }
+.wf-experiment th { color: var(--muted); font-weight: 500; white-space: nowrap; }
+.wf-experiment :is(td, th):first-child { width: 52%; padding-left: 0; text-align: left; }
 .wf-experiment td small { display: block; color: inherit; }
 .wf-experiment [data-change="gain"], .wf-experiment [role="status"] { color: var(--success); }
 .wf-experiment [data-change="loss"], .wf-experiment [role="alert"] { color: var(--danger); }

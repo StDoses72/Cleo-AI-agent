@@ -1,6 +1,7 @@
 import { ArrowLeft, CircleAlert, Folder, LoaderCircle, Search, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { getLanguage, t as tr } from "../../../electron/i18n.mjs";
+import { t as tr } from "../../../electron/i18n.mjs";
+import { dateTime } from "../../i18n";
 import type { Project } from "../../types";
 import type { WorkflowClient } from "../../workflow-types";
 import "./workflow-examples.css";
@@ -34,7 +35,7 @@ export function WorkflowExamples({ client, projects, activeProjectId, onLearn, o
           <>
             <label className="wf-example-project">
               <Folder size={15} />
-              <select value={project.id} aria-label={tr("examples.project")} data-testid="examples-project"
+              <select className="popup" value={project.id} aria-label={tr("examples.project")} data-testid="examples-project"
                 onChange={(event) => setSelected(event.target.value)}>
                 {available.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
@@ -79,7 +80,6 @@ function ExamplePicker({ projectId, client, onLearn }: ExamplePickerProps & { pr
   const search = query.trim().toLocaleLowerCase();
   const matches = examples.filter((item) => [item.title, item.id].some((text) => text.toLocaleLowerCase().includes(search)));
   const remove = (id: string) => setSelected((items) => items.filter((item) => item.id !== id));
-  const date = new Intl.DateTimeFormat(getLanguage(), { dateStyle: "medium", timeStyle: "short" });
   return (
     <>
       <div className="wf-example-list">
@@ -98,7 +98,7 @@ function ExamplePicker({ projectId, client, onLearn }: ExamplePickerProps & { pr
                 <input type="checkbox" checked={checked} disabled={!checked && selected.length >= MAX_EXAMPLES}
                   onChange={() => checked ? remove(item.id) : setSelected((items) => [...items, item])} />
                 <span title={[item.title, item.id].join("\n")}>{item.title || item.id}</span>
-                {Number.isFinite(timestamp) ? <time dateTime={item.updatedAt}>{date.format(timestamp)}</time> : null}
+                {Number.isFinite(timestamp) ? <time dateTime={item.updatedAt}>{dateTime(timestamp)}</time> : null}
               </label>
             );
           }) : <p className="wf-rule" role="status">{tr("examples.no_matches")}</p>}

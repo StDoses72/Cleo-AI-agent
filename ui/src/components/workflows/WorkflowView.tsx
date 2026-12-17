@@ -39,7 +39,6 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 /** Purpose: The library: the workflows the user keeps and the node definitions saved for reuse.
  * A workflow is drawn in the editor here and started in a conversation. */
 export function WorkflowView({ onOpenThread, client, projects, activeProjectId, onLearn, screen, onScreenChange, onRun, onAsk, onLibraryChange, onNotify }: WorkflowViewProps) {
-  const [showLessons, setShowLessons] = useState(false);
   const [library, setLibrary] = useState<WorkflowLibrary | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -162,11 +161,6 @@ export function WorkflowView({ onOpenThread, client, projects, activeProjectId, 
         </div>
       </header>
 
-      <details className="wf-lessons" onToggle={event => setShowLessons(event.currentTarget.open)}>
-        <summary>{tr("experiments.lessons")}</summary>
-        {showLessons && <LessonLibrary onOpenThread={onOpenThread} client={client} />}
-      </details>
-
       {library.workflows.length ? (
         <div className="wf-gallery" data-testid="workflow-list">
           {library.workflows.map((definition) => {
@@ -224,6 +218,8 @@ export function WorkflowView({ onOpenThread, client, projects, activeProjectId, 
           </ul>
         </section>
       ) : null}
+
+      <LessonLibrary onOpenThread={onOpenThread} client={client} />
     </main>
   );
 }

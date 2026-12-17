@@ -1,7 +1,5 @@
 /* Workflows: the library, the canvas editor, and a run as it shows in a conversation and beside it.
  * The graph carries the meaning; words appear when something is opened. */
-/* The chevron of a pop-up button, in the muted ink of each theme. */
-:root { --wf-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23858585' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
 .workflow-view {
   /* Layout follows the pane's own width: the sidebar may be open or closed beside it. */
   container: workflow / inline-size;
@@ -23,34 +21,12 @@
 .wf-header-actions { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; }
 .wf-header-actions .icon-button:disabled { cursor: default; opacity: 0.35; }
 
-.wf-button {
-  display: inline-flex;
-  height: 32px;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 6px;
-  padding: 0 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  background: var(--surface-raised);
-  font-size: var(--font-size-control);
-  font-weight: 500;
-  white-space: nowrap;
-  transition: background 120ms ease, border-color 120ms ease;
-}
-.wf-button:hover:not(:disabled) { background: var(--surface-hover); }
-.wf-button.primary { border-color: var(--accent); color: var(--accent-ink); background: var(--accent); }
-.wf-button.primary:hover:not(:disabled) { background: var(--accent-strong); }
-.wf-button:disabled { cursor: default; opacity: 0.45; }
-
 .wf-state-note { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: var(--font-size-caption); white-space: nowrap; }
 .wf-state-note.saved { color: var(--muted-2); }
 .wf-state-note.drafted { padding: 2px 8px; border-radius: var(--radius-pill); color: var(--highlight-ink); background: color-mix(in srgb, var(--highlight) 60%, transparent); }
 :root[data-theme="dark"] .wf-state-note.drafted { color: var(--highlight); background: color-mix(in srgb, var(--highlight) 14%, transparent); }
 .wf-inline-error { margin: 0; color: var(--danger); font-size: var(--font-size-caption); }
 .wf-loading { display: flex; align-items: center; gap: 8px; padding: 40px 0; color: var(--muted); font-size: var(--font-size-control); }
-.wf-rule { margin: 10px 0 0; color: var(--muted-2); font-size: var(--font-size-caption); line-height: 1.6; }
 .wf-flag { flex: 0 0 auto; color: var(--warning); }
 .wf-chevron { flex: 0 0 auto; color: var(--muted-2); transition: transform 150ms ease; }
 [open] > summary > .wf-chevron { transform: rotate(180deg); }
@@ -229,12 +205,9 @@
 .wf-card-name:hover { border-color: var(--border); }
 .wf-card-name:focus { border-color: var(--border-strong); background: var(--surface); }
 .wf-card-name::placeholder,
-.wf-card-text::placeholder,
 .wf-card-ask input::placeholder { color: var(--muted-2); }
 .wf-card-issue { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--warning); font-size: var(--font-size-caption); line-height: 1.5; }
 .wf-card-issue svg { flex: 0 0 auto; margin-top: 2px; }
-.wf-card-text { width: 100%; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); outline: 0; color: var(--text); background: var(--canvas); font-family: inherit; font-size: var(--font-size-control); line-height: 1.6; resize: vertical; user-select: text; }
-.wf-card-text:focus { border-color: color-mix(in srgb, var(--accent) 60%, var(--border-strong)); }
 .wf-review-sources { display: grid; gap: 4px; font-size: var(--font-size-control); overflow-wrap: anywhere; }
 .wf-review-sources small,
 .wf-review-inputs small { color: var(--muted); font-size: var(--font-size-caption); }
@@ -243,15 +216,6 @@
 .wf-card-runtime { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 /* A lone choice takes the row. */
 .wf-card-runtime select:last-child:nth-child(odd) { grid-column: 1 / -1; }
-.wf-card-runtime select,
-.wf-detail.edge select {
-  min-width: 0; height: 28px; padding: 0 24px 0 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); outline: 0;
-  appearance: none; color: var(--text); background: var(--canvas) var(--wf-chevron) no-repeat right 7px center / 12px; font-size: var(--font-size-caption); text-overflow: ellipsis; cursor: pointer;
-}
-.wf-card-runtime select:hover,
-.wf-detail.edge select:hover { border-color: var(--muted-2); }
-.wf-card-runtime select:focus-visible,
-.wf-detail.edge select:focus-visible,
 .wf-toggle input[type="number"]:focus-visible,
 .wf-detail.edge input:focus-visible { border-color: color-mix(in srgb, var(--accent) 60%, var(--border-strong)); }
 .wf-card-more { border-top: 1px solid var(--border); }
@@ -259,8 +223,6 @@
 .wf-card-more summary::-webkit-details-marker { display: none; }
 .wf-card-more summary:hover { color: var(--text-soft); }
 .wf-card-more[open] summary { margin-bottom: 4px; }
-.wf-toggle { display: flex; min-height: 32px; align-items: center; gap: 8px; color: var(--text-soft); font-size: var(--font-size-caption); }
-.wf-toggle > span { min-width: 0; flex: 1; }
 /* The session's permission pill, on a row of its own with its menu as wide as the card. */
 .wf-card-permission { display: flex; position: relative; min-height: 32px; align-items: center; gap: 8px; color: var(--text-soft); font-size: var(--font-size-caption); }
 .wf-card-permission > span { min-width: 0; flex: 1; }

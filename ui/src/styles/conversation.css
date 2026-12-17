@@ -1297,7 +1297,8 @@
 .collaboration-line small em { color: var(--muted); font-style: normal; }
 .collaboration-line small > svg { flex: 0 0 auto; align-self: center; margin-left: 3px; color: var(--muted-2); }
 
-/* Delegated subtasks under the answer: one flat row each, opening the subtask's conversation. */
+/* Subtasks under the answer, a swarm's included: one flat row each, opening the subtask's
+   conversation. What can be done with a swarm as a whole sits at the end of the heading. */
 .subtask-list {
   display: flex;
   flex-direction: column;
@@ -1317,6 +1318,9 @@
 }
 
 .subtask-list header small { color: var(--muted-2); font-weight: 500; }
+.subtask-list header button { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; padding: 2px 6px; border-radius: var(--radius-xs); color: var(--muted); font-size: var(--font-size-caption); font-weight: 500; }
+.subtask-list header button:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
+.subtask-list header button:disabled { cursor: default; opacity: 0.55; }
 
 .subtask-row {
   display: grid;
@@ -1330,7 +1334,13 @@
   text-align: left;
 }
 
-.subtask-row:hover { color: var(--text); background: var(--surface-hover); }
+.subtask-row:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
+.subtask-row:disabled { cursor: default; }
+/* Why a task failed, under its row. */
+.subtask-row p,
+.subtask-error { margin: 0; color: var(--danger); font-size: var(--font-size-caption); line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+.subtask-row p { grid-column: 2 / -1; }
+.subtask-error { padding: 4px; }
 .subtask-row strong { overflow: hidden; font-weight: 520; text-overflow: ellipsis; white-space: nowrap; }
 .subtask-row small { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .subtask-row em { color: var(--muted); font-size: 12px; font-style: normal; white-space: nowrap; }
@@ -1338,6 +1348,8 @@
 .subtask-row[data-status="completed"] > svg:first-child { color: var(--success); }
 .subtask-row[data-status="attention"] > svg:first-child,
 .subtask-row[data-status="attention"] em { color: var(--warning); }
+.subtask-row[data-status="failed"] > svg:first-child,
+.subtask-row[data-status="failed"] em { color: var(--danger); }
 
 /* A subtask's header names the conversation that started it. */
 .breadcrumb-parent {

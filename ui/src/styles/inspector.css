@@ -107,12 +107,9 @@
   box-shadow: var(--shadow-sm);
 }
 
-/* A workflow, Swarm and the desktop tools can add up to six tabs. Keep the selected
- * label and show the other tabs as named icons when there is no room for all labels. */
+/* A workflow and the desktop tools can add up to five tabs. Keep the selected label and
+ * show the other tabs as named icons when there is no room for all labels. */
 .inspector-tabs button svg { display: none; }
-@container (max-width: 450px) {
-  .inspector-tabs:has(button:nth-child(6)) { --tab-icon: block; --tab-text: none; --tab-padding: 5px; }
-}
 @container (max-width: 400px) {
   .inspector-tabs:has(button:nth-child(5)) { --tab-icon: block; --tab-text: none; --tab-padding: 5px; }
 }

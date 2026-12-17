@@ -69,7 +69,7 @@ try {
   await mkdir(join(ui, "output/routing"), { recursive: true });
   await page.screenshot({ path: join(ui, "output/routing/settings-offline.png") });
   await dialog.getByRole("button", { name: "关闭设置", exact: true }).click();
-  await page.locator("#inspector-tab-swarm").click();
+  await page.locator("#inspector-tab-details").click();
   const mode = page.getByTestId("swarm-mode");
   await mode.and(page.locator(":enabled")).waitFor();
   assert.equal(await mode.isChecked(), false, "The open chat reflects the changed Swarm default");

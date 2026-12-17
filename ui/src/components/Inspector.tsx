@@ -16,7 +16,6 @@ import {
   MessageSquare,
   Minimize2,
   Monitor,
-  Network,
   RotateCcw,
   ShieldCheck,
   Terminal,
@@ -24,21 +23,20 @@ import {
   X,
   FolderMinus,
 } from "lucide-react";
-import type { ChangeFile, Project, RuntimeCatalog, RuntimeProfile, RuntimeUpdate, Thread } from "../types";
+import type { ChangeFile, Project, RuntimeProfile, RuntimeUpdate, Thread } from "../types";
 import { accessLabel, approvalLabel, effortLabels, isGeneralProject, projectLabel, projectPathLabel } from "../runtime-labels";
 import { TaskTokenUsage } from "./TaskTokenUsage";
 import { ComputerPanel } from "./ComputerPanel";
-import { SwarmPanel } from "./SwarmPanel";
 import { FilesPanel, type FileReveal } from "./FilesPanel";
 import { BranchHoldNotice, CommentForm, ReviewCommentsBar, SourceControlRow, type BranchHold, type ReviewComment, type RunSourceControl } from "./ReviewActions";
 import { RuntimePermissions } from "./Overlays";
 import type { WorkflowRun } from "../workflow-types";
 import { WorkflowRunPanel } from "./workflows/WorkflowRun";
 
-/** "details" holds what used to be two tabs (run output and context); the old ids still open it. */
-export type InspectorTab = "changes" | "details" | "files" | "computer" | "workflow" | "swarm";
+/** What can be looked at beside a conversation. "details" is the run: its state, output, usage and settings. */
+export type InspectorTab = "changes" | "details" | "files" | "computer" | "workflow";
 
-const tabIcons = { changes: GitBranch, details: Info, files: FolderOpen, computer: Monitor, workflow: Workflow, swarm: Network };
+const tabIcons = { changes: GitBranch, details: Info, files: FolderOpen, computer: Monitor, workflow: Workflow };
 
 interface InspectorProps {
   /** The workflow run this conversation shows: its own, or the one a node session belongs to. */
@@ -54,7 +52,6 @@ interface InspectorProps {
   thread: Thread | null;
   project: Project | null;
   runtime: RuntimeProfile;
-  runtimeCatalog?: RuntimeCatalog | null;
   activeTab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
   onClose: () => void;
@@ -105,7 +102,6 @@ export function Inspector({
   thread,
   project,
   runtime,
-  runtimeCatalog,
   activeTab,
   onTabChange,
   onClose,
@@ -133,15 +129,11 @@ export function Inspector({
 }: InspectorProps) {
   // A conversation that ran a workflow, or is one of its node sessions, shows the run's graph;
   // the tab exists only then.
-  const swarmThread = thread?.space === "productivity" && !thread.workflowSession
-    ? thread.parentId ? (thread.routingTaskId ? thread.parentId : null) : thread.id
-    : null;
   const tabs: { id: InspectorTab; label: string; count?: number }[] = [
     ...(workflowRun ? [{ id: "workflow" as const, label: tr("workflows.flow") }] : []),
     { id: "changes", label: tr("inspector.changes"), count: thread?.changes.length || undefined },
     ...(window.cleoDesktop?.files || activeTab === "files" ? [{ id: "files" as const, label: tr("approvalprompt.file") }] : []),
     { id: "details", label: tr("inspector.details") },
-    ...(swarmThread ? [{ id: "swarm" as const, label: tr("swarms.tab") }] : []),
     ...(computerAvailable || activeTab === "computer" ? [{ id: "computer" as const, label: tr("inspector.computer") }] : []),
   ];
   return (
@@ -185,10 +177,6 @@ export function Inspector({
         {activeTab === "workflow" && workflowRun ? (
           <WorkflowRunPanel run={workflowRun} viewing={thread?.workflowSession ?? null} onOpenSession={onOpenThread}
             onCommand={running || thread?.workflowSession ? undefined : onWorkflowCommand} onKeepVariant={onKeepVariant} />
-        ) : activeTab === "swarm" && swarmThread ? (
-          <SwarmPanel key={swarmThread} threadId={swarmThread} catalog={runtimeCatalog} projectPath={project?.path} running={running}
-            mode={runtime.routingMode} onModeChange={onSwarmModeChange} onKeepVariant={onKeepVariant}
-            onOpenThread={onOpenThread} onCommand={thread?.parentId || thread?.routingTaskId ? undefined : onWorkflowCommand} />
         ) : activeTab === "computer" ? (
           <ComputerPanel thread={thread} running={running} onStop={onStop} />
         ) : activeTab === "files" ? (
@@ -202,7 +190,7 @@ export function Inspector({
             onSendComments={onSendReviewComments} onClearComments={onClearReviewComments} />
         ) : (
           <DetailsPanel thread={thread} project={project} runtime={runtime} onRevealPath={onRevealPath}
-            onPermissionsChange={onPermissionsChange} />
+            onPermissionsChange={onPermissionsChange} onSwarmModeChange={onSwarmModeChange} />
         )}
       </div>
     </aside>
@@ -594,19 +582,24 @@ function DetailsPanel({
   runtime,
   onRevealPath,
   onPermissionsChange,
+  onSwarmModeChange,
 }: {
   thread: Thread | null;
   project: Project | null;
   runtime: RuntimeProfile;
   onRevealPath: (value: string) => void;
   onPermissionsChange?: (threadId: string, update: RuntimeUpdate) => Promise<void>;
+  onSwarmModeChange?: (mode: "manual" | "auto") => Promise<void>;
 }) {
+  const [switching, setSwitching] = useState(false);
+  // Only a development task that is nobody's subtask starts swarms, so only it is asked.
+  const swarmHost = thread?.space === "productivity" && !thread.parentId && !thread.routingTaskId && !thread.workflowSession;
   const waiting = thread?.waitingFor;
   const running = thread?.status === "running" && !waiting;
   const hasIssue = thread?.status === "attention" || Boolean(waiting);
   const completed = thread?.status === "completed";
   return (
-    <div className="details-panel run-panel context-panel">
+    <div className="details-panel">
       <section className="run-status">
         <span className={running ? "running" : hasIssue ? "issue" : completed ? "complete" : "idle"}>{running ? <Circle size={12} /> : hasIssue ? <CircleAlert size={12} /> : completed ? <Check size={12} /> : <Clock3 size={12} />}</span>
         <div><strong>{waiting === "approval" ? tr("threadsidebar.awaiting_approval") : waiting === "question" ? tr("conversation.waiting_for_an_answer")
@@ -635,6 +628,16 @@ function DetailsPanel({
         {thread?.space === "productivity" ? (
           <div className="details-permissions">
             <RuntimePermissions key={thread.id} runtime={runtime} threadId={thread.id} onChange={onPermissionsChange} />
+          </div>
+        ) : null}
+        {swarmHost && onSwarmModeChange ? (
+          <div className="wf-toggle">
+            <span>{tr("swarms.mode")}</span>
+            <label className="switch"><input type="checkbox" checked={runtime.routingMode !== "manual"} disabled={switching || running}
+              aria-label={tr("swarms.mode")} data-testid="swarm-mode" onChange={event => {
+                setSwitching(true);
+                void onSwarmModeChange(event.target.checked ? "auto" : "manual").finally(() => setSwitching(false));
+              }} /><span /></label>
           </div>
         ) : null}
         <button className="workspace-context-row" type="button" onClick={() => project?.path && onRevealPath(project.path)}><span className={`project-glyph compact ${isGeneralProject(project) ? "plain" : ""}`} style={{ "--project-accent": project?.accent } as CSSProperties}>{isGeneralProject(project) ? <FolderMinus size={12} /> : projectLabel(project).slice(0, 1)}</span><div><strong>{projectLabel(project) || tr("inspector.no_project")}</strong>{projectPathLabel(project) ? <small>{projectPathLabel(project)}</small> : null}</div></button>

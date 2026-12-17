@@ -84,7 +84,7 @@ try {
     assert.equal(await page.getByTestId("stop-button").count(), 0);
     assert.equal(await page.getByTestId("runtime-selector").getAttribute("data-effort"), null, "Chat has no reasoning effort");
     await page.getByRole("button", { name: "打开检查器", exact: true }).click();
-    await page.locator(".run-status").getByText("尚未运行", { exact: true }).waitFor();
+    await page.getByTestId("inspector").getByText("尚未运行", { exact: true }).waitFor();
   });
   await check("command-keyboard", async () => {
     await page.keyboard.press("Control+k");

@@ -69,7 +69,7 @@
 .settings-value,
 .status-good { color: var(--text-soft); font-size: var(--font-size-control); }
 .status-good { color: var(--success); }
-.settings-control select { min-width: 150px; height: 37px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; outline: 0; color: var(--text-soft); background: var(--surface); font-size: var(--font-size-control); }
+.settings-control select { min-width: 150px; height: 37px; padding: 0 30px 0 12px; border: 1px solid var(--border); border-radius: 7px; outline: 0; appearance: none; color: var(--text-soft); background: var(--surface) var(--wf-chevron) no-repeat right 10px center / 13px; font-size: var(--font-size-control); }
 .theme-options { display: flex; gap: 7px; }
 .theme-options > button { position: relative; display: grid; width: 94px; grid-template-columns: 32px 1fr; align-items: center; gap: 7px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; color: var(--muted); font-size: var(--font-size-caption); text-align: left; }
 .theme-options > button.active { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); color: var(--text-soft); }
