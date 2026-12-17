@@ -63,10 +63,10 @@ async function boot() {
       let progress;
       let transaction;
       try {
-        const { createRestartWindow } = await import("./restart-window.mjs");
+        const { createRestartWindow, runtimeProgress } = await import("./restart-window.mjs");
         progress = await createRestartWindow();
         await progress.progress(tr("bootstrap.opening_cleo_value", { p0: installed.version }), tr("bootstrap.preparing_the_new_program"));
-        transaction = await manager.stageInstalledRelease();
+        transaction = await manager.stageInstalledRelease({ onMissing: () => runtimeProgress(progress) });
       } catch (error) {
         progress?.finish();
         throw error;

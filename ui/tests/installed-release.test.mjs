@@ -168,3 +168,13 @@ test("a failed journal write can retry the retained package without duplicating 
   await manager.stageInstalledRelease();
   assert.equal((await manager.store.read()).builds.length, afterFailure.builds.length);
 });
+
+test("failed per-user runtime preparation leaves no new program or activation journal", { skip: process.platform !== "darwin" }, async t => {
+  const { manager, resources } = await fixture(t);
+  await writeFile(join(resources, "runtime-plan.json"), '{"schema":0}');
+  await assert.rejects(manager.stageInstalledRelease(), /runtime plan/);
+  const state = await manager.store.read();
+  assert.equal(state.active, "old");
+  assert.equal(state.transaction, null);
+  assert.deepEqual(await readdir(join(manager.store.root, "builds")), ["old"]);
+});

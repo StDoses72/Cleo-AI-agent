@@ -36,7 +36,7 @@ import { acquireSingleInstance } from "./install-state.mjs";
 import { SetupManager } from "./setup-manager.mjs";
 import { CONTROL_DIRECTORY, readJson, updateTimings } from "./program-store.mjs";
 import { createStorageQueue, defaultLauncherPaths, reclaimStorage, storageInventory } from "./storage-reclaim.mjs";
-import { defaultRuntimeRoot } from "./online-runtime.mjs";
+import { defaultRuntimeRoot, prepareUserRuntime } from "./online-runtime.mjs";
 
 /** The theme chosen in the main window (light/dark), handed to the restart window; null = system. */
 let windowTheme = null;
@@ -112,15 +112,20 @@ const storageOptions = () => ({
   currentResources: process.resourcesPath, currentRuntimeNamespace: dependencies.installationRoot,
   currentBaseResources: dependencies.baseResources, onlineRoots: [defaultRuntimeRoot(), defaultRuntimeRoot(true)],
   installedExecutables: [process.execPath, ...defaultLauncherPaths()], currentVersion: app.getVersion(),
-  protectedVersions: [updater.getState().latestVersion, updater.getState().selectedTag?.replace(/^v/, "")].filter(Boolean),
+  protectedVersions: updater.archivePath && updater.manifest ? [updater.manifest.version] : [],
+  cacheLimit: storageReady ? 0 : undefined,
   downloadsBusy: () => releaseDownloads.busy || programUpdates.busy || versions.phase !== "idle" || setup.busy,
+  // Snapshot refreshes during startup should not suppress the legacy cleanup prompt.
+  tasksBusy: () => backend.hasRunningTurns(),
   pruneOnlineRuntimes: storageReady,
 });
 const storage = createStorageQueue();
 app.on("cleo:healthy", (transactionId) => {
   storageReady = true;
   // Reclaim after the program proved itself; locked entries stay journaled for the next start.
-  void storage(() => reclaimStorage(storageOptions())).then(result => {
+  void storage(() => reclaimStorage({ ...storageOptions(),
+    autoRequestAdmin: app.isPackaged && process.env.CLEO_DESKTOP_MOCK !== "1" })).then(result => {
+    if (result.adminError) console.warn(result.adminError);
     if (result.removed.length || result.failed.length) console.log(`Storage cleanup: removed ${result.removed.length}, failed ${result.failed.length}, freed ${result.freedBytes} bytes.`);
   }).catch(error => console.error("Storage cleanup:", error.message));
   void versions.store.read().then(state => {
@@ -305,8 +310,31 @@ function createWindow() {
   return window;
 }
 
+const firstLaunch = new AbortController();
+let preparingRuntime;
 app.setAppUserModelId(appUserModelId(alphaChannel));
 app.whenReady().then(async () => {
+  // Only the program that actually starts needs a runtime. A forwarding launcher
+  // has already handed off in bootstrap, before this module is loaded.
+  if (process.platform === "darwin" && app.isPackaged && !process.env.CLEO_PYTHON && process.env.CLEO_DESKTOP_MOCK !== "1") {
+    let view;
+    try {
+      preparingRuntime = prepareUserRuntime({ resources: process.resourcesPath, dataHome: versions.store.dataHome,
+        controlRoot, signal: firstLaunch.signal, onMissing: async () => {
+          const { createRestartWindow, runtimeProgress } = await import("./restart-window.mjs");
+          view = await createRestartWindow();
+          return runtimeProgress(view);
+        } });
+      await preparingRuntime;
+    } catch (error) {
+      if (!firstLaunch.signal.aborted) {
+        await dialog.showMessageBox({ type: "error", message: tr("bootstrap.operation_incomplete"), detail: error.message });
+      }
+      app.quit();
+      return;
+    } finally { preparingRuntime = null; view?.finish(); }
+    if (firstLaunch.signal.aborted) return;
+  }
   startup = new StartupTimeline({ path: join(app.getPath("userData"), "startup-timings.jsonl"), version: app.getVersion() });
   app.on("before-quit", () => startup.failed("quit-before-ready"));
   backend.onStarted = () => startup.mark("backendStarted");
@@ -523,7 +551,8 @@ app.whenReady().then(async () => {
   ipcMain.handle("cleo:update:download", () => programUpdates.download());
   ipcMain.handle("cleo:update:install", () => programUpdates.install());
   ipcMain.handle("cleo:storage:inventory", () => storage(() => storageInventory(storageOptions())));
-  ipcMain.handle("cleo:storage:reclaim", (_event, copies) => {
+  ipcMain.handle("cleo:storage:reclaim", (event, copies) => {
+    if (!trustedPreviewSender(event, appUrl)) throw new Error(tr("main.manage_dependencies_in_cleo_s_main_window"));
     if (backend.pending.size) throw new Error(tr("main.wait_for_the_current_task_to_finish_or_stop_it_before_reclaiming_storage"));
     // Old data copies are reclaimed only as the user saw them listed when confirming (#166, #141).
     const seen = Array.isArray(copies) ? copies.filter(item => typeof item?.id === "string" && typeof item?.instance === "string") : [];
@@ -587,7 +616,8 @@ app.whenReady().then(async () => {
 });
 
 app.on("before-quit", createQuitBarrier({
-  close: [() => setup.close(), () => computer.close(), () => programUpdates.close(), () => backend.shutdown(), () => dependencies.close(),
+  close: [() => { firstLaunch.abort(); return preparingRuntime?.catch(() => {}); },
+    () => setup.close(), () => computer.close(), () => programUpdates.close(), () => backend.shutdown(), () => dependencies.close(),
     () => releaseDownloads.close(), () => versions.close()],
   onError: error => console.error("Cleo shutdown failed:", error),
   quit: () => app.quit(),

@@ -715,12 +715,13 @@ function StorageSettings({ active, onInventory, onReclaim, onReclaimEntry, block
     if (!confirmed) return;
     setBusy("reclaim"); setError(""); setNotice("");
     try {
-      // The confirmation covers the old data copies listed here, as they are now.
-      const copies = inventory.entries.filter(entry => entry.kind === "backup" && entry.action === "reclaim" && entry.instance)
+      // Confirm only the backup and system directory instances shown here.
+      const copies = inventory.entries.filter(entry => (entry.kind === "backup" || entry.requiresAdmin) && entry.action === "reclaim" && entry.instance)
         .map(entry => ({ id: entry.id, instance: entry.instance! }));
       const result = await current.current.onReclaim(copies);
       setInventory(result.inventory);
       setNotice(cleanupNotice(result));
+      if (result.adminError) setError(result.adminError);
     } catch (cause) { setError(cause instanceof Error ? cause.message : tr("overlays.cleanup_failed_try_again")); }
     finally { setBusy(null); }
   };
