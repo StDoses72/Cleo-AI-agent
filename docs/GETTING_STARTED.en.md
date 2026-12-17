@@ -46,7 +46,7 @@ The ring beside the send button shows context usage; click it for the figures an
 ## Next steps in the app
 
 - **Workflows**: split a task into steps run by different agents. See [workflows](workflows.en.md).
-- Try `/swarm Check the diff for regressions and missing tests` even with automatic swarms off. Open [Swarm](swarm.en.md) in the inspector to follow the work or choose a harness and model for the next run.
+- Try `/swarm Check the diff for regressions and missing tests` even with automatic swarms off. The tasks are listed under the answer as subtasks, and a row opens that task's conversation. See [Swarm](swarm.en.md) for naming a harness and model in the command.
 - **Computer use**: type `/computeruse` followed by what you need in a task, and the agent operates the built-in browser, your own browser, or the local Windows desktop. Connect the browser extension under **Settings → Computer use**. See [computer use](computer-use.md) (Chinese).
 - **Local skills**: type `/` in a Claude or Codex task. See [local skills](local-skills.en.md).
 

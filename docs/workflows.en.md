@@ -11,7 +11,7 @@ A workflow splits a development task into steps and gives each step to an agent 
 
 ## Create one
 
-- Open a completed [Swarm](swarm.en.md) and choose **Save as workflow**. Each task in the selected run becomes a read-only step with its instructions and dependencies. A planner stays one step, even if it ran a nested swarm. The draft omits the separate goal, replies, runtime choices and permissions. Review the instructions for task-specific details before saving.
+- When a [Swarm](swarm.en.md) has finished, choose **Save as workflow** at the end of the Subtasks heading in its conversation. Each task of that swarm becomes a read-only step with its instructions and dependencies. A planner stays one step, even if it ran a nested swarm. The draft omits the separate goal, replies, runtime choices and permissions. Review the instructions for task-specific details before saving.
 - **Learn from conversations.** Pick one to five development conversations in the same project and describe which practices to keep. Sending this request shares selected text excerpts with the drafting model.
 
 - **Draw it on the canvas.** Open **Workflows** in the sidebar, create one, add steps and connect them. Open a step to write what it is responsible for, or write one sentence and let AI draft the step.

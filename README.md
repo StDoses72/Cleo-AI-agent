@@ -58,7 +58,7 @@ Choose another harness in a development task and it takes over with the next mes
 
 Try `/swarm Review this diff for regressions and missing tests` in a development conversation. Planners can split a task into smaller swarms. Workers complete their own assignments, and a separate verifier checks the result.
 
-Choose a harness and model for the team, or let the planner use your preferences and local Artificial Analysis benchmarks. The [Swarm inspector](docs/swarm.en.md) lets you follow each branch, open agent conversations, retry unfinished work and save the plan as an editable workflow.
+Choose a harness and model for the team, or let the planner use your preferences and local Artificial Analysis benchmarks. The tasks are listed under the answer as subtasks: open any agent's conversation, retry unfinished work, or save the plan as an editable workflow. See [Swarm](docs/swarm.en.md).
 
 ### Workflows
 

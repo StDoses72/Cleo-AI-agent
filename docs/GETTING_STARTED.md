@@ -78,7 +78,7 @@ Productivity 中的工作目录是真实代码边界。开始任务前确认界�
 ### 5. 接下来可以试试
 
 - **工作流**：把任务拆成由不同 agent 执行的步骤，见[工作流](workflows.md)。
-- 即使关闭了自动启动，也能输入 `/swarm 检查这次改动可能引入的回归和漏掉的测试`。打开右侧的[蜂群](swarm.md)查看分工，或为下一次运行[指定 harness 和模型](benchmark-routing.md)。
+- 即使关闭了自动启动，也能输入 `/swarm 检查这次改动可能引入的回归和漏掉的测试`。分工列在回答下方的「子任务」里，点一行打开对应的子会话，用法见[蜂群协作](swarm.md)；也可以在指令里[指定 harness 和模型](benchmark-routing.md)。
 - **电脑使用**：在任务中输入 `/computeruse 操作需求`，让 agent 操作内置浏览器、你自己的浏览器或本机 Windows 桌面；连接浏览器扩展在「设置 → 电脑操作」中完成，见[电脑使用](computer-use.md)。
 - **本机 skills**：在 Claude 或 Codex 任务里输入 `/`，见[本地 skills](local-skills.md)。
 
