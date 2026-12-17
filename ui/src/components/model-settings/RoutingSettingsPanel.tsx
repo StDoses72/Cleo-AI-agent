@@ -113,14 +113,6 @@ export function RoutingSettingsPanel({ active, client = cleoClient, onSaved }: {
         <label className="switch"><input type="checkbox" aria-label={tr("routing.track")} checked={value.taskTrackingEnabled ?? false}
           disabled={busy} onChange={event => edit({ taskTrackingEnabled: event.target.checked })} /><span /></label>
       </div>
-      {!!value.recentTasks.length && <details className="disclosure">
-        <summary>{tr("routing.history")}</summary>
-        {value.recentTasks.map(task => <div className="routing-task" key={task.id}>
-          <strong>{task.candidate || tr("routing.unknown")}</strong>
-          <span>{task.status === "completed" ? tr("swarms.completed") : task.status} · {tr(task.acceptance === "unknown" ? "routing.unverified" : task.acceptance === "passed" ? "routing.passed" : "routing.failed")}</span>
-          {!!task.reasons?.length && <p>{task.reasons.join(" · ")}</p>}
-        </div>)}
-      </details>}
     </section>
     <div className="routing-footer">
       <div aria-live="polite">{error ? <span className="settings-error" role="alert">{error}</span> : message || (dirty ? tr("modelsettingspanel.unsaved_changes") : null)}</div>

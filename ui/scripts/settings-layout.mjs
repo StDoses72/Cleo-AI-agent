@@ -16,7 +16,7 @@ export async function checkSettingsLayout(page) {
   const pages = [
     ["外观", "外观"], ["关于与更新", "关于与更新"], ["模型连接", "模型连接"], ["蜂群协作", "蜂群协作"],
     ["对话指令", "对话指令"], ["Claude / Codex 原生配置", "Claude / Codex 原生配置"],
-    ["记忆整理", "记忆整理"], ["存储与维护", "存储与维护"],
+    ["存储与维护", "存储与维护"],
   ];
   let baseline;
   for (const [label, title] of pages) {

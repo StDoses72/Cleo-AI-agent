@@ -37,7 +37,6 @@
 .ms-connection-status.connected::before,.ms-connection-status.error::before { content:""; width:5px; height:5px; border-radius:50%; background:var(--accent); }
 .ms-connection-status.error { color:var(--ms-amber); }
 .ms-connection-status.error::before { background:var(--ms-amber); }
-.ms-connection-row > .ms-quiet { font-size: var(--font-size-caption); min-width:77px; }
 .ms-tabs { display:flex; gap:25px; border-bottom:1px solid var(--ms-line); margin-top:-8px; }
 .ms-tabs button { display:flex; align-items:center; gap:8px; padding:13px 1px 15px; color:var(--muted); font-size: var(--font-size-control); background:transparent; border:0; border-bottom:2px solid transparent; margin-bottom:-1px; }
 .ms-tabs button.active { color:var(--accent); border-bottom-color:var(--accent); }

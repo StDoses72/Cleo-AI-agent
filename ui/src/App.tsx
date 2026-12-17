@@ -876,7 +876,6 @@ export function App() {
           onPickAttachments={workspace.pickAttachments}
           onPrepareAttachments={workspace.prepareAttachments}
           onRemoveAttachment={workspace.removeAttachment}
-          onShowRun={() => showInspectorTab("details")}
           onShowContext={() => showInspectorTab("details")}
           onShowChanges={() => showInspectorTab("changes")}
           onShowChangeFile={(path) => { setChangeReveal({ path, nonce: Date.now() }); showInspectorTab("changes"); }}

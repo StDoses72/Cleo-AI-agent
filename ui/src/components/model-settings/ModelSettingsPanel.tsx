@@ -59,7 +59,6 @@ export function ModelSettingsPanel({ page, settings, busy, activeProfileId, onAp
         return <div className="ms-connection-row" key={profile.name}>
           <span className="ms-mark">{providerInfo(profile).mark}</span><div className="ms-connection-body"><strong>{profileLabel(profile)}{role && <span className="ms-role">{role}</span>}</strong><div className="ms-meta">{billingLabel(profile)}<span>· {profileModels(profile).length} {tr("modelsettingspanel.models")}</span></div></div>
           <span className={`ms-connection-status ${status?.state || ""}`}>{status?.state === "connected" ? (isAccount(profile) ? tr("connectiondetails.client_checks_passed") : tr("connectiondetails.verified")) : status?.state === "error" ? tr("connectiondetails.needs_checking") : status?.state === "checking" ? tr("connectiondetails.verifying") : tr("connectiondetails.configured")}</span>
-          {role !== "对话默认" && status?.state !== "error" && <button className="ms-quiet" disabled={busy} onClick={() => setPicker({ target: "chat", connection: profile.name })}>{tr("modelsettingspanel.set_as_default")}</button>}
           <button className="ms-icon" aria-label={tr("modelsettingspanel.manage_value", { p0: profileLabel(profile) })} title={tr("modelsettingspanel.manage_connections")} onClick={() => setDetails(profile.name)}><MoreHorizontal /></button>
         </div>;
       })}</div>

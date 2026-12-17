@@ -263,8 +263,7 @@ try {
   await window.getByTestId("approval-prompt").waitFor({ state: "detached" });
   await window.screenshot({ path: join(outputDir, "04c-approval-denied.png") });
 
-  await window.getByRole("button", { name: "更多", exact: true }).click();
-  await window.getByRole("button", { name: "查看运行记录", exact: true }).click();
+  await window.getByRole("tab", { name: "概况", exact: true }).click();
   await window.getByRole("tab", { name: "概况", exact: true, selected: true }).waitFor();
   await window.getByTestId("inspector").getByText("运行参数", { exact: true }).waitFor();
   await window.getByText("上次运行已完成").waitFor();

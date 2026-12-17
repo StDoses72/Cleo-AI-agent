@@ -167,7 +167,6 @@ interface ConversationProps {
   onPickAttachments: () => Promise<void>;
   onPrepareAttachments: (files: File[]) => Promise<void>;
   onRemoveAttachment: (path: string) => void;
-  onShowRun: () => void;
   onShowContext: () => void;
   /** Open the details panel on the Changes tab. */
   onShowChanges?: () => void;
@@ -266,7 +265,6 @@ export function Conversation({
   onPickAttachments,
   onPrepareAttachments,
   onRemoveAttachment,
-  onShowRun,
   onShowContext,
   onShowChanges,
   onShowChangeFile,
@@ -730,7 +728,6 @@ export function Conversation({
         onToggleSidebar={onToggleSidebar}
         onToggleInspector={onToggleInspector}
         onOpenCommand={onOpenCommand}
-        onShowRun={onShowRun}
         onUndo={onUndo}
         onRevealPath={onRevealPath}
         onThreadCommand={onThreadCommand}
@@ -866,7 +863,6 @@ function ConversationHeader({
   onToggleSidebar,
   onToggleInspector,
   onOpenCommand,
-  onShowRun,
   onUndo,
   onRevealPath,
   onThreadCommand,
@@ -892,7 +888,6 @@ function ConversationHeader({
   | "onToggleSidebar"
   | "onToggleInspector"
   | "onOpenCommand"
-  | "onShowRun"
   | "onUndo"
   | "onRevealPath"
   | "onThreadCommand"
@@ -979,7 +974,6 @@ function ConversationHeader({
             <div className="thread-actions-menu surface-popover">
               {space === "productivity" && thread?.canUndo ? <button type="button" disabled={running || undoing}
                 onClick={() => { setThreadMenuOpen(false); onUndo(); }}>{tr("inspector.undo_latest_turn")}</button> : null}
-              <button type="button" onClick={() => { setThreadMenuOpen(false); onShowRun(); }}>{tr("conversation.view_run_history")}</button>
               <button type="button" onClick={() => {
                 setThreadMenuOpen(false);
                 setRenameOpen(true);

@@ -18,9 +18,6 @@
 .routing-candidate span, .routing-candidate small { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .routing-candidate select { min-width: 0; width: 100%; }
 .routing-show-all { display: flex; gap: 8px; align-items: center; margin-top: 8px; color: var(--muted); font-size: 12px; }
-.routing-task { display: grid; gap: 5px; padding-top: 12px; font-size: 12px; }
-.routing-task strong { font-weight: 500; overflow-wrap: anywhere; }
-.routing-task span { color: var(--muted); }
 .routing-footer { position: sticky; bottom: -20px; margin-top: 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; border-top: 1px solid var(--border); background: var(--surface-raised); }
 .routing-footer > div { min-width: 0; font-size: 12px; color: var(--muted); }
 .routing-footer button { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; }

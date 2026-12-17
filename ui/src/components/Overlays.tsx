@@ -15,7 +15,6 @@ import {
   Brain,
   ChartNoAxesColumn,
   Check,
-  ChevronRight,
   CircleAlert,
   CircleDot,
   Code2,
@@ -35,7 +34,7 @@ import {
   Save,
   Settings2,
   Keyboard,
-  SlidersHorizontal,
+  Network,
   Sparkles,
   Sun,
   Trash2,
@@ -446,11 +445,11 @@ const settingsTitles: Record<SettingsPage, string> = {
   get "models-add"() { return tr("overlays.new_connection"); }, get import() { return tr("settings.import_nav"); }, get updates() { return tr("settings.updates_nav"); }, get data() { return tr("settings.storage_nav"); },
   get routing() { return tr("routing.swarm"); }, get computer() { return tr("computersettings.nav"); },
 };
-const settingsGroups: { label: () => string; pages: { id: SettingsPage; icon: typeof Command; also?: SettingsPage[] }[] }[] = [
+const settingsGroups: { label: () => string; pages: { id: SettingsPage; icon: typeof Command; also?: SettingsPage[]; available?: () => boolean }[] }[] = [
   { label: () => tr("settings.group_general"), pages: [{ id: "appearance", icon: Sparkles }, { id: "updates", icon: RefreshCw }, { id: "data", icon: Database }] },
   { label: () => tr("settings.group_agent"), pages: [
-    { id: "models", icon: Boxes, also: ["models-add"] }, { id: "routing", icon: SlidersHorizontal },
-    { id: "instructions", icon: FileText }, { id: "import", icon: ArrowDownToLine }, { id: "computer", icon: MonitorSmartphone },
+    { id: "models", icon: Boxes, also: ["models-add"] }, { id: "routing", icon: Network },
+    { id: "instructions", icon: FileText }, { id: "import", icon: ArrowDownToLine }, { id: "computer", icon: MonitorSmartphone, available: () => Boolean(window.cleoDesktop?.computer) },
   ] },
 ];
 
@@ -522,7 +521,7 @@ export function SettingsModal({
             {settingsGroups.map(group => (
               <div className="settings-nav-group" key={group.label()}>
                 <span className="settings-nav-label">{group.label()}</span>
-                {group.pages.map(({ id, icon: Icon, also = [] }) => {
+                {group.pages.filter(({ id, available }) => available?.() !== false || page === id).map(({ id, icon: Icon, also = [] }) => {
                   const current = page === id || also.includes(page);
                   return <button key={id} className={current ? "active" : ""} aria-current={current ? "page" : undefined} type="button"
                     onClick={() => setPage(id)}><Icon size={15} />{settingsTitles[id]}</button>;
@@ -535,7 +534,6 @@ export function SettingsModal({
         </aside>
         <section className="settings-content">
           <header className="settings-header">
-            <div className="settings-breadcrumb">{tr("overlays.settings")}<ChevronRight size={12} />{page === "models-add" && <>{settingsTitles.models}<ChevronRight size={12} /></>}<span>{settingsTitles[page]}</span></div>
             <div className="settings-heading"><h2>{settingsTitles[page]}</h2>{page === "models" && <button className="settings-primary" onClick={() => setPage("models-add")}><Plus size={15} />{tr("overlays.new_connection")}</button>}</div>
           </header>
           <div className="settings-scroll" ref={scrollRef}>
@@ -593,7 +591,7 @@ export function SettingsModal({
               {/* Maintenance actions are listed, not hidden behind a disclosure: this page exists for them. */}
               <h3 className="settings-subheading">{tr("overlays.maintenance")}</h3>
               <SettingsRow title={tr("overlays.configuration_templates")}><div className="settings-actions"><button type="button" onClick={() => onCopyConfigTemplate("cleo")}>{tr("overlays.copy_cleo_configuration")}</button><button type="button" onClick={() => onCopyConfigTemplate("harnesses")}>{tr("overlays.copy_runtime_configuration")}</button></div></SettingsRow>
-              <SettingsRow title={tr("overlays.reset_workspace")}><button className="settings-action danger" type="button" onClick={() => { if (window.confirm(tr("overlays.reset_the_repository_to_local_main_and_remove_untracked_files_this_action_cannot_be_u"))) onResetWorkspace(); }}>{tr("overlays.reset_workspace")}</button></SettingsRow>
+              <SettingsRow title={tr("overlays.reset_workspace")}><button className="settings-action danger" type="button" onClick={() => { if (window.confirm(tr("overlays.reset_the_repository_to_local_main_and_remove_untracked_files_this_action_cannot_be_u"))) onResetWorkspace(); }}>{tr("overlays.reset")}</button></SettingsRow>
             </div>
           )}
           </div>

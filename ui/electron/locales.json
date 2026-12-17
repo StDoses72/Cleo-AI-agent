@@ -839,10 +839,6 @@
     "zh-CN": "运行记录",
     "en": "Run history"
   },
-  "conversation.view_run_history": {
-    "zh-CN": "查看运行记录",
-    "en": "View run history"
-  },
   "conversation.command_palette": {
     "zh-CN": "命令面板",
     "en": "Command palette"
@@ -2527,10 +2523,6 @@
     "zh-CN": " 个模型",
     "en": " models"
   },
-  "modelsettingspanel.set_as_default": {
-    "zh-CN": "设为默认",
-    "en": "Set as default"
-  },
   "modelsettingspanel.manage_value": {
     "zh-CN": "管理 {p0}",
     "en": "Manage {p0}"
@@ -2830,6 +2822,10 @@
   "overlays.copy_runtime_configuration": {
     "zh-CN": "复制运行配置",
     "en": "Copy runtime configuration"
+  },
+  "overlays.reset": {
+    "zh-CN": "重置…",
+    "en": "Reset…"
   },
   "overlays.reset_workspace": {
     "zh-CN": "重置工作区",
@@ -5306,22 +5302,6 @@
   "routing.track": {
     "zh-CN": "按任务统计用量",
     "en": "Track usage by task"
-  },
-  "routing.history": {
-    "zh-CN": "历史委派记录",
-    "en": "Past delegations"
-  },
-  "routing.unverified": {
-    "zh-CN": "验收未知",
-    "en": "Unverified"
-  },
-  "routing.passed": {
-    "zh-CN": "验收通过",
-    "en": "Accepted"
-  },
-  "routing.failed": {
-    "zh-CN": "验收未通过",
-    "en": "Rejected"
   },
   "routing.selected": {
     "zh-CN": "已选择 {p0} 个模型",
