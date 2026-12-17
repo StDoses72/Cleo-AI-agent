@@ -7,7 +7,7 @@
 **所有 agent，一个工作区。**
 
 在同一个桌面应用里运行 Codex、Claude Code、Gemini 和 ACP agent，<br>
-共用会话、记忆、工作流和子任务路由。
+共用会话、记忆、工作流和蜂群协作。
 
 [![Release](https://img.shields.io/github/v/release/StDoses72/Cleo-AI-agent?label=release&color=222225)](https://github.com/StDoses72/Cleo-AI-agent/releases/latest)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-222225)](docs/PLATFORMS.md)
@@ -54,13 +54,11 @@
 
 在开发任务里选另一个 harness，等当前回合结束后，它从下一条消息开始接手。接手时拿到一份此前对话的简报：最近 8 轮的请求和回复原文、工具调用及其结果，以及更早请求的目录；其余细节通过只读的 MCP 服务回查原始记录。只有最近一次切换之后发出的消息可以编辑。
 
-### 子任务路由
-
-开启路由后，对话当前的模型始终是协调者，把子任务委派给你已连接的其他 harness。子任务列在侧栏的任务下面，各有自己的对话；台账列出每个模型的用量。详见[子任务路由](docs/benchmark-routing.md)。
-
 ### 蜂群协作
 
-在开发对话里输入 `/swarm` 和一个目标。Cleo 会拆分任务、并行分工，再用独立会话核验结果。右侧看板可以打开子会话、恢复中断的任务，或把这次分工[保存为可编辑的工作流](docs/swarm.md)。
+在开发对话里试试 `/swarm 检查这次改动可能引入的回归和漏掉的测试`。规划者可以把复杂的分支再拆成子蜂群，执行者各自完成分工，最后由独立的验证者核对结果。
+
+你可以为整个团队指定 harness 和模型，也可以让规划者参考你的偏好与本地 [Artificial Analysis 评测](docs/benchmark-routing.md)选模型。在右侧[蜂群看板](docs/swarm.md)里逐层查看分工、打开子会话、重试未完成的任务，或把这次分工保存为可编辑的工作流。
 
 ### 工作流
 
@@ -177,7 +175,7 @@ flowchart TB
   UI["Cleo Desktop<br/>Electron · React"] -- "JSONL over stdio" --> SVC["桌面服务<br/>Python，运行在本机"]
   SVC --> CHAT["对话 agent<br/>Deep Agents + 你配置的模型"]
   SVC --> WF["工作流编排器<br/>每一步一段子会话"]
-  SVC --> RT["子任务路由<br/>委派出的子会话"]
+  SVC --> RT["蜂群协作<br/>规划者、执行者与验证者"]
   SVC --> AD["Harness 适配器"]
   WF --> AD
   RT --> AD
@@ -195,7 +193,7 @@ flowchart TB
 3. provider 原生事件先转换成 Cleo canonical event 再存储。
 4. 自动记忆不会修改 `AGENTS.md`、授予权限或创建 skill。
 
-Harness 通过 Cleo 为它们启动的 MCP 服务使用记忆、路由、工作流和电脑使用工具。其中两个同时安装为命令，供其他客户端使用：
+Harness 通过 Cleo 为它们启动的 MCP 服务使用记忆、蜂群、工作流和电脑使用工具。其中两个同时安装为命令，供其他客户端使用：
 
 | 命令 | 工具 |
 | --- | --- |
@@ -220,7 +218,7 @@ local-first 不等于离线：
 
 ```text
 Cleo-AI-agent/
-├── cleo/        Python 后端：agent、桌面服务、会话、记忆、harness、路由、工作流
+├── cleo/        Python 后端：agent、桌面服务、会话、记忆、harness、蜂群、工作流
 ├── ui/          Electron + React 桌面客户端
 ├── download/    Cleo 官网与下载脚本（GitHub Pages）
 ├── docs/        使用指南、架构、决策记录与发布说明
@@ -237,8 +235,8 @@ Cleo-AI-agent/
 | --- | --- |
 | 安装并发出第一条任务 | [快速开始](docs/GETTING_STARTED.md) · [平台与安装](docs/PLATFORMS.md) |
 | 配置模型、harness 与边界 | [配置与安全边界](docs/CONFIGURATION.md) · [订阅登录与 DreamAgent](docs/SUBSCRIPTION_CHAT.md) |
-| 编排并运行工作流 | [工作流](docs/workflows.md) |
-| 使用路由、电脑使用和 skills | [子任务路由](docs/benchmark-routing.md) · [电脑使用](docs/computer-use.md) · [本地 skills](docs/local-skills.md) |
+| 组织多位智能体协作、复用分工 | [蜂群协作](docs/swarm.md) · [工作流](docs/workflows.md) |
+| 配置模型参考、电脑使用和 skills | [蜂群模型选择](docs/benchmark-routing.md) · [电脑使用](docs/computer-use.md) · [本地 skills](docs/local-skills.md) |
 | 更新、切换版本与恢复 | [程序版本与恢复](docs/program-versions.md) |
 | 理解系统 | [架构说明](docs/ARCHITECTURE.md) · [双向记忆读取](docs/MEMORY_READING.md) · [架构决策记录](docs/adr/README.md) |
 | 参与开发 | [开发与发布](docs/DEVELOPMENT.md) · [后端代码导读](docs/BACKEND_CODE_REVIEW.md) · [Desktop 子系统](ui/README.md) |

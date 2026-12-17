@@ -963,6 +963,7 @@ export function App() {
         <Inspector
           runtimeCatalog={workspace.runtimeCatalog}
           onKeepVariant={workflowClient ? openWorkflow : undefined}
+          onSwarmModeChange={async routingMode => workspace.updateRuntime({ routingMode })}
           onWorkflowCommand={command => workspace.sendPrompt(command, undefined, { preserveDraft: true, attachments: [] })}
           running={workspace.running}
           onStop={() => void workspace.cancelRun()}
@@ -1030,6 +1031,7 @@ export function App() {
         onRuntimeChange={workspace.updateRuntime}
         onLoadModelSettings={workspace.loadModelSettings}
         onApplyModelSettings={workspace.applyModelSettings}
+        onSwarmSettingsSaved={workspace.refreshSwarmMode}
         onLoadAgentInstructions={workspace.loadAgentInstructions}
         onSaveAgentInstructions={workspace.saveAgentInstructions}
         onCheckForUpdates={async (tag) => {

@@ -9,6 +9,8 @@ import pytest
 
 from cleo.harnesses.control import SessionOptions
 from cleo.integrations.harnesses.antigravity import AntigravityProvider, AntigravityUnavailable
+from cleo.integrations.harnesses.memory import MemoryMcp
+from cleo.routing.scope import swarm_role
 
 
 class _Level(enum.StrEnum):
@@ -245,3 +247,55 @@ def test_model_or_thinking_change_restarts_on_the_same_conversation(tmp_path, fa
     assert len(_Agent.instances) == 2
     with pytest.raises(ValueError, match="thinking level"):
         asyncio.run(_provider(tmp_path).update_session_options("x", effort="ultra"))
+
+
+def test_legacy_sdk_without_stdio_keeps_its_previous_launch(tmp_path, fake_sdk):
+    async def scenario():
+        provider = _provider(tmp_path, memory_mcp=MemoryMcp(tmp_path))
+        session = await provider.create_session(str(tmp_path))
+        assert provider.delegation_parent_key(session.id) is None
+        assert "mcp_servers" not in _Agent.instances[-1].config.kwargs
+        await provider.close(session.id)
+
+    asyncio.run(scenario())
+
+
+def test_antigravity_swarm_keys_are_session_scoped_and_survive_restart(tmp_path, fake_sdk):
+    from fastmcp import Client
+    from fastmcp.client.transports import StdioTransport
+
+    fake_sdk.types.McpStdioServer = SimpleNamespace
+    fake_sdk.LocalAgentConfig = lambda *, mcp_servers=None, **kw: _Config(
+        mcp_servers=mcp_servers, **kw)
+
+    async def scenario():
+        provider = _provider(tmp_path, memory_mcp=MemoryMcp(tmp_path / "memory"))
+        keys = set()
+        for role in ("root", "planner", "worker", "verifier", "workflow"):
+            with swarm_role(role):
+                session = await provider.create_session(str(tmp_path))
+            key = provider.delegation_parent_key(session.id)
+            await provider.update_session_options(session.id, effort="high")
+            first, restarted = _Agent.instances[-2:]
+            servers = first.config.kwargs["mcp_servers"]
+            assert servers == restarted.config.kwargs["mcp_servers"]
+            assert provider.delegation_parent_key(session.id) == key
+            if role in {"root", "planner"}:
+                server, = servers
+                assert key and key not in keys
+                keys.add(key)
+                assert server.args[-3:] == ["--swarm-only", "--swarm-parent-key", key]
+                if role == "planner":
+                    async with Client(StdioTransport(
+                        command=server.command, args=server.args, cwd=str(tmp_path),
+                        keep_alive=False,
+                    )) as client:
+                        assert {tool.name for tool in await client.list_tools()} == {
+                            "swarm_reference", "run_swarm", "swarm_status", "retry_swarm",
+                            "label_current_task",
+                        }
+            else:
+                assert key is None and not servers
+            await provider.close(session.id)
+
+    asyncio.run(scenario())

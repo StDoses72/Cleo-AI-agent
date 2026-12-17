@@ -24,6 +24,7 @@
     "parent_session_id": null,
     "project": "workspace",
     "provider": "scripted",
+    "routing_permission_run_id": null,
     "runtime_options": {
       "approval_mode": "deny_all",
       "effort": "high",
@@ -36,6 +37,7 @@
     "source_version": 3,
     "space": "productivity",
     "status": "completed",
+    "swarm_selection": null,
     "tags": [],
     "title": "Write the notes file [[plan]] [[tool]] [[write]]",
     "undo_checkpoint": {

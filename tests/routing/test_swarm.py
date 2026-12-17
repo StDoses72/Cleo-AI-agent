@@ -38,7 +38,9 @@ def test_dispatches_on_dependency_completion_and_exposes_live_children(service_f
             if part == "fast":
                 await busy.wait()
             if part == "check":
-                assert options == {"provider": "strong", "model": "m", "effort": "high"}
+                assert options.pop("agent_id").startswith("agent_")
+                assert options == {"provider": "strong", "model": "m", "effort": "high",
+                                   "role": "worker", "selection": {}}
                 advanced.set()
                 await release.wait()
             return {"status": "completed", "response": "token=secret-value " + part}
@@ -272,7 +274,10 @@ def test_bound_mcp_swarms_with_or_without_legacy_routing(service_factory, monkey
         async with Client(server) as client:
             names = {item.name for item in await client.list_tools()}
             assert {"run_swarm", "retry_swarm", "swarm_status"} <= names
-            assert ("delegate_subtask" in names) == legacy
+            assert "swarm_reference" in names
+            assert not names.intersection({"delegate_subtask", "route_subtask",
+                                           "list_execution_candidates", "subtask_status",
+                                           "flag_subtask_feedback"})
             payload = {"tasks": [task("worker"), task("check", "worker", provider="strong")]}
             assert (await client.call_tool("run_swarm", payload)).data["status"] == "unsupported"
             path.write_text(json.dumps({"session_id": "parent"}))
@@ -284,7 +289,6 @@ def test_bound_mcp_swarms_with_or_without_legacy_routing(service_factory, monkey
                 assert child["runtime_options"]["routing_mode"] == "manual"
                 assert row["output"] == "Agent claims done"
             assert "[worker] Agent claims done" in providers[1].prompts[0][1]
-            assert service.swarm_enabled
             service.store.update_manifest("parent", runtime_options={"routing_mode": "manual"})
             denied = (await client.call_tool("run_swarm", payload)).data
             assert denied["status"] == "routing_disabled"
@@ -300,7 +304,7 @@ def test_langchain_tools_take_their_parent_from_the_host(service_factory, monkey
     service, _ = service_factory(policy={"enabled": False})
     service.run_worker = AsyncMock(return_value={"status": "completed", "response": "ok"})
     monkeypatch.setattr(tools, "create_service", lambda parent: service)
-    function = next(tool for tool in tools.create_routing_tools() if tool.name == "run_swarm")
+    function = next(tool for tool in tools.create_swarm_tools() if tool.name == "run_swarm")
     with delegation_scope("parent", tmp_path):
         assert asyncio.run(function.ainvoke({"tasks": [task("one")]}))["status"] == "completed"
     service.run_worker.assert_awaited_once()
@@ -318,7 +322,7 @@ def test_subscription_chat_mcp_restores_the_host_scope(service_factory, monkeypa
         return service
 
     monkeypatch.setattr(tools, "create_service", resolve)
-    monkeypatch.setattr(agent_server, "agent_tools", lambda *_: tools.create_routing_tools())
+    monkeypatch.setattr(agent_server, "agent_tools", lambda *_: tools.create_swarm_tools())
 
     async def call(scope):
         server = agent_server.create_server("chat", str(tmp_path), scope)

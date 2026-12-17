@@ -11,7 +11,7 @@ A workflow splits a development task into steps and gives each step to an agent 
 
 ## Create one
 
-- **Reuse a team.** Open a completed [Swarm](swarm.en.md) and save it as an editable workflow draft.
+- Open a completed [Swarm](swarm.en.md) and choose **Save as workflow**. Each task in the selected run becomes a read-only step with its instructions and dependencies. A planner stays one step, even if it ran a nested swarm. The draft omits the separate goal, replies, runtime choices and permissions. Review the instructions for task-specific details before saving.
 - **Learn from conversations.** Pick one to five development conversations in the same project and describe which practices to keep. Sending this request shares selected text excerpts with the drafting model.
 
 - **Draw it on the canvas.** Open **Workflows** in the sidebar, create one, add steps and connect them. Open a step to write what it is responsible for, or write one sentence and let AI draft the step.
@@ -37,7 +37,6 @@ Review decisions and lists are returned through tools that Cleo provides and the
 - **Runtime.** Harness, model, reasoning effort and speed are chosen separately. Leave them empty to follow the conversation that starts the workflow.
 - **Read-only or editing.** A read-only step does not change files and never asks for approval. ACP harnesses cannot enforce read-only, so their steps always edit.
 - **Permissions.** An editing step takes one of the three presets a conversation has: Request approval, Review for me, or Full access. The default is Review for me.
-- **Subtasks.** Whether the step may use [subtask routing](benchmark-routing.md) (Chinese).
 - **Own worktree.** The step works in its own Git worktree. The worktree is kept after the run, its branch is shown in the step summary, and merging is up to you. Not available when the project is not a Git repository.
 - **Sessions in a loop.** By default a step continues its own session on each round. Choose a fresh session per round when a step needs an independent review.
 
@@ -57,7 +56,7 @@ Select **Run** in the library, or type in a development conversation:
 - A run happens inside the conversation that started it and occupies that conversation until it ends or you stop it. Other conversations are not affected.
 - The card in the conversation shows the state of each step. The **Flow** tab beside it shows the graph, the elapsed time, the number of sessions and the tokens used.
 - Each step is a read-only child session. Double-click a step in the graph to open it and read its input, output and tool activity. A running step updates as you watch.
-- Approval requests and questions from steps, and from the subtasks they delegate, appear in the conversation that started the workflow.
+- Steps follow the saved graph and cannot start swarms. Approval requests and questions appear in the conversation that started the workflow.
 - The definition does not change once a run has started. To change the workflow, stop the run and start it again.
 - Closing the window does not stop a run. Quitting Cleo interrupts it.
 

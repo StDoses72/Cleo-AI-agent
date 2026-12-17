@@ -318,21 +318,21 @@ def test_disabling_after_segmentation_preserves_history_and_snapshots_model(ledg
 
 
 def test_task_tracking_configuration_keeps_older_routing_files_compatible(tmp_path):
-    from cleo.routing.models import V2_FIELDS, load_policy, save_policy
+    from cleo.routing.models import load_policy, save_policy
 
     path = tmp_path / "routing.json"
     save_policy(path, RoutingSettings(task_tracking_enabled=True))
     assert load_policy(path).task_tracking_enabled is True
     assert json.loads(path.with_name("task-tracking.json").read_text()) == {"enabled": True}
     assert "task_tracking_enabled" not in json.loads(path.read_text())
-    assert set(json.loads(path.with_name("routing-v2.json").read_text())) <= V2_FIELDS
+    assert not path.with_name("routing-v2.json").exists()
 
 
-def test_real_delegation_captures_parent_task_for_late_worker(service_factory, assessment):
+def test_real_delegation_captures_parent_task_for_late_worker(service_factory):
     async def scenario():
         service, _ = service_factory()
         service.store.update_manifest("parent", usage_task_id="work_fixture")
-        result = await service.delegate("offline fixture", assessment)
+        result = await service.run_worker("offline fixture")
         record = json.loads((service.state_path / "tasks" / (
             result["task_id"] + ".json")).read_text())
         assert record["usage_task_id"] == "work_fixture"

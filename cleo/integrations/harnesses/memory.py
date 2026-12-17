@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cleo.harnesses.context import ContextBinding
+from cleo.routing.scope import can_delegate, current_swarm_role
 
 if TYPE_CHECKING:
     from acp.schema import McpServerStdio
@@ -22,7 +23,6 @@ class MemoryMcp:
     context: ContextBinding | None = None
     computer_config_path: Path | None = None
     source_config_path: Path | None = None
-    routing_enabled: bool = False
 
     @property
     def sync_instructions(self) -> str:
@@ -64,11 +64,10 @@ class MemoryMcp:
         """Purpose: Bind delegation to its session. Input: key. Output: stdio arguments."""
         from cleo.workflows.receipts import current_receipt
         args = self.args
-        if parent_key:
-            args.extend(["--routing-parent-key" if self.routing_enabled else "--swarm-parent-key",
-                         parent_key])
         if path := current_receipt.get():
             args.extend(["--workflow-receipt", str(path)])
+        elif parent_key and can_delegate(current_swarm_role.get()):
+            args.extend(["--swarm-parent-key", parent_key])
         return args
 
     def codex_config(

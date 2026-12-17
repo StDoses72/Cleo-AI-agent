@@ -25,7 +25,15 @@ export function displayCommand(prompt: string): string {
   if (/^\/workflow\s+@fork\b/.test(prompt)) return tr("experiments.fork");
   const examples = /^\/create-workflow\s+@examples\s+(\S+)\s*([\s\S]*)$/.exec(prompt);
   if (examples) return [tr("experiments.examples", {p0: examples[1].split(",").length}), examples[2]].filter(Boolean).join("\n");
-  if (/^\/swarm\s+\{/.test(prompt)) return tr("experiments.swarm");
+  if (/^\/swarm\s+\{/.test(prompt)) {
+    try {
+      const plan = JSON.parse(prompt.slice("/swarm".length));
+      if (typeof plan.goal === "string" && Object.keys(plan).every(key => ["goal", "provider", "model"].includes(key))) {
+        return `/swarm ${plan.goal.trim()}`;
+      }
+    } catch { /* The host will report malformed plans. Keep the payload out of the timeline. */ }
+    return tr("experiments.swarm");
+  }
   if (/^\/swarm\s+retry\s/.test(prompt)) return tr("experiments.retry");
   return prompt.replace(/^\/swarm\s+@goal\s+/, "/swarm ");
 }

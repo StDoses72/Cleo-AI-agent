@@ -43,6 +43,7 @@ const tabIcons = { changes: GitBranch, details: Info, files: FolderOpen, compute
 interface InspectorProps {
   /** The workflow run this conversation shows: its own, or the one a node session belongs to. */
   workflowRun?: WorkflowRun | null;
+  onSwarmModeChange?: (mode: "manual" | "auto") => Promise<void>;
   onWorkflowCommand?: (command: string) => Promise<boolean>;
   onKeepVariant?: (definition: WorkflowRun["definition"]) => void;
   /** Open one of the run's node sessions as a conversation. */
@@ -95,6 +96,7 @@ interface InspectorProps {
  */
 export function Inspector({
   workflowRun = null,
+  onSwarmModeChange,
   onWorkflowCommand,
   onKeepVariant,
   onOpenThread,
@@ -186,8 +188,8 @@ export function Inspector({
           <WorkflowRunPanel run={workflowRun} viewing={thread?.workflowSession ?? null} onOpenSession={onOpenThread}
             onCommand={running || thread?.workflowSession ? undefined : onWorkflowCommand} onKeepVariant={onKeepVariant} />
         ) : activeTab === "swarm" && swarmThread ? (
-          <SwarmPanel key={swarmThread} threadId={swarmThread} catalog={runtimeCatalog} running={running}
-            onKeepVariant={onKeepVariant}
+          <SwarmPanel key={swarmThread} threadId={swarmThread} catalog={runtimeCatalog} projectPath={project?.path} running={running}
+            mode={runtime.routingMode} onModeChange={onSwarmModeChange} onKeepVariant={onKeepVariant}
             onOpenThread={onOpenThread} onCommand={thread?.parentId || thread?.routingTaskId ? undefined : onWorkflowCommand} />
         ) : activeTab === "computer" ? (
           <ComputerPanel thread={thread} running={running} onStop={onStop} />

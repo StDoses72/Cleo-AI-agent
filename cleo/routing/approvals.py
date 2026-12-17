@@ -20,29 +20,72 @@ def _path(store, parent_id, approval_id):
     return Path(store.memory_root) / ".routing" / "approvals" / f"{key}.json"
 
 
-def _active(store, parent_id, item):
-    """Purpose: Reject stale or foreign worker requests.
+def _live_attempt(state_path, child, parent_id, task_id, run_id):
+    """Verify both the child manifest and its running attempt in the parent's ledger."""
+    if (not re.fullmatch(r"task_[a-f0-9]{32}", task_id)
+            or child.get("parent_session_id") != parent_id
+            or child.get("routing_permission_run_id") != run_id
+            or child.get("routing_task_id") != task_id):
+        return False
+    task = json.loads((state_path / "tasks" / f"{task_id}.json").read_text(encoding="utf-8"))
+    return (task.get("parent_session_id") == parent_id
+            and task.get("task_id") == task_id
+            and task.get("role") == child.get("swarm_role")
+            and task.get("agent_id") == child.get("swarm_agent_id")
+            and task.get("status") == "running"
+            and any(attempt.get("session_id") == child["id"]
+                    and attempt.get("status") == "running"
+                    for attempt in task.get("attempts", [])))
 
-    Input: Host parent and an approval record. Output: Whether its worker is still running.
-    """
+
+def _live_root(store, session_id, run_id, *, state_path=None):
+    """Follow planner ownership to the active UI thread, rejecting cycles and stale runs."""
+    state_path = state_path or Path(store.memory_root) / ".routing"
+    seen = set()
     try:
-        if not re.fullmatch(r"task_[a-f0-9]{32}", item["task_id"]):
-            return False
-        child = store.load_manifest(item["child_id"])
-        task_path = Path(store.memory_root) / ".routing" / "tasks" / f"{item['task_id']}.json"
-        task = json.loads(task_path.read_text(encoding="utf-8"))
+        while session_id and session_id not in seen:
+            seen.add(session_id)
+            session = store.load_manifest(session_id)
+            if (session.get("routing_permission_run_id") != run_id
+                    or session.get("workflow_session")):
+                return None
+            task_id = session.get("routing_task_id")
+            if not task_id:
+                if session.get("parent_session_id") or session.get("swarm_role", "root") != "root":
+                    return None
+                return session_id
+            parent_id = session.get("parent_session_id")
+            if session.get("swarm_role") != "planner" or not session.get("swarm_agent_id"):
+                return None
+            if not _live_attempt(state_path, session, parent_id, task_id, run_id):
+                return None
+            session_id = parent_id
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return None
+
+
+def active_swarm_parent(store, session_id: str, *, state_path=None) -> bool:
+    """A planner can delegate only while its entire chain is live in the same run."""
+    try:
+        parent = store.load_manifest(session_id)
+    except (OSError, ValueError):
+        return False
+    return bool(_live_root(store, session_id, parent.get("routing_permission_run_id"),
+                           state_path=state_path))
+
+
+def _active(store, parent_id, item):
+    """Revalidate the whole chain before displaying or accepting a worker's request."""
+    try:
+        owner_id = item.get("owner_id", parent_id)
         return (item["parent_id"] == parent_id
-                and item.get("run_id") == store.load_manifest(parent_id).get(
-                    "routing_permission_run_id")
                 and item.get("expires_at", 0) > time.time()
-                and child.get("parent_session_id") == parent_id
-                and child.get("routing_task_id") == item["task_id"]
-                and task.get("parent_session_id") == parent_id
-                and task.get("status") == "running"
-                and any(attempt.get("session_id") == item["child_id"]
-                        and attempt.get("status") == "running"
-                        for attempt in task.get("attempts", [])))
-    except (OSError, ValueError, KeyError, TypeError):
+                and _live_root(store, owner_id, item.get("run_id")) == parent_id
+                and _live_attempt(
+                    Path(store.memory_root) / ".routing", store.load_manifest(item["child_id"]),
+                    owner_id, item["task_id"], item.get("run_id")))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
 
 
@@ -53,8 +96,10 @@ async def worker_approval(store, adapter, parent_id, child_id, task_id, request,
     Input: Host-bound execution and native request. Output: One native decision, or cancellation.
     The delegate's deadline and cancellation bound this wait; no inference is performed.
     """
+    owner_id = parent_id
+    parent_id = _live_root(store, owner_id, run_id) or owner_id
     path = _path(store, parent_id, request["id"])
-    item = {"parent_id": parent_id, "child_id": child_id, "task_id": task_id,
+    item = {"parent_id": parent_id, "owner_id": owner_id, "child_id": child_id, "task_id": task_id,
             "run_id": run_id, "expires_at": time.time() + min(timeout_seconds, 3600),
             "request": {**request, "threadId": parent_id}, "status": "pending"}
     atomic_json(path, item)
@@ -62,7 +107,7 @@ async def worker_approval(store, adapter, parent_id, child_id, task_id, request,
         while True:
             saved = json.loads(path.read_text(encoding="utf-8"))
             decision = saved.get("decision")
-            if decision is None and not _active(store, parent_id, saved):
+            if not _active(store, parent_id, saved):
                 choices = request["availableDecisions"]
                 decision = next((value for value in ("cancel", "decline", "reject")
                                  if value in choices), None)

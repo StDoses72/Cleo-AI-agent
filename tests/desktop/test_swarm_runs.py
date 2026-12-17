@@ -29,7 +29,7 @@ def desk(monkeypatch, tmp_path):
                              adapter=adapter, started=asyncio.Event())
 
     async def worker(routing, prompt, *, on_start=None, **params):
-        assert routing.manual_swarm and not routing.policy.enabled
+        assert routing.manual_swarm
         assert routing.permission_run_id == service._runs.run_id("parent")
         thread_id = f"worker-{len(script.calls) + 1}"
         script.calls.append({"prompt": prompt, **params})
@@ -144,6 +144,8 @@ def test_explicit_graph_preserves_runtime_and_retry_only_repeats_unfinished_work
     assert events[-2]["item"]["content"] == "first output"
     assert "private prompt" not in str(events)
     assert desk.calls[0] == {"prompt": "private prompt", "part": "one", "provider": "claude",
+                             "role": "worker", "agent_id": board(desk)["tasks"][0]["agentId"],
+                             "selection": {"provider": "claude", "model": "chosen"},
                              "model": "chosen", "effort": "high"}
     run = board(desk)
     assert [item["status"] for item in run["tasks"]] == ["completed", "failed", "blocked"]
@@ -191,3 +193,52 @@ def test_planner_resolves_follow_up_without_baking_the_old_goal_into_the_draft(d
     run = board(desk)
     draft = asyncio.run(desk.service.workflow_from_swarm(thread_id="parent", swarm_id=run["id"]))
     assert "export.py" not in str(draft) and "export.py" not in str(run)
+
+
+@pytest.mark.parametrize("goal", [
+    '{"goal":"检查项目","provider":"claude","model":"claude-special"}',
+    '用 Claude 的 claude-special 检查项目',
+    'Use claude with model claude-special to inspect the project',
+])
+def test_user_choice_overrides_planner_and_bypasses_aa(desk, monkeypatch, goal):
+    def forbidden(*args):
+        pytest.fail("Explicit user choices must bypass the reference")
+
+    monkeypatch.setattr("cleo.desktop.swarm_runs.swarm_reference", forbidden)
+    desk.replies = ['{"tasks":[{"id":"a","prompt":"Check","provider":"codex","model":"other"}]}',
+                    "evidence", "answer"]
+    events = asyncio.run(turn(desk, "/swarm " + goal))
+    assert events[-1]["type"] == "done"
+    assert [call["role"] for call in desk.calls] == ["planner", "worker", "verifier"]
+    assert all(call["provider"] == "claude" and call["model"] == "claude-special"
+               for call in desk.calls)
+    assert not desk.store.load_manifest("parent").get("swarm_selection")
+
+
+def test_planner_receives_reference_and_can_choose_any_configured_model(desk, monkeypatch):
+    def reference(*args):
+        return {"advisory_only": True, "benchmark": {"stale": True}, "candidates": [
+            {"provider": "codex", "model": "highest", "score": 99},
+            {"provider": "claude", "model": "better-fit", "score": 40}]}
+
+    monkeypatch.setattr("cleo.desktop.swarm_runs.swarm_reference", reference)
+    desk.replies = ['{"tasks":[{"id":"a","role":"planner","prompt":"Check",'
+                    '"provider":"claude","model":"better-fit"}]}', "evidence", "answer"]
+    asyncio.run(turn(desk, "/swarm Compare Codex and Claude"))
+    assert '"stale":true' in desk.calls[0]["prompt"] and "highest" in desk.calls[0]["prompt"]
+    assert desk.calls[1]["provider"] == "claude" and desk.calls[1]["model"] == "better-fit"
+    assert [row["role"] for row in board(desk)["tasks"]] == ["planner", "verifier"]
+
+
+def test_running_descendants_have_no_display_depth_ceiling(desk, monkeypatch):
+    parent = "parent"
+    for index in range(12):
+        child = f"planner-{index}"
+        desk.store.create_session(session_id=child, space="productivity", project="project",
+                                  provider="codex", owner_type="user", parent_session_id=parent)
+        parent = child
+    monkeypatch.setattr(desk.service._runs, "is_running", lambda key: key == "parent")
+    leaf = desk.store.load_manifest(parent)
+    assert desk.service._ancestor_run_live(leaf)
+    desk.store.update_manifest("planner-0", parent_session_id=parent)
+    assert not desk.service._ancestor_run_live(leaf)

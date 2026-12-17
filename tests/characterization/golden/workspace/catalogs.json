@@ -89,7 +89,7 @@
   "runtime_catalog": {
     "defaultNonProductivityProfile": "fake_chat",
     "defaultProductivityProvider": "scripted",
-    "defaultRoutingMode": "manual",
+    "defaultRoutingMode": "auto",
     "nonProductivityProfiles": [
       {
         "active": true,

@@ -830,7 +830,8 @@ export function Conversation({
         fileListKey={project?.path ?? ""}
         onSteerDraft={onSteerDraft}
         usage={thread?.usage}
-        commands={commands}
+        commands={thread?.parentId || thread?.routingTaskId || thread?.workflowSession
+          ? commands.filter(command => command !== "/swarm") : commands}
         skills={skills ?? thread?.skills ?? []}
         workflows={space === "productivity" ? workflows : []}
         approvalRequest={approvalRequest}
@@ -1764,8 +1765,7 @@ function CollaborationLine({ usage, listed = [], onOpen }: {
   );
 }
 
-/** Purpose: The subtasks that subtask routing delegated from this conversation, each with its state
- * and model; a row opens that subtask's own conversation. */
+/** Swarm tasks and earlier delegations. A row opens the child conversation. */
 function SubtaskList({ subtasks, onOpen }: { subtasks: Thread[]; onOpen?: (threadId: string) => void }) {
   if (!subtasks.length) return null;
   const stateOf = (thread: Thread) => thread.waitingFor === "approval" ? tr("threadsidebar.awaiting_approval")

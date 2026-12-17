@@ -1,6 +1,5 @@
 """Artificial Analysis v2 metadata, exact variant matching and offline-first caching."""
 
-import json
 import math
 import re
 from datetime import datetime
@@ -172,31 +171,6 @@ class BenchmarkCache:
             return CacheView(error="benchmark_cache_invalid")
         age = (utcnow() - snapshot.retrieved_at).total_seconds()
         return CacheView(snapshot=snapshot, stale=age >= self.policy.cache_ttl_seconds)
-
-    async def prepare(self) -> CacheView:
-        """Purpose: Refresh missing/stale metadata once per bounded retry window.
-
-        Input: Existing secure cache configuration. Output: new or last valid AA data, no inference.
-        """
-        from cleo.memory.repository import file_lock
-
-        current = self.read()
-        if not current.stale or not self.policy.auto_refresh_benchmarks:
-            return current
-        marker = self.path.with_name("benchmark-refresh.json")
-        with file_lock(marker.with_suffix(".lock")):
-            try:
-                previous = json.loads(marker.read_text(encoding="utf-8"))
-                age = (utcnow() - datetime.fromisoformat(previous["attempted_at"])).total_seconds()
-                if 0 <= age < min(300, self.policy.cache_ttl_seconds):
-                    return current.model_copy(update={"error": previous.get("error")})
-            except (OSError, ValueError, TypeError, KeyError):
-                pass
-            atomic_json(marker, {"attempted_at": utcnow().isoformat(), "error": "refresh_pending"})
-        # No lock is held while waiting on a network request. Other processes reuse old data.
-        result = await self.refresh()
-        atomic_json(marker, {"attempted_at": utcnow().isoformat(), "error": result.error})
-        return result
 
     def import_snapshot(self, path: Path) -> CacheView:
         """Purpose: Import offline evidence. Input: local snapshot. Output: validated cache."""

@@ -132,8 +132,7 @@ def test_sync_providers_swaps_changed_harnesses_for_new_sessions(tmp_path: Path)
     assert sync_providers(adapter, productivity(["acp", "--fast"], gemini_enabled=False)) == []
 
 
-def test_routing_switch_refreshes_future_clients_without_rewriting_live_provider(tmp_path):
-    """Purpose: Reload the MCP switch for future sessions. Output: old clients remain intact."""
+def test_legacy_routing_switch_never_changes_swarm_launches(tmp_path):
     from cleo.integrations.harnesses.factory import sync_providers
 
     productivity = ProductivitySettings.model_validate({
@@ -141,12 +140,19 @@ def test_routing_switch_refreshes_future_clients_without_rewriting_live_provider
     })
     computer = tmp_path / "config/computer-use.json"
     computer.parent.mkdir()
-    adapter = build_agent_adapter(tmp_path, productivity, computer_config_path=computer)
+    sources = computer.with_name("memory-sources.json")
+    adapter = build_agent_adapter(
+        tmp_path, productivity, computer_config_path=computer, source_config_path=sources,
+    )
     original = adapter.provider_control("codex")
-    assert original._memory_mcp.routing_enabled is False
-    computer.with_name("routing.json").write_text('{"enabled":true}', encoding="utf-8")
-    assert sync_providers(adapter, productivity) == ["codex"]
-    replacement = adapter.provider_control("codex")
-    assert replacement is not original and replacement._memory_mcp.routing_enabled is True
-    assert original._memory_mcp.routing_enabled is False
-    assert sync_providers(adapter, productivity) == []
+    key = "a" * 32
+    for policy in ('{"enabled":true}', '{"enabled":false}'):
+        computer.with_name("routing.json").write_text(policy, encoding="utf-8")
+        assert sync_providers(adapter, productivity) == []
+        assert adapter.provider_control("codex") is original
+        fresh = build_agent_adapter(
+            tmp_path, productivity, computer_config_path=computer, source_config_path=sources,
+        )
+        for memory in (adapter.memory_mcp, fresh.memory_mcp):
+            assert memory.source_config_path == sources
+            assert memory._tool_args(key) == [*memory.args, "--swarm-parent-key", key]

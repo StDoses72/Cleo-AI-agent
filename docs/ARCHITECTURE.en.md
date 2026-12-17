@@ -59,12 +59,9 @@ Electron main ── JSONL over stdio ── cleo.desktop.server
 - `cleo/sessions/`: `store.py` composes manifests (`manifests.py`), the append-only event log (`event_log.py`), the global index (`index.py`), the incremental compact cache (`compact.py`) and rewinds (`rewind.py`).
 - `cleo/memory/`: compact projections, Markdown project preferences with their nested Git history, evidence, cross-source reading, paths, and consolidation state.
 - `cleo/runtime/`: `state.py` stores UI navigation state; `usage.py` and `context_capacity.py` handle context readings; `task_*.py` keep the task usage ledger; `timing.py` measures replies.
-- `cleo/routing/`: constrained subtask routing that never changes the coordinating session's model (see [subtask routing](benchmark-routing.md), Chinese). `python -m cleo.routing` is a maintainer command for benchmarks and candidates, not a product entry point.
-- `cleo/computer/` and `cleo/integrations/computer.py`: the built-in browser and local computer control (see [computer use](computer-use.md), Chinese).
-- `cleo/mcp/`: stdio MCP entry points: `codex_server`, `memory_server`, `agent_server`, and `computer_server`. The first two are also installed as the commands `cleo-codex-mcp` and `cleo-memory-mcp`; Cleo starts the other two for harnesses. Besides memory reading, `memory_server` serves the subtask delegation tools and the workflow receipt tools for the scope it was launched with.
-- `cleo/routing/`: constrained subtask routing that never changes the coordinating session's model (see [subtask routing](benchmark-routing.md), Chinese).
-- `cleo/computer/` and `cleo/integrations/computer.py`: the built-in browser and local computer control (see [computer use](computer-use.md), Chinese).
-- `cleo/mcp/`: stdio MCP entry points: `codex_server`, `memory_server`, `agent_server` and `computer_server`.
+- `cleo/routing/` runs [Swarm](swarm.en.md), tracks agent identities and prepares local model references. Maintainers can inspect candidates and benchmarks with `python -m cleo.routing`.
+- `cleo/computer/` and `cleo/integrations/computer.py` provide the built-in browser and local computer control (see [computer use](computer-use.md), Chinese).
+- `cleo/mcp/` contains the stdio entry points `codex_server`, `memory_server`, `agent_server` and `computer_server`. The first two also ship as `cleo-codex-mcp` and `cleo-memory-mcp`. The host scopes Swarm tools and workflow receipts separately when it starts `memory_server`.
 
 Dependencies flow from `desktop` into `agents`, `harnesses`, `sessions`, `runtime`, and `integrations`. Session persistence may depend on memory projections, but sessions, memory and integrations do not depend back on the desktop entry point, and provider SDK types do not leak into `SessionStore` or the renderer.
 
@@ -164,12 +161,14 @@ Persona storage has left the runtime path. Existing `persona.sqlite3` and `PERSO
 
 ## Multi-agent Work
 
-Work shared between agents has two layers ([ADR 0007](adr/0007-orchestration-layer-and-in-node-delegation.md)):
+Cleo supports two ways to organize work. Both create child sessions through `AgentAdapter` and record their `parent_session_id`.
 
-- **Orchestration: workflows.** A graph the user defines is executed by `workflows/engine.py`. The orchestrator is code, not an agent: the agent inside a node never sees the graph, and review decisions and lists come back through MCP receipt tools (`submit_workflow_verdict`, `submit_workflow_items`) that the backend validates. A run, and the start and end of each node, are written as session events, so an interrupted run can continue from the node where it stopped ([ADR 0021](adr/0021-workflow-execution-semantics.md)).
-- **Delegation inside a node: subtask routing.** The model of a session hands subtasks to other connected harnesses through `delegate_subtask` / `route_subtask`. `RoutingService` creates the child sessions through the same `AgentAdapter`, and the coordinating session keeps its model.
+- In a [Swarm](swarm.en.md), the coordinator or a planner can submit a dependency graph with `run_swarm`. The desktop goal command adds a separate verification step. Each child has a `swarm_agent_id` and a `swarm_role`. Only the root and active planners can start swarms. The host checks a planner’s chain of running parent tasks before accepting a new graph or forwarding an approval. Workers and verifiers receive no Swarm tools.
+- In a [workflow](workflows.en.md), `workflows/engine.py` runs the saved graph. Steps have no Swarm tools. The backend validates review decisions and lists from `submit_workflow_verdict` and `submit_workflow_items`. Session events support resuming interrupted runs ([ADR 0021](adr/0021-workflow-execution-semantics.md)).
 
-Both layers produce child sessions with a `parent_session_id`, and today each session holds its own runtime. **Planned:** [ADR 0026](adr/0026-root-task-harness-lifecycle.md) decides that derived sessions belong to the top-level task that started them and that each harness adapter reuses a compatible runtime within that task; this is not implemented yet. The user guides are [workflows](workflows.en.md) and [subtask routing](benchmark-routing.md) (Chinese).
+An explicit team selection follows the planner’s descendants. Otherwise `swarm_reference` offers configured models, recent catalog checks and cached Artificial Analysis results to the agent choosing a runtime. Reading that reference makes no external request. The scheduler saves each graph and its task states under `.routing/swarms/`. Exporting a completed run copies its task instructions and dependencies into a workflow draft.
+
+[ADR 0007](adr/0007-orchestration-layer-and-in-node-delegation.md) describes the earlier delegation design. Sessions currently hold separate runtimes. [ADR 0026](adr/0026-root-task-harness-lifecycle.md) proposes sharing compatible runtimes within a root task.
 
 ## Desktop Turn Flow
 

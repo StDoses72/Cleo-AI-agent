@@ -25,7 +25,6 @@ def test_direct_worker_inherits_live_session_and_usage_without_routing(service_f
     service, providers = service_factory(
         policy={"enabled": False, "strategy": "evaluator", "max_task_seconds": 1},
         events=[{"type": "usage", "data": {"usage": {"input_tokens": 45, "output_tokens": 15}}}])
-    service.swarm_enabled = True
     service.store.update_manifest(
         "parent", provider="economy", usage_task_id="usage-current", routing_depth=12,
         runtime_options={"model": "local-model", "effort": "high", "service_tier": "fast",
@@ -49,7 +48,8 @@ def test_direct_worker_inherits_live_session_and_usage_without_routing(service_f
     assert child["runtime_options"]["routing_mode"] == "manual"
     assert child["title"] == "规划 队列"
     (_, sent, options), = providers[0].prompts
-    assert sent == "private work" and options.service_tier == "fast"
+    assert sent.endswith("private work") and options.service_tier == "fast"
+    assert child["swarm_agent_id"] in sent and child["swarm_role"] == "worker"
     assert options.sandbox == "workspace-write" and options.approval_mode == "auto_review"
     assert providers[0].closed and not any(item.discoveries for item in providers)
     record = _record(service, result["task_id"])
@@ -79,8 +79,6 @@ def test_worker_respects_bound_session_and_provider_switches(service_factory):
     def run():
         return asyncio.run(service.run_worker("go", provider="strong"))
 
-    assert run()["failure_category"] == "routing_disabled"
-    service.swarm_enabled = True
     service.store.update_manifest("parent", runtime_options={"routing_mode": "manual"})
     assert run()["failure_category"] == "routing_disabled"
     service.store.update_manifest("parent", runtime_options={})

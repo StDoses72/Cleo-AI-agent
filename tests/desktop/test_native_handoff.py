@@ -1072,13 +1072,13 @@ def test_waiting_before_the_timing_starts_counts_from_the_click(tmp_path, monkey
         service = _service(tmp_path)
         world, provider = _world(service)
         task = _task(service, tmp_path)
-        apply = service._apply_routing_permissions
+        apply = service._apply_pending_permissions
 
         async def slow(*args, **kwargs):
             await asyncio.sleep(0.3)
             return await apply(*args, **kwargs)
 
-        monkeypatch.setattr(service, "_apply_routing_permissions", slow)
+        monkeypatch.setattr(service, "_apply_pending_permissions", slow)
         prompt = provider.prompt
 
         async def echoing(session_id, text, on_event=None):

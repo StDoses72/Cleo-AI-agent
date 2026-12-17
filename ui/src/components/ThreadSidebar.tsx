@@ -154,7 +154,7 @@ export function ThreadSidebar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProjectId, activeThreadId, draftSpace]);
 
-  // Subtasks that subtask routing delegated (they carry a routing task id) are listed under the
+  // Swarm and historical delegated tasks carry a routing task id. They are listed under the
   // conversation that started them, at any depth, never as tasks of their own; so are the sessions
   // of a workflow's nodes, under the conversation the workflow runs in. A fork also records its
   // parent but is the user's own task, so it stays a normal row; so does a subtask whose parent
@@ -164,7 +164,9 @@ export function ThreadSidebar({
     const children = new Map<string, Thread[]>();
     for (const thread of threads) {
       if (!thread.parentId || !(thread.routingTaskId || thread.workflowSession) || !ids.has(thread.parentId) || thread.parentId === thread.id) continue;
-      children.set(thread.parentId, [...children.get(thread.parentId) ?? [], thread]);
+      const siblings = children.get(thread.parentId) ?? [];
+      siblings.push(thread);
+      children.set(thread.parentId, siblings);
     }
     const nestedIds = new Set([...children.values()].flat().map((thread) => thread.id));
     // Within each folder and section, the conversation last written to comes first (#248).
@@ -207,16 +209,18 @@ export function ThreadSidebar({
   }), [projects, topLevel]);
   const waitingOnYou = useMemo(() => topLevel.filter(needsYou), [topLevel]);
   /** The subtasks of one conversation, indented under its row; a subtask's own subtasks nest below it. */
-  const renderChildren = (parent: Thread, depth = 0): ReactNode => {
+  const renderChildren = (parent: Thread, visited = new Set<string>()): ReactNode => {
+    if (visited.has(parent.id)) return null;
     const children = childrenOf.get(parent.id)?.filter((child) => !child.workflowSession || openWorkflows.includes(parent.id));
-    if (!children?.length || depth > 6) return null;
+    if (!children?.length) return null;
+    visited.add(parent.id);
     return (
       <div className="thread-children" role="group" aria-label={tr("sidebar.subtasks_of_value", { p0: parent.title })}>
         {children.map((child) => (
           <Fragment key={child.id}>
             <ThreadRow thread={child} child active={threadView && child.id === shownActiveId} disclosure={disclosureOf(child)}
               unread={unreadThreadIds.includes(child.id)} onClick={() => onSelectThread(child.id)} onDelete={() => onDeleteThread(child)} />
-            {renderChildren(child, depth + 1)}
+            {renderChildren(child, visited)}
           </Fragment>
         ))}
       </div>
@@ -535,7 +539,8 @@ function ThreadRow({
   // Chats show no harness: their model name is noise next to a title; tasks show Codex/Claude.
   const harness = thread.space === "chat" ? "" : harnessLabel(thread.runtime, thread.space);
   const status = thread.waitingFor ? "attention" : thread.status;
-  const hint = [thread.summary, thread.runtime?.model
+  const identity = thread.swarmRole ? [tr(`swarms.${thread.swarmRole}`), thread.swarmAgentId].filter(Boolean).join(" · ") : "";
+  const hint = [identity, thread.summary, thread.runtime?.model
     ? `${thread.runtime.provider} · ${thread.runtime.model}` : harness, thread.updatedAt].filter(Boolean).join(" · ");
   const stateLabel = thread.waitingFor === "approval" ? tr("threadsidebar.awaiting_approval")
     : thread.waitingFor === "question" ? tr("conversation.waiting_for_an_answer")
@@ -548,6 +553,7 @@ function ThreadRow({
       className={`thread-row ${active ? "active" : ""} ${unread ? "unread" : ""} ${context ? "two-line" : ""} ${child ? "child-row" : ""}`}
       data-status={status}
       data-unread={unread || undefined}
+      data-swarm-role={thread.swarmRole}
       data-testid={child ? "subtask-row" : undefined}
     >
       {disclosure ? (

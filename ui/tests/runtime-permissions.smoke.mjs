@@ -220,13 +220,12 @@ try {
   });
   await page.getByRole("button", { name: /^统一 managed 与 native sessions/ }).click();
   await page.getByRole("button", { name: /^完成独立桌面 UI/ }).click();
-  assert.equal(await preset.getAttribute("data-value"), "full");
-  assert.equal(await preset.isDisabled(), true);
-  assert.equal(await preset.getAttribute("title"), null);
+  // Old routing metadata must not mask this ACP harness's native permission settings.
+  assert.equal(await preset.count(), 0);
   await open();
   assert.equal(await access.count(), 0);
-  assert.equal(await approval.count(), 0);
-  assert.equal(await settings.getByText("在子任务路由设置中统一修改执行权限。", { exact: true }).count(), 0);
+  assert.equal(await approval.inputValue(), "auto_allow");
+  assert.equal(await approval.isEnabled(), true);
   assert.deepEqual(errors, []);
   console.log("PASS: one permission entry in the composer, automatic review, saved/pending state, failure recovery, task isolation, native Claude/ACP modes, durable audit display, dark/light and narrow layout");
 } finally {

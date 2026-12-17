@@ -13,11 +13,13 @@ from collections import deque
 from contextlib import closing, contextmanager
 from graphlib import TopologicalSorter
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from cleo.integrations.runtime_diagnostics import diagnostic_text
+from cleo.routing.approvals import active_swarm_parent
+from cleo.routing.models import execution_mode
 
 _ID = re.compile(r"swarm_[0-9a-f]{32}")
 _REPLY = 8000
@@ -29,6 +31,7 @@ class Task(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
     id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
     prompt: str = Field(pattern=r"\S")
+    role: Literal["worker", "planner", "verifier"] = "worker"
     after: list[str] = Field(default_factory=list)
     part: Text | None = Field(default=None, max_length=80)
     provider: Text | None = None
@@ -57,16 +60,29 @@ def _root(state: Path, parent: str) -> Path:
     return state / "swarms" / hashlib.sha256(parent.encode()).hexdigest()
 
 
+def coordinator_error(service, parent):
+    """Check host-owned identity even on direct calls and after each dependency wait."""
+    if parent["id"] != service.parent_session_id or parent.get("workflow_session"):
+        return "nested_worker"
+    role = parent.get("swarm_role", "root")
+    if parent.get("parent_session_id") or parent.get("routing_task_id") or role != "root":
+        if (role != "planner" or not parent.get("swarm_agent_id")
+                or not parent.get("parent_session_id") or not parent.get("routing_task_id")
+                or not active_swarm_parent(service.store, parent["id"],
+                                           state_path=service.state_path)):
+            return "nested_worker"
+    if getattr(service, "permission_run_id", None) != parent.get("routing_permission_run_id"):
+        return "user_cancelled"
+    if (not getattr(service, "manual_swarm", False)
+            and execution_mode(getattr(service, "policy", None), parent) != "auto"):
+        return "routing_disabled"
+    return None
+
+
 def _binding(service) -> dict:
     parent = service.store.load_manifest(service.parent_session_id)
-    if (parent["id"] != service.parent_session_id or parent.get("parent_session_id")
-            or parent.get("workflow_session") or parent.get("routing_task_id")):
-        raise ValueError("Only a root task may coordinate a swarm")
-    if not getattr(service, "manual_swarm", False) and (
-        (parent.get("runtime_options") or {}).get("routing_mode") == "manual"
-        or not (getattr(service, "swarm_enabled", False) or service.policy.enabled)
-    ):
-        raise ValueError("Swarm delegation is disabled for this session")
+    if error := coordinator_error(service, parent):
+        raise ValueError(f"Swarm delegation is disabled for this session ({error})")
     return {"parent": parent["id"], "space": parent["space"], "project": parent["project"],
             "cwd": parent.get("cwd"), "goal": parent.get("usage_task_id")}
 
@@ -180,7 +196,7 @@ def _view(run, states):
         if "reply" in task:
             task["output"] = task.pop("reply")
         tasks.append(task)
-    return {**{k: v for k, v in run.items() if k not in {"binding", "goal"}},
+    return {**{k: v for k, v in run.items() if k not in {"binding", "goal", "selection"}},
             "swarm_id": run["id"], "tasks": tasks}
 
 
@@ -267,19 +283,26 @@ async def _execute(service, db, run, specs, states, graph):
         try:
             _check(service, run)
             prompt = _prompt(task, states, run.get("goal"))
+            identity = {"role": task.role, "agent_id": row["agentId"]}
+            selection = run.get("selection") or {}
+            if run["manual"] and not run["planned"] and (task.provider or task.model):
+                selection = {k: v for k, v in (("provider", task.provider), ("model", task.model))
+                             if v}
             result = await service.run_worker(
-                prompt, provider=task.provider, model=task.model,
+                prompt, **identity, selection=selection, provider=task.provider, model=task.model,
                 effort=task.effort, part=task.part or task.id, on_start=started,
             )
             # Only a planner-selected alternate can fall back. A started worker
             # might have made changes, even when its eventual response was lost.
-            if (run.get("goal") and task.provider and result.get("retry_on_parent") is True
+            if (run.get("goal") and not selection and task.provider
+                    and result.get("retry_on_parent") is True
                     and result.get("status") == "failed" and not row.get("threadId")):
                 _check(service, run)
                 row["attempts"] += 1
                 row.pop("provider", None)
+                row.pop("model", None)
                 _save(db, run, [row])
-                result = await service.run_worker(prompt, part=task.part or task.id,
+                result = await service.run_worker(prompt, **identity, part=task.part or task.id,
                                                   on_start=started)
         except Exception as error:
             # Keep failures local to this branch. Provider exceptions may contain
@@ -290,6 +313,8 @@ async def _execute(service, db, run, specs, states, graph):
         candidate = result.get("selected_candidate")
         if isinstance(candidate, dict) and candidate.get("provider"):
             row["provider"] = candidate["provider"]
+            if candidate.get("model"):
+                row["model"] = candidate["model"]
         if result.get("status") == "completed":
             text = result.get("response") or ""
             reply = text[:_REPLY] + ("…" if len(text) > _REPLY else "")
@@ -346,16 +371,24 @@ async def run_swarm(service, tasks: list[dict], concurrency: int = 4, *,
     if goal is not None and (not isinstance(goal, str) or not goal.strip()):
         raise ValueError("Expected a nonblank goal")
     specs = [Task.model_validate(task) for task in tasks]
+    selection = getattr(service, "selection", None) or {}
+    if selection:
+        for task in specs:
+            task.provider = selection.get("provider")
+            task.model = selection.get("model")
+            task.effort = None
     graph = _graph(specs)
     key = f"swarm_{uuid.uuid4().hex}"
     root = _location(service, key)
     run = {"id": key, "planned": goal is not None, "binding": _binding(service), "manual": bool(
         getattr(service, "manual_swarm", False)), "concurrency": min(concurrency, len(specs)),
-        "goal": goal, "status": "running", "createdAt": _now()}
+        "goal": goal, "selection": selection, "status": "running", "createdAt": _now()}
     states = {task.id: {
+        "agentId": "agent_" + uuid.uuid4().hex, "role": task.role,
         "id": task.id, "part": diagnostic_text(task.part or task.id, limit=80),
         "after": task.after, "status": "queued", "attempts": 0,
         **({"provider": task.provider} if task.provider else {}),
+        **({"model": task.model} if task.model else {}),
     } for task in specs}
     with _database(root, create=True) as db, _lease(root, key) as acquired:
         if not acquired:
@@ -379,6 +412,9 @@ async def retry_swarm(service, swarm_id: str) -> dict:
         for row in states.values():
             if row["status"] != "completed":
                 row["status"] = "queued"
+                # Checkpoints from before roles were introduced contain only workers.
+                row.setdefault("agentId", "agent_" + uuid.uuid4().hex)
+                row.setdefault("role", "worker")
                 for key in ("threadId", "error", "output", "reply"):
                     row.pop(key, None)
                 changed.append(row)

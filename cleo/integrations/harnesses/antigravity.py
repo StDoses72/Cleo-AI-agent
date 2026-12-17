@@ -9,8 +9,10 @@ harness). See docs/adr/0016-antigravity-sdk-and-cli-harnesses.md.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import os
 import secrets
+import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -20,6 +22,8 @@ from cleo.harnesses.capabilities import PROVIDER_CAPABILITIES
 from cleo.harnesses.control import HarnessModel, SessionOptions
 from cleo.harnesses.models import AgentEvent, EventCallback, emit_event
 from cleo.harnesses.provider import ProviderSession, ProviderTurn
+from cleo.integrations.harnesses.memory import MemoryMcp
+from cleo.routing.scope import can_delegate, current_swarm_role
 
 ANTIGRAVITY_APPROVAL_MODES = ("user", "auto_allow", "deny_all")
 ANTIGRAVITY_AUTH = ("api_key", "vertex")
@@ -67,6 +71,7 @@ class _Runtime:
     project: Path
     options: SessionOptions
     approvals: PermissionBroker
+    swarm_parent_key: str | None = None
     approval_explicit: bool = False
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     active: bool = False
@@ -97,6 +102,7 @@ class AntigravityProvider:
         approval_mode: str = "user",
         save_root: Path | None = None,
         environment: dict[str, str] | None = None,
+        memory_mcp: MemoryMcp | None = None,
     ) -> None:
         if auth not in ANTIGRAVITY_AUTH:
             raise ValueError(f"Unsupported Antigravity auth: {auth}")
@@ -109,6 +115,7 @@ class AntigravityProvider:
         self._location = location
         self._approval_mode = approval_mode
         self._environment = environment
+        self._memory_mcp = memory_mcp
         if save_root is None:
             from cleo.config.settings import APP_HOME
 
@@ -162,7 +169,8 @@ class AntigravityProvider:
     # Sessions ---------------------------------------------------------------------------
 
     def _config(self, project: Path, model: str | None, effort: str | None,
-                conversation_id: str | None, runtime_ref: list[_Runtime]) -> Any:
+                conversation_id: str | None, runtime_ref: list[_Runtime],
+                swarm_parent_key: str | None = None) -> Any:
         antigravity, policy = _sdk()
         target = model or self._default_model or ANTIGRAVITY_MODELS[0][0]
         options = antigravity.GeminiModelOptions(
@@ -177,6 +185,14 @@ class AntigravityProvider:
         async def decide(call: Any, reason: str | None = None) -> bool:
             return await self._decide(runtime_ref[0], call, reason)
 
+        mcp_servers = []
+        if swarm_parent_key and self._memory_mcp:
+            # This SDK has no Cleo memory or computer integration. Expose coordination only.
+            mcp_servers.append(antigravity.types.McpStdioServer(
+                name="cleo_swarm", command=sys.executable,
+                args=[*self._memory_mcp.args, "--swarm-only", "--swarm-parent-key",
+                      swarm_parent_key],
+            ))
         self._save_root.mkdir(parents=True, exist_ok=True)
         return antigravity.LocalAgentConfig(
             models=[antigravity.ModelTarget(name=target, types=[antigravity.ModelType.TEXT],
@@ -189,6 +205,7 @@ class AntigravityProvider:
             ),
             save_dir=str(self._save_root),
             env=self._environment,
+            **({"mcp_servers": mcp_servers} if mcp_servers else {}),
         )
 
     async def _start(self, project_path: str, model: str | None, effort: str | None,
@@ -197,17 +214,28 @@ class AntigravityProvider:
         antigravity, _policy = _sdk()
         project = Path(project_path).expanduser().resolve()
         holder: list[_Runtime] = []
-        agent = antigravity.Agent(self._config(project, model, effort, conversation_id, holder))
+        key = None
+        if (self._memory_mcp and can_delegate(current_swarm_role.get())
+                and hasattr(getattr(antigravity, "types", None), "McpStdioServer")
+                and "mcp_servers" in inspect.signature(antigravity.LocalAgentConfig).parameters):
+            key = secrets.token_hex(16)
+        config = self._config(project, model, effort, conversation_id, holder, key)
+        agent = antigravity.Agent(config)
         runtime = _Runtime(
             agent=agent, project=project,
             options=SessionOptions(model=model or self._default_model or ANTIGRAVITY_MODELS[0][0],
                                    effort=effort, approval_mode=self._approval_mode),
             approvals=PermissionBroker(self.name),
+            swarm_parent_key=key,
         )
         holder.append(runtime)
         await agent.__aenter__()
         session_id = conversation_id or agent.conversation_id or f"agy_{secrets.token_hex(8)}"
         return session_id, runtime
+
+    def delegation_parent_key(self, session_id: str) -> str | None:
+        """Only supported and host-bound coordinator sessions have a Swarm server."""
+        return self._sessions[session_id].swarm_parent_key
 
     async def create_session(self, project_path: str, model: str | None = None,
                              **_kwargs: Any) -> ProviderSession:
@@ -253,7 +281,8 @@ class AntigravityProvider:
                 holder = [runtime]
                 antigravity, _policy = _sdk()
                 agent = antigravity.Agent(self._config(
-                    runtime.project, next_model, next_effort, conversation, holder))
+                    runtime.project, next_model, next_effort, conversation, holder,
+                    runtime.swarm_parent_key))
                 await runtime.agent.__aexit__(None, None, None)
                 await agent.__aenter__()
                 runtime.agent = agent

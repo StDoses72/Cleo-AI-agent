@@ -38,7 +38,11 @@ Codex 和 Claude 的会话、连接验证和账号登录使用本机原生目录
 
 消息操作只在悬停时显示为图标：复制，以及对自己消息的编辑。编辑会调用 `rewind_thread` 回退到该消息之前，再以新文本发送。运行期间输入的消息进入输入框上方的队列：点 Steer 立即送入当前回合，否则在回合正常结束后作为下一条消息发送；停止或失败时保留队列。
 
-开发任务的输入框里，`RuntimePicker` 提供两个控件：模型控件显示「harness · 模型」，菜单先列当前 harness 的模型，标题回到 harness 列表，检查未通过的 harness 仍列出并标为未连接；思考深度控件的菜单里有快速模式和恢复默认。快速模式只在 harness 和模型支持时显示，按对话保存，运行期间不可切换；它消耗更多额度，可用性取决于模型、账号与管理员策略。子任务路由只在设置里开关。
+开发任务的输入框里，`RuntimePicker` 提供两个控件：模型控件显示「harness · 模型」，菜单先列当前 harness 的模型，标题回到 harness 列表，检查未通过的 harness 仍列出并标为未连接；思考深度控件的菜单里有快速模式和恢复默认。快速模式只在 harness 和模型支持时显示，按对话保存，运行期间不可切换；它消耗更多额度，可用性取决于模型、账号与管理员策略。
+
+在「设置 → 蜂群协作」中选择自动启动蜂群的默认行为，管理 Artificial Analysis 数据连接、参考模型与评测匹配。规划者可参考本地评测和你的偏好选择模型。你在蜂群面板指定的 harness 和模型优先，适用于整个蜂群和它的下级任务。
+
+开发任务的「蜂群」面板可单独调整当前对话的自动启动开关。随时输入 `/swarm 目标` 或在面板手动分工，为每项任务选择角色、模型和依赖。规划者可以继续拆分任务，执行者和验证者负责各自的工作。点击「查看子蜂群」可逐级查看任务进度。
 
 发送按钮旁的圆环（`ContextMeter`）显示上下文占用：最近一次请求放进窗口的输入除以 harness 上报的窗口，没有窗口就不显示。点开面板可看数值，并按需读取 Codex 或 Claude 账号的用量窗口与重置时间。
 
@@ -111,7 +115,7 @@ npm run smoke:packaged
 | `smoke:real` | 源码模式真实 Python JSONL IPC |
 | `smoke:packaged` | 最终独立 runtime、路径和应用启动 |
 
-Windows 上从 PowerShell 运行这些命令；需要 Python 的 smoke 可用 `CLEO_PYTHON` / `CLEO_TEST_PYTHON` 指向仓库的 `.venv`。`test:versions`（程序版本库、切换与在线运行环境）和 `test:context`（harness 切换与交接）是独立的单元测试组，不包含在 `test:backend` 中。其余专项 smoke（`smoke:workflows`、`smoke:github`、`smoke:routing`、`smoke:computer`，以及权限、项目、steering、计时、更新设置等）见 `package.json` 的 `scripts`。
+Windows 上从 PowerShell 运行这些命令；需要 Python 的 smoke 可用 `CLEO_PYTHON` / `CLEO_TEST_PYTHON` 指向仓库的 `.venv`。`test:versions`（程序版本库、切换与在线运行环境）和 `test:context`（harness 切换与交接）是独立的单元测试组，不包含在 `test:backend` 中。其余专项 smoke（`smoke:swarm`、`smoke:workflows`、`smoke:github`、`smoke:routing`、`smoke:computer`，以及权限、项目、steering、计时、更新设置等）见 `package.json` 的 `scripts`。
 
 `smoke:packaged` 按平台查找 `release/Cleo` 或 `release/Cleo.app`，也可用 `CLEO_EXECUTABLE` 指定安装后的程序。涉及 Python protocol、数据目录、preload 或 package layout 的改动必须运行 real/packaged smoke。
 

@@ -6,11 +6,11 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from cleo.config.settings import AgentProfile
 from cleo.desktop.routing_settings import RoutingControls
 from cleo.routing.benchmarks import BenchmarkCache, BenchmarkRecord, BenchmarkSnapshot
 from cleo.routing.credentials import read_key, save_key
 from cleo.routing.models import RoutingSettings, execution_mode, load_policy, save_policy, utcnow
+from cleo.routing.swarm_reference import swarm_reference
 
 
 def test_secure_benchmark_key_roundtrip_and_environment_override(tmp_path, monkeypatch):
@@ -50,27 +50,13 @@ def test_aa_refresh_uses_secure_key_and_official_endpoint(tmp_path, monkeypatch)
 
 def test_execution_settings_keep_old_base_schema_and_session_override(tmp_path):
     path = tmp_path / "routing.json"
-    policy = RoutingSettings(enabled=True, default_mode="manual")
+    policy = RoutingSettings(default_mode="manual")
     save_policy(path, policy)
     raw = json.loads(path.read_text())
     assert "default_mode" not in raw and "evaluator" not in raw
     restored = load_policy(path)
     assert execution_mode(restored) == "manual"
     assert execution_mode(restored, {"runtime_options": {"routing_mode": "auto"}}) == "auto"
-    restored.enabled = False
-    assert execution_mode(restored, {"runtime_options": {"routing_mode": "auto"}}) == "manual"
-
-
-def test_session_manual_mode_blocks_the_real_delegation_entry(service_factory, assessment):
-    async def scenario():
-        service, providers = service_factory(policy={"default_mode": "manual"})
-        from cleo.routing.tools import tool_functions
-
-        delegate = tool_functions(lambda: "parent", lambda _: service)[1]
-        assert await delegate("subtask", assessment) == {"status": "routing_disabled"}
-        assert not any(provider.prompts for provider in providers)
-
-    asyncio.run(scenario())
 
 
 def test_desktop_execution_mode_rpc_preserves_parent_model(service_factory, tmp_path):
@@ -112,26 +98,23 @@ def test_long_lived_mcp_service_loads_the_latest_default_connection(
     save_policy(tmp_path / "routing.json", service.policy)
     stale = SimpleNamespace(PROFILE_DIR=tmp_path / "cleo.json", productivity=service.productivity,
                             MEMORY_DIR=service.store.memory_root,
-                            SESSION_INDEX_PATH=service.store.index_path,
-                            active_agent_profile=SimpleNamespace(model="old-default"))
-    fresh = SimpleNamespace(PROFILE_DIR=tmp_path / "cleo.json", productivity=service.productivity,
-                            MEMORY_DIR=service.store.memory_root,
-                            SESSION_INDEX_PATH=service.store.index_path,
-                            active_agent_profile=SimpleNamespace(model="new-default"))
+                            SESSION_INDEX_PATH=service.store.index_path)
+    fresh = SimpleNamespace(**vars(stale))
+    fresh.productivity = stale.productivity.model_copy(update={"default_provider": "strong"})
     monkeypatch.setattr("cleo.config.settings.current_settings", lambda: stale)
     monkeypatch.setattr("cleo.config.settings.load_settings", lambda: fresh)
     monkeypatch.setattr("cleo.sessions.store.SessionStore", lambda *_: service.store)
     monkeypatch.setattr("cleo.integrations.harnesses.factory.build_agent_adapter",
                         lambda *_, **__: service.adapter)
     reloaded = create_service("parent", memory_root=service.store.memory_root, refresh_config=True)
-    assert reloaded.evaluator.settings.active_agent_profile.model == "new-default"
+    assert reloaded.productivity.default_provider == "strong"
     bound = create_service("parent", settings_model=stale)
-    assert bound.evaluator.settings.active_agent_profile.model == "old-default"
+    assert bound.productivity.default_provider == "economy"
 
 
-def test_mcp_entrypoint_requests_fresh_configuration(service_factory, assessment, monkeypatch):
+def test_mcp_entrypoint_requests_fresh_configuration(service_factory, monkeypatch):
     from cleo.routing.scope import parent_binding_path
-    from cleo.routing.tools import register_mcp_tools
+    from cleo.routing.tools import register_swarm_tools
 
     async def scenario():
         service, providers = service_factory()
@@ -159,24 +142,22 @@ def test_mcp_entrypoint_requests_fresh_configuration(service_factory, assessment
 
         monkeypatch.setattr("cleo.routing.tools.create_service", factory)
         server = Server()
-        register_mcp_tools(server, service.store.memory_root, key, service.store.index_path)
-        result = await server.tools["route_subtask"](assessment)
-        assert result["selected"] == service.policy.fallback_candidate
+        register_swarm_tools(server, service.store.memory_root, key, service.store.index_path)
+        result = await server.tools["swarm_reference"]()
+        assert result["advisory_only"] and result["candidates"]
         assert seen == [("parent", True)] and not any(provider.prompts for provider in providers)
 
     asyncio.run(scenario())
 
 
-def test_credential_settings_evaluator_and_exact_calibration_share_real_controls(
+def test_credential_settings_and_exact_calibration_feed_swarm_reference(
     service_factory, tmp_path, monkeypatch,
 ):
     async def scenario():
         service, providers = service_factory()
-        profile = AgentProfile(provider="openai", model="fixture-evaluator", api_key="private")
         settings = SimpleNamespace(
             PROFILE_DIR=tmp_path / "cleo.json", productivity=service.productivity,
             active_directory_profile=SimpleNamespace(root_path=tmp_path),
-            profiles=SimpleNamespace(agents={"api": profile}),
         )
         controls = RoutingControls(settings, service.store, service.adapter)
         save_policy(controls.path, service.policy)
@@ -196,26 +177,30 @@ def test_credential_settings_evaluator_and_exact_calibration_share_real_controls
         )
         controls.benchmark_cache(service.policy).path.parent.mkdir(parents=True, exist_ok=True)
         controls.benchmark_cache(service.policy).path.write_text(snapshot.model_dump_json())
-        update = {key: view[key] for key in (
-            "revision", "enabled", "preference", "fallbackCandidate",
-        )}
-        update.update(defaultMode="manual", evaluator={
-            "mode": "independent", "profile_id": "api", "model": "fixture-evaluator",
-        }, candidates=[{
-            "id": service.policy.fallback_candidate, "enabled": True, "tier": "economy",
-            "modelVersion": "fixture-v1", "benchmarkRecordId": "fixture-aa-id",
-        }])
+        item = view["candidates"][0]
+        update = {
+            "revision": view["revision"], "preference": "latency", "defaultMode": "manual",
+            "candidates": [{
+                "id": item["id"], "enabled": True, "tier": "strong",
+                "modelVersion": "fixture-v1", "benchmarkRecordId": "fixture-aa-id",
+            }],
+        }
         saved = await controls.save(update)
-        assert saved["evaluator"]["model"] == "fixture-evaluator"
         assert saved["defaultMode"] == "manual"
-        candidate = next(item for item in saved["candidates"]
-                         if item["id"] == service.policy.fallback_candidate)
+        candidate = next(row for row in saved["candidates"] if row["id"] == item["id"])
         assert candidate["benchmarkMatch"] == "explicit_variant_match"
+        service.policy = load_policy(controls.path)
+        service.benchmarks = controls.benchmark_cache(service.policy)
+        reference = swarm_reference(service)
+        assert reference["preference"] == "latency"
+        card = next(row for row in reference["candidates"] if row["provider"] == item["provider"])
+        assert card["tier"] == "strong" and card["reference_grade"] == "exact"
+        assert card["references"][0]["id"] == "fixture-aa-id"
         assert not any(provider.prompts for provider in providers)
         update["revision"] = saved["revision"]
-        update["evaluator"]["model"] = "missing-model"
-        with pytest.raises(ValueError, match="模型目录"):
+        update["candidates"][0]["benchmarkRecordId"] = "missing-record"
+        with pytest.raises(ValueError, match="评测"):
             await controls.save(update)
-        assert load_policy(controls.path).evaluator.model == "fixture-evaluator"
+        assert load_policy(controls.path) == service.policy
 
     asyncio.run(scenario())

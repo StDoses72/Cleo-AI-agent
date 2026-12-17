@@ -264,37 +264,31 @@ def test_writable_workflow_shares_the_workspace_with_ordinary_turns(desk, tmp_pa
                                             "/workflow wf edit", emit))
 
 
-def test_delegated_node_approval_round_trips_through_the_conversation(desk):
-    from cleo.routing.approvals import worker_approval
-    from cleo.routing.catalog import atomic_json
+def test_workflow_launch_and_resume_keep_receipts_without_swarm_tools(desk, monkeypatch):
+    from cleo.integrations.harnesses.memory import MemoryMcp
+    from cleo.routing.scope import current_swarm_role
 
-    save(desk, graph([agent("edit", access="write", delegation="on")], ["start>edit", "edit>end"]))
-    desk.harnesses.resolve_approval = AsyncMock()
+    memory = MemoryMcp(desk.store.memory_root)
+    key = "a" * 32
+    launches = []
 
-    async def prompt(node_id, text, on_event=None):
-        task_id = "task_" + "a" * 32
-        desk.store.create_session(session_id="worker", space="productivity", project="general",
-                                  provider="codex", owner_type="user")
-        desk.store.update_manifest("worker", parent_session_id=node_id, routing_task_id=task_id)
-        atomic_json(desk.store.memory_root / ".routing" / "tasks" / f"{task_id}.json", {
-            "parent_session_id": node_id, "status": "running",
-            "attempts": [{"session_id": "worker", "status": "running"}]})
-        request = {"id": "edit-file", "availableDecisions": ["accept", "cancel"]}
-        await worker_approval(desk.store, desk.harnesses, node_id, "worker", task_id, request)
-        return SimpleNamespace(status="completed", response="done", error=None)
+    def observe(method):
+        async def wrapped(*args, **kwargs):
+            launches.append((current_swarm_role.get(), memory._tool_args(key)))
+            return await method(*args, **kwargs)
+        return wrapped
 
-    async def emit(event):
-        if event["type"] == "approval-request":
-            request = event["request"]
-            assert request["threadId"] == "talk"
-            await desk.service.resolve_approval(thread_id="talk", approval_id=request["id"],
-                                                decision="accept")
-
-    desk.harnesses.prompt = prompt
-    parent = desk.store.load_manifest("talk")
-    workflow_turn = desk.service._workflow_runs.turn(parent, "/workflow wf edit", emit)
-    asyncio.run(asyncio.wait_for(workflow_turn, timeout=5))
-    desk.harnesses.resolve_approval.assert_awaited_once_with("worker", "edit-file", "accept")
+    for name in ("create_session", "restore_session", "update_session_options", "prompt"):
+        monkeypatch.setattr(desk.harnesses, name, observe(getattr(desk.harnesses, name)))
+    save(desk, graph([agent("plan", access="write"), agent("judge")], LOOP))
+    desk.harnesses.replies["judge"] = list(VERDICTS)
+    turn(desk, "/workflow wf check the export")
+    assert card(desk)["status"] == "completed"
+    assert desk.harnesses.restored == ["node-1", "node-2"]
+    assert launches and all(role == "workflow" for role, _ in launches)
+    assert all("--swarm-parent-key" not in args for _, args in launches)
+    assert any("--workflow-receipt" in args for _, args in launches)
+    assert memory._tool_args(key)[-2:] == ["--swarm-parent-key", key]
 
 
 def test_a_run_the_app_quit_under_is_paused_and_continued(desk) -> None:

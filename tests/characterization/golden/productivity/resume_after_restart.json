@@ -80,7 +80,7 @@
           "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
         },
         "provider": "scripted",
-        "routingMode": "manual",
+        "routingMode": "auto",
         "serviceTier": null,
         "settingsRevision": 0,
         "steerMode": "boundary",

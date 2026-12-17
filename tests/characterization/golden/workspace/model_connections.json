@@ -3,7 +3,7 @@
     "catalog": {
       "defaultNonProductivityProfile": "connection_<hex:1>",
       "defaultProductivityProvider": "scripted",
-      "defaultRoutingMode": "manual",
+      "defaultRoutingMode": "auto",
       "nonProductivityProfiles": [
         {
           "active": true,
@@ -359,7 +359,7 @@
       ],
       "profileId": "connection_<hex:1>",
       "provider": "openai",
-      "routingMode": "manual",
+      "routingMode": "auto",
       "steerMode": "boundary",
       "supportsQuestions": false
     }

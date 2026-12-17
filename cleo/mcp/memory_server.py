@@ -16,17 +16,13 @@ def create_server(memory_root: str, index_path: str | None = None,
                   workflow_receipt: Path | None = None) -> FastMCP:
     """Purpose: Expose source readers and delegation. Input: bound launch scope. Output: MCP."""
     reader = MemoryReader(memory_root, index_path)
-    from cleo.routing.tools import (
-        ROUTING_INSTRUCTIONS,
-        SWARM_INSTRUCTIONS,
-        register_mcp_tools,
-        register_swarm_tools,
-    )
 
+    # Older running harnesses may reconnect with the retired dispatcher flag.
+    parent_key = None if workflow_receipt else swarm_parent_key or routing_parent_key
     instructions = READING_INSTRUCTIONS + "\n" + SOURCE_INSTRUCTIONS
-    if routing_parent_key:
-        instructions += "\n\n" + ROUTING_INSTRUCTIONS
-    elif swarm_parent_key:
+    if parent_key:
+        from cleo.routing.tools import SWARM_INSTRUCTIONS, register_swarm_tools
+
         instructions += "\n\n" + SWARM_INSTRUCTIONS
     server = FastMCP("cleo-memory", instructions=instructions)
     for name in TOOL_NAMES:
@@ -38,10 +34,8 @@ def create_server(memory_root: str, index_path: str | None = None,
     for name in SOURCE_TOOLS:
         server.tool(name=name, annotations={"readOnlyHint": True, "openWorldHint": False})(
             getattr(sources, name))
-    if routing_parent_key:
-        register_mcp_tools(server, memory_root, routing_parent_key, index_path)
-    elif swarm_parent_key:
-        register_swarm_tools(server, memory_root, swarm_parent_key, index_path)
+    if parent_key:
+        register_swarm_tools(server, memory_root, parent_key, index_path)
     if workflow_receipt is not None:
         from cleo.workflows.receipts import register_tools
         register_tools(server, workflow_receipt)
@@ -57,9 +51,20 @@ def main() -> None:
     parser.add_argument("--context-snapshot")
     parser.add_argument("--routing-parent-key")
     parser.add_argument("--swarm-parent-key")
+    parser.add_argument("--swarm-only", action="store_true")
     parser.add_argument("--workflow-receipt", type=Path)
     args = parser.parse_args()
-    if args.context_session or args.context_snapshot:
+    if args.swarm_only:
+        if (not args.swarm_parent_key or args.workflow_receipt or args.context_session
+                or args.context_snapshot):
+            parser.error("A dedicated Swarm server requires a Swarm parent binding")
+        from cleo.routing.tools import SWARM_INSTRUCTIONS, register_swarm_tools
+
+        server = FastMCP("cleo-swarm", instructions=SWARM_INSTRUCTIONS)
+        register_swarm_tools(
+            server, args.memory_root, args.swarm_parent_key, args.session_index_path,
+        )
+    elif args.context_session or args.context_snapshot:
         if not (args.context_session and args.context_snapshot):
             parser.error("Both context binding arguments are required")
         server = create_context_server(

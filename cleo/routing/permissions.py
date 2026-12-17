@@ -42,20 +42,6 @@ def native_permissions(backend, preset, support=None):
     return dict(options)
 
 
-def routing_preset(policy, manifest):
-    """Purpose: Keep a running delegation on the host's captured user authorization.
-
-    Input: Routing policy and parent manifest. Output: Explicit preset or inherit.
-    """
-    from cleo.routing.models import execution_mode
-
-    if execution_mode(policy, manifest) != "auto":
-        return "inherit"
-    if manifest.get("routing_permission_run_id") is not None:
-        return manifest.get("routing_permission_preset")
-    return policy.permission_preset
-
-
 def _configured_permissions(settings):
     """Native permissions for sessions whose launch options have not been persisted yet."""
     options = settings.options
@@ -73,14 +59,14 @@ def _read_only(kind, options):
             or (kind == "antigravity_sdk" and options.get("approval_mode") == "deny_all"))
 
 
-def worker_permissions(productivity, parent, provider):
+def worker_permissions(providers, parent, provider):
     """Carry the live parent permissions across harnesses, independent of route selection.
 
     A worker can choose a different model. It cannot choose its own permission preset.
-    An API chat has no native sandbox, so it starts with the host's preset or asks.
+    A chat without a native sandbox asks for approval.
     """
-    source = productivity.providers.get(parent["provider"])
-    target = productivity.providers[provider]
+    source = providers.get(parent["provider"])
+    target = providers[provider]
     kind = target.type
     current = parent.get("runtime_options") or {}
     if source is None and parent["provider"] != "cleo":
@@ -96,7 +82,7 @@ def worker_permissions(productivity, parent, provider):
     if source and source.type == kind:
         return native
 
-    preset = parent.get("routing_permission_preset") or "ask"
+    preset = "ask"
     if source:
         preset = next((name for name, options in NATIVE_PRESETS.get(source.type, {}).items()
                        if options == native), "ask")

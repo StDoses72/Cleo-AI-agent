@@ -59,7 +59,7 @@ DESKTOP_METHODS: tuple[RpcMethod, ...] = (
               "get_harness_sync", "sync_harness_items", "get_ui_language", "set_ui_language",
               "set_ui_theme"),
     *_methods("renderer", "get_routing_settings", "save_routing_settings",
-              "refresh_routing_benchmarks", "save_benchmark_connection", "submit_routing_feedback"),
+              "refresh_routing_benchmarks", "save_benchmark_connection"),
     # Workflows.
     *_methods("renderer", "get_workflow_library", "save_workflow", "remove_workflow", "list_swarms",
               "save_workflow_role", "remove_workflow_role", "draft_workflow_node",

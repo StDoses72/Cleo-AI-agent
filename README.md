@@ -7,7 +7,7 @@
 **Every agent. One workspace.**
 
 Run Codex, Claude Code, Gemini and ACP agents from one desktop app,<br>
-with shared sessions, memory, workflows and subtask routing across them.
+with shared sessions, memory, workflows and Swarm collaboration across them.
 
 [![Release](https://img.shields.io/github/v/release/StDoses72/Cleo-AI-agent?label=release&color=222225)](https://github.com/StDoses72/Cleo-AI-agent/releases/latest)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-222225)](docs/PLATFORMS.en.md)
@@ -54,13 +54,11 @@ General chat runs on any model you configure: an API provider, or a subscription
 
 Choose another harness in a development task and it takes over with the next message, once the running turn has finished. It starts from a brief of the conversation so far: the requests and replies of the last eight turns in full, tool calls with their outcomes, and a list of earlier requests. For anything else it reads the original records through a read-only MCP server. Only messages sent after the latest switch can be edited.
 
-### Subtask routing
-
-With routing on, the conversation's model stays the coordinator and delegates subtasks to the other harnesses you have connected. Subtasks appear under their task in the sidebar, each with its own conversation, and a ledger shows what every model spent. See [subtask routing](docs/benchmark-routing.md) (Chinese).
-
 ### Swarm
 
-Type `/swarm` and a goal in a development conversation. Cleo plans the work, runs independent steps in parallel and verifies the result in a separate session. Open worker threads, retry unfinished work or [turn the run into an editable workflow](docs/swarm.en.md) from the inspector.
+Try `/swarm Review this diff for regressions and missing tests` in a development conversation. Planners can split a task into smaller swarms. Workers complete their own assignments, and a separate verifier checks the result.
+
+Choose a harness and model for the team, or let the planner use your preferences and local Artificial Analysis benchmarks. The [Swarm inspector](docs/swarm.en.md) lets you follow each branch, open agent conversations, retry unfinished work and save the plan as an editable workflow.
 
 ### Workflows
 
@@ -177,7 +175,7 @@ flowchart TB
   UI["Cleo Desktop<br/>Electron · React"] -- "JSONL over stdio" --> SVC["Desktop service<br/>Python, on your machine"]
   SVC --> CHAT["Chat agent<br/>Deep Agents + the model you configure"]
   SVC --> WF["Workflow orchestrator<br/>one child session per step"]
-  SVC --> RT["Subtask routing<br/>delegated child sessions"]
+  SVC --> RT["Swarm<br/>planners, workers and verifiers"]
   SVC --> AD["Harness adapter"]
   WF --> AD
   RT --> AD
@@ -195,7 +193,7 @@ Four rules define the system:
 3. Provider-native output is translated into canonical Cleo events before storage.
 4. Automatic memory never edits `AGENTS.md`, grants permissions, or creates skills.
 
-Harnesses reach Cleo's memory, routing, workflow and computer-use tools through MCP servers that Cleo starts for them. Two are also installed as commands for other clients:
+Harnesses reach Cleo's memory, Swarm, workflow and computer-use tools through MCP servers that Cleo starts for them. Two are also installed as commands for other clients:
 
 | Command | Tools |
 | --- | --- |
@@ -220,7 +218,7 @@ Review [configuration and security boundaries](docs/CONFIGURATION.en.md) before 
 
 ```text
 Cleo-AI-agent/
-├── cleo/        Python backend: agents, desktop service, sessions, memory, harnesses, routing, workflows
+├── cleo/        Python backend: agents, desktop service, sessions, memory, harnesses, Swarm, workflows
 ├── ui/          Electron + React desktop client
 ├── download/    The Cleo website and download scripts (GitHub Pages)
 ├── docs/        Guides, architecture, decision records and release notes
@@ -237,7 +235,7 @@ Cleo-AI-agent/
 | --- | --- |
 | Install and send a first task | [Getting started](docs/GETTING_STARTED.en.md) · [Platforms and installation](docs/PLATFORMS.en.md) |
 | Configure models, harnesses and limits | [Configuration and security](docs/CONFIGURATION.en.md) |
-| Build and run workflows | [Workflows](docs/workflows.en.md) |
+| Coordinate agents and reuse a plan | [Swarm](docs/swarm.en.md) · [Workflows](docs/workflows.en.md) |
 | Use skills, updates and recovery | [Local skills](docs/local-skills.en.md) · [Program versions and recovery](docs/program-versions.en.md) |
 | Understand the system | [Architecture](docs/ARCHITECTURE.en.md) · [Decision records](docs/adr/README.md) (Chinese) |
 | Contribute | [Development and releases](docs/DEVELOPMENT.md) (Chinese) · [Desktop subsystem](ui/README.md) (Chinese) |

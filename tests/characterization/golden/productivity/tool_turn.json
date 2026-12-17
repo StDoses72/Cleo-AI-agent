@@ -56,7 +56,7 @@
         "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
       },
       "provider": "scripted",
-      "routingMode": "manual",
+      "routingMode": "auto",
       "serviceTier": null,
       "settingsRevision": 0,
       "steerMode": "boundary",
@@ -538,6 +538,7 @@
         "parent_session_id": null,
         "project": "workspace",
         "provider": "scripted",
+        "routing_permission_run_id": null,
         "runtime_options": {
           "approval_mode": "user",
           "effort": "high",
@@ -550,6 +551,7 @@
         "source_version": 2,
         "space": "productivity",
         "status": "completed",
+        "swarm_selection": null,
         "tags": [],
         "title": "Update notes [[plan]] [[tool]] [[write]]",
         "undo_checkpoint": {
@@ -790,7 +792,7 @@
         "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
       },
       "provider": "scripted",
-      "routingMode": "manual",
+      "routingMode": "auto",
       "serviceTier": null,
       "settingsRevision": 0,
       "steerMode": "boundary",
@@ -974,7 +976,7 @@
           "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
         },
         "provider": "scripted",
-        "routingMode": "manual",
+        "routingMode": "auto",
         "serviceTier": null,
         "settingsRevision": 0,
         "steerMode": "boundary",

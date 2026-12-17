@@ -1279,9 +1279,8 @@ class DesktopService:
                 },
             )
         if memory_space == "productivity":
-            if permissions and self._routing_permission_setting(manifest) == "inherit":
+            if permissions:
                 await self._update_runtime(thread_id=manifest["id"], update=permissions)
-            await self._apply_routing_permissions(self.store.load_manifest(manifest["id"]))
             manifest = self.store.load_manifest(manifest["id"])
         self._activate(manifest)
         return await self._thread(manifest)
@@ -1494,10 +1493,14 @@ class DesktopService:
                     manifest = self.store.load_manifest(thread_id)
                 if had_pending_permissions:
                     await emit({"type": "runtime", "runtime": self._runtime_profile(manifest)})
-            await self._apply_routing_permissions(manifest, run_id=active_run_id)
+            from cleo.routing.selection import user_selection
+
+            productivity = getattr(self.settings, "productivity", None)
+            self.store.update_manifest(
+                thread_id, routing_permission_run_id=active_run_id,
+                swarm_selection=user_selection(task_prompt, productivity),
+            )
             manifest = self.store.load_manifest(thread_id)
-            if self._routing_permission_setting(manifest) != "inherit":
-                await emit({"type": "runtime", "runtime": self._runtime_profile(manifest)})
             await self._claim_workspace(manifest)
             terminal = None
 
@@ -1568,6 +1571,9 @@ class DesktopService:
                     break
                 prompt, steer_ids = next_message
                 task_prompt = prompt
+                manifest = self.store.update_manifest(
+                    thread_id, swarm_selection=user_selection(task_prompt, productivity),
+                )
                 display_prompt = None
                 attachments = []
                 client_timing = None
@@ -1602,7 +1608,7 @@ class DesktopService:
                         ) == active_run_id:
                             self.store.update_manifest(
                                 thread_id, routing_permission_run_id=None,
-                                routing_permission_preset=None,
+                                swarm_selection=None,
                             )
                         self._runs.finish(thread_id)
                         if manifest["space"] == "productivity":
@@ -1821,13 +1827,6 @@ class DesktopService:
             await questions(session_id)
         if Capability.USER_APPROVALS in capabilities_of(implementation):
             await implementation.enable_user_approvals(session_id)
-        preset = self._routing_permission_setting(manifest)
-        if preset != "inherit":
-            if approval is not None or access is not None:
-                raise ValueError("子任务路由使用统一权限，请在设置 → 子任务路由中修改。")
-            from cleo.routing.permissions import native_permissions
-
-            options.update(native_permissions(implementation.provider_type, preset))
         if approval is not None:
             options["approval_mode"] = approval
         if access is not None:
@@ -1911,15 +1910,12 @@ class DesktopService:
         )
 
     async def _apply_pending_permissions(self, manifest: dict[str, Any]) -> None:
-        """Purpose: Apply queued per-harness permissions unless a unified choice supersedes them.
+        """Purpose: Apply queued per-harness permissions before the next turn.
 
         Input: Reserved session manifest. Output: Native update and guarded queue cleanup.
         """
         pending = manifest.get("pending_runtime_permissions")
         if not pending:
-            return
-        if self._routing_permission_setting(manifest) != "inherit":
-            # Keep the queue until the replacement native permissions succeed.
             return
         # Changes made after this run was reserved belong to the following run.
         latest = self.store.load_manifest(manifest["id"])
@@ -1943,9 +1939,6 @@ class DesktopService:
         command: bool = False,
     ) -> dict[str, Any]:
         manifest = self.store.load_manifest(thread_id)
-        if ("access" in update or "approval" in update) \
-                and self._routing_permission_setting(manifest) != "inherit":
-            raise ValueError("子任务路由使用统一权限，请在设置 → 子任务路由中修改。")
         if "routingMode" in update:
             if len(update) != 1:
                 raise ValueError("请单独修改执行模式。")
@@ -2066,10 +2059,6 @@ class DesktopService:
     async def refresh_routing_benchmarks(self) -> dict[str, Any]:
         """Purpose: Manually update benchmark metadata. Output: cache status and policy."""
         return await self._routing_controls().refresh_benchmarks()
-
-    async def submit_routing_feedback(self, update: dict) -> dict[str, Any]:
-        """Purpose: Persist explicit user attribution. Output: refreshed routing view."""
-        return await self._routing_controls().submit_feedback(update)
 
     async def save_benchmark_connection(self, update: dict) -> dict[str, Any]:
         """Purpose: Save backend-only benchmark credentials. Input: edits. Output: safe metadata."""
@@ -3221,10 +3210,8 @@ class DesktopService:
         # Undo is offered in the open conversation; a sidebar row does not run Git for it (#162).
         can_undo = await asyncio.to_thread(self._can_undo, manifest) if include_history else False
         thread_id = manifest["id"]
-        # A subtask delegated by subtask routing, and a workflow node's session, runs inside the
-        # run of the conversation that started it, not in the desktop's run registry: it is
-        # running while its own session says so and some ancestor's run is live (routing nests a
-        # few levels deep). The run stays the ancestor's: such a session has no run id of its own.
+        # Workflow nodes and Swarm descendants share the initiating desktop run.
+        # Each session also has its own status, so finished siblings remain idle.
         running = self._runs.is_running(thread_id) or bool(
             (manifest.get("routing_task_id") or manifest.get("workflow_session"))
             and manifest.get("status") == "running"
@@ -3259,19 +3246,14 @@ class DesktopService:
         )
         return result
 
-    def _ancestor_run_live(self, manifest: dict[str, Any], depth: int = 8) -> bool:
-        """Purpose: Whether any conversation above a delegated subtask has a live desktop run.
-
-        Input: the subtask's manifest. Output: True when a parent, grandparent, ... (bounded) is
-        running in the desktop's run registry; missing or unreadable manifests end the walk.
-        """
+    def _ancestor_run_live(self, manifest: dict[str, Any]) -> bool:
+        """Follow session ownership until a live desktop run, a missing parent or a cycle."""
         parent_id = manifest.get("parent_session_id")
         seen: set[str] = set()
-        while parent_id and depth > 0 and parent_id not in seen:
+        while parent_id and parent_id not in seen:
             if self._runs.is_running(parent_id):
                 return True
             seen.add(parent_id)
-            depth -= 1
             try:
                 parent_id = self.store.load_manifest(parent_id).get("parent_session_id")
             except (OSError, ValueError, KeyError):
@@ -3375,7 +3357,6 @@ class DesktopService:
         model = str(options.get("model") or default_model or "default")
         capabilities = self._session_capabilities(manifest)
         permissions = default_permissions(defaults, provider_type)
-        permission_preset = self._routing_permission_setting(manifest)
         return {
             "provider": provider,
             "routingMode": self._routing_mode(manifest),
@@ -3398,8 +3379,6 @@ class DesktopService:
             "settingsRevision": manifest.get("runtime_settings_revision", 0),
             "steerMode": self._steer_mode(manifest),
             "permissionOptions": self._permission_options(manifest, provider_type),
-            **({"routingPermissionPreset": permission_preset}
-               if permission_preset != "inherit" else {}),
             "pendingPermissions": self._pending_permissions_profile(manifest),
         }
 
@@ -3417,43 +3396,6 @@ class DesktopService:
         except (OSError, ValueError, sqlite3.Error):
             return None
 
-    def _routing_permission_setting(self, manifest):
-        """Purpose: Describe the user-selected route-wide execution preset.
-
-        Input: Session manifest. Output: Current configured preset, or legacy inheritance.
-        """
-        from cleo.routing.models import RoutingSettings, execution_mode, load_policy
-
-        config_path = getattr(self.settings, "PROFILE_DIR", None)
-        policy = (load_policy(Path(config_path).with_name("routing.json"))
-                  if config_path else RoutingSettings())
-        return policy.permission_preset if execution_mode(policy, manifest) == "auto" else "inherit"
-
-    async def _apply_routing_permissions(self, manifest, *, run_id=None):
-        """Purpose: Snapshot user authorization before any main or worker execution.
-
-        Input: Idle/reserved session and optional run ID. Output: Native options and turn preset.
-        """
-        from cleo.routing.permissions import native_permissions
-
-        preset = self._routing_permission_setting(manifest)
-        if self._routing_mode(manifest) != "auto":
-            return
-        if preset != "inherit" and manifest["space"] == "productivity":
-            await self._ensure_productivity_session(manifest)
-            await self._adapter().update_session_options(
-                manifest["id"], **native_permissions(self._session_provider_type(manifest), preset),
-            )
-            pending = manifest.get("pending_runtime_permissions")
-            if pending and self.store.load_manifest(manifest["id"]).get(
-                "pending_runtime_permissions",
-            ) == pending:
-                self._runtime_revision(manifest["id"], pending_runtime_permissions=None)
-        if run_id is not None:
-            self.store.update_manifest(
-                manifest["id"], routing_permission_run_id=run_id, routing_permission_preset=preset,
-            )
-
     def _routing_mode(self, manifest):
         """Purpose: Describe session execution selection. Output: host-owned manual/auto mode."""
         from cleo.routing.models import RoutingSettings, execution_mode, load_policy
@@ -3464,15 +3406,8 @@ class DesktopService:
         return execution_mode(policy, manifest)
 
     def _validate_routing_mode(self, mode):
-        """Purpose: Reject unsupported or disabled automatic execution. Input: requested mode."""
-        from cleo.routing.models import load_policy
-
         if mode not in {"manual", "auto"}:
-            raise ValueError("执行模式必须为指定 harness 或子任务路由。")
-        if mode == "auto" and not load_policy(
-            Path(self.settings.PROFILE_DIR).with_name("routing.json"),
-        ).enabled:
-            raise ValueError("请先在设置中配置并开启子任务路由。")
+            raise ValueError("Swarm 执行模式必须为 manual 或 auto。")
 
     @staticmethod
     def _capabilities(provider_type: str | None) -> frozenset[Capability]:

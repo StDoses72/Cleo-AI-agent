@@ -59,9 +59,9 @@ Electron main ── JSONL over stdio ── cleo.desktop.server
 - `cleo/sessions/`：`store.py` 组合 manifest（`manifests.py`）、append-only 事件日志（`event_log.py`）、全局索引（`index.py`）、增量 compact（`compact.py`）与回退（`rewind.py`）。
 - `cleo/memory/`：compact projection、Markdown 项目偏好及其内嵌 Git、证据、跨来源读取、路径与 consolidation state。
 - `cleo/runtime/`：`state.py` 保存界面导航状态；`usage.py`、`context_capacity.py` 负责上下文读数；`task_*.py` 负责任务用量台账；`timing.py` 负责回复计时。
-- `cleo/routing/`：受约束的子任务路由，不改变协调会话的模型（见[子任务路由](benchmark-routing.md)）。`python -m cleo.routing` 是面向维护者的 benchmark 与候选检查命令，不是产品入口。
+- `cleo/routing/` 负责[蜂群协作](swarm.md)、智能体身份和本地模型参考。维护者可以用 `python -m cleo.routing` 查看候选模型与评测。
 - `cleo/computer/` 与 `cleo/integrations/computer.py`：内置浏览器和本机电脑控制（见[电脑使用](computer-use.md)）。
-- `cleo/mcp/`：stdio MCP 入口：`codex_server`、`memory_server`、`agent_server` 与 `computer_server`。前两个同时安装为命令 `cleo-codex-mcp` 和 `cleo-memory-mcp`；后两个由 Cleo 为 harness 启动。`memory_server` 除记忆读取外，还按启动范围提供子任务委派工具和工作流回执工具。
+- `cleo/mcp/` 包含四个 stdio 入口，分别为 `codex_server`、`memory_server`、`agent_server` 和 `computer_server`。前两个同时安装为命令 `cleo-codex-mcp` 和 `cleo-memory-mcp`。宿主启动 `memory_server` 时为蜂群工具和工作流回执分别指定作用范围。
 
 依赖方向保持为 `desktop → agents / harnesses / sessions / runtime / integrations`。session persistence 可以依赖 memory projection，但 session、memory 和 integrations 不反向依赖桌面入口；provider SDK 类型不泄漏到 `SessionStore` 或 renderer。
 
@@ -191,12 +191,14 @@ memory/
 
 ## 多 agent 协作
 
-多个 agent 的协作分成两层（[ADR 0007](adr/0007-orchestration-layer-and-in-node-delegation.md)）：
+Cleo 支持两种协作方式。两者都通过 `AgentAdapter` 创建子会话，并记录 `parent_session_id`。
 
-- **编排层：工作流**。用户定义的图由 `workflows/engine.py` 执行。编排器是代码，不是 agent：节点里的 agent 看不到流程图，评审结论和清单通过 MCP 回执工具（`submit_workflow_verdict`、`submit_workflow_items`）交回并由后端校验。运行、节点的开始与结束都作为会话事件落盘，因此中断后能从停下的节点继续（[ADR 0021](adr/0021-workflow-execution-semantics.md)）。
-- **节点内委派层：子任务路由**。一段会话里的模型通过 `delegate_subtask` / `route_subtask` 把子任务交给其他已连接的 harness；`RoutingService` 经同一个 `AgentAdapter` 创建子会话，协调会话的模型不变。
+- 在[蜂群](swarm.md)里，协调者或规划者通过 `run_swarm` 提交任务依赖图。桌面端的目标模式还会加入独立验证步骤。每个子会话有自己的 `swarm_agent_id` 和 `swarm_role`。只有根会话和运行中的规划者能发起蜂群。宿主接受新任务图或转交审批前，会沿规划者的父会话链核对各级任务是否仍在运行。执行者与验证者看不到蜂群工具。
+- 在[工作流](workflows.md)里，`workflows/engine.py` 按保存的图执行。节点看不到蜂群工具，评审结论和清单分别通过 `submit_workflow_verdict`、`submit_workflow_items` 交回后端校验。会话事件记录各节点的开始与结束，用于中断后继续执行（[ADR 0021](adr/0021-workflow-execution-semantics.md)）。
 
-两层产生的都是带 `parent_session_id` 的子会话，目前每段会话各自持有运行时。**规划**：[ADR 0026](adr/0026-root-task-harness-lifecycle.md) 已决定让派生会话归属启动它们的顶层任务，并由各 harness 适配器在任务内复用兼容的运行时；这部分尚未实现。用户指南见[工作流](workflows.md)与[子任务路由](benchmark-routing.md)。
+用户为团队指定的 harness 和模型会传给下级规划者及其子任务。未指定时，`swarm_reference` 把已配置的模型、近期目录检查和本地缓存的 [Artificial Analysis 评测](benchmark-routing.md)交给智能体参考。读取参考不发起外部请求。调度器把各次蜂群的依赖图和任务状态保存在 `.routing/swarms/` 下，已完成的图可将任务指令和依赖导出为工作流草稿。
+
+[ADR 0007](adr/0007-orchestration-layer-and-in-node-delegation.md) 记录了早期的委派设计。当前每段会话各自持有运行时。[ADR 0026](adr/0026-root-task-harness-lifecycle.md) 规划了同一根任务内兼容运行时的复用方式。
 
 ## 桌面回合流转
 

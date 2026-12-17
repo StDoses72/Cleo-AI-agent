@@ -339,6 +339,8 @@ export interface TaskUsage {
 
 export interface SwarmTask {
   id: string; part: string; after: string[];
+  /** Older boards predate role and agent identity. */
+  role?: "planner" | "worker" | "verifier"; agentId?: string; model?: string;
   status: "queued" | "running" | "completed" | "failed" | "blocked" | "cancelled";
   threadId?: string; attempts: number; error?: string; provider?: string; output?: string;
 }
@@ -360,9 +362,11 @@ export interface Thread {
   pendingApprovals?: ApprovalRequest[];
   waitingFor?: "approval" | "question";
   skills?: LocalSkill[];
-  /** For a subtask that subtask routing delegated: the conversation that started it. */
+  /** For a delegated task, the conversation that started it. */
   parentId?: string | null;
   routingTaskId?: string | null;
+  swarmAgentId?: string;
+  swarmRole?: "planner" | "worker" | "verifier";
   /** For the session of a workflow node: which run, node and session it is. Its parent is the
    * conversation the workflow runs in, and it is listed under that conversation. */
   workflowSession?: { runId: string; nodeId: string; sessionId: string } | null;
@@ -472,7 +476,6 @@ export interface HarnessPermissions { approval: string; access?: string }
 
 export interface RuntimeProfile {
   routingMode?: "manual" | "auto";
-  routingPermissionPreset?: "inherit" | "ask" | "review" | "full";
   steerMode?: "native" | "boundary";
   settingsRevision?: number;
   permissionOptions?: {
@@ -881,7 +884,6 @@ export interface CleoClient {
   getModelSettings(): Promise<ModelSettings>;
   getRoutingSettings(refresh?: boolean): Promise<import("./routing-types").RoutingSettings>;
   saveRoutingSettings(update: import("./routing-types").RoutingSettingsUpdate): Promise<import("./routing-types").RoutingSettings>;
-  submitRoutingFeedback(update: import("./routing-types").RoutingFeedback): Promise<import("./routing-types").RoutingSettings>;
   refreshRoutingBenchmarks(): Promise<import("./routing-types").RoutingSettings>;
   saveBenchmarkConnection(update: import("./routing-types").BenchmarkConnectionUpdate): Promise<import("./routing-types").RoutingSettings>;
   getRuntimeCatalog(): Promise<RuntimeCatalog>;

@@ -72,19 +72,6 @@ class FakeProvider:
 
 
 @pytest.fixture
-def assessment():
-    return {
-        "task_type": "coding",
-        "complexity": "low",
-        "required_capabilities": ["text"],
-        "context_requirement": None,
-        "uncertainty": "low",
-        "failure_impact": "low",
-        "acceptance_criteria": ["Configured checks pass"],
-    }
-
-
-@pytest.fixture
 def service_factory(tmp_path):
     def create(*, policy=None, behavior="complete", events=()):
         store = SessionStore(tmp_path / "memory")
@@ -115,9 +102,7 @@ def service_factory(tmp_path):
         for provider in providers:
             adapter.register(provider)
         base = RoutingSettings(
-            enabled=True,
             evaluator=EvaluatorSettings(mode="main"),
-            fallback_candidate=candidate_id("economy", "fixture-model", "high"),
             candidates={
                 candidate_id("economy", "fixture-model", "high"): CandidatePolicy(tier="economy"),
                 candidate_id("strong", "fixture-model", "high"): CandidatePolicy(tier="strong"),

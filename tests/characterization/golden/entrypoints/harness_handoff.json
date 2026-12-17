@@ -75,6 +75,23 @@
         "name": "browse_memory_source"
       },
       {
+        "annotations": null,
+        "description": "Supply a short semantic title for the host's current goal during normal work.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "type": "object"
+        },
+        "name": "label_current_task"
+      },
+      {
         "annotations": {
           "open_world_hint": false,
           "read_only_hint": true
@@ -299,7 +316,7 @@
       },
       {
         "annotations": null,
-        "description": "Run a graph of workers in the current workspace, returning bounded replies.\n\nEach task requires id (1–80 letters, digits, _ or -) and prompt. Optional after\nlists predecessor IDs whose results are passed on success. Optional provider,\nmodel and effort select a runtime. Optional part labels the work (≤80 characters).\nUse a positive concurrency. Failures block dependants only. No automatic retries.",
+        "description": "Run tasks in this workspace and return their identities and bounded replies.\n\nEach task requires id (1–80 letters, digits, _ or -) and prompt. Optional role is\nworker (default), planner (can launch further Swarms), or verifier. Optional after\nlists predecessor IDs whose results are passed on success. Optional provider,\nmodel and effort select a runtime. Optional part labels the work (≤80 characters).\nUse positive concurrency. Failures block dependants only. No automatic retries.",
         "input_schema": {
           "additionalProperties": false,
           "properties": {
@@ -467,7 +484,17 @@
       },
       {
         "annotations": null,
-        "description": "Read worker progress and bounded replies for this parent's swarm.",
+        "description": "Read the user's runtime selection or local model options and advisory AA data.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "name": "swarm_reference"
+      },
+      {
+        "annotations": null,
+        "description": "Read progress and bounded replies for this parent's swarm.",
         "input_schema": {
           "additionalProperties": false,
           "properties": {

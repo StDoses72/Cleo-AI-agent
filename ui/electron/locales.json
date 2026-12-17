@@ -5223,37 +5223,301 @@
     "zh-CN": "可选记忆来源",
     "en": "Optional memory sources"
   },
-  "routing.subtask_routing": {
-    "zh-CN": "子任务路由",
-    "en": "Subtask routing"
+  "routing.swarm": {
+    "zh-CN": "蜂群协作",
+    "en": "Swarm"
+  },
+  "routing.auto": {
+    "zh-CN": "允许自动启动蜂群",
+    "en": "Allow automatic swarms"
+  },
+  "routing.auto_hint": {
+    "zh-CN": "开启后，智能体可按需拆分任务。你可以为单个对话调整此项，也可以随时用 /swarm 手动发起。",
+    "en": "Let agents split work as needed. Change this per chat or start a swarm with /swarm at any time."
+  },
+  "routing.reference": {
+    "zh-CN": "模型选择参考",
+    "en": "Model guidance"
+  },
+  "routing.reference_hint": {
+    "zh-CN": "未指定运行环境或模型时，规划者可参考你的偏好和 AA 评测。你明确指定的选择优先。",
+    "en": "Planners can use your preferences and AA benchmarks when choosing models. Your explicit harness and model choices take priority."
+  },
+  "routing.models": {
+    "zh-CN": "参考模型",
+    "en": "Reference models"
+  },
+  "routing.preference": {
+    "zh-CN": "优先考虑",
+    "en": "Prioritize"
+  },
+  "routing.quality": {
+    "zh-CN": "质量",
+    "en": "Quality"
+  },
+  "routing.cost": {
+    "zh-CN": "成本",
+    "en": "Cost"
+  },
+  "routing.latency": {
+    "zh-CN": "速度",
+    "en": "Speed"
+  },
+  "routing.economy": {
+    "zh-CN": "经济",
+    "en": "Economy"
+  },
+  "routing.balanced": {
+    "zh-CN": "均衡",
+    "en": "Balanced"
+  },
+  "routing.strong": {
+    "zh-CN": "强能力",
+    "en": "Strong"
+  },
+  "routing.cost_api": {
+    "zh-CN": "API · 按用量",
+    "en": "API · Metered"
+  },
+  "routing.cost_subscription": {
+    "zh-CN": "订阅 · 消耗额度",
+    "en": "Subscription · Quota"
+  },
+  "routing.cost_unknown": {
+    "zh-CN": "成本未知",
+    "en": "Unknown cost"
+  },
+  "routing.available": {
+    "zh-CN": "可用",
+    "en": "Available"
+  },
+  "routing.unavailable": {
+    "zh-CN": "连接不可用",
+    "en": "Connection unavailable"
+  },
+  "routing.unsupported": {
+    "zh-CN": "不支持",
+    "en": "Unsupported"
+  },
+  "routing.unsupported_effort": {
+    "zh-CN": "不支持此推理档位",
+    "en": "Unsupported reasoning effort"
+  },
+  "routing.unknown": {
+    "zh-CN": "未知",
+    "en": "Unknown"
+  },
+  "routing.read_error": {
+    "zh-CN": "暂时无法读取蜂群设置，请重试。",
+    "en": "Could not read Swarm settings. Try again."
+  },
+  "routing.refresh_models": {
+    "zh-CN": "刷新模型目录",
+    "en": "Refresh models"
+  },
+  "routing.refresh_data": {
+    "zh-CN": "更新数据",
+    "en": "Refresh data"
+  },
+  "routing.calibrate": {
+    "zh-CN": "模型档位与评测校准",
+    "en": "Model tiers and benchmark matching"
+  },
+  "routing.all": {
+    "zh-CN": "显示全部组合",
+    "en": "Show all variants"
+  },
+  "routing.enable": {
+    "zh-CN": "参考 {p0}",
+    "en": "Include {p0}"
+  },
+  "routing.tier": {
+    "zh-CN": "{p0} 能力档位",
+    "en": "Tier for {p0}"
+  },
+  "routing.track": {
+    "zh-CN": "按任务统计用量",
+    "en": "Track usage by task"
+  },
+  "routing.history": {
+    "zh-CN": "历史委派记录",
+    "en": "Past delegations"
+  },
+  "routing.unverified": {
+    "zh-CN": "验收未知",
+    "en": "Unverified"
+  },
+  "routing.passed": {
+    "zh-CN": "验收通过",
+    "en": "Accepted"
+  },
+  "routing.failed": {
+    "zh-CN": "验收未通过",
+    "en": "Rejected"
+  },
+  "routing.selected": {
+    "zh-CN": "已选择 {p0} 个模型",
+    "en": "{p0} models selected"
+  },
+  "routing.selected_one": {
+    "zh-CN": "已选择 {p0} 个模型",
+    "en": "{p0} model selected"
+  },
+  "routing.search": {
+    "zh-CN": "搜索{p0}",
+    "en": "Search {p0}"
+  },
+  "benchmark.connected": {
+    "zh-CN": "已配置连接",
+    "en": "Connected"
+  },
+  "benchmark.not_connected": {
+    "zh-CN": "未配置连接",
+    "en": "No connection configured"
+  },
+  "benchmark.cached": {
+    "zh-CN": "缓存可用",
+    "en": "Cached"
+  },
+  "benchmark.expired": {
+    "zh-CN": "缓存已过期",
+    "en": "Outdated"
+  },
+  "benchmark.count": {
+    "zh-CN": "{p0} 条",
+    "en": "{p0} records"
+  },
+  "benchmark.count_one": {
+    "zh-CN": "{p0} 条",
+    "en": "{p0} record"
+  },
+  "benchmark.empty": {
+    "zh-CN": "暂无数据",
+    "en": "No data"
+  },
+  "benchmark.coverage": {
+    "zh-CN": "所选 {p0} 个模型 · 精确匹配 {p1} · 系列参考 {p2} · 待匹配 {p3}",
+    "en": "Selected {p0} · Exact {p1} · Family {p2} · Unmatched {p3}"
+  },
+  "benchmark.key_error": {
+    "zh-CN": "密钥无效，请更新连接",
+    "en": "Invalid API key. Update the connection."
+  },
+  "benchmark.forbidden": {
+    "zh-CN": "当前密钥无此数据权限",
+    "en": "This key cannot access the data."
+  },
+  "benchmark.quota": {
+    "zh-CN": "数据请求额度已用完，稍后重试",
+    "en": "Request limit reached. Try again later."
+  },
+  "benchmark.error": {
+    "zh-CN": "数据暂未更新",
+    "en": "Could not refresh data"
+  },
+  "benchmark.reference": {
+    "zh-CN": "模型参考数据",
+    "en": "Model reference data"
+  },
+  "benchmark.exact": {
+    "zh-CN": "精确匹配",
+    "en": "Exact match"
+  },
+  "benchmark.family": {
+    "zh-CN": "系列参考",
+    "en": "Model family"
+  },
+  "benchmark.unmatched": {
+    "zh-CN": "未匹配",
+    "en": "Unmatched"
+  },
+  "benchmark.scores": {
+    "zh-CN": "能力 {p0} · 输入 ${p1}/M · 输出 ${p2}/M · {p3} token/s",
+    "en": "Intelligence {p0} · Input ${p1}/M · Output ${p2}/M · {p3} tokens/s"
+  },
+  "benchmark.connection": {
+    "zh-CN": "数据连接设置",
+    "en": "Connection settings"
+  },
+  "benchmark.replace": {
+    "zh-CN": "已保存，输入以更换",
+    "en": "Saved. Enter a new key to replace it."
+  },
+  "benchmark.enter": {
+    "zh-CN": "输入 API Key",
+    "en": "Enter API key"
+  },
+  "benchmark.access": {
+    "zh-CN": "数据权限",
+    "en": "API access"
+  },
+  "benchmark.cache": {
+    "zh-CN": "缓存（小时）",
+    "en": "Cache (hours)"
+  },
+  "benchmark.remove": {
+    "zh-CN": "移除密钥",
+    "en": "Remove key"
+  },
+  "benchmark.source": {
+    "zh-CN": "数据来源为 Artificial Analysis",
+    "en": "Data from Artificial Analysis"
+  },
+  "benchmark.edit": {
+    "zh-CN": "修改评测校准",
+    "en": "Change benchmark match"
+  },
+  "benchmark.match": {
+    "zh-CN": "校准模型版本",
+    "en": "Match model version"
+  },
+  "benchmark.indices": {
+    "zh-CN": "AA 综合 {p0} · 编码 {p1} · 输出 {p2} token/s",
+    "en": "AA intelligence {p0} · Coding {p1} · Output {p2} tokens/s"
+  },
+  "benchmark.prices": {
+    "zh-CN": "每百万 token 的参考 API 价格为输入 ${p0}、输出 ${p1}",
+    "en": "API price per million tokens · Input ${p0} · Output ${p1}"
+  },
+  "benchmark.variants": {
+    "zh-CN": "多个候选变体",
+    "en": "Multiple candidate variants"
+  },
+  "benchmark.version": {
+    "zh-CN": "实际模型版本",
+    "en": "Actual model version"
+  },
+  "benchmark.search": {
+    "zh-CN": "搜索榜单模型",
+    "en": "Search benchmarks"
+  },
+  "benchmark.record": {
+    "zh-CN": "相同推理档位的评测",
+    "en": "Benchmarks for this reasoning effort"
+  },
+  "benchmark.index": {
+    "zh-CN": "指数 v{p0}",
+    "en": "Index v{p0}"
+  },
+  "benchmark.confirm": {
+    "zh-CN": "我已确认实际版本和推理档位与评测相符",
+    "en": "I verified that the model version and reasoning effort match this benchmark."
+  },
+  "benchmark.apply": {
+    "zh-CN": "应用到草稿",
+    "en": "Apply to draft"
+  },
+  "benchmark.clear": {
+    "zh-CN": "清除匹配",
+    "en": "Clear match"
   },
   "routing.task_usage": {
     "zh-CN": "当前任务用量",
     "en": "Current task usage"
   },
-  "routing.routing": {
-    "zh-CN": "路由",
-    "en": "Routing"
-  },
   "routing.refresh": {
     "zh-CN": "刷新",
     "en": "Refresh"
-  },
-  "routing.permissions_managed": {
-    "zh-CN": "在子任务路由设置中统一修改执行权限。",
-    "en": "Manage execution permissions in Subtask routing settings."
-  },
-  "routing.permission_ask": {
-    "zh-CN": "请求批准",
-    "en": "Request approval"
-  },
-  "routing.permission_review": {
-    "zh-CN": "帮我审批",
-    "en": "Review for me"
-  },
-  "routing.permission_full": {
-    "zh-CN": "完全访问",
-    "en": "Full access"
   },
   "overlays.recent_conversations": {
     "zh-CN": "最近",
@@ -7083,9 +7347,61 @@
     "zh-CN": "{p0} 的运行环境",
     "en": "Harness for {p0}"
   },
+  "swarms.mode": {
+    "zh-CN": "允许本对话自动启动蜂群",
+    "en": "Allow agents to start swarms in this chat"
+  },
+  "swarms.parent": {
+    "zh-CN": "返回上一级",
+    "en": "Back"
+  },
+  "swarms.inspect": {
+    "zh-CN": "查看子蜂群",
+    "en": "View swarms"
+  },
+  "swarms.planner": {
+    "zh-CN": "规划者",
+    "en": "Planner"
+  },
+  "swarms.worker": {
+    "zh-CN": "执行者",
+    "en": "Worker"
+  },
+  "swarms.verifier": {
+    "zh-CN": "验证者",
+    "en": "Verifier"
+  },
+  "swarms.role": {
+    "zh-CN": "{p0} 的角色",
+    "en": "Role for {p0}"
+  },
+  "swarms.roles_hint": {
+    "zh-CN": "只有规划者可以继续拆分任务。执行者负责实施，验证者负责检查结果。",
+    "en": "Only planners can start nested swarms. Workers carry out tasks and verifiers check results."
+  },
+  "swarms.model": {
+    "zh-CN": "{p0} 的模型",
+    "en": "Model for {p0}"
+  },
   "swarms.inherit": {
     "zh-CN": "跟随当前对话",
     "en": "Follow this conversation"
+  },
+  "swarms.auto_pick": {
+    "zh-CN": "由智能体选择 · 可参考 AA",
+    "en": "Agent choice · AA guidance"
+  },
+  "swarms.team_choice": {
+    "zh-CN": "这项选择适用于整个蜂群，包括子蜂群。",
+    "en": "This choice applies to every agent, including nested swarms."
+  },
+  "swarms.default_model": {
+    "zh-CN": "默认模型",
+    "en": "Default model"
+  },
+  "swarms.model_id": {
+    "zh-CN": "模型 ID（选填）",
+    "en": "Model ID (optional)"
   },
   "swarms.remove": {
     "zh-CN": "移除任务 {p0}",
@@ -7342,10 +7658,6 @@
   "workflows.limit_worktree": {
     "zh-CN": "独立 worktree",
     "en": "Own worktree"
-  },
-  "workflows.limit_delegate": {
-    "zh-CN": "可以派子任务",
-    "en": "May delegate subtasks"
   },
   "workflows.fresh_rounds": {
     "zh-CN": "每轮新开会话",

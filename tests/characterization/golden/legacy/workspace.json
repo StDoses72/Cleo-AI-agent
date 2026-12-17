@@ -138,7 +138,7 @@
         ],
         "profileId": "fake_chat",
         "provider": "openai",
-        "routingMode": "manual",
+        "routingMode": "auto",
         "steerMode": "boundary",
         "supportsQuestions": false
       },
@@ -218,7 +218,7 @@
         ],
         "profileId": "fake_chat",
         "provider": "openai",
-        "routingMode": "manual",
+        "routingMode": "auto",
         "steerMode": "boundary",
         "supportsQuestions": false
       },
@@ -416,7 +416,7 @@
           "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
         },
         "provider": "scripted",
-        "routingMode": "manual",
+        "routingMode": "auto",
         "serviceTier": null,
         "settingsRevision": 0,
         "steerMode": "boundary",
@@ -625,7 +625,7 @@
       ],
       "profileId": "fake_chat",
       "provider": "openai",
-      "routingMode": "manual",
+      "routingMode": "auto",
       "steerMode": "boundary",
       "supportsQuestions": false
     },
@@ -686,7 +686,7 @@
             "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
           },
           "provider": "scripted",
-          "routingMode": "manual",
+          "routingMode": "auto",
           "serviceTier": null,
           "settingsRevision": 0,
           "steerMode": "boundary",
@@ -744,7 +744,7 @@
           ],
           "profileId": "fake_chat",
           "provider": "openai",
-          "routingMode": "manual",
+          "routingMode": "auto",
           "steerMode": "boundary",
           "supportsQuestions": false
         },
@@ -847,7 +847,7 @@
           ],
           "profileId": "fake_chat",
           "provider": "openai",
-          "routingMode": "manual",
+          "routingMode": "auto",
           "steerMode": "boundary",
           "supportsQuestions": false
         },

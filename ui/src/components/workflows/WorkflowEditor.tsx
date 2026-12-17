@@ -339,8 +339,6 @@ function AgentSettings({ node, definition, harnesses, busy, onChange, onRedraft 
               onChange={async (update) => onChange({ ...node, permission: update.approval as WorkflowPermission }, "permission")} />
           </div>
         ) : null}
-        <Toggle label={tr("workflows.limit_delegate")} checked={node.delegation === "on"}
-          onChange={(checked) => onChange({ ...node, delegation: checked ? "on" : "off" }, "delegation")} />
         <Toggle label={tr("workflows.copies_each")} checked={node.each !== null}
           onChange={(checked) => onChange({ ...node, each: checked ? node.each ?? 4 : null }, "each")}>
           {node.each !== null ? (

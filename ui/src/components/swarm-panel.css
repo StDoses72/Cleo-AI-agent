@@ -96,3 +96,23 @@
 .swarm-clear-stage { margin-top: 6px; color: var(--accent); font-size: var(--font-size-caption); }
 
 .swarm-recovery p { font-size: var(--font-size-caption); color: var(--muted); line-height: 1.5; }
+
+.swarm-mode, .swarm-agent, .swarm-target {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--font-size-caption);
+}
+.swarm-mode { margin-top: 12px; }
+.swarm-mode input[type="checkbox"] { margin: 0; width: auto; accent-color: var(--accent); }
+.swarm-agent { margin: 5px 0 0 22px; }
+.swarm-agent b { flex: none; font-weight: 500; color: var(--text); }
+.swarm-agent b[data-role="planner"] { color: var(--accent); }
+.swarm-agent code { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: inherit; }
+.swarm-agent button { margin-left: auto; }
+.swarm-panel .swarm-toggle { flex: none; }
+.swarm-panel .swarm-toggle:hover { color: var(--text); }
+.swarm-target select:first-child:not(:only-child) { flex: 0 1 36%; }
+.swarm-target :is(select, input):last-child { flex: 1; height: 30px; font-size: var(--font-size-caption); }

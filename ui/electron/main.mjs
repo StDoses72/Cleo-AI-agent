@@ -210,7 +210,6 @@ const allowedMethods = new Set([
   "save_routing_settings",
   "refresh_routing_benchmarks",
   "save_benchmark_connection",
-  "submit_routing_feedback",
   "get_runtime_catalog",
   "get_config_status",
   "get_productivity_models",

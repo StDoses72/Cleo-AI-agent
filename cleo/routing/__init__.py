@@ -1,1 +1,1 @@
-"""Constrained subtask routing; never changes the coordinating session's model."""
+"""Swarm orchestration, runtime permissions and advisory benchmark data."""

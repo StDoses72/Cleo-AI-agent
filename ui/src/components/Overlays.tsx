@@ -424,6 +424,7 @@ interface SettingsModalProps {
   onRuntimeChange: (update: RuntimeUpdate) => void;
   onLoadModelSettings: () => Promise<ModelSettings>;
   onApplyModelSettings: ApplyModelSettings;
+  onSwarmSettingsSaved: (mode: "manual" | "auto") => void;
   onLoadAgentInstructions: () => Promise<AgentInstructions>;
   onSaveAgentInstructions: (content: string) => Promise<AgentInstructions>;
   onCheckForUpdates: (tag?: string) => Promise<UpdateState | undefined>;
@@ -445,7 +446,7 @@ type SettingsPage = "appearance" | "instructions" | "models" | "models-add" | "m
 const settingsTitles: Record<SettingsPage, string> = {
   get appearance() { return tr("overlays.appearance"); }, get instructions() { return tr("overlays.chat_instructions"); }, get models() { return tr("settings.models_nav"); },
   get "models-add"() { return tr("overlays.new_connection"); }, get "models-dream"() { return tr("settings.memory_nav"); }, get import() { return tr("settings.import_nav"); }, get updates() { return tr("settings.updates_nav"); }, get data() { return tr("settings.storage_nav"); },
-  get routing() { return tr("routing.subtask_routing"); }, get computer() { return tr("computersettings.nav"); },
+  get routing() { return tr("routing.swarm"); }, get computer() { return tr("computersettings.nav"); },
 };
 const settingsGroups: { label: () => string; pages: { id: SettingsPage; icon: typeof Command; also?: SettingsPage[] }[] }[] = [
   { label: () => tr("settings.group_general"), pages: [{ id: "appearance", icon: Sparkles }, { id: "updates", icon: RefreshCw }] },
@@ -480,6 +481,7 @@ export function SettingsModal({
   onRuntimeChange,
   onLoadModelSettings,
   onApplyModelSettings,
+  onSwarmSettingsSaved,
   onLoadAgentInstructions,
   onSaveAgentInstructions,
   onCheckForUpdates,
@@ -540,7 +542,7 @@ export function SettingsModal({
             <div className="settings-heading"><h2>{settingsTitles[page]}</h2>{page === "models" && <button className="settings-primary" onClick={() => setPage("models-add")}><Plus size={15} />{tr("overlays.new_connection")}</button>}</div>
           </header>
           <div className="settings-scroll" ref={scrollRef}>
-          {page === "routing" && <RoutingSettingsPanel active={open} />}
+          {page === "routing" && <RoutingSettingsPanel active={open} onSaved={onSwarmSettingsSaved} />}
           {page === "computer" && <ComputerSettingsPage />}
           <div hidden={page !== "instructions"} className="settings-instructions-container">
             {agentInstructionsError && <p className="settings-error" role="alert">{agentInstructionsError}
@@ -635,8 +637,6 @@ export function RuntimePermissions({ runtime, threadId, onChange }: {
     finally { inFlight.current = false; setSaving(false); }
   };
   if (runtime.permissionOptions?.presets?.length) return null;
-  if (runtime.routingMode === "auto" && runtime.routingPermissionPreset
-      && runtime.routingPermissionPreset !== "inherit") return null;
   return <>
     {(["access", "approval"] as const).map(field => {
       const title = field === "access" ? tr("overlays.file_access") : tr("overlays.approval_policy");

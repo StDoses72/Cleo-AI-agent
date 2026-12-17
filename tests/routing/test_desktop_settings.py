@@ -29,18 +29,23 @@ def test_desktop_routing_is_visible_and_saves_without_a_model_turn(service_facto
         path.write_text(service.policy.model_dump_json(), encoding="utf-8")
         registry = RpcRegistry()
         view = await registry.dispatch(desktop, "get_routing_settings", {}, None)
-        assert view["enabled"] is True and view["benchmark"]["recordCount"] == 0
-        assert view["fallbackCandidate"] == service.policy.fallback_candidate
-        update = {
-            key: view[key] for key in ("revision", "enabled", "preference", "fallbackCandidate")
+        assert view["benchmark"]["recordCount"] == 0
+        assert set(view) == {
+            "revision", "preference", "defaultMode", "taskTrackingEnabled", "benchmark",
+            "candidates", "recentTasks",
         }
-        update["enabled"] = False
+        update = {key: view[key] for key in ("revision", "preference")}
+        update.update(defaultMode="manual", taskTrackingEnabled=True, preference="cost")
         update["candidates"] = [
             {key: item[key] for key in ("id", "enabled", "tier")} for item in view["candidates"]
         ]
         result = await registry.dispatch(desktop, "save_routing_settings", {"update": update}, None)
-        assert result["enabled"] is False
-        assert json.loads(path.read_text())["enabled"] is False
+        assert result["defaultMode"] == "manual" and result["taskTrackingEnabled"]
+        assert json.loads(path.read_text())["preference"] == "cost"
+        with pytest.raises(ValueError, match="permissionPreset"):
+            await desktop.save_routing_settings({
+                **update, "revision": result["revision"], "permissionPreset": "full",
+            })
         assert all(not provider.prompts for provider in providers)
         with pytest.raises(ValueError, match="已变化"):
             await desktop.save_routing_settings(update)
@@ -61,9 +66,7 @@ def test_desktop_rejects_unknown_candidate_and_exposes_no_secret(
         view = await desktop.get_routing_settings()
         assert view["benchmark"]["keyConfigured"] is True
         assert "private-api-key" not in json.dumps(view)
-        update = {
-            key: view[key] for key in ("revision", "enabled", "preference", "fallbackCandidate")
-        }
+        update = {key: view[key] for key in ("revision", "preference")}
         update["candidates"] = [{"id": "invented/model@high", "enabled": True, "tier": "strong"}]
         with pytest.raises(ValueError, match="候选"):
             await desktop.save_routing_settings(update)
@@ -87,16 +90,14 @@ def test_catalog_discovery_cannot_stamp_old_policy_with_a_new_revision(
 
         async def concurrent_edit(catalog, *args, **kwargs):
             candidates = await original(catalog, *args, **kwargs)
-            changed = service.policy.model_copy(update={"enabled": False})
+            changed = service.policy.model_copy(update={"preference": "latency"})
             path.write_text(changed.model_dump_json(), encoding="utf-8")
             return candidates
 
         monkeypatch.setattr(CandidateCatalog, "list", concurrent_edit)
         view = await desktop.get_routing_settings()
-        assert view["enabled"] is True
-        update = {
-            key: view[key] for key in ("revision", "enabled", "preference", "fallbackCandidate")
-        }
+        assert view["preference"] == "quality"
+        update = {key: view[key] for key in ("revision", "preference")}
         update["candidates"] = []
         with pytest.raises(ValueError, match="已变化"):
             await desktop.save_routing_settings(update)

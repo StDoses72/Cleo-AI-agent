@@ -47,6 +47,7 @@ from cleo.harnesses.provider import (
 )
 from cleo.i18n import tr, tr_all
 from cleo.memory.provenance import MEMORY_CONTEXT_EVENT
+from cleo.routing.scope import bind_parent, current_swarm_role, stored_swarm_role, swarm_role
 from cleo.runtime.usage import RateLimitWindowUsage
 from cleo.sessions.ports import SessionRepository
 
@@ -258,7 +259,7 @@ class AgentService:
     @staticmethod
     def _prepared_key(provider, implementation, resolved_path, model, options) -> tuple:
         # The instance counts too: a provider replaced since (new settings) opens differently.
-        return (provider, id(implementation), resolved_path, model,
+        return (provider, id(implementation), resolved_path, model, current_swarm_role.get(),
                 tuple(sorted(options.as_dict().items())) if options is not None else None)
 
     def _take_prepared(self, key: tuple) -> _PreparedSession | None:
@@ -311,6 +312,7 @@ class AgentService:
         if stored_handle in self._sessions:
             raise ValueError(f"Session {stored_handle} is already active.")
         saved_options = self._saved_session_options(stored_handle)
+        role = stored_swarm_role(stored or {})
         selected_model = model
         if selected_model is None and saved_options is not None:
             selected_model = saved_options.model
@@ -330,21 +332,22 @@ class AgentService:
             resume_context = getattr(implementation, "resume_context_session", None)
             if binding:
                 self._context.load(binding)
-            session = await (
-                resume_context(
-                    native_session_id,
-                    resolved_path,
-                    selected_model,
-                    binding,
+            with swarm_role(role):
+                session = await (
+                    resume_context(
+                        native_session_id,
+                        resolved_path,
+                        selected_model,
+                        binding,
+                    )
+                    if binding and callable(resume_context)
+                    else implementation.resume_session(
+                        self._required_text(native_session_id, "native_session_id"),
+                        resolved_path,
+                        selected_model,
+                        **self._launch_arguments(implementation.resume_session, saved_options),
+                    )
                 )
-                if binding and callable(resume_context)
-                else implementation.resume_session(
-                    self._required_text(native_session_id, "native_session_id"),
-                    resolved_path,
-                    selected_model,
-                    **self._launch_arguments(implementation.resume_session, saved_options),
-                )
-            )
         except NativeSessionNotFoundError:
             # A thread created but never used may not have a rollout on disk. Only
             # reconnect an empty local task; failures to read history stay failures.
@@ -364,10 +367,11 @@ class AgentService:
             ):
                 raise
             # Opened with the task's saved options, like the resume it replaces (#183).
-            session = await implementation.create_session(
-                resolved_path, selected_model,
-                **self._launch_arguments(implementation.create_session, saved_options),
-            )
+            with swarm_role(role):
+                session = await implementation.create_session(
+                    resolved_path, selected_model,
+                    **self._launch_arguments(implementation.create_session, saved_options),
+                )
         restored = self._add_route(
             implementation,
             session.id,
@@ -457,11 +461,12 @@ class AgentService:
             )
         old = self._sessions.get(session_id)
         handoff_id = f"handoff-{secrets.token_hex(12)}"
-        candidate = await (
-            create_context(cwd, model, prepared.binding)
-            if callable(create_context)
-            else implementation.create_session(cwd, model)
-        )
+        with swarm_role(stored_swarm_role(manifest)):
+            candidate = await (
+                create_context(cwd, model, prepared.binding)
+                if callable(create_context)
+                else implementation.create_session(cwd, model)
+            )
         try:
             validate = getattr(implementation, "validate_handoff", None)
             if callable(validate):
@@ -544,8 +549,6 @@ class AgentService:
             handoff_id,
             prepared.binding,
         )
-        from cleo.routing.scope import bind_parent
-
         bind_parent(self._store, implementation, candidate.id, session_id)
         if old is not None:
             # Cleanup failure cannot undo an already committed selection.
@@ -1360,8 +1363,6 @@ class AgentService:
             **({"service_tier": service_tier} if service_tier is not None else {}),
         )
         self._persist_options(session_id, options)
-        from cleo.routing.scope import bind_parent
-
         bind_parent(self._store, route.provider, route.provider_session_id, session_id)
         native_id = getattr(route.provider, "session_native_id", None)
         if callable(native_id):
@@ -1423,15 +1424,16 @@ class AgentService:
         """分叉现有会话,新会话记录 parent_session_id。"""
         route = self._route(session_id)
         method = self._capability(route.provider, "fork_session")
-        forked = await method(route.provider_session_id)
-        return self._add_route(
-            route.provider,
-            forked.id,
-            route.project_path,
-            forked.native_id,
-            project=route.project,
-            parent_session_id=session_id,
-        )
+        with swarm_role(stored_swarm_role(self._store.load_manifest(session_id))):
+            forked = await method(route.provider_session_id)
+            return self._add_route(
+                route.provider,
+                forked.id,
+                route.project_path,
+                forked.native_id,
+                project=route.project,
+                parent_session_id=session_id,
+            )
 
     def session_capabilities(self, session_id: str) -> frozenset[Capability]:
         """Return the capabilities of the provider actually bound to this session."""
@@ -1572,6 +1574,8 @@ class AgentService:
                 cwd=project_path,
                 parent_session_id=parent_session_id,
             )
+            if (role := current_swarm_role.get()) != "root":
+                self._store.update_manifest(handle, swarm_role=role)
         else:
             self._store.update_manifest(
                 handle,
@@ -1584,8 +1588,6 @@ class AgentService:
             options = options_method(provider_session_id)
             if isinstance(options, SessionOptions):
                 self._persist_options(handle, options)
-        from cleo.routing.scope import bind_parent
-
         bind_parent(self._store, provider, provider_session_id, handle)
         return AgentSession(
             id=handle,

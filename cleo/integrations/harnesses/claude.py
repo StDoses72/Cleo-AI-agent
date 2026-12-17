@@ -43,6 +43,7 @@ from cleo.integrations.harness_home import (
 )
 from cleo.integrations.harnesses.memory import MemoryMcp
 from cleo.integrations.runtime_diagnostics import CLAUDE_MESSAGE_BUFFER_BYTES, diagnostic_text
+from cleo.routing.scope import can_delegate, current_swarm_role, swarm_role
 
 ClaudePermissionMode = Literal[
     "default",
@@ -125,6 +126,7 @@ class _ClaudeRuntime:
     external_home: bool = False
     # Identifies this session's computer MCP server to the desktop broker.
     computer_client: str = ""
+    swarm_role: str = field(default_factory=current_swarm_role.get)
     # Native background tasks (task_id -> description/type) still running for this turn.
     background: dict[str, dict[str, Any]] = field(default_factory=dict)
     # True between a stage ResultMessage and the follow-up turn its background tasks owe.
@@ -379,13 +381,14 @@ class ClaudeProvider:
         Input: Existing runtime and desired launch options. Output: Fresh connected process
         with the same host-owned task identity; a failed replacement leaves it unchanged.
         """
-        replacement = await self._connect(
-            runtime.cwd, model, effort=effort, resume=runtime.native_session_id,
-            permission_mode=permission_mode,
-            computer_client=runtime.computer_client,
-            **({"context": runtime.context_binding} if runtime.context_binding else {}),
-            **({"external_home": True} if runtime.external_home else {}),
-        )
+        with swarm_role(runtime.swarm_role):
+            replacement = await self._connect(
+                runtime.cwd, model, effort=effort, resume=runtime.native_session_id,
+                permission_mode=permission_mode,
+                computer_client=runtime.computer_client,
+                **({"context": runtime.context_binding} if runtime.context_binding else {}),
+                **({"external_home": True} if runtime.external_home else {}),
+            )
         try:
             await runtime.client.disconnect()
         except BaseException:
@@ -1512,7 +1515,7 @@ class ClaudeProvider:
 
     def delegation_parent_key(self, session_id: str) -> str | None:
         """Purpose: Bind child tools to their host. Input: session ID. Output: launch key."""
-        if self._memory_mcp is None:
+        if self._memory_mcp is None or not can_delegate(self._sessions[session_id].swarm_role):
             return None
         return self._sessions[session_id].computer_client
 

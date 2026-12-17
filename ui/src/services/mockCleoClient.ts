@@ -88,8 +88,7 @@ export class MockCleoClient implements CleoClient {
   }
 
   private routingSettings: import("../routing-types").RoutingSettings = {
-    revision: "mock", enabled: false, preference: "quality", fallbackCandidate: "codex/demo@high",
-    automaticUpgrade: false, crossBackendDelegation: false,
+    revision: "mock", preference: "quality", defaultMode: "auto",
     candidates: [{ id: "codex/demo@high", provider: "codex", backend: "codex_sdk", model: "demo",
       effort: "high", enabled: true, tier: "strong", available: true, costType: "subscription",
       checkedAt: null, statusReason: null, benchmarkMatch: "benchmark_missing", benchmarkVersion: null }],
@@ -109,10 +108,6 @@ export class MockCleoClient implements CleoClient {
     this.routingSettings = { ...this.routingSettings, ...update,
       candidates: this.routingSettings.candidates.map(item => ({ ...item, ...update.candidates.find(value => value.id === item.id) })) };
     return this.getRoutingSettings();
-  }
-
-  async submitRoutingFeedback(): Promise<import("../routing-types").RoutingSettings> {
-    throw new Error("演示数据不支持反馈，请连接本地配置。");
   }
 
   async refreshRoutingBenchmarks(): Promise<import("../routing-types").RoutingSettings> {
@@ -261,6 +256,7 @@ export class MockCleoClient implements CleoClient {
     const result = clone(snapshot);
     for (const thread of result.threads) {
       const { items, ...history } = await this.loadTimeline(thread.id);
+      if (thread.runtime) thread.runtime.routingMode ??= this.routingSettings.defaultMode;
       thread.items = items;
       thread.history = history;
       thread.editableTurnIds = this.editableTurns(thread.id);
@@ -284,6 +280,7 @@ export class MockCleoClient implements CleoClient {
     if (!thread) throw new Error(`Unknown thread: ${threadId}`);
     const { items, ...history } = await this.loadTimeline(threadId);
     const { taskUsage: _usage, ...view } = clone(thread);
+    if (view.runtime) view.runtime.routingMode ??= this.routingSettings.defaultMode;
     return { ...view, items, history, editableTurnIds: this.editableTurns(threadId) };
   }
 
@@ -547,20 +544,22 @@ export class MockCleoClient implements CleoClient {
     if (prompt.startsWith("/swarm ")) {
       const spec = prompt.slice(7).trim();
       const previous = this.swarms.get(threadId) ?? [];
-      const plan = spec.startsWith("{") ? JSON.parse(spec) : { tasks: [
+      const input = spec.startsWith("{") ? JSON.parse(spec) : { goal: spec };
+      const plan = input.tasks ? input : { tasks: [
         {id: "research", prompt: "调查需求"}, {id: "risks", prompt: "检查边界"},
-        {id: "verify", prompt: "交叉验证", after: ["research", "risks"]},
+        {id: "verify", role: "verifier", prompt: "交叉验证", after: ["research", "risks"]},
       ], concurrency: 4 };
       const run: import("../types").SwarmRun = spec.startsWith("retry ")
         ? previous.find(item => item.id === spec.slice(6))!
-        : { id: crypto.randomUUID(), manual: true, planned: !spec.startsWith("{"), status: "running", createdAt: Date.now(), updatedAt: Date.now(),
+        : { id: crypto.randomUUID(), manual: true, planned: !input.tasks, status: "running", createdAt: Date.now(), updatedAt: Date.now(),
           concurrency: Math.min(plan.concurrency, plan.tasks.length),
-          tasks: plan.tasks.map((t: {id:string;prompt:string;part?:string;provider?:string;after?:string[]}) => ({
-            id: t.id, part: t.part || t.prompt.slice(0, 80), after: t.after ?? [], provider: t.provider, status: "queued", attempts: 0,
+          tasks: plan.tasks.map((t: Partial<import("../types").SwarmTask> & { id: string; prompt: string }) => ({
+            id: t.id, part: t.part || t.prompt.slice(0, 80), after: t.after ?? [], status: "queued", attempts: 0,
+            provider: t.provider ?? input.provider, model: t.model ?? input.model, role: t.role ?? "worker", agentId: crypto.randomUUID(),
           })) };
       this.swarms.set(threadId, [run, ...previous.filter(item => item.id !== run.id)]);
       for (const task of run.tasks.filter(task => task.status !== "completed")) {
-        task.status = "running"; task.attempts++;
+        task.status = "running"; task.attempts++; delete task.error;
         await delay(400);
         task.status = "completed"; task.output = task.part + " · 完成";
       }
@@ -982,6 +981,7 @@ export class MockCleoClient implements CleoClient {
       ],
       defaultNonProductivityProfile: this.modelSettings.activeAgent,
       defaultProductivityProvider: "codex",
+      defaultRoutingMode: this.routingSettings.defaultMode,
     };
   }
 

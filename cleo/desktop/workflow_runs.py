@@ -24,8 +24,8 @@ from cleo.desktop.projection import _message, stream_event_item
 from cleo.desktop.workflows import WORKFLOW_TOOL_PROVIDERS
 from cleo.harnesses.capabilities import Capability
 from cleo.i18n import tr
-from cleo.routing.approvals import watch_worker_approvals
 from cleo.routing.permissions import NATIVE_PRESETS, READ_ONLY
+from cleo.routing.scope import swarm_role
 from cleo.workflows.authoring import node_request, read_node, read_workflow
 from cleo.workflows.engine import (
     Handoff,
@@ -320,7 +320,7 @@ class WorkflowRuns:
             await emit({"type": "upsert-item", "item": run_item(current)})
 
         async def runner(node_task: NodeTask) -> Handoff:
-            with submission_scope(node_task) as receipt:
+            with submission_scope(node_task) as receipt, swarm_role("workflow"):
                 reply = await self._run_node(manifest, emit, run, node_task)
                 return collect(receipt, reply)
 
@@ -398,20 +398,21 @@ class WorkflowRuns:
         request = node_request(intent, Definition.model_validate(definition), node_id)
         adapter = service._adapter()
         provider = service.settings.productivity.default_provider
-        session = await adapter.create_session(
-            provider, project_path=str(service.settings.active_directory_profile.root_path),
-            model=None, project="general")
-        try:
-            kind = adapter.session_provider_type(session.id)
-            if kind not in READ_ONLY:
-                raise ValueError(tr("workflows.cannot_hold_to_reading", p0="draft"))
-            await adapter.update_session_options(session.id, **READ_ONLY[kind])
-            result = await adapter.prompt(session.id, request)
-        finally:
+        with swarm_role("workflow"):
+            session = await adapter.create_session(
+                provider, project_path=str(service.settings.active_directory_profile.root_path),
+                model=None, project="general")
             try:
-                await asyncio.shield(adapter.close(session.id))
+                kind = adapter.session_provider_type(session.id)
+                if kind not in READ_ONLY:
+                    raise ValueError(tr("workflows.cannot_hold_to_reading", p0="draft"))
+                await adapter.update_session_options(session.id, **READ_ONLY[kind])
+                result = await adapter.prompt(session.id, request)
             finally:
-                service.store.delete_session(session.id)
+                try:
+                    await asyncio.shield(adapter.close(session.id))
+                finally:
+                    service.store.delete_session(session.id)
         if result.status != "completed":
             raise ValueError(result.error or result.status)
         return read_node(result.response or "")
@@ -480,10 +481,6 @@ class WorkflowRuns:
                 await adapter.enable_user_approvals(session.id)
             if options:
                 await adapter.update_session_options(session.id, **options)
-            if node.delegation != "default":
-                stored = service.store.load_manifest(session.id).get("runtime_options") or {}
-                service.store.update_manifest(session.id, runtime_options={
-                    **stored, "routing_mode": "auto" if node.delegation == "on" else "manual"})
             state: dict[str, Any] = {"run_id": record["id"]}
 
             async def forward_approval(event: dict[str, Any]) -> None:
@@ -516,12 +513,11 @@ class WorkflowRuns:
                         await forward_approval(projected)
 
             service._productivity_sessions[session.id] = session
-            async with watch_worker_approvals(service.store, session.id, forward_approval):
-                lessons = [note["text"] for note in run.get("lessons", [])
-                           if note["nodeId"] == node.id]
-                result = await adapter.prompt(
-                    session.id, node_prompt(task, continued=continued, lessons=lessons),
-                    on_event=on_event)
+            lessons = [note["text"] for note in run.get("lessons", [])
+                       if note["nodeId"] == node.id]
+            result = await adapter.prompt(
+                session.id, node_prompt(task, continued=continued, lessons=lessons),
+                on_event=on_event)
         except asyncio.CancelledError:
             try:
                 await asyncio.shield(adapter.cancel(session.id))

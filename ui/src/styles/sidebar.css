@@ -206,8 +206,8 @@
 .thread-row.two-line .thread-context { max-width: none; flex: 0 1 auto; }
 .thread-row.two-line .thread-subline .thread-state { visibility: visible; }
 
-/* Delegated subtasks, indented under the conversation that started them. */
-.thread-children { display: flex; flex-direction: column; padding-left: 14px; }
+/* Let deep planner trees keep enough width for the task name. */
+.thread-children { display: flex; flex-direction: column; padding-left: clamp(0px, 100% - 150px, 14px); }
 .thread-row.child-row .thread-row-select { min-height: 26px; }
 .thread-row.child-row .thread-title-line strong { color: var(--muted); font-size: 12px; }
 .thread-row.child-row.active .thread-title-line strong { color: var(--text); }

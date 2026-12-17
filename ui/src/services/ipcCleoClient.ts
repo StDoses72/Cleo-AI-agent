@@ -74,10 +74,6 @@ export class IpcCleoClient implements CleoClient {
     return this.bridge.request("save_routing_settings", { update });
   }
 
-  submitRoutingFeedback(update: import("../routing-types").RoutingFeedback): Promise<import("../routing-types").RoutingSettings> {
-    return this.bridge.request("submit_routing_feedback", { update });
-  }
-
   refreshRoutingBenchmarks(): Promise<import("../routing-types").RoutingSettings> {
     return this.bridge.request("refresh_routing_benchmarks");
   }

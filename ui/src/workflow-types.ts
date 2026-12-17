@@ -31,7 +31,7 @@ export interface WorkflowHarness {
 export type WorkflowAccess = "read" | "write";
 /** Where a node that may edit files works: the task's folder, or a git worktree of its own. */
 export type WorkflowWorkspace = "shared" | "worktree";
-/** Whether the node may hand subtasks to other models; "default" follows the routing switch. */
+/** Read older node definitions. Workflow sessions do not expose Swarm tools. */
 export type WorkflowDelegation = "default" | "on" | "off";
 /** A node's permission preset, the same three a session chooses from: ask the user (in the
  * conversation that started the run), let the harness review, or go on without asking. */

@@ -61,10 +61,14 @@ def test_duplicate_native_and_terminal_error_render_once():
 def test_account_change_between_decision_and_execution_requires_refresh(service_factory):
     async def scenario():
         service, providers = service_factory()
-        root = str(service._project("."))
-        candidate = (await service.catalog.list(root))[0]
+        from cleo.routing.catalog import CandidateCatalog
+
+        root = service.store.load_manifest("parent")["cwd"]
+        catalog = CandidateCatalog(service.adapter, service.productivity, service.policy,
+                                   service.state_path / "catalog.json")
+        candidate = (await catalog.list(root))[0]
         providers[0].availability_identity = "new-account"
         with pytest.raises(ValueError, match="account/runtime changed"):
-            await service.catalog.validate(candidate, root)
+            await catalog.validate(candidate, root)
         assert not any(provider.prompts for provider in providers)
     asyncio.run(scenario())

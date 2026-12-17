@@ -1,15 +1,18 @@
-import { Ban, CheckCircle2, ChevronDown, Circle, CircleAlert, ExternalLink, LoaderCircle, Network, Plus, RefreshCw, RotateCcw, Trash2, Workflow } from "lucide-react";
+import { ArrowLeft, Ban, CheckCircle2, ChevronDown, Circle, CircleAlert, ExternalLink, LoaderCircle, Network, Plus, RefreshCw, RotateCcw, Trash2, Workflow } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getLanguage, t as tr } from "../../electron/i18n.mjs";
 import { cleoClient } from "../services/cleoClient";
-import type { RuntimeCatalog, SwarmRun, SwarmTask } from "../types";
+import type { RuntimeCatalog, RuntimeModelOption, SwarmRun, SwarmTask } from "../types";
 import type { WorkflowDefinition } from "../workflow-types";
 import "./swarm-panel.css";
 
 interface SwarmPanelProps {
   threadId: string;
   catalog?: RuntimeCatalog | null;
+  projectPath?: string;
   running: boolean;
+  mode?: "manual" | "auto";
+  onModeChange?: (mode: "manual" | "auto") => Promise<void>;
   onOpenThread?: (threadId: string) => void;
   onKeepVariant?: (definition: WorkflowDefinition) => void;
   /** Only the parent conversation can start or retry work. */
@@ -28,21 +31,34 @@ function statusLabel(status: string) {
   }
 }
 
-/** Read only the open conversation. A slow read never races the next poll or a thread switch. */
-export function SwarmPanel({ threadId, catalog, running, onOpenThread, onCommand, onKeepVariant }: SwarmPanelProps) {
+interface PlannerBoard { threadId: string; part: string; parentRun: string }
+
+/** Poll only the board on screen. Drilling into a planner keeps the root draft intact. */
+export function SwarmPanel({ threadId, catalog, projectPath, running, mode, onModeChange, onOpenThread, onCommand, onKeepVariant }: SwarmPanelProps) {
+  const [path, setPath] = useState<PlannerBoard[]>([]);
+  const planner = path.at(-1);
+  const scope = planner?.threadId ?? threadId;
+  const [switching, setSwitching] = useState(false);
   const [runs, setRuns] = useState<SwarmRun[] | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<string>();
   const latest = useRef<string | undefined>(undefined);
+  const navigate = (nextPath: PlannerBoard[], restoreRun?: string) => {
+    setPath(nextPath);
+    setRuns(null);
+    setSelected(restoreRun);
+    setError("");
+    latest.current = undefined;
+  };
   useEffect(() => {
     let current = true;
     let timer: number | undefined;
     const read = async () => {
       try {
-        const result = await cleoClient.listSwarms(threadId);
+        const result = await cleoClient.listSwarms(scope);
         if (!current) return;
-        if (latest.current !== result[0]?.id) setSelected(undefined);
+        if (latest.current && latest.current !== result[0]?.id) setSelected(undefined);
         latest.current = result[0]?.id;
         setRuns(result);
         setError("");
@@ -55,10 +71,10 @@ export function SwarmPanel({ threadId, catalog, running, onOpenThread, onCommand
     };
     void read();
     return () => { current = false; window.clearTimeout(timer); };
-  }, [threadId, running, revision]);
+  }, [scope, running, revision]);
 
   const active = runs?.find((entry) => entry.id === selected) ?? runs?.[0];
-  const busy = running || Boolean(runs?.some((entry) => entry.status === "running"));
+  const busy = switching || running || !runs || Boolean(runs?.some((entry) => entry.status === "running"));
   const date = new Intl.DateTimeFormat(getLanguage(), { dateStyle: "medium", timeStyle: "short" });
   const retry = (entry: SwarmRun) => {
     if (!onCommand || busy) return;
@@ -67,12 +83,27 @@ export function SwarmPanel({ threadId, catalog, running, onOpenThread, onCommand
   return (
     <div className="swarm-panel" data-testid="swarm-panel">
       <header>
-        <Network size={15} /><strong>{tr("swarms.title")}</strong>
+        {planner ? (
+          <button type="button" className="swarm-toggle" data-testid="swarm-back" onClick={() => navigate(path.slice(0, -1), planner.parentRun)}>
+            <ArrowLeft size={14} />{tr("swarms.parent")}
+          </button>
+        ) : <Network size={15} />}
+        <strong>{planner?.part ?? tr("swarms.title")}</strong>
         <button type="button" className="icon-button" onClick={() => setRevision((value) => value + 1)}
           aria-label={tr("swarms.refresh")} title={tr("swarms.refresh")} data-testid="swarm-refresh"><RefreshCw size={14} /></button>
       </header>
       {onCommand ? (
-        <SwarmComposer catalog={catalog} busy={busy} onLaunch={onCommand} />
+        <div hidden={Boolean(planner)}>
+          {onModeChange && <label className="swarm-mode">
+            <input type="checkbox" checked={mode !== "manual"} disabled={busy} data-testid="swarm-mode"
+              onChange={event => {
+                setSwitching(true);
+                void onModeChange(event.target.checked ? "auto" : "manual").finally(() => setSwitching(false));
+              }} />
+            {tr("swarms.mode")}
+          </label>}
+          <SwarmComposer catalog={catalog} projectPath={projectPath} busy={busy} onLaunch={onCommand} />
+        </div>
       ) : null}
       {error ? <p className="swarm-error" role="alert">{error}</p>
         : !runs ? <div className="swarm-placeholder"><LoaderCircle size={15} className="spin" />{tr("overlays.loading")}</div>
@@ -93,8 +124,9 @@ export function SwarmPanel({ threadId, catalog, running, onOpenThread, onCommand
               <span>{tr("swarms.parallel", { p0: active.concurrency })}</span>
               <span>{tr("swarms.progress", { p0: active.tasks.filter((task) => task.status === "completed").length, p1: active.tasks.length })}</span>
             </header>
-            <TaskStages tasks={active.tasks} onOpenThread={onOpenThread} />
-            {onCommand && (active.status === "failed" || active.status === "cancelled") ? (
+            <TaskStages tasks={active.tasks} onOpenThread={onOpenThread}
+              onInspect={(id, part) => navigate([...path, { threadId: id, part, parentRun: active.id }])} />
+            {!planner && onCommand && (active.status === "failed" || active.status === "cancelled") ? (
               <div className="swarm-recovery">
                 <p>{tr("swarms.retry_warning")}</p>
                 <button type="button" className="swarm-action" data-testid="swarm-retry" disabled={busy} onClick={() => retry(active)}>
@@ -102,7 +134,7 @@ export function SwarmPanel({ threadId, catalog, running, onOpenThread, onCommand
                 </button>
               </div>
             ) : null}
-            {onCommand && onKeepVariant && active.status === "completed" && cleoClient.workflows ? (
+            {!planner && onCommand && onKeepVariant && active.status === "completed" && cleoClient.workflows ? (
               <KeepWorkflow threadId={threadId} runId={active.id} onKeep={onKeepVariant} />
             ) : null}
           </section>
@@ -142,8 +174,13 @@ function KeepWorkflow({ threadId, runId, onKeep }: {
   );
 }
 
+interface TaskActions {
+  onOpenThread?: SwarmPanelProps["onOpenThread"];
+  onInspect: (threadId: string, part: string) => void;
+}
+
 /** A causal view independent of dispatch order. Only direct parents affect a task's stage. */
-function TaskStages({ tasks, onOpenThread }: { tasks: SwarmTask[]; onOpenThread?: SwarmPanelProps["onOpenThread"] }) {
+function TaskStages({ tasks, ...actions }: { tasks: SwarmTask[] } & TaskActions) {
   const [selected, setSelected] = useState<number>();
   const stages = useMemo(() => {
     const children = new Map<string, SwarmTask[]>();
@@ -189,11 +226,11 @@ function TaskStages({ tasks, onOpenThread }: { tasks: SwarmTask[]; onOpenThread?
       })}
     </nav>}
     {selected !== undefined && <button className="swarm-clear-stage" type="button" onClick={() => setSelected(undefined)}>{tr("swarms.all")}</button>}
-    <ol>{focused.map(task => <TaskRow key={task.id} task={task} onOpenThread={onOpenThread}/>)}</ol>
+    <ol>{focused.map(task => <TaskRow key={task.id} task={task} {...actions} />)}</ol>
   </>;
 }
 
-function TaskRow({ task, onOpenThread }: { task: SwarmTask; onOpenThread?: SwarmPanelProps["onOpenThread"] }) {
+function TaskRow({ task, onOpenThread, onInspect }: { task: SwarmTask } & TaskActions) {
   const Icon = { queued: Circle, running: LoaderCircle, completed: CheckCircle2, failed: CircleAlert,
     blocked: Ban, cancelled: Ban }[task.status];
   return (
@@ -208,7 +245,16 @@ function TaskRow({ task, onOpenThread }: { task: SwarmTask; onOpenThread?: Swarm
             onClick={() => onOpenThread(task.threadId!)}><ExternalLink size={14} /></button>
         ) : null}
       </div>
-      <small>{[task.part && task.id !== task.part ? task.id : "", task.provider,
+      {task.role && <div className="swarm-agent">
+        <b data-role={task.role}>{tr(`swarms.${task.role}`)}</b>
+        {task.agentId && <code title={task.agentId} aria-label={task.agentId}>#{task.agentId.slice(-8)}</code>}
+        {task.role === "planner" && task.threadId && (
+          <button type="button" className="swarm-toggle" data-testid="swarm-inspect" onClick={() => onInspect(task.threadId!, task.part || task.id)}>
+            <Network size={13} />{tr("swarms.inspect")}
+          </button>
+        )}
+      </div>}
+      <small>{[task.part && task.id !== task.part ? task.id : "", task.provider, task.model,
         task.attempts > 1 ? tr("swarms.attempts", { p0: task.attempts }) : "",
         task.after.length ? tr("swarms.after", { p0: task.after.join(", ") }) : ""].filter(Boolean).join(" · ")}</small>
       {task.error ? <p className="swarm-error">{task.error}</p> : null}
@@ -219,14 +265,63 @@ function TaskRow({ task, onOpenThread }: { task: SwarmTask; onOpenThread?: Swarm
   );
 }
 
-interface TaskDraft { id: string; part: string; prompt: string; provider: string; after: string[] }
-const emptyTask = (index: number): TaskDraft => ({ id: `T${index}`, part: "", prompt: "", provider: "", after: [] });
+interface Target { provider: string; model: string }
+interface TaskDraft extends Target { id: string; part: string; prompt: string; role: NonNullable<SwarmTask["role"]>; after: string[] }
+const automatic = { provider: "", model: "" };
+const emptyTask = (index: number): TaskDraft => ({ id: `T${index}`, part: "", prompt: "", role: "worker", after: [], ...automatic });
+const targetOptions = ({ provider, model }: Target) => provider
+  ? { provider, ...(model.trim() ? { model: model.trim() } : {}) } : {};
+
+/** A catalog read can start a harness. Only query the one the user picked. */
+function TargetPicker({ name, catalog, target, onChange, loadModels, inherit }: {
+  name: string; inherit?: boolean; catalog?: RuntimeCatalog | null; target: Target; onChange: (choice: Target) => void;
+  loadModels: (provider: string) => Promise<RuntimeModelOption[]>;
+}) {
+  const { provider, model } = target;
+  const [models, setModels] = useState<RuntimeModelOption[]>();
+  useEffect(() => {
+    let current = true;
+    setModels(undefined);
+    if (provider) void loadModels(provider).then(items => { if (current) setModels(items); });
+    return () => { current = false; };
+  }, [provider, loadModels]);
+  const modelProps = {
+    "aria-label": tr("swarms.model", { p0: name }), "data-testid": "swarm-model", value: model,
+    onChange: (event: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) => onChange({ provider, model: event.target.value }),
+  };
+  return <div className="swarm-target">
+    <select aria-label={tr("swarms.provider", { p0: name })} data-testid="swarm-provider" value={provider}
+      onChange={event => onChange({ provider: event.target.value, model: "" })}>
+      <option value="">{tr(inherit ? "swarms.inherit" : "swarms.auto_pick")}</option>
+      {catalog?.productivityProviders.map(item => <option key={item.id} value={item.id}>{item.id}</option>)}
+    </select>
+    {provider && (models?.length === 0
+      ? <input {...modelProps} placeholder={tr("swarms.model_id")} />
+      : <select {...modelProps} disabled={!models}>
+        <option value="">{tr(models ? "swarms.default_model" : "overlays.loading")}</option>
+        {model && !models?.some(item => item.id === model) && <option value={model}>{model}</option>}
+        {models?.map(item => <option key={item.id} value={item.id} title={item.id}>{item.label || item.id}</option>)}
+      </select>)}
+  </div>;
+}
 
 /** A goal is enough. The optional task editor encodes only explicit choices, never permissions. */
-function SwarmComposer({ catalog, busy, onLaunch }: {
-  catalog?: RuntimeCatalog | null; busy: boolean; onLaunch: (command: string) => Promise<boolean>;
+function SwarmComposer({ catalog, projectPath, busy, onLaunch }: {
+  catalog?: RuntimeCatalog | null; projectPath?: string; busy: boolean; onLaunch: (command: string) => Promise<boolean>;
 }) {
   const [goal, setGoal] = useState("");
+  const [target, setTarget] = useState<Target>(automatic);
+  const loadModels = useMemo(() => {
+    const reads = new Map<string, Promise<RuntimeModelOption[]>>();
+    return (provider: string) => {
+      const reading = reads.get(provider);
+      if (reading) return reading;
+      const request = cleoClient.getProductivityModels(provider, projectPath).then(result => result.models)
+        .catch(() => { reads.delete(provider); return []; });
+      reads.set(provider, request);
+      return request;
+    };
+  }, [projectPath]);
   const [manual, setManual] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -244,9 +339,9 @@ function SwarmComposer({ catalog, busy, onLaunch }: {
     setError("");
     try {
       if (manual) {
-        const plan = tasks.map(({ id, part, prompt, provider, after }) => ({
-          id, prompt: prompt.trim(), ...(part.trim() ? { part: part.trim() } : {}),
-          ...(provider ? { provider } : {}), ...(after.length ? { after } : {}),
+        const plan = tasks.map(({ id, part, prompt, role, after, ...choice }) => ({
+          id, role, prompt: prompt.trim(), ...(part.trim() ? { part: part.trim() } : {}),
+          ...targetOptions(choice), ...(after.length ? { after } : {}),
         }));
         if (!await onLaunch(`/swarm ${JSON.stringify({ tasks: plan, concurrency: workers })}`)) return;
         setTasks([emptyTask(1), emptyTask(2)]);
@@ -256,7 +351,9 @@ function SwarmComposer({ catalog, busy, onLaunch }: {
         // Goals can start with a JSON snippet or command word. Keep these literal.
         const text = goal.trim();
         const escape = /^(?:\{|(?:retry|@goal)(?:\s|$))/.test(text);
-        if (await onLaunch(`/swarm ${escape ? "@goal " : ""}${text}`)) setGoal("");
+        const spec = target.provider ? JSON.stringify({ goal: text, ...targetOptions(target) })
+          : `${escape ? "@goal " : ""}${text}`;
+        if (await onLaunch(`/swarm ${spec}`)) { setGoal(""); setTarget(automatic); }
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -268,29 +365,38 @@ function SwarmComposer({ catalog, busy, onLaunch }: {
   return (
     <section className="swarm-composer">
       {!manual ? (
-        <textarea rows={3} value={goal} onChange={(event) => setGoal(event.target.value)} data-testid="swarm-goal"
-          aria-label={tr("swarms.goal")} placeholder={tr("swarms.goal")} />
+        <>
+          <textarea rows={3} value={goal} onChange={(event) => setGoal(event.target.value)} data-testid="swarm-goal"
+            aria-label={tr("swarms.goal")} placeholder={tr("swarms.goal")} />
+          <TargetPicker name={tr("swarms.title")} catalog={catalog} loadModels={loadModels} target={target} onChange={setTarget} />
+          {target.provider && <small>{tr("swarms.team_choice")}</small>}
+        </>
       ) : null}
       <button type="button" className="swarm-toggle" aria-expanded={manual} data-testid="swarm-manual" onClick={() => setManual(!manual)}>
         <ChevronDown size={14} />{tr("swarms.define_tasks")}
       </button>
       {manual ? (
         <>
+          <small>{tr("swarms.roles_hint")}</small>
           {tasks.map((task, index) => (
             <div key={task.id} className="swarm-task-draft" data-testid="swarm-task-draft">
               <header>
                 <strong>{task.id}</strong>
                 <input type="text" maxLength={80} value={task.part} placeholder={tr("swarms.label")}
                   aria-label={`${task.id} · ${tr("swarms.label")}`} onChange={(event) => edit(task.id, { part: event.target.value })} />
-                <select aria-label={tr("swarms.provider", { p0: task.id })} value={task.provider} onChange={(event) => edit(task.id, { provider: event.target.value })}>
-                  <option value="">{tr("swarms.inherit")}</option>
-                  {catalog?.productivityProviders.map((provider) => <option key={provider.id} value={provider.id}>{provider.id}</option>)}
+                <select aria-label={tr("swarms.role", { p0: task.id })} data-testid="swarm-role" value={task.role}
+                  onChange={event => edit(task.id, { role: event.target.value as TaskDraft["role"] })}>
+                  <option value="worker">{tr("swarms.worker")}</option>
+                  <option value="planner">{tr("swarms.planner")}</option>
+                  <option value="verifier">{tr("swarms.verifier")}</option>
                 </select>
                 <button type="button" className="icon-button" disabled={tasks.length === 1} aria-label={tr("swarms.remove", { p0: task.id })}
                   data-testid="swarm-remove-task" onClick={() => remove(task.id)}><Trash2 size={14} /></button>
               </header>
               <textarea rows={2} value={task.prompt} aria-label={tr("swarms.prompt", { p0: task.id })} placeholder={tr("swarms.prompt", { p0: task.id })}
                 onChange={(event) => edit(task.id, { prompt: event.target.value })} />
+              <TargetPicker inherit name={task.id} catalog={catalog} loadModels={loadModels} target={task}
+                onChange={choice => edit(task.id, choice)} />
               {index > 0 ? (
                 <div className="swarm-dependencies">
                   <span>{tr("swarms.dependencies")}</span>

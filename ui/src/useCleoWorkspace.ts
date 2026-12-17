@@ -409,7 +409,7 @@ export function useCleoWorkspace() {
       ) ?? runtimeCatalog?.nonProductivityProfiles[0];
       return {
         profileId: profile?.id,
-        routingMode: runtimeCatalog?.defaultRoutingMode ?? "manual",
+        routingMode: runtimeCatalog?.defaultRoutingMode ?? "auto",
         provider: profile?.provider ?? "Cleo",
         model: profile?.model ?? tr("connectionwizard.choose_model"),
         effort: "high",
@@ -425,7 +425,7 @@ export function useCleoWorkspace() {
     return {
       provider: (provider?.id ?? draftProvider) || tr("usecleoworkspace.choose_sdk_acp"),
       model: draftModel || provider?.defaultModel || tr("connectionwizard.choose_model"),
-      routingMode: runtimeCatalog?.defaultRoutingMode ?? "manual",
+      routingMode: runtimeCatalog?.defaultRoutingMode ?? "auto",
       effort: draftEffort,
       serviceTier: provider?.type === "codex_sdk" ? draftServiceTier : null,
       supportsFastMode: provider?.type === "codex_sdk",
@@ -572,6 +572,18 @@ export function useCleoWorkspace() {
         if (workflowSessions.current.get(id) === session.status) workflowSessions.current.delete(id);
       });
     }
+  };
+
+  // An existing chat can override the default. Ask the host for its effective mode.
+  const refreshSwarmMode = (mode: "manual" | "auto") => {
+    setRuntimeCatalog(current => current && { ...current, defaultRoutingMode: mode });
+    if (!activeThread || activeThread.space !== "productivity") return;
+    const id = activeThread.id;
+    void cleoClient.loadThread(id, false).then(({ runtime }) => {
+      if (!runtime?.routingMode) return;
+      updateThread(id, current => !current.runtime || current.runtime.settingsRevision !== runtime.settingsRevision
+        ? current : { ...current, runtime: { ...current.runtime, routingMode: runtime.routingMode } });
+    }).catch(() => { /* Reopening the conversation also reloads its effective mode. */ });
   };
 
   const refreshLanguage = async () => {
@@ -807,14 +819,36 @@ export function useCleoWorkspace() {
     }
     void cleoClient
       .loadThread(threadId)
-      .then((loaded) => {
+      .then(async (loaded) => {
         loaded.items.forEach(item => acknowledgeSteer(threadId, item));
         if (selectionRef.current !== selection || runLocks.current.has(threadId)) return;
         if (!thread) {
-          if (!activeThread || loaded.id !== threadId || !loaded.routingTaskId || loaded.space !== "productivity"
-              || loaded.projectId !== activeThread.projectId || loaded.parentId !== (activeThread.parentId || activeThread.id)) return;
-          setSnapshot(current => current && !current.threads.some(item => item.id === threadId)
-            ? { ...current, threads: [...current.threads, loaded] } : current);
+          if (!activeThread || loaded.id !== threadId) return;
+          // A planner can delegate again before the sidebar has seen either session.
+          // Check the whole lineage back to the open board and hydrate missing breadcrumbs.
+          const root = activeThread.parentId || activeThread.id;
+          const branch = new Map<string, Thread>();
+          let child = loaded;
+          while (true) {
+            if (!child.routingTaskId || !child.parentId || child.space !== "productivity"
+                || child.projectId !== activeThread.projectId || branch.has(child.id)) return;
+            branch.set(child.id, child);
+            if (child.parentId === root) break;
+            const parent = snapshot?.threads.find(item => item.id === child.parentId)
+              ?? await cleoClient.loadThread(child.parentId, false);
+            if (parent.id !== child.parentId || selectionRef.current !== selection || runLocks.current.has(threadId)) return;
+            child = parent;
+          }
+          // A workspace refresh started before these sessions existed must not remove
+          // an intermediate planner while the new leaf is open.
+          for (const id of branch.keys()) {
+            if (!snapshot?.threads.some(item => item.id === id)) {
+              threadVersions.current.set(id, (threadVersions.current.get(id) ?? 0) + 1);
+            }
+          }
+          setSnapshot(current => current && { ...current, threads: [
+            ...current.threads, ...Array.from(branch.values()).reverse().filter(row => !current.threads.some(item => item.id === row.id)),
+          ] });
           setActiveThreadId(threadId);
           markThreadRead(threadId);
         }
@@ -1141,8 +1175,7 @@ export function useCleoWorkspace() {
     // The backend's word on whether the harness got the message; "not-received" overrides the
     // events above (the task logs the message before the harness is asked).
     let delivery: "received" | "not-received" | "unknown" | "already-delivered" | null = null;
-    // Subtask routing creates and runs child sessions during this turn. While it delegates, the
-    // task list is reloaded every few seconds so new subtasks and their states appear as they happen.
+    // Refresh the task list as a swarm creates child sessions and reports their progress.
     let delegating = /^\/swarm\s/.test(prompt) && thread.space === "productivity" && !thread.parentId
       && !thread.routingTaskId && !thread.workflowSession;
     if (delegating && canNavigate()) setSwarmLaunch({ threadId });
@@ -2222,6 +2255,7 @@ export function useCleoWorkspace() {
     agentInstructionsLoading,
     agentInstructionsError,
     runtimeCatalog,
+    refreshSwarmMode,
     productivityModels,
     runtimeModelsLoading,
     runtimeModelsError,
