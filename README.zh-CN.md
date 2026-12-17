@@ -117,7 +117,7 @@ AI 按任务选择目标：按会话隔离的内置浏览器，经 Cleo 扩展�
 | Windows x64 | [Cleo-windows-x64-setup.exe](https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-windows-x64-setup.exe) |
 | Debian / Ubuntu x64 | [Cleo-linux-x64.deb](https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-linux-x64.deb) |
 
-安装器下载主程序和一组经过测试的依赖，校验后才首次启动。macOS 包采用开发签名，尚未通过 Apple 公证。带 SHA-256 校验的下载脚本、数据位置和签名细节见[平台与安装](docs/PLATFORMS.md)。
+安装器下载并校验主程序。macOS 用户首次打开时需要联网，Cleo 会为当前账户下载并校验依赖。Windows 和 Linux 在安装时准备依赖。macOS 包采用开发签名，尚未通过 Apple 公证。带 SHA-256 校验的下载脚本、数据位置和签名细节见[平台与安装](docs/PLATFORMS.md)。
 
 首次启动后：
 

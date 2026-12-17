@@ -38,6 +38,8 @@ try {
       runtime("f".repeat(64), { id: `online-runtime:f00d/${"f".repeat(64)}`, path: `/sys/online/${"f".repeat(64)}`, version: "0.14.1",
         action: "keep", ownership: "unknown", elsewhere: true, reason: "x",
         evidence: [{ kind: "installation-removed", detail: "/gone/Cleo.app 已不存在" }] }),
+      { id: "package-cache:mac/pip-cache", kind: "package-cache", path: "/sys/online/pip-cache", bytes: 42, action: "reclaim",
+        requiresAdmin: true, instance: "13:45", policy: "manual", reason: "回收需要管理员授权" },
       { id: "backup:apply-1", kind: "backup", path: "/control/backups/apply-1", bytes: 0.1 * GiB, action: "reclaim", policy: "manual",
         reason: "旧版切换前留下的数据副本，回退不需要" },
     ];
@@ -61,7 +63,10 @@ try {
       getUpdateState: async () => ({ phase: "up-to-date", currentVersion: "0.15.1", latestVersion: "0.15.1", downloadedBytes: 0, totalBytes: 0, error: null }),
       onUpdateState: () => () => {},
       storageInventory: async () => inventory(),
-      reclaimStorage: async () => ({ removed: [], failed: [], freedBytes: 0, inventory: inventory() }),
+      reclaimStorage: async copies => {
+        control.copies = copies;
+        return { removed: [], failed: [], freedBytes: 0, inventory: inventory(), adminError: "已取消管理员授权。系统文件已保留。" };
+      },
       reclaimStorageEntry: async (id, instance) => {
         control.reclaimed.push(`${id}@${instance}`);
         const entry = entries.find(item => item.id === id);
@@ -112,6 +117,12 @@ try {
   assert.deepEqual(await page.evaluate(() => window.storageTest.reclaimed), [`online-runtime:${"c".repeat(64)}@42:1700000000000`]);
   assert.equal(await item("c").count(), 0);
   assert.deepEqual(errors, []);
+
+  page.once("dialog", dialog => void dialog.accept());
+  await settings.getByRole("button", { name: /^清理 [0-9]/ }).click();
+  await settings.getByText("已取消管理员授权。系统文件已保留。").waitFor();
+  assert.deepEqual(await page.evaluate(() => window.storageTest.copies),
+    [{ id: "package-cache:mac/pip-cache", instance: "13:45" }]);
 
   // The same in English.
   const english = await browser.newPage({ viewport: { width: 1280, height: 900 } });

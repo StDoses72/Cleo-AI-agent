@@ -4951,6 +4951,30 @@
     "zh-CN": "下载尚未完成",
     "en": "Download incomplete"
   },
+  "storage_reclaim.mac_prompt": {
+    "zh-CN": "允许 Cleo 清理此 Mac 上旧版安装器留下的运行环境或下载缓存？其他账户使用旧版 Cleo 时可能需要重新安装。",
+    "en": "Allow Cleo to remove old system runtimes or download caches on this Mac? Other accounts using older versions may need to reinstall Cleo."
+  },
+  "storage_reclaim.mac_manual": {
+    "zh-CN": "旧安装器留下的系统文件，回收需要管理员授权",
+    "en": "System files left by the old installer. Reclaim requires administrator approval."
+  },
+  "storage_reclaim.mac_keep": {
+    "zh-CN": "无法确认系统目录现在可安全清理，已保留",
+    "en": "Cleo could not verify that this system directory is safe to remove."
+  },
+  "storage_reclaim.mac_cancelled": {
+    "zh-CN": "已取消管理员授权。系统文件已保留。",
+    "en": "Administrator approval was cancelled. System files were kept."
+  },
+  "storage_reclaim.mac_failed": {
+    "zh-CN": "部分系统文件未清理。请确认管理员授权并退出使用旧环境的程序，再点击清理。",
+    "en": "Some system files were kept. Close programs using the old runtime and approve administrator access when you click Reclaim again."
+  },
+  "storage_reclaim.installed_archive": {
+    "zh-CN": "当前版本已启动，无需保留这个安装包",
+    "en": "The current version has started successfully and no longer needs the installer."
+  },
   "storage_reclaim.most_recently_downloaded_installer": {
     "zh-CN": "最新下载的安装包",
     "en": "Most recently downloaded installer"

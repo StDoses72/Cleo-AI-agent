@@ -117,7 +117,7 @@ Open the **[Cleo website](https://stdoses72.github.io/Cleo-AI-agent/)**. It offe
 | Windows x64 | [Cleo-windows-x64-setup.exe](https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-windows-x64-setup.exe) |
 | Debian and Ubuntu x64 | [Cleo-linux-x64.deb](https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-linux-x64.deb) |
 
-The installer downloads the program and a tested dependency snapshot, and verifies both before the first launch. macOS packages use development signing and are not notarized by Apple. Download scripts with SHA-256 verification, data locations and signing details are in [platforms and installation](docs/PLATFORMS.en.md).
+The installer downloads and verifies the program. On macOS, stay online the first time you open Cleo so it can download and verify dependencies for your account. Windows and Linux prepare dependencies during installation. macOS packages use development signing and are not notarized by Apple. Download scripts with SHA-256 verification, data locations and signing details are in [platforms and installation](docs/PLATFORMS.en.md).
 
 On first launch:
 

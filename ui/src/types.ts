@@ -48,6 +48,7 @@ export interface StorageEntry {
   action: "keep" | "reclaim";
   /** Automatic entries go on every healthy startup; manual ones only when the user asks. */
   policy?: "automatic" | "manual";
+  requiresAdmin?: boolean;
   reason: string;
   version?: string | null;
   snapshots?: number;
@@ -80,6 +81,7 @@ export interface StorageInventory {
 }
 
 export interface StorageReclaimResult {
+  adminError?: string;
   removed: string[];
   failed: { id: string; error: string }[];
   freedBytes: number;

@@ -102,8 +102,9 @@ def test_macos_installer_has_architecture_guard_and_complete_bundle_replacement(
         assert "'macos-arm64'" in (scripts / "preinstall").read_text()
         assert "hw.optional.arm64" in (scripts / "preinstall").read_text()
         postinstall = (scripts / "postinstall").read_text()
-        assert 'online-runtime.mjs" --system' in postinstall
-        assert "CLEO_INSTALL_PROGRESS_STDOUT=1 ELECTRON_RUN_AS_NODE=1" in postinstall
+        assert "--system" not in postinstall
+        assert "ELECTRON_RUN_AS_NODE" not in postinstall
+        assert "codesign --verify --deep --strict" in postinstall
         assert "echo 'Cleo installer: Extracting Cleo'" in postinstall
         assert "/v0.6.1/Cleo-macos-arm64.zip" in postinstall
         assert "a" * 64 in postinstall
@@ -164,7 +165,8 @@ def test_installer_stage_labels_match_across_platform_scripts():
         script = source(f"scripts/installers/{name}")
         for key in ("program-download", "extract"):
             assert f"echo 'Cleo installer: {stages[key]}'" in script
-        assert "CLEO_INSTALL_PROGRESS_STDOUT=1 ELECTRON_RUN_AS_NODE=1" in script
+        if name == "linux-online-postinst":
+            assert "CLEO_INSTALL_PROGRESS_STDOUT=1 ELECTRON_RUN_AS_NODE=1" in script
     assert "CLEO_INSTALL_PROGRESS_STDOUT=1" in source("scripts/installers/linux-postinst")
 
 

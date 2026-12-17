@@ -408,11 +408,28 @@ export function recordRuntimeOwner(root, resources, plan) {
   } catch { return false; }
 }
 
+function runtimeRoots(dataHome) {
+  return new Set([join(dataHome, "runtimes/online"), defaultRuntimeRoot(), defaultRuntimeRoot(true)]);
+}
+
+/** macOS installs the signed program machine-wide, but each account prepares its own
+ * runtime before starting the backend. Do not fetch anything on an ordinary offline start. */
+export async function prepareUserRuntime({ resources, dataHome, controlRoot, signal, onMissing }) {
+  const plan = readRuntimePlan(resources);
+  if (!plan) return resources;
+  const root = join(dataHome, "runtimes/online");
+  for (const base of runtimeRoots(dataHome)) {
+    const directory = join(base, plan.key);
+    if (ready(directory, plan.key)) return directory;
+  }
+  const progress = await onMissing?.();
+  return installRuntime({ resources, root, managedUpdateRoot: controlRoot, signal, progress });
+}
+
 export function findInstalledRuntime(resources, dataHome) {
   const plan = readRuntimePlan(resources);
   if (!plan) return resources;
-  const roots = [...new Set([join(dataHome, "runtimes/online"), defaultRuntimeRoot(), defaultRuntimeRoot(true)])];
-  for (const root of roots) {
+  for (const root of runtimeRoots(dataHome)) {
     const directory = join(root, plan.key);
     if (ready(directory, plan.key)) {
       // The launch itself is the evidence that this location still uses this runtime.
@@ -511,7 +528,9 @@ export async function installRuntime({ resources, root = defaultRuntimeRoot(), s
   // The scratch directory also holds storage cleanup off while parts are copied out of another runtime.
   const scratch = await mkdtemp(join(root, ".install-"));
   const candidate = join(scratch, "runtime");
-  const downloads = new ReleaseDownloads({ root: join(root, "downloads") });
+  // The validated runtime is the cache for the next update. Installer artifacts
+  // must disappear with this attempt, including when a system installer runs as root.
+  const downloads = new ReleaseDownloads({ root: join(scratch, "downloads") });
   const cancel = () => { void downloads.close(); };
   signal?.addEventListener("abort", cancel, { once: true });
   try {
@@ -524,7 +543,7 @@ export async function installRuntime({ resources, root = defaultRuntimeRoot(), s
     const env = { ...process.env, HOME: scratch, USERPROFILE: scratch, APPDATA: scratch,
       LOCALAPPDATA: scratch, XDG_CONFIG_HOME: scratch,
       PIP_CONFIG_FILE: process.platform === "win32" ? "NUL" : "/dev/null",
-      PIP_CACHE_DIR: join(root, "pip-cache"), npm_config_cache: join(root, "npm-cache"),
+      PIP_CACHE_DIR: join(scratch, "pip-cache"), npm_config_cache: join(scratch, "npm-cache"),
       PYTHONUTF8: "1", PYTHONDONTWRITEBYTECODE: "1" };
     delete env.PYTHONHOME; delete env.PYTHONPATH; delete env.ELECTRON_RUN_AS_NODE;
     const run = (command, args, cwd = scratch, output = log) => execute(command, args,
