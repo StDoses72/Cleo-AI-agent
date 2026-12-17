@@ -17,7 +17,7 @@ Type `/swarm` and a goal in a development conversation.
 - Name a harness and model in the command to pin the whole team, or leave the choice to the planner, which can use your preferences and local Artificial Analysis benchmarks. Settings → Swarm holds the defaults.
 - Whether agents may start swarms on their own is a setting, with an override per conversation under Details → Run settings. `/swarm` works either way.
 
-Swarm replaces subtask routing. The earlier delegation tools, the evaluator and automatic escalation are gone; clients that called them should use `run_swarm`. See the [Swarm guide](swarm.en.md).
+Swarm replaces subtask routing. The earlier delegation tools, the evaluator and automatic escalation are gone; clients that called them should use `run_swarm`. See the [Swarm guide](https://github.com/StDoses72/Cleo-AI-agent/blob/v0.17.0/docs/swarm.en.md).
 
 ## Workflows
 
@@ -28,7 +28,7 @@ Swarm replaces subtask routing. The earlier delegation tools, the evaluator and 
 - **Step lessons**: leave a note for a step. Later runs of the same step in the same project and workflow receive it. Lessons are listed on the Workflows page, where they can be traced to their source or removed.
 - The fixed limits on graph size, instruction length, loop rounds and list items are removed.
 
-See the [workflow guide](workflows.en.md).
+See the [workflow guide](https://github.com/StDoses72/Cleo-AI-agent/blob/v0.17.0/docs/workflows.en.md).
 
 ## Memory and history
 
@@ -38,7 +38,7 @@ Agents now look up the memory and history that Codex and Claude Code keep themse
 - Existing data is left in place, and the native memory of each harness is never rewritten.
 - New conversations are kept by reference to the harness's own record instead of a second copy of the text. If that record is deleted, the messages show as unavailable.
 
-See [reading native memory and history](MEMORY_READING.md).
+See [reading native memory and history](https://github.com/StDoses72/Cleo-AI-agent/blob/v0.17.0/docs/MEMORY_READING.md).
 
 ## Demos inside replies
 
@@ -62,7 +62,7 @@ A workflow step is told that nobody is watching its session, so it does not stop
 - Cleo reclaims superseded runtimes after a healthy start, and removes installed release archives and temporary downloads once they are no longer needed.
 - **macOS**: dependencies are now prepared per user. Stay online the first time you open Cleo after installing, so it can download and verify them for your account. Retired copies under `/Library` are removed after one request for administrator approval; if you decline, use Settings → Storage and maintenance to retry.
 
-See [program versions and recovery](program-versions.en.md).
+See [program versions and recovery](https://github.com/StDoses72/Cleo-AI-agent/blob/v0.17.0/docs/program-versions.en.md).
 
 ## Installers
 
