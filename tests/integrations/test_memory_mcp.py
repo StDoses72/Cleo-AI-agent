@@ -119,7 +119,7 @@ def test_codex_override_is_client_local_and_valid_toml(tmp_path, monkeypatch):
     server = parsed["mcp_servers"]["cleo_memory"]
     assert server["command"] == sys.executable
     _swarm_key(server["args"])
-    assert server["args"][:-2] == memory.args
+    assert server["args"][:-2] == [*memory.args, "--host-guidance"]
     assert server["args"][:2] == ["-I", "-c"]
     assert server["required"] is True
     independent = CodexProvider(None)._client_with_approvals(CodexApprovalBroker("codex"))
@@ -158,11 +158,14 @@ def test_concurrent_roles_share_a_provider_without_sharing_swarm_tools(tmp_path)
     async def launch(role, enabled):
         with swarm_role(role):
             await asyncio.sleep(0)
-            args = [*memory.args, "--swarm-parent-key", key] if enabled else memory.args
-            assert memory.claude_servers(key)["cleo_memory"]["args"] == args
-            assert memory.acp_servers(key)[0].args == args
+            scope = ["--swarm-parent-key", key] if enabled else []
+            # Claude and Codex carry Cleo's guidance in their system prompt; an ACP agent does not.
+            guided = [*memory.args, "--host-guidance", *scope]
+            assert memory.claude_servers(key)["cleo_memory"]["args"] == guided
+            assert memory.acp_servers(key)[0].args == [*memory.args, *scope]
             overrides = memory.codex_config(computer_client=key).config_overrides
-            assert tomllib.loads("\n".join(overrides))["mcp_servers"]["cleo_memory"]["args"] == args
+            codex = tomllib.loads("\n".join(overrides))["mcp_servers"]["cleo_memory"]
+            assert codex["args"] == guided
 
     async def exercise():
         await asyncio.gather(launch("planner", True), launch("worker", False),
@@ -394,7 +397,7 @@ def test_codex_reconnect_and_rollback_preserve_the_host_scope(tmp_path, codex_cl
         if role == "planner":
             assert _swarm_key(args) == client._cleo_computer_client
         else:
-            assert args == memory.args
+            assert args == [*memory.args, "--host-guidance"]
         assert client.closed
 
 

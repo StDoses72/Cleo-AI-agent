@@ -129,3 +129,9 @@
 .question-card footer { margin: 0; padding: 8px 10px; border-top: 1px solid var(--border); gap: 6px; }
 .question-card footer button { height: 28px; padding: 0 12px; border-radius: var(--radius-sm); font-size: var(--font-size-caption); }
 .question-banner { margin: 0 auto 8px; width: min(var(--reading-width), calc(100% - 48px)); border-radius: var(--radius-md); }
+/* Inline demos (#177): the frame is the demo's own page; it sets its own colours. */
+.inline-demo { position: relative; margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.inline-demo iframe { display: block; width: 100%; border: 0; background: #fff; color-scheme: normal; }
+.inline-demo > .inline-demo-notice { position: absolute; inset: 0 auto auto 0; margin: 8px; }
+.inline-demo-notice { display: flex; align-items: center; gap: 6px; margin: 10px 0; padding: 10px 12px; border: 1px dashed var(--border); border-radius: var(--radius-md); color: var(--muted); font-size: var(--font-size-caption); }
+.inline-demo-notice.failed { border-style: solid; color: var(--danger); }

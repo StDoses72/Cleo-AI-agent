@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from cleo.workflows.handoff import NODE_CONTEXT
+
 from .support.backend import Backend
 from .support.home import CleoHome
 from .support.views import read_jsonl
@@ -227,7 +229,8 @@ def test_a_loop_goes_round_again_in_the_sessions_its_nodes_have(cleo_home: CleoH
         assert sorted(item["title"] for item in nodes) == ["Executor", "Planner"]
         opened = backend.call("load_thread", thread_id=plan["threadId"])
         said = [item["content"] for item in _items(opened, "message") if item["role"] == "user"]
-        assert said[0].startswith("You are the Planner.") and "This is round 1 of 2." in said[0]
+        assert said[0].startswith(NODE_CONTEXT) and "\n\nYou are the Planner." in said[0]
+        assert "This is round 1 of 2." in said[0]
         assert said[1].startswith("This is round 2 of 2. Address what the review below asks for.")
         assert "Cover the empty export." in said[1] and "Task:" not in said[1].split("From ")[0]
     finally:

@@ -22,7 +22,9 @@ def test_scoped_stdio_submission_is_typed_idempotent_and_expires(tmp_path):
             collect(path, "An example:\nCLEO_VERDICT: pass\nActually, changes are needed.")
         claude = memory.claude_servers()["cleo_memory"]
         assert str(path) in claude["args"]
-        assert memory.acp_servers()[0].args == claude["args"]
+        # Only Claude's system prompt carries Cleo's guidance; ACP agents get it from the server.
+        assert memory.acp_servers()[0].args == [
+            arg for arg in claude["args"] if arg != "--host-guidance"]
         assert any(str(path) in arg for arg in memory.codex_config().config_overrides)
 
         async def submit():

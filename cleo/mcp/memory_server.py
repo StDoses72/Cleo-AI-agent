@@ -8,18 +8,34 @@ from fastmcp import FastMCP
 
 from cleo.memory.sources import SOURCE_TOOLS, MemorySources
 
+# Every harness mounts this server: its instructions teach replies the demo format (#177).
+DEMO_INSTRUCTIONS = (
+    "Inline demos: when trying something beats describing it (a UI behaviour, layout or flow), "
+    "a reply may include one top-level fenced block with the language cleo-demo holding a single "
+    "self-contained HTML document: inline CSS and JS only, images as data: URLs. Cleo runs it in "
+    "place in a sandbox with no network, no external or local files and no access to Cleo; at most "
+    "256 KB. Explain in the reply's text, outside the block; otherwise use ordinary code blocks."
+)
+
 
 def create_server(memory_root: str, index_path: str | None = None,
                   source_config: str | None = None, *,
                   routing_parent_key: str | None = None,
                   swarm_parent_key: str | None = None,
-                  workflow_receipt: Path | None = None) -> FastMCP:
-    """Purpose: Expose source readers and delegation. Input: bound launch scope. Output: MCP."""
+                  workflow_receipt: Path | None = None,
+                  host_guidance: bool = False) -> FastMCP:
+    """Purpose: Expose source readers and delegation. Input: bound launch scope. Output: MCP.
+
+    A harness whose system prompt already carries Cleo's guidance (``host_guidance``) is not
+    told the demo format again here.
+    """
     sources = MemorySources(memory_root)
 
     # Older running harnesses may reconnect with the retired dispatcher flag.
     parent_key = None if workflow_receipt else swarm_parent_key or routing_parent_key
     instructions = sources.instructions()
+    if not host_guidance:
+        instructions += "\n" + DEMO_INSTRUCTIONS
     if parent_key:
         from cleo.routing.tools import SWARM_INSTRUCTIONS, register_swarm_tools
 
@@ -49,6 +65,7 @@ def main() -> None:
     parser.add_argument("--swarm-parent-key")
     parser.add_argument("--swarm-only", action="store_true")
     parser.add_argument("--workflow-receipt", type=Path)
+    parser.add_argument("--host-guidance", action="store_true")
     args = parser.parse_args()
     if args.codex_home:
         os.environ["CODEX_HOME"] = args.codex_home
@@ -75,6 +92,7 @@ def main() -> None:
             args.memory_root, args.session_index_path, args.source_config,
             routing_parent_key=args.routing_parent_key, workflow_receipt=args.workflow_receipt,
             swarm_parent_key=args.swarm_parent_key,
+            host_guidance=args.host_guidance,
         )
     server.run(
         transport="stdio",

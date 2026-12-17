@@ -19,7 +19,7 @@ const electron = join(dirname(fileURLToPath(import.meta.url)), "../electron");
 // prepare-online-package.py ships these modules beside the installer entry point.
 const PACKAGED = ["online-runtime.mjs", "release-downloads.mjs", "platform.mjs", "run-command.mjs",
   "i18n.mjs", "locales.json", "recovery-locales.json",
-  "computer/startup.mjs", "computer/schemes.mjs"];
+  "computer/startup.mjs", "computer/schemes.mjs", "demo-frame.mjs"];
 
 async function readyRuntime(directory, key) {
   const python = join(directory, "python", process.platform === "win32" ? "python.exe" : "bin/python3");
