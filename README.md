@@ -99,6 +99,7 @@ The agent picks its target per task: a built-in browser kept separate for each c
 ### And the details
 
 - **Context and usage.** A ring beside the send button measures context the same way for every harness. Its panel lists the Codex or Claude account's usage windows and reset times. The usage window in the sidebar footer sums what tasks consumed over 7, 30 or 90 days from their token ledgers: tokens per day, by model and by task, with reference USD where prices are known.
+- **Demos in replies.** An agent can put a small interactive demo in its reply. It runs in place in a sandbox with no network, no files and no access to Cleo.
 - **Queue and steer.** Messages sent while a turn runs wait in a queue. Steer one into the running turn, or let it send next.
 - **Edit to rewind.** Edit an earlier message to take the conversation back to that point and resend.
 - **Shared Codex sessions.** Cleo releases a Codex session when idle, so the Codex app or CLI can continue the same thread.
