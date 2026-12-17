@@ -1,6 +1,6 @@
 # 0027. 回复内的交互演示：`cleo-demo` 代码块，在自有协议的沙箱 iframe 里运行，围栏闭合后才挂载
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-09
 
 ## Context

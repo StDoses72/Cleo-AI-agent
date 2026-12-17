@@ -1,6 +1,6 @@
 # 0028. 在 Claude Code 和 Codex 的原生系统提示词后追加 Cleo 的说明
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-09
 
 ## Context
@@ -36,6 +36,10 @@ Cleo 托管的 Agent 需要知道一些和原生客户端不同的地方：回�
 - 对已经在运行的 Codex 线程执行 `thread/resume` 时，`developerInstructions` 会被忽略，线程保留启动时的说明。
 - 只读取 `config.toml` 顶层的 `developer_instructions`；用户在 profile 里写的不会被带上。
 - 说明里的界面语言在会话建立时确定，之后切换界面语言不会改变已有会话。
+
+## Integration note (v0.17.0)
+
+合入时，Cleo 已不再在消息前拼接项目偏好（改为按需查询原生记忆与历史）。说明里「消息前的内容」一节相应只讲交接简报，查找过往讨论改为指向 `cleo_memory` 的原生历史与记忆检索。`--host-guidance` 排在会话绑定参数之前。
 
 ## References
 
