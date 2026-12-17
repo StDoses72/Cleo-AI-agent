@@ -64,7 +64,7 @@ async def main():
             "from cleo.integrations.subscriptions import AgentMcp; "
             "profile = AgentProfile(backend='codex', provider='codex', model='default'); "
             f"print(json.dumps({{mode: AgentMcp(profile, Path({str(project)!r}), '', mode).args "
-            "for mode in ['dream_extract', 'chat']}))"
+            "for mode in ['tool_free', 'chat']}))"
         )
         generated = subprocess.run(
             [sys.executable, "-I", "-c", bootstrap], cwd=project, env=environment,
@@ -90,7 +90,7 @@ async def main():
                 async with asyncio.timeout(30):
                     async with Client(transport) as client:
                         names = {tool.name for tool in await client.list_tools()}
-                        if mode == "dream_extract":
+                        if mode == "tool_free":
                             assert names == set(), names
                         else:
                             assert "read_file" in names, names

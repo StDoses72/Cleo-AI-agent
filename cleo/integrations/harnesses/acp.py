@@ -329,6 +329,7 @@ class AcpProvider:
     """
 
     provider_type = "acp"
+    native_history = "acp"
     capabilities = PROVIDER_CAPABILITIES["acp"]
 
     def __init__(
@@ -620,6 +621,21 @@ class AcpProvider:
             computer_client=computer_client,
         )
         return ProviderSession(id=native_session_id, native_id=native_session_id)
+
+    def replayed_messages(self, session_id: str) -> list[tuple[str, str]]:
+        """Read messages a provider voluntarily replayed during session/load."""
+        host = self._sessions[session_id].host
+        chunks = []
+        roles = {"user_message_chunk": "user", "agent_message_chunk": "assistant"}
+        for event in host.events:
+            role = roles.get(event.data.get("provider_event_type"))
+            if not role or not event.text:
+                continue
+            if chunks and chunks[-1][0] == role:
+                chunks[-1] = (role, chunks[-1][1] + event.text)
+            else:
+                chunks.append((role, event.text))
+        return chunks
 
     def computer_session(self, client_key: str) -> str | None:
         """Purpose: Find the session whose computer MCP server uses a key. Output: session id."""

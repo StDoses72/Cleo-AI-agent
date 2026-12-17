@@ -656,7 +656,7 @@ def test_service_shows_one_message_for_a_streamed_reply(tmp_path, monkeypatch, i
 
 
 @pytest.mark.parametrize("attached", [True, False])
-def test_interrupted_claude_text_survives_reopen(tmp_path, monkeypatch, attached):
+def test_interrupted_text_is_live_only_without_a_native_record(tmp_path, monkeypatch, attached):
     store = SessionStore(tmp_path / "memory")
     service = AgentService(tmp_path, session_store=store)
     provider = ClaudeProvider()
@@ -670,10 +670,11 @@ def test_interrupted_claude_text_survives_reopen(tmp_path, monkeypatch, attached
         session = await service.create_session("claude", str(tmp_path))
         with pytest.raises(RuntimeError, match="ResultMessage"):
             await service.prompt(session.id, "hi", on_event=[].append if attached else None)
-        reopened = SessionStore(tmp_path / "memory")
-        items = timeline_from_events(reopened.read_events(session.id))
+        items = timeline_from_events(store.read_events(session.id))
         answers = [item["content"] for item in items if item.get("role") == "assistant"]
         assert answers == ["only half"]
+        reopened = SessionStore(tmp_path / "memory")
+        assert "only half" not in str(reopened.read_events(session.id))
 
     asyncio.run(scenario())
 

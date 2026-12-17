@@ -1,8 +1,6 @@
 import { getLanguage } from "../../electron/i18n.mjs";
 import { t as tr } from "../../electron/i18n.mjs";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { BackgroundMemorySettingsPanel } from "./model-settings/BackgroundMemorySettingsPanel";
-import { MemorySourcesSettings } from "./MemorySourcesSettings";
 import { UpdateVersionPicker, VersionRecovery } from "./UpdateVersionPicker";
 import { RoutingSettingsPanel } from "./model-settings/RoutingSettingsPanel";
 import { ComputerSettingsPage } from "./ComputerSettings";
@@ -442,19 +440,18 @@ interface SettingsModalProps {
 }
 
 /* Settings hold application defaults only; per-task model, effort and permissions live in the composer. */
-type SettingsPage = "appearance" | "instructions" | "models" | "models-add" | "models-dream" | "routing" | "import" | "computer" | "updates" | "data";
+type SettingsPage = "appearance" | "instructions" | "models" | "models-add" | "routing" | "import" | "computer" | "updates" | "data";
 const settingsTitles: Record<SettingsPage, string> = {
   get appearance() { return tr("overlays.appearance"); }, get instructions() { return tr("overlays.chat_instructions"); }, get models() { return tr("settings.models_nav"); },
-  get "models-add"() { return tr("overlays.new_connection"); }, get "models-dream"() { return tr("settings.memory_nav"); }, get import() { return tr("settings.import_nav"); }, get updates() { return tr("settings.updates_nav"); }, get data() { return tr("settings.storage_nav"); },
+  get "models-add"() { return tr("overlays.new_connection"); }, get import() { return tr("settings.import_nav"); }, get updates() { return tr("settings.updates_nav"); }, get data() { return tr("settings.storage_nav"); },
   get routing() { return tr("routing.swarm"); }, get computer() { return tr("computersettings.nav"); },
 };
 const settingsGroups: { label: () => string; pages: { id: SettingsPage; icon: typeof Command; also?: SettingsPage[] }[] }[] = [
-  { label: () => tr("settings.group_general"), pages: [{ id: "appearance", icon: Sparkles }, { id: "updates", icon: RefreshCw }] },
+  { label: () => tr("settings.group_general"), pages: [{ id: "appearance", icon: Sparkles }, { id: "updates", icon: RefreshCw }, { id: "data", icon: Database }] },
   { label: () => tr("settings.group_agent"), pages: [
     { id: "models", icon: Boxes, also: ["models-add"] }, { id: "routing", icon: SlidersHorizontal },
     { id: "instructions", icon: FileText }, { id: "import", icon: ArrowDownToLine }, { id: "computer", icon: MonitorSmartphone },
   ] },
-  { label: () => tr("settings.group_memory"), pages: [{ id: "models-dream", icon: Brain }, { id: "data", icon: Database }] },
 ];
 
 export function SettingsModal({
@@ -513,8 +510,8 @@ export function SettingsModal({
       void onLoadAgentInstructions().catch(() => {});
     }
   }, [open]);
-  const isModels = page === "models" || page === "models-add" || page === "models-dream";
-  const modelPage: ModelsPage = page === "models-add" ? "add" : page === "models-dream" ? "dream" : "current";
+  const isModels = page === "models" || page === "models-add";
+  const modelPage: ModelsPage = page === "models-add" ? "add" : "current";
   return (
     <Modal open={open} className="overlay-backdrop settings-backdrop" label={tr("overlays.settings")} onClose={onClose}>
       <div className="settings-modal" onMouseDown={(event) => event.stopPropagation()}>
@@ -557,7 +554,7 @@ export function SettingsModal({
             <ModelSettingsPanel page={modelPage} settings={modelSettings} busy={modelSettingsLoading}
               loadError={modelSettingsError} onRetry={() => void onLoadModelSettings().catch(() => {})}
               active={open && isModels} activeProfileId={runtime.profileId} onApply={onApplyModelSettings}
-              onNavigate={next => setPage(next === "current" ? "models" : next === "add" ? "models-add" : "models-dream")} />
+              onNavigate={next => setPage(next === "current" ? "models" : "models-add")} />
           </div>
           {page === "appearance" ? (
             <div className="settings-page">
@@ -577,15 +574,6 @@ export function SettingsModal({
                   onChange={(event) => onNotificationsChange(event.target.checked)} /><span /></label>
               </SettingsRow> : null}
               <SettingsRow title={tr("overlays.motion_effects")}><label className="switch"><input type="checkbox" aria-label={tr("overlays.motion_effects")} checked={motionEnabled} onChange={(event) => onMotionChange(event.target.checked)} /><span /></label></SettingsRow>
-            </div>
-          ) : page === "models-dream" ? (
-            <div className="settings-page settings-memory-page">
-              <BackgroundMemorySettingsPanel active={open} busy={modelSettingsLoading} dreamEnabled={modelSettings?.dreamEnabled}
-                onConfigureDream={() => scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" })} />
-              <details className="settings-advanced">
-                <summary>{tr("memorysources.optional")}</summary>
-                <MemorySourcesSettings active={open} />
-              </details>
             </div>
           ) : page === "instructions" || page === "import" || page === "routing" || page === "computer" || isModels ? null : page === "updates" ? (
             <UpdateSettingsPage
@@ -1142,7 +1130,6 @@ export const commandIcons = {
   chat: MessageCircle,
   code: Code2,
   folder: FolderOpen,
-  memory: Brain,
   workflow: Workflow,
   inspector: PanelRight,
   sidebar: PanelLeft,
@@ -1160,5 +1147,4 @@ export const commandIcons = {
 export const spaceLabels: Record<WorkspaceSpace, string> = {
   get chat() { return tr("app.chat"); },
   get productivity() { return tr("app.development"); },
-  get memory() { return tr("app.memory"); },
 };

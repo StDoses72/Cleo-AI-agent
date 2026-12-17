@@ -145,7 +145,7 @@
     },
     {
       "actor": "agent",
-      "content": "long job [[slow]]",
+      "content": null,
       "seq": 2,
       "type": "user_message"
     },
@@ -157,9 +157,9 @@
     },
     {
       "actor": "scripted",
-      "content": "Thinking about the request.",
+      "content": null,
       "seq": 4,
-      "type": "thought"
+      "type": "native_activity"
     },
     {
       "actor": "system",
@@ -169,7 +169,7 @@
     },
     {
       "actor": "agent",
-      "content": "not allowed [[refuse]]",
+      "content": null,
       "seq": 6,
       "type": "user_message"
     },
@@ -181,13 +181,13 @@
     },
     {
       "actor": "scripted",
-      "content": "Thinking about the request.",
+      "content": null,
       "seq": 8,
-      "type": "thought"
+      "type": "native_activity"
     },
     {
       "actor": "scripted",
-      "content": "I cannot do that.",
+      "content": null,
       "seq": 9,
       "type": "assistant_message"
     },

@@ -30,7 +30,6 @@ import { ReleaseDownloads } from "./release-downloads.mjs";
 import { createQuitBarrier } from "./shutdown.mjs";
 import { loadWorkspaceWindow, reopenWorkspaceWindow, workspaceInterfaceStarted, workspaceWindowState } from "./workspace-window.mjs";
 import { createTrayController } from "./tray.mjs";
-import { createBackgroundMemoryScheduler } from "./background-memory.mjs";
 import { DependencyUpdater } from "./dependencies.mjs";
 import { acquireSingleInstance } from "./install-state.mjs";
 
@@ -177,7 +176,6 @@ const allowedMethods = new Set([
   "set_ui_language",
   "set_ui_theme",
   "load_workspace",
-  "load_memory",
   "load_thread",
   "load_task_usage",
   "load_usage_report",
@@ -231,11 +229,6 @@ const allowedMethods = new Set([
   "get_harness_sync",
   "sync_harness_items",
   "save_model_profile",
-  "save_dream_settings",
-  "get_background_memory_state",
-  "get_memory_sources",
-  "save_memory_sources",
-  "save_background_memory_settings",
   "check_model_connection",
   "create_model_connection",
   "select_chat_model",
@@ -247,9 +240,6 @@ const allowedMethods = new Set([
   "read_subscription_login",
   "cancel_subscription_login",
   "save_agent_instructions",
-  "get_memory_review_details",
-  "review_memory_source",
-  "edit_preference",
   "undo_changes",
   "reset_workspace",
 ]);
@@ -263,17 +253,6 @@ desktopTray = createTrayController({
   app, Menu, Tray, nativeImage, iconPath, createWindow,
   reopenWindow: reopenWorkspaceWindow,
   canOpen: () => !programUpdates.closed,
-  onOpenMemory: window => {
-    const send = () => { if (!window.isDestroyed()) window.webContents.send("cleo:open-memory"); };
-    if (window.webContents.isLoading()) window.webContents.once("did-finish-load", send);
-    else send();
-  },
-});
-const backgroundMemory = createBackgroundMemoryScheduler({
-  backend,
-  canRun: () => !programUpdates.closed && !programUpdates.busy && !setup.busy
-    && versions.phase === "idle" && backend.pending.size === 0,
-  onError: error => console.error("Background memory:", error.message),
 });
 
 
@@ -464,7 +443,7 @@ app.whenReady().then(async () => {
       }
     }
     // Backends without hot reload still need a restart.
-    if (!backend.hotReload && ["save_model_profile", "save_dream_settings", "create_model_connection",
+    if (!backend.hotReload && ["save_model_profile", "create_model_connection",
       "select_chat_model", "rename_model_connection", "remove_model_connection"].includes(method)) {
       await backend.restart();
     }
@@ -600,7 +579,6 @@ app.whenReady().then(async () => {
   void (backend.preparing ?? Promise.resolve()).then(() => {
     try { backend.start(); } catch (error) { console.error("Backend start:", error.message); }
   });
-  backgroundMemory.start();
   // External setup and internal runtime updates require a user-approved setup action.
   const refresh = () => programUpdates.check().catch((error) => console.error("Update check:", error.message));
   if (!process.env.CLEO_EVOLUTION_TRANSACTION) setTimeout(() => void refresh(), 1500);
@@ -609,7 +587,7 @@ app.whenReady().then(async () => {
 });
 
 app.on("before-quit", createQuitBarrier({
-  close: [() => backgroundMemory.stop(), () => setup.close(), () => computer.close(), () => programUpdates.close(), () => backend.shutdown(), () => dependencies.close(),
+  close: [() => setup.close(), () => computer.close(), () => programUpdates.close(), () => backend.shutdown(), () => dependencies.close(),
     () => releaseDownloads.close(), () => versions.close()],
   onError: error => console.error("Cleo shutdown failed:", error),
   quit: () => app.quit(),

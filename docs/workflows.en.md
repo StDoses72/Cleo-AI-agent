@@ -68,7 +68,7 @@ Select a step on a completed run and choose **Fork and rerun**. Preview the affe
 
 Each optional local check is a case-sensitive literal on a separate line. Prefix with `!` to require absence. The host checks both full results without including the checks in worker prompts. Compare the answers and save a variant as a new workflow.
 
-Choose **Save lesson** to write a note for future runs of that step. The project, workflow, step ID and role must all match. View sources or forget a lesson under **Memory → Step lessons**. Retries and forks keep their original snapshot.
+Choose **Save lesson** to write a note for future runs of that step. The project, workflow, step ID and role must all match. View sources or forget a lesson under **Workflows → Step lessons**. Retries and forks keep their original snapshot.
 
 ## Failures, retries and resuming
 

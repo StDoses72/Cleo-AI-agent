@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from cleo.config.settings import ActiveProfiles, AgentProfile
+from cleo.config.settings import AgentProfile
 from cleo.i18n import tr
 
 _PROFILE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
@@ -38,11 +38,6 @@ def read_model_settings(config_path: Path | str) -> dict[str, Any]:
             if isinstance(profile, dict)
         ],
         "activeAgent": str(active.get("agent") or ""),
-        "activeDreamAgent": str(active.get("dream_agent") or ""),
-        "activeDreamModel": str(active.get("dream_model") or agents.get(
-            active.get("dream_agent"), {}
-        ).get("model") or ""),
-        "dreamEnabled": active.get("dream_enabled", True),
     }
 
 
@@ -93,78 +88,8 @@ def save_model_profile(config_path: Path | str, profile: dict[str, Any]) -> dict
     active = raw.setdefault("active_profiles", {})
     if bool(profile.get("activateAgent")):
         active["agent"] = name
-    if bool(profile.get("activateDreamAgent")):
-        active["dream_agent"] = name
-        active["dream_model"] = validated.model
-        active["dream_enabled"] = True
     _atomic_write(path, raw)
     return read_model_settings(path)
-
-
-def save_dream_settings(
-    config_path: Path | str, selection: str, model: str | None = None,
-) -> dict[str, Any]:
-    path = Path(config_path).expanduser().resolve()
-    raw = _read_config(path)
-    modes = {"mode:follow", "mode:disabled"}
-    if selection not in modes and selection not in raw["profiles"]["agents"]:
-        raise ValueError("Unknown DreamAgent profile")
-    active = raw.setdefault("active_profiles", {})
-    active["dream_enabled"] = selection != "mode:disabled"
-    active["dream_agent"] = None if selection in modes else selection
-    if selection in modes:
-        active["dream_model"] = None
-    else:
-        profile = AgentProfile.model_validate(raw["profiles"]["agents"][selection])
-        selected_model = model or profile.model
-        if selected_model not in profile.available_models:
-            raise ValueError(tr("configuration.the_model_does_not_belong_to_the_selected_connec"))
-        active["dream_model"] = selected_model
-    _atomic_write(path, raw)
-    return read_model_settings(path)
-
-
-def read_background_memory_settings(config_path: Path | str) -> dict[str, Any]:
-    active = ActiveProfiles.model_validate(_read_config(config_path).get("active_profiles", {}))
-    return background_memory_settings(active)
-
-
-def background_memory_settings(active: ActiveProfiles) -> dict[str, Any]:
-    return {
-        "enabled": active.background_memory_enabled,
-        "dreamEnabled": active.dream_enabled,
-        "intervalMinutes": active.background_memory_interval_minutes,
-        "pendingThreshold": active.background_memory_pending_threshold,
-    }
-
-
-def save_background_memory_settings(
-    config_path: Path | str, enabled: bool,
-    interval_minutes: int | None = None, pending_threshold: int | None = None,
-) -> dict[str, Any]:
-    if type(enabled) is not bool:
-        raise ValueError(tr("configuration.the_background_consolidation_setting_must_be_a_b"))
-    for value, maximum, label in (
-        (interval_minutes, 1440, tr(
-            "configuration.consolidation_interval",
-        )), (pending_threshold, 1000, tr("configuration.pending_count")),
-    ):
-        if value is not None and (type(value) is not int or not 1 <= value <= maximum):
-            raise ValueError(tr(
-                "configuration.value_must_be_an_integer_from_1_to_value",
-                p0=label,
-                p1=maximum,
-            ))
-    path = Path(config_path).expanduser().resolve()
-    raw = _read_config(path)
-    active = raw.setdefault("active_profiles", {})
-    active["background_memory_enabled"] = enabled
-    if interval_minutes is not None:
-        active["background_memory_interval_minutes"] = interval_minutes
-    if pending_threshold is not None:
-        active["background_memory_pending_threshold"] = pending_threshold
-    _atomic_write(path, raw)
-    return read_background_memory_settings(path)
 
 
 def create_model_connection(config_path: Path | str, connection: dict[str, Any]) -> dict[str, Any]:
@@ -205,8 +130,6 @@ def select_chat_model(config_path: Path | str, profile_id: str, model: str) -> d
     if model not in profile.available_models:
         raise ValueError(tr("configuration.the_model_does_not_belong_to_the_selected_connec"))
     active = raw["active_profiles"]
-    if active.get("dream_agent") == profile_id and not active.get("dream_model"):
-        active["dream_model"] = profile.model
     agents[profile_id]["models"] = profile.available_models
     agents[profile_id]["model"] = model
     active["agent"] = profile_id
@@ -229,7 +152,7 @@ def remove_model_connection(config_path: Path | str, profile_id: str) -> dict[st
     path = Path(config_path).expanduser().resolve()
     raw = _read_config(path)
     active = raw["active_profiles"]
-    if profile_id in {active.get("agent"), active.get("dream_agent")}:
+    if profile_id == active.get("agent"):
         raise ValueError(tr("configuration.this_connection_is_in_use_switch_to_another_mode"))
     if profile_id not in raw["profiles"]["agents"]:
         raise ValueError(tr("configuration.model_connection_not_found"))

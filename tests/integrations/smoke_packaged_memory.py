@@ -35,7 +35,7 @@ async def main():
         async with asyncio.timeout(25):
             async with Client(transport) as client:
                 tools = await client.list_tools()
-                assert any(tool.name == "read_thread" for tool in tools)
+                assert any(tool.name == "search_conversation_history" for tool in tools)
         print("Packaged memory MCP handshake passed.")
 
 

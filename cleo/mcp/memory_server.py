@@ -1,12 +1,12 @@
 """Memory tools and optional host-bound delegation, launched over stdio."""
 
 import argparse
+import os
 from pathlib import Path
 
 from fastmcp import FastMCP
 
-from cleo.memory.reader import READING_INSTRUCTIONS, TOOL_NAMES, MemoryReader
-from cleo.memory.sources import SOURCE_INSTRUCTIONS, SOURCE_TOOLS, MemorySources
+from cleo.memory.sources import SOURCE_TOOLS, MemorySources
 
 
 def create_server(memory_root: str, index_path: str | None = None,
@@ -15,22 +15,16 @@ def create_server(memory_root: str, index_path: str | None = None,
                   swarm_parent_key: str | None = None,
                   workflow_receipt: Path | None = None) -> FastMCP:
     """Purpose: Expose source readers and delegation. Input: bound launch scope. Output: MCP."""
-    reader = MemoryReader(memory_root, index_path)
+    sources = MemorySources(memory_root)
 
     # Older running harnesses may reconnect with the retired dispatcher flag.
     parent_key = None if workflow_receipt else swarm_parent_key or routing_parent_key
-    instructions = READING_INSTRUCTIONS + "\n" + SOURCE_INSTRUCTIONS
+    instructions = sources.instructions()
     if parent_key:
         from cleo.routing.tools import SWARM_INSTRUCTIONS, register_swarm_tools
 
         instructions += "\n\n" + SWARM_INSTRUCTIONS
     server = FastMCP("cleo-memory", instructions=instructions)
-    for name in TOOL_NAMES:
-        server.tool(
-            name=name,
-            annotations={"readOnlyHint": True, "openWorldHint": False},
-        )(getattr(reader, name))
-    sources = MemorySources(memory_root, source_config)
     for name in SOURCE_TOOLS:
         server.tool(name=name, annotations={"readOnlyHint": True, "openWorldHint": False})(
             getattr(sources, name))
@@ -46,7 +40,9 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--memory-root", required=True)
     parser.add_argument("--session-index-path")
-    parser.add_argument("--source-config")
+    parser.add_argument("--source-config", help=argparse.SUPPRESS)  # Legacy reconnects.
+    parser.add_argument("--codex-home")
+    parser.add_argument("--claude-home")
     parser.add_argument("--context-session")
     parser.add_argument("--context-snapshot")
     parser.add_argument("--routing-parent-key")
@@ -54,6 +50,10 @@ def main() -> None:
     parser.add_argument("--swarm-only", action="store_true")
     parser.add_argument("--workflow-receipt", type=Path)
     args = parser.parse_args()
+    if args.codex_home:
+        os.environ["CODEX_HOME"] = args.codex_home
+    if args.claude_home:
+        os.environ["CLAUDE_CONFIG_DIR"] = args.claude_home
     if args.swarm_only:
         if (not args.swarm_parent_key or args.workflow_receipt or args.context_session
                 or args.context_snapshot):

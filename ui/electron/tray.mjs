@@ -1,7 +1,7 @@
 import { t as tr } from "./i18n.mjs";
 /** Keep the main window and its running work alive until an explicit application quit. */
 export function createTrayController({ app, Menu, Tray, nativeImage, iconPath, createWindow,
-  reopenWindow = () => {}, canOpen = () => true, onOpenMemory,
+  reopenWindow = () => {}, canOpen = () => true,
   onError = error => console.error("Cleo tray:", error.message), platform = process.platform }) {
   let window = null;
   let tray = null;
@@ -27,10 +27,6 @@ export function createTrayController({ app, Menu, Tray, nativeImage, iconPath, c
     if (!tray || tray.isDestroyed()) return;
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: tr("tray.open_cleo"), click: show },
-      ...(onOpenMemory ? [{ label: tr("tray.memory_management"), click: () => {
-        const current = show();
-        if (current) onOpenMemory(current);
-      } }] : []),
       { type: "separator" },
       { label: tr("tray.quit_cleo"), click: () => app.quit() },
     ]));

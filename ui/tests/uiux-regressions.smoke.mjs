@@ -144,50 +144,10 @@ try {
     await dialog.getByRole("radio", { name: /GPT-6 Astra/ }).click();
     await dialog.waitFor({ state: "hidden" });
   });
-  await check("memory controls: the Dream Agent model and automatic consolidation share one page", async page => {
+  await check("memory is not a workspace or settings page", async page => {
+    assert.equal(await page.getByRole("button", { name: "记忆", exact: true }).count(), 0);
     await page.getByRole("button", { name: "设置", exact: true }).click();
-    await page.getByRole("button", { name: "记忆整理", exact: true }).click();
-    await page.getByRole("heading", { name: "记忆整理", exact: true }).waitFor();
-    await page.getByRole("radio", { name: /跟随对话/ }).waitFor();
-    const automatic = page.getByRole("checkbox", { name: "后台记忆整理", exact: true });
-    const optional = page.getByText("可选记忆来源", { exact: true });
-    assert.ok((await page.getByRole("radio", { name: /跟随对话/ }).boundingBox()).y < (await automatic.boundingBox()).y,
-      "the model choice comes before the schedule that uses it");
-    assert.equal(await page.getByLabel("来源标识", { exact: true }).isVisible(), false);
-    assert.ok((await automatic.boundingBox()).y < (await optional.boundingBox()).y);
-    await optional.click();
-    await page.getByLabel("来源标识", { exact: true }).fill("draft-source");
-    await optional.click();
-    assert.equal(await page.getByLabel("来源标识", { exact: true }).isVisible(), false);
-    await optional.click();
-    assert.equal(await page.getByLabel("来源标识", { exact: true }).inputValue(), "draft-source");
-    await optional.click();
-    if (process.env.CLEO_TEST_SCREENSHOT) await page.screenshot({ path: process.env.CLEO_TEST_SCREENSHOT });
-    await automatic.check();
-    await page.getByRole("spinbutton", { name: "整理间隔（分钟）" }).fill("12");
-    await page.getByRole("spinbutton", { name: "待整理会话数" }).fill("3");
-    await page.getByRole("button", { name: "保存后台设置", exact: true }).click();
-    await page.getByText("后台整理设置已保存", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "外观", exact: true }).click();
-    await page.getByRole("button", { name: "记忆整理", exact: true }).click();
-    assert.equal(await automatic.isChecked(), true);
-    assert.equal(await page.getByRole("spinbutton", { name: "整理间隔（分钟）" }).inputValue(), "12");
-    await automatic.uncheck();
-    await page.getByRole("button", { name: "保存后台设置", exact: true }).click();
-    await page.getByText("后台整理设置已保存", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "关闭设置", exact: true }).click();
-    await page.getByRole("button", { name: "记忆", exact: true }).click();
-    await page.getByTestId("memory-nav-pending").click();
-    assert.equal(await page.getByTestId("memory-review-list").locator("article").count(), 2);
-    assert.equal(await page.getByTestId("memory-review-confirm").count(), 0);
-    assert.equal(await page.getByRole("button", { name: "本次忽略", exact: true }).count(), 0);
-    await page.evaluate(async () => { (await import("/electron/i18n.mjs")).setLanguage("en"); });
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("button", { name: "Memory consolidation", exact: true }).click();
-    await page.getByRole("heading", { name: "Memory consolidation", exact: true }).waitFor();
-    await page.getByRole("checkbox", { name: "Background memory consolidation", exact: true }).waitFor();
-    await page.getByText("Optional memory sources", { exact: true }).waitFor();
-    assert.equal(await page.getByRole("region", { name: "Memory sources", exact: true }).isVisible(), false);
+    assert.equal(await page.getByRole("button", { name: "记忆整理", exact: true }).count(), 0);
   });
   await check("projects: an existing general task can join a project and stays open", async page => {
     await page.getByRole("button", { name: /^把导出的 CSV 合并成一张表/ }).click();
@@ -220,117 +180,7 @@ try {
       return workspace.threads.find(thread => thread.id === "merge-exports").projectId;
     }), "cleo-agent");
   });
-  await check("information: memory filtering does not claim the queue is empty", async page => {
-    await page.getByRole("button", { name: "记忆", exact: true }).click();
-    await page.getByTestId("memory-nav-pending").click();
-    await page.getByLabel("搜索待整理会话", { exact: true }).fill("no-matching-conversation");
-    await page.getByText("没有匹配的对话", { exact: true }).waitFor();
-    assert.equal(await page.getByText("没有待整理会话", { exact: true }).count(), 0);
-    await page.getByLabel("搜索待整理会话", { exact: true }).fill("");
-    assert.equal(await page.getByTestId("memory-review-list").locator("article").count(), 2);
-  });
-  await check("recovery: failed memory sources offer a consolidation retry that pending ones do not", async page => {
-    await page.evaluate(async () => {
-      const { cleoClient } = await import("/src/services/cleoClient.ts");
-      const original = cleoClient.reviewMemorySource.bind(cleoClient);
-      window.reviewCalls = [];
-      cleoClient.reviewMemorySource = async (source, action) => {
-        window.reviewCalls.push([source.id, action]);
-        if (window.reviewCalls.length === 1) throw new Error("provider still offline");
-        return original(source, action);
-      };
-    });
-    await page.getByRole("button", { name: "记忆", exact: true }).click();
-    await page.getByTestId("memory-nav-pending").click();
-    const list = page.getByTestId("memory-review-list");
-    assert.equal(await list.locator("article").count(), 2);
-    assert.equal(await list.locator("article[data-status='pending'] [data-testid='memory-review-retry']").count(), 0);
-    const retry = list.locator("article[data-status='failed'] [data-testid='memory-review-retry']");
-    assert.equal(await retry.count(), 1);
-    await retry.click();
-    await list.getByRole("alert").getByText("provider still offline", { exact: true }).waitFor();
-    assert.equal(await list.locator("article").count(), 2);
-    await retry.click();
-    await list.locator("[data-testid='memory-review-retry'][aria-busy='true']").waitFor();
-    await retry.dispatchEvent("click");  // A repeated click while in flight must not start a second review.
-    await list.locator("article[data-status='failed']").waitFor({ state: "detached" });
-    assert.equal(await list.locator("article").count(), 1);
-    assert.deepEqual(await page.evaluate(() => window.reviewCalls),
-      [["non_productivity:general:product-tone", "consolidate"], ["non_productivity:general:product-tone", "consolidate"]]);
-  });
-  await check("memory: edit one preference and require a separate confirmation to remove it", async page => {
-    await page.evaluate(async () => {
-      const { cleoClient } = await import("/src/services/cleoClient.ts");
-      const edit = cleoClient.editPreference.bind(cleoClient);
-      window.preferenceChanges = [];
-      cleoClient.editPreference = async change => {
-        window.preferenceChanges.push(change);
-        if (window.preferenceChanges.length === 1) throw new Error("Memory changed");
-        return edit(change);
-      };
-    });
-    await page.getByRole("button", { name: "记忆", exact: true }).click();
-    const ledger = page.getByTestId("memory-ledger");
-    await ledger.locator(".memory-entry-toggle").filter({ hasText: "修改后列出变更文件" }).click();
-    await ledger.getByText("项目记忆变更记录").waitFor();
-    await ledger.getByRole("button", { name: "编辑偏好" }).click();
-    const draft = ledger.getByRole("textbox");
-    const original = await draft.inputValue();
-    const save = ledger.getByRole("button", { name: "保存", exact: true });
-    await draft.fill("  ");
-    assert.equal(await save.isDisabled(), true);
-    await draft.fill("摘要\n- 新条目");
-    assert.equal(await save.isDisabled(), true);
-    await draft.fill("只列出测试结果。");
-    await save.click();
-    await ledger.getByRole("alert").filter({ hasText: "Memory changed" }).waitFor();
-    assert.equal(await draft.inputValue(), "只列出测试结果。");
-    await save.click();
-    await ledger.getByText("只列出测试结果。", { exact: true }).waitFor();
-    if (!await ledger.getByRole("button", { name: "移除偏好" }).count()) {
-      await ledger.locator(".memory-entry-toggle").filter({ hasText: "只列出测试结果。" }).click();
-    }
-    await ledger.getByRole("button", { name: "移除偏好" }).click();
-    await ledger.getByRole("button", { name: "取消" }).click();
-    assert.equal(await page.evaluate(() => window.preferenceChanges.length), 2);
-    await ledger.getByRole("button", { name: "移除偏好" }).click();
-    await ledger.getByRole("button", { name: "确认移除" }).click();
-    await ledger.getByText("只列出测试结果。").waitFor({ state: "detached" });
-    const scope = { space: "productivity", project: "Cleo-AI-agent" };
-    assert.deepEqual(await page.evaluate(() => window.preferenceChanges.slice(1)), [
-      { ...scope, original, replacement: "只列出测试结果。" },
-      { ...scope, original: "只列出测试结果。", replacement: null },
-    ]);
-  });
-  await check("information: open memory details follow source revisions and reject stale reads", async page => {
-    await page.evaluate(async () => {
-      const { cleoClient } = await import("/src/services/cleoClient.ts");
-      const baseline = await cleoClient.loadWorkspace();
-      const source = baseline.memoryOverview.review_sources[0];
-      let first = true;
-      cleoClient.getMemoryReviewDetails = async value => {
-        const details = { id: value.id, source_version: value.source_version, event_count: 1,
-          events: [{ id: "event", type: "human", content: "Latest memory preview", metadata: {}, created_at: null }], omitted_events: [] };
-        if (first) { first = false; return new Promise(resolve => { window.finishOldDetails = () => resolve({ ...details, events: [{ ...details.events[0], content: "Obsolete memory preview" }] }); }); }
-        return details;
-      };
-      window.upgradeMemorySource = () => {
-        cleoClient.loadMemory = async () => ({ memories: baseline.memories, memoryOverview: { ...baseline.memoryOverview,
-          review_sources: baseline.memoryOverview.review_sources.map(value => value.id === source.id ? { ...value, source_version: value.source_version + 1 } : value) } });
-        window.dispatchEvent(new Event("focus"));
-      };
-    });
-    await page.getByRole("button", { name: "记忆", exact: true }).click();
-    await page.getByTestId("memory-nav-pending").click();
-    await page.locator(".memory-review-toggle").first().click();
-    await page.waitForFunction(() => window.finishOldDetails);
-    await page.evaluate(() => window.upgradeMemorySource());
-    await page.getByText("Latest memory preview", { exact: true }).waitFor();
-    await page.evaluate(() => window.finishOldDetails());
-    assert.equal(await page.getByText("Obsolete memory preview", { exact: true }).count(), 0);
-    assert.equal(await page.getByText("Latest memory preview", { exact: true }).isVisible(), true);
-  });
-  await check("information: unknown usage and memory previews are truthful", async page => {
+  await check("information: unknown usage remains unknown", async page => {
     await page.evaluate(async () => {
       const { cleoClient } = await import("/src/services/cleoClient.ts");
       const original = cleoClient.loadThread.bind(cleoClient);
@@ -341,9 +191,6 @@ try {
     // Without a reported footprint there is no ring to read a made-up 0% from.
     await page.getByTestId("context-ring").waitFor({ state: "detached" });
     assert.doesNotMatch(await page.getByTestId("composer").innerText(), /\d%/);
-    await page.locator(".memory-context summary").first().click();
-    // The summary shows the start of the recorded text; the opened body shows all of it.
-    await page.locator(".memory-context details[open] p").getByText(/体验型 UI 应以独立应用交付/).first().waitFor();
   });
   await check("the context ring opens its own panel, and the details panel does not repeat it", async page => {
     await page.evaluate(async () => {
@@ -380,25 +227,6 @@ try {
     await page.getByRole("tab", { name: "概况", exact: true }).click();
     await page.locator(".details-panel").waitFor();
     assert.equal(await page.locator(".details-panel").getByText("上下文", { exact: true }).count(), 0);
-  });
-  await check("information: memory model changes remain drafts until saved", async page => {
-    await page.getByRole("button", { name: "设置", exact: true }).click();
-    await page.getByRole("button", { name: "记忆整理", exact: true }).click();
-    await page.getByRole("radio", { name: /停用 Dream Agent/ }).click();
-    assert.equal(await page.evaluate(async () => {
-      const { cleoClient } = await import("/src/services/cleoClient.ts");
-      return (await cleoClient.getModelSettings()).dreamEnabled;
-    }), true);
-    assert.equal(await page.getByText("自动记忆整理已暂停", { exact: true }).count(), 0);
-    await page.getByRole("button", { name: "外观", exact: true }).click();
-    await page.getByRole("button", { name: "记忆整理", exact: true }).click();
-    assert.equal(await page.getByRole("radio", { name: /停用 Dream Agent/ }).getAttribute("aria-checked"), "true");
-    await page.getByRole("button", { name: "保存设置", exact: true }).click();
-    await page.getByText("记忆整理设置已保存", { exact: true }).waitFor();
-    assert.equal(await page.evaluate(async () => {
-      const { cleoClient } = await import("/src/services/cleoClient.ts");
-      return (await cleoClient.getModelSettings()).dreamEnabled;
-    }), false);
   });
   await check("settings traps and restores keyboard focus", async page => {
     await page.getByRole("button", { name: "设置", exact: true }).click();
@@ -741,64 +569,13 @@ try {
     await page.getByText(/我确认了聚合层按 native id 去重/).waitFor();
     assert.equal(await page.getByRole("alert").filter({ hasText: "history offline" }).count(), 0);
   });
-  await check("memory refresh preserves navigation and drafts and rejects stale responses", async page => {
-    await page.getByTestId("composer-input").fill("keep my draft");
-    await page.evaluate(async () => {
-      const { cleoClient } = await import("/src/services/cleoClient.ts");
-      const baseline = await cleoClient.loadWorkspace();
-      window.memoryReads = [];
-      cleoClient.loadMemory = () => new Promise(resolve => {
-        window.memoryReads.push(count => resolve({ memories: baseline.memories,
-          memoryOverview: { ...baseline.memoryOverview, summary: { ...baseline.memoryOverview.summary, pending_sources: count } } }));
-      });
-    });
-    await page.getByRole("button", { name: "记忆", exact: true }).click();
-    await page.waitForFunction(() => window.memoryReads.length === 1);
-    await page.getByRole("button", { name: /^完成独立桌面 UI/ }).click();
-    assert.equal(await page.getByTestId("composer-input").inputValue(), "keep my draft");
-    await page.getByRole("button", { name: "记忆", exact: true }).click();
-    await page.evaluate(() => window.memoryReads[0](123));
-    await page.waitForFunction(() => window.memoryReads.length === 2);
-    assert.doesNotMatch(await page.getByTestId("memory-nav-pending").innerText(), /123/);
-    await page.evaluate(() => window.memoryReads[1](17));
-    await page.getByTestId("memory-nav-pending").getByText("17", { exact: true }).waitFor();
-    await page.getByRole("button", { name: /^完成独立桌面 UI/ }).click();
-    assert.equal(await page.getByTestId("composer-input").inputValue(), "keep my draft");
-  });
-  for (const [space, start] of [["开发", "new-thread"], ["对话", "new-chat"]]) await check(`${space} completion refreshes memory without leaving the conversation`, async page => {
+  for (const [space, start] of [["开发", "new-thread"], ["对话", "new-chat"]]) await check(`${space} completion stays in the conversation`, async page => {
     await page.getByTestId(start).click();
-    await page.evaluate(async () => {
-      const { cleoClient } = await import("/src/services/cleoClient.ts");
-      const baseline = await cleoClient.loadWorkspace();
-      window.memoryReadCount = 0;
-      cleoClient.loadMemory = async () => { window.memoryReadCount++; return { memories: baseline.memories, memoryOverview: baseline.memoryOverview }; };
-    });
     await page.getByTestId("composer-input").fill("complete this demo");
     await page.getByTestId("send-button").click();
     await page.getByTestId("stop-button").waitFor({ state: "hidden" });
-    await page.waitForFunction(() => window.memoryReadCount > 0);
     assert.equal(await page.getByTestId("memory-view").count(), 0);
     assert.equal(await page.getByTestId("composer-input").isVisible(), true);
-  });
-  await check("failed memory refresh retains entries and retries in place", async page => {
-    await page.evaluate(async () => {
-      const { cleoClient } = await import("/src/services/cleoClient.ts");
-      const baseline = await cleoClient.loadWorkspace();
-      window.memoryEntryCount = baseline.memoryOverview.entries.length;
-      let failed = false;
-      cleoClient.loadMemory = async () => {
-        if (!failed) { failed = true; throw new Error("memory unavailable"); }
-        return { memories: baseline.memories, memoryOverview: baseline.memoryOverview };
-      };
-    });
-    const expected = await page.evaluate(() => window.memoryEntryCount);
-    assert.ok(expected > 0);
-    await page.getByRole("button", { name: "记忆", exact: true }).click();
-    await page.getByRole("alert").filter({ hasText: "memory unavailable" }).waitFor();
-    assert.equal(await page.getByTestId("memory-ledger").locator("article").count(), expected);
-    await page.getByRole("button", { name: "重试", exact: true }).click();
-    await page.getByRole("alert").filter({ hasText: "memory unavailable" }).waitFor({ state: "hidden" });
-    assert.equal(await page.getByTestId("memory-ledger").locator("article").count(), expected);
   });
   await check("Claude messages preserve steering chronology", async page => {
     const blocks = await page.evaluate(async () => {
@@ -1285,18 +1062,6 @@ try {
     await exits.first().waitFor();
     assert.deepEqual(await exits.allInnerTexts(), ["退出码 1", "退出码 0"]);
   });
-  await check("a turn shows the preferences it was given, in the timeline and in the details panel", async page => {
-    await page.getByRole("button", { name: /^完成独立桌面 UI/ }).click();
-    const note = page.getByTestId("memory-context").first();
-    await note.waitFor();
-    assert.match(await note.innerText(), /提供了 2 条记忆偏好/);
-    await note.getByRole("button").click();
-    await note.getByText(/每次修改后简短列出变更文件/).waitFor();
-    await page.getByRole("tab", { name: "概况", exact: true }).click();
-    const supplied = page.getByTestId("memory-supplied");
-    await supplied.waitFor();
-    assert.match(await supplied.innerText(), /最近一轮提供的记忆\s*2/);
-  });
   await check("Ctrl+Shift+M and Ctrl+Shift+A open the model and access menus from anywhere", async page => {
     await page.getByTestId("new-thread").click();
     await page.locator(".thread-sidebar").click({ position: { x: 5, y: 5 } }).catch(() => {});
@@ -1503,22 +1268,6 @@ try {
     await page.waitForFunction((before) => window.modelAnswers > before, answersBefore, { timeout: 5000 });
     await page.waitForTimeout(300);
     assert.equal(await focused(), "composer-input");
-  });
-  await check("the 160-character memory caveat appears only when the library's text runs past the record", async page => {
-    const results = await page.evaluate(async () => {
-      const { compareRecordedMemory } = await import("/src/components/Inspector.tsx");
-      const full = "偏".repeat(160);
-      return [
-        compareRecordedMemory(full, full),
-        compareRecordedMemory(full, `${full}，以及之后补充的一句`),
-        compareRecordedMemory(full, "改".repeat(160)),
-        compareRecordedMemory("短的偏好", "短的偏好"),
-        compareRecordedMemory("短的偏好", "短的偏好，补充一句"),
-        compareRecordedMemory(full, undefined),
-        compareRecordedMemory("😀".repeat(160), "😀".repeat(160)),
-      ];
-    });
-    assert.deepEqual(results, ["same", "partial", "changed", "same", "changed", "missing", "same"]);
   });
   await check("Ctrl+/ opens the keyboard shortcut sheet", async page => {
     await page.keyboard.press("Control+/");

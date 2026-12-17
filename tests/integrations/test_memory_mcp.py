@@ -18,7 +18,6 @@ from cleo.integrations.harnesses.claude import ClaudeProvider
 from cleo.integrations.harnesses.codex import CodexProvider
 from cleo.integrations.harnesses.codex_approvals import CodexApprovalBroker
 from cleo.integrations.harnesses.memory import MemoryMcp
-from cleo.memory.reader import TOOL_NAMES
 from cleo.memory.sources import SOURCE_TOOLS
 from cleo.routing.scope import bind_parent, current_swarm_role, parent_binding_path, swarm_role
 from cleo.sessions.store import SessionStore
@@ -41,7 +40,8 @@ def test_memory_configuration_import_does_not_load_application_settings(tmp_path
 
 
 @pytest.mark.parametrize("custom_index", [False, True])
-def test_stdio_tools_work_from_unrelated_cwd_without_configuration_writes(tmp_path, custom_index):
+def test_read_only_stdio_from_unrelated_cwd(tmp_path, custom_index, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     root = tmp_path / "cleo memory"
     cwd = tmp_path / "another project"
     cwd.mkdir()
@@ -65,24 +65,28 @@ def test_stdio_tools_work_from_unrelated_cwd_without_configuration_writes(tmp_pa
         actor="user",
         content="shared requirements",
     )
+    native = tmp_path / "codex/sessions/outside.jsonl"
+    native.parent.mkdir(parents=True)
+    native.write_text(json.dumps({"type": "response_item", "payload": {
+        "type": "message", "role": "user", "content": "native requirements",
+    }}) + "\n", encoding="utf-8")
     mcp = MemoryMcp(root, index)
     transport = StdioTransport(
-        command=sys.executable, args=mcp.args, cwd=str(cwd), keep_alive=False
+        command=sys.executable, args=mcp.args, cwd=str(cwd), keep_alive=False,
+        env={"CODEX_HOME": str(tmp_path / "wrong-home")}
     )
 
     async def exercise():
         async with Client(transport) as client:
             tools = await client.list_tools()
-            assert {t.name for t in tools} == set(TOOL_NAMES) | set(SOURCE_TOOLS)
+            assert {t.name for t in tools} == set(SOURCE_TOOLS)
             assert all(t.annotations.readOnlyHint for t in tools)
-            result = await client.call_tool("read_thread", {"session_id": "chat"})
-            assert result.data["results"][0]["content"] == "shared requirements"
             search = await client.call_tool(
-                "search_conversation_history", {"query": "requirements"}
+                "search_conversation_history", {"query": "requirements", "source_id": "codex"}
             )
-            assert search.data["results"][0]["session_id"] == "chat"
-            local_tools = {t.name: t for t in create_memory_tools(root, index)}
-            assert local_tools["read_thread"].invoke({"session_id": "chat"}) == result.data
+            assert [m["excerpt"] for m in search.data["matches"]] == ["native requirements"]
+            local_tools = {t.name for t in create_memory_tools(root)}
+            assert local_tools == set(SOURCE_TOOLS)
 
     asyncio.run(exercise())
     assert transport._connect_task is None

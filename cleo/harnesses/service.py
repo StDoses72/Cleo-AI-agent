@@ -46,7 +46,6 @@ from cleo.harnesses.provider import (
     SubmissionUncertainError,
 )
 from cleo.i18n import tr, tr_all
-from cleo.memory.provenance import MEMORY_CONTEXT_EVENT
 from cleo.routing.scope import bind_parent, current_swarm_role, stored_swarm_role, swarm_role
 from cleo.runtime.usage import RateLimitWindowUsage
 from cleo.sessions.ports import SessionRepository
@@ -114,7 +113,6 @@ class AgentService:
         session_store: SessionRepository,
         space: str = "productivity",
         owner_type: str = "agent",
-        memory_context: Callable[[str, str], str] | None = None,
     ) -> None:
         """Use caller-supplied persistence; never construct infrastructure here."""
         self._project_root = Path(project_root).expanduser().resolve()
@@ -127,7 +125,6 @@ class AgentService:
         self._sync_locks: dict[str, asyncio.Lock] = {}
         self._space = space
         self._owner_type = owner_type
-        self._memory_context = memory_context
         self._context = ConversationContext(session_store)
         self._prepared: list[_PreparedSession] = []
         self._releasing: set[asyncio.Task[None]] = set()
@@ -381,6 +378,10 @@ class AgentService:
             handle=(stored or {}).get("id"),
             persist_runtime_options=saved_options is None,
         )
+        replay = getattr(implementation, "replayed_messages", None)
+        observe = getattr(self._store, "observe_native_replay", None)
+        if callable(replay) and callable(observe):
+            observe(restored.id, replay(session.id))
         self._sessions[restored.id].context_binding = binding
         if saved_options is None:
             return restored
@@ -498,6 +499,7 @@ class AgentService:
                          else candidate.native_id)
             updates = {
                 "provider": provider,
+                "native_history": getattr(implementation, "native_history", None),
                 "native_session_id": native_id,
                 "runtime_options": runtime,
             }
@@ -811,34 +813,7 @@ class AgentService:
             from cleo.runtime.timing import phase
 
             phase(tr_all("service.prepare_model_context"))
-            context = (
-                self._memory_context(self._space, route.project) if self._memory_context else ""
-            )
-            # Record which preferences this turn was given (ids and a short excerpt), so the
-            # desktop can show them on the turn. Memory consolidation ignores this event.
-            supplied = getattr(context, "entries", ()) or ()
-            if supplied:
-                self._store.append_event(
-                    space=self._space,
-                    project=route.project,
-                    session_id=session_id,
-                    event_type="provider_event",
-                    actor="system",
-                    data={
-                        "provider_event_type": MEMORY_CONTEXT_EVENT,
-                        "payload": {
-                            "version": 1,
-                            "turn_id": turn_key,
-                            "count": len(supplied),
-                            "entries": [
-                                {"id": str(entry.get("id") or ""),
-                                 "content": str(entry.get("content") or "")[:160]}
-                                for entry in supplied[:30]
-                            ],
-                        },
-                    },
-                )
-            context = "\n\n".join(part for part in (context, route.handoff) if part)
+            context = route.handoff
             if route.handoff_id:
                 self._store.append_event(
                     space=self._space,
@@ -1093,6 +1068,10 @@ class AgentService:
             native_id = manifest.get("native_session_id")
             if not native_id:
                 return {"imported": 0, "completed": 0, "unconfirmed": {}, "running": False}
+            # A pre-upgrade task can receive detached turns before it is resumed.
+            family = getattr(implementation, "native_history", None)
+            if family and not manifest.get("native_history"):
+                self._store.update_manifest(session_id, native_history=family)
             turns = list(await read(str(native_id)))
             events = self._store.read_events(session_id)
             known: set[str] = set()
@@ -1118,7 +1097,8 @@ class AgentService:
                 item = payload.get("item") if isinstance(payload.get("item"), dict) else payload
                 if key and (item.get("id") or payload.get("itemId")):
                     present.setdefault(key, set()).add(
-                        (str(item.get("id") or payload["itemId"]), str(event.get("type"))))
+                        (str(item.get("id") or payload["itemId"]),
+                         str(data.get("event_kind") or event.get("type"))))
                 if event.get("type") == "assistant_message":
                     # A live reply is logged as ``<turn key>:answer`` without a turn id.
                     owner = key or str(event.get("id") or "").partition(":")[0]
@@ -1583,6 +1563,8 @@ class AgentService:
                 status="active",
                 cwd=project_path,
             )
+        if family := getattr(provider, "native_history", None):
+            self._store.update_manifest(handle, native_history=family)
         options_method = getattr(provider, "session_options", None)
         if persist_runtime_options and callable(options_method):
             options = options_method(provider_session_id)

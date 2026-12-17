@@ -34,6 +34,7 @@ from cleo.sessions.files import fsync_directory, fsync_file
 from cleo.sessions.index import SqliteSessionIndex
 from cleo.sessions.manifests import MANIFEST_SCHEMA_VERSION, JsonManifestRepository
 from cleo.sessions.messages import history_from_events, message_events, title_from_events
+from cleo.sessions.native import NativeHistory, journal
 from cleo.sessions.rewind import REWIND_EVENT
 
 if TYPE_CHECKING:
@@ -59,6 +60,7 @@ class SessionStore:
         )
         self._lock = RLock()
         self._manifests = JsonManifestRepository(self.memory_root)
+        self._native = NativeHistory(self.memory_root)
         self._events = JsonlEventStore(self.memory_root)
         self._index = SqliteSessionIndex(self.index_path, self._lock)
         self._compact = CompactProjection(self.memory_root)
@@ -293,12 +295,17 @@ class SessionStore:
             )
             durable_handoff = bool(appended) and is_durable_handoff(appended)
             if appended:
+                native = manifest.get("native_history")
+                records = (journal(appended, manifest, manifest_updates or {})
+                           if native else appended)
                 revision = self._events.append(
-                    session_id, output_path, appended, known_ids=known_ids, last_seq=next_seq,
+                    session_id, output_path, records, known_ids=known_ids, last_seq=next_seq,
                     fsync=durable_handoff or any(
                         e["type"] in {"steer", REWIND_EVENT} for e in appended
                     ),
                 )
+                if native:
+                    self._native.observe(session_id, appended)
                 self._compact.note_append(session_id, previous.signature, revision.signature)
                 if not manifest.get("title"):
                     title = title_from_events(appended)
@@ -319,16 +326,35 @@ class SessionStore:
     def read_events(self, session_id: str) -> list[dict[str, Any]]:
         """Purpose: All events of a session (empty when the log does not exist yet)."""
         manifest = self.load_manifest(session_id)
-        return self._events.read(
+        events = self._events.read(
             self._events.path(manifest["space"], manifest["project"], session_id)
         )
+
+        if manifest.get("native_history"):
+            return self._native.resolve(manifest, events, live=True)
+        return events
+
+    def observe_native_replay(self, session_id: str, messages: list[tuple[str, str]]) -> None:
+        """Match optional session/load messages to this task without importing a transcript."""
+        if not messages:
+            return
+        with self._lock:
+            manifest = self.load_manifest(session_id)
+            events = self._events.read(
+                self._events.path(manifest["space"], manifest["project"], session_id)
+            )
+            self._native.replay(manifest, events, messages)
 
     def read_event_prefix(self, session_id: str, through_seq: int) -> list[dict[str, Any]]:
         """Read a frozen prefix without parsing a concurrently appended, possibly partial tail."""
         manifest = self.load_manifest(session_id)
-        return self._events.read_prefix(
+        events = self._events.read_prefix(
             self._events.path(manifest["space"], manifest["project"], session_id), through_seq,
         )
+
+        if manifest.get("native_history"):
+            return self._native.resolve(manifest, events)
+        return events
 
     def sync_langchain_messages(
         self,
@@ -436,6 +462,7 @@ class SessionStore:
             shutil.rmtree(directory)
             self._index.delete(session_id)
             self._events.forget(session_id)
+            self._native.forget(session_id)
             return manifest
 
     def move_session(self, session_id: str, target_project: str) -> dict[str, Any]:
@@ -466,7 +493,7 @@ class SessionStore:
             if target_directory.exists():
                 raise ValueError(f"target session already exists: {target_directory}")
 
-            events = self.read_events(session_id)
+            events = self._events.read(self._events.path(space, source_project, session_id))
             moved_at = now_iso()
             for event in events:
                 event["project"] = target_project
@@ -493,6 +520,7 @@ class SessionStore:
             target_directory.parent.mkdir(parents=True, exist_ok=True)
             source_directory.replace(target_directory)
             self._events.forget(session_id)
+            self._native.forget(session_id)
             manifest["project"] = target_project
             manifest["last_event_seq"] = next_seq
             manifest["updated_at"] = moved_at
@@ -514,6 +542,8 @@ class SessionStore:
         """
         with self._lock:
             manifest = self.load_manifest(session_id)
+            if manifest.get("native_history"):
+                return None
             revision = self._events.revision(session_id, self._events.path(
                 manifest["space"], manifest["project"], session_id,
             ))

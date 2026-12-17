@@ -125,7 +125,7 @@ try {
     assert.equal(await input.inputValue(), "");
     assert.equal(await composerChips.count(), 0);
     await input.fill("只属于对话的草稿");
-    await rail("记忆").click();
+    await page.getByTestId("open-workflows").click();
     await page.getByTestId("new-chat").click();
     assert.equal(await input.inputValue(), "只属于对话的草稿");
     await page.getByRole("button", { name: /^完成独立桌面 UI/ }).click();
@@ -194,7 +194,6 @@ try {
       onStreamEvent: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
       request: async (method, params, streamId) => {
         if (method === "load_workspace") return structuredClone(workspace);
-        if (method === "load_memory") return structuredClone({ memories: workspace.memories, memoryOverview: workspace.memoryOverview });
         if (method === "get_pending_questions") return [];
         if (method === "get_runtime_catalog") return {
           nonProductivityProfiles: [{ id: "test", provider: "openai", model: "test", maxTokens: 100000, active: true }],
@@ -236,11 +235,11 @@ try {
       for (let index = 0; index < 2; index += 1) element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     });
     await page.waitForFunction(() => window.__ux.releaseCreate !== null);
-    await rail("记忆").click();
+    await page.getByTestId("open-workflows").click();
     await page.evaluate(() => window.__ux.releaseCreate());
     await page.waitForFunction(() => window.__ux.sent.length === 1);
     assert.equal(await page.evaluate(() => window.__ux.creates), 1);
-    await page.getByTestId("memory-view").waitFor();
+    await page.getByTestId("workflow-view").waitFor();
   });
   console.log(JSON.stringify(results, null, 2));
   if (results.some((result) => result.status === "failed")) process.exitCode = 1;

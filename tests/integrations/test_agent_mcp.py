@@ -15,7 +15,7 @@ from cleo.integrations.subscriptions import AgentMcp, runtime_environment
 from cleo.mcp import agent_server
 
 
-@pytest.mark.parametrize("mode", ["chat", "dream", "dream_extract"])
+@pytest.mark.parametrize("mode", ["chat", "tool_free"])
 def test_all_runtimes_launch_isolated_tools_without_changing_data_home(tmp_path, monkeypatch, mode):
     """Purpose: Check every vendor receives the isolated launch and shared data paths.
     Input: Temporary paths and a supported tool mode. Output: Arguments checked without a login.
@@ -57,27 +57,6 @@ def test_runtime_argument_is_hidden_and_injected(monkeypatch):
             assert "runtime" not in schema["properties"]
             result = await client.call_tool("probe", {})
             assert result.content[0].text == "thread-42"
-
-    asyncio.run(exercise())
-
-
-def test_dream_server_rejects_cross_source_tool_arguments(monkeypatch):
-    @tool
-    def remember(space: str, project: str, session_id: str) -> str:
-        """Test a scoped memory write."""
-        return "accepted"
-
-    monkeypatch.setattr(agent_server, "agent_tools", lambda *_: [remember])
-    scope = {"space": "non_productivity", "project": "alpha", "session_id": "source"}
-    server = agent_server.create_server("dream", ".", scope)
-
-    async def exercise():
-        async with Client(server) as client:
-            result = await client.call_tool("remember", scope)
-            assert result.content[0].text == "accepted"
-            for key in scope:
-                with pytest.raises(ToolError, match="cannot change"):
-                    await client.call_tool("remember", {**scope, key: "elsewhere"})
 
     asyncio.run(exercise())
 

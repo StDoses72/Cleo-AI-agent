@@ -140,9 +140,8 @@ def test_legacy_routing_switch_never_changes_swarm_launches(tmp_path):
     })
     computer = tmp_path / "config/computer-use.json"
     computer.parent.mkdir()
-    sources = computer.with_name("memory-sources.json")
     adapter = build_agent_adapter(
-        tmp_path, productivity, computer_config_path=computer, source_config_path=sources,
+        tmp_path, productivity, computer_config_path=computer,
     )
     original = adapter.provider_control("codex")
     key = "a" * 32
@@ -151,8 +150,7 @@ def test_legacy_routing_switch_never_changes_swarm_launches(tmp_path):
         assert sync_providers(adapter, productivity) == []
         assert adapter.provider_control("codex") is original
         fresh = build_agent_adapter(
-            tmp_path, productivity, computer_config_path=computer, source_config_path=sources,
+            tmp_path, productivity, computer_config_path=computer,
         )
         for memory in (adapter.memory_mcp, fresh.memory_mcp):
-            assert memory.source_config_path == sources
             assert memory._tool_args(key) == [*memory.args, "--swarm-parent-key", key]

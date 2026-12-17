@@ -82,16 +82,9 @@ Run one from the library or with `/workflow <id> <task>`. It runs inside the con
 
 See the [workflow guide](docs/workflows.en.md).
 
-### Memory you can read
+### Native memory and history
 
-Preferences are kept per project as Markdown, with every change recorded in an embedded Git history. Each turn shows which preferences the agent was given. Work facts are not summarized into memory: agents look them up in the original sessions, across projects, through Cleo's memory MCP server. Background consolidation is off until you turn it on.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/memory-dark-en.png">
-    <img src="docs/assets/readme/memory-light-en.png" alt="A message with its attachments and the two saved preferences the agent was given before the turn" width="640">
-  </picture>
-</p>
+Agents can look up [native memory and conversations](docs/MEMORY_READING.md) from Codex and Claude Code, including work outside Cleo. They see available sources at startup and choose when to read them. Cleo does not extract or sync preferences.
 
 ### Review and ship
 
@@ -181,24 +174,24 @@ flowchart TB
   RT --> AD
   AD --> H["Codex · Claude · Antigravity SDK · ACP agents"]
   CHAT --> ST[("Session store<br/>events.jsonl + rebuildable indexes")]
-  AD --> ST
-  ST --> DR["DreamAgent<br/>consolidation"]
-  DR --> MEM["Project preferences<br/>Markdown + embedded Git"]
+  AD --> META[("Task metadata and native references")]
+  H --> MCP["Read-only queries"]
+  MCP --> MEM["Native memory and transcripts"]
 ```
 
 Four rules define the system:
 
-1. `events.jsonl` is the session source of truth. Manifests, compact views, SQLite and Markdown are projections that can be rebuilt.
-2. Every session and memory record belongs to `space + project + session_id`.
-3. Provider-native output is translated into canonical Cleo events before storage.
-4. Automatic memory never edits `AGENTS.md`, grants permissions, or creates skills.
+1. Native transcripts supply the message text for development tasks.
+2. Cleo keeps task metadata under `space + project + session_id`.
+3. The desktop builds the timeline from native records and live events.
+4. Retrieved history supplies context and cannot grant permissions.
 
 Harnesses reach Cleo's memory, Swarm, workflow and computer-use tools through MCP servers that Cleo starts for them. Two are also installed as commands for other clients:
 
 | Command | Tools |
 | --- | --- |
 | `cleo-codex-mcp` | `codex` and `codex-reply`: run and continue a Codex turn |
-| `cleo-memory-mcp` | Read-only search over Cleo's sessions and project preferences |
+| `cleo-memory-mcp` | Read-only access to native Codex and Claude Code memory and history |
 
 See the [architecture guide](docs/ARCHITECTURE.en.md) for components and data flow, and the [decision records](docs/adr/README.md) (Chinese) for why each boundary is where it is.
 

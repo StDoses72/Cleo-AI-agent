@@ -54,29 +54,6 @@
     "mode": "local",
     "recoverableChatBackups": 0
   },
-  "memories": [],
-  "memoryOverview": {
-    "dream_agent": {
-      "failed_count": 0,
-      "last_processed_at": null,
-      "pending_count": 0,
-      "running_count": 0,
-      "status": "idle"
-    },
-    "entries": [],
-    "issues": [],
-    "project_summaries": [],
-    "review_sources": [],
-    "schema_version": 1,
-    "summary": {
-      "active_memories": 0,
-      "pending_sources": 0,
-      "project_memories": 0,
-      "project_scopes": 0
-    },
-    "timingError": null,
-    "timings": []
-  },
   "projects": [
     {
       "accent": "#72d69c",

@@ -256,7 +256,6 @@
   content: "";
 }
 
-.memory-view-header h2,
 .settings-content h2 {
   margin: 0;
   color: var(--text);
@@ -696,8 +695,7 @@
 .thread-row:hover .thread-state,
 .thread-row:focus-within .thread-state { visibility: hidden; }
 
-/* Borderless text inputs inside the palette and memory search fields (the field draws the frame). */
-.memory-search input,
+/* Borderless text inputs inside the palette search field (the field draws the frame). */
 .command-search input {
   min-width: 0;
   flex: 1;
@@ -708,7 +706,6 @@
   font-size: var(--font-size-control);
 }
 
-.memory-search input::placeholder,
 .command-search input::placeholder {
   color: var(--muted-2);
 }

@@ -1,8 +1,6 @@
 import { t as tr } from "../../electron/i18n.mjs";
 import type {
   ChangeFile,
-  MemoryEntry,
-  MemoryOverview,
   Project,
   RuntimeProfile,
   Thread,
@@ -204,11 +202,6 @@ export const threads: Thread[] = [
           { name: "ui-reference.png", path: "C:/Users/demo/Pictures/ui-reference.png", mimeType: "image/png", size: 184_320, thumbnail: mockThumbnail },
           { name: "desktop-requirements.md", path: "C:/Users/demo/Documents/desktop-requirements.md", mimeType: "text/markdown", size: 4_812 },
         ],
-        // As the backend records it: the project's preferences given to the agent before this turn.
-        memoryContext: { count: 2, entries: [
-          { id: "pref-desktop", content: "体验型 UI 应以独立应用交付，不把浏览器页面当作最终产品表面。" },
-          { id: "project-local-first", content: "在这个项目中，每次修改后简短列出变更文件和验证结果。" },
-        ] },
       },
       {
         id: "thought-desktop",
@@ -230,10 +223,10 @@ export const threads: Thread[] = [
       {
         id: "tool-desktop-memory",
         type: "tool",
-        name: "mcp__cleo_memory__search_long_term_memory",
-        command: "{\"query\": \"桌面 UI 偏好\"}",
+        name: "mcp__cleo_memory__browse_memory_source",
+        command: "{\"source_id\": \"codex\"}",
         status: "done",
-        output: "{\"results\": [{\"id\": \"pref-desktop\", \"content\": \"偏好独立桌面应用\"}]}",
+        output: "{\"entries\": [{\"entry\": \"memories/MEMORY.md\"}]}",
       },
       {
         id: "tool-desktop-test",
@@ -441,130 +434,6 @@ export const threads: Thread[] = [
   },
 ];
 
-export const memories: MemoryEntry[] = [
-  {
-    id: "pref-desktop",
-    scope: "preference",
-    title: "偏好独立桌面应用",
-    content: "体验型 UI 应以独立应用交付，不把浏览器页面当作最终产品表面。",
-    source: "完成独立桌面 UI",
-    updatedAt: "刚刚",
-  },
-  {
-    id: "project-local-first",
-    scope: "project",
-    title: "修改后列出变更文件",
-    content: "在这个项目中，每次修改后简短列出变更文件和验证结果。",
-    source: "Cleo AI agent / MEMORY.md",
-    updatedAt: "昨天",
-  },
-  {
-    id: "project-boundaries",
-    scope: "project",
-    title: "解释先给结论",
-    content: "解释这个项目的实现时，先给结论再说明依据。",
-    source: "Architecture review",
-    updatedAt: "3 天前",
-  },
-];
-
-export const memoryOverview: MemoryOverview = {
-  schema_version: 1,
-  summary: {
-    active_memories: memories.length,
-    project_memories: 3,
-    project_scopes: 2,
-    pending_sources: 2,
-  },
-  dream_agent: {
-    status: "attention",
-    last_processed_at: new Date(Date.now() - 8 * 60 * 1000).toISOString(),
-    pending_count: 1,
-    running_count: 0,
-    failed_count: 1,
-  },
-  project_summaries: [
-    { space: "productivity", project: "Cleo-AI-agent", memory_count: 2, updated_at: new Date(Date.now() - 5 * 60 * 1000).toISOString() },
-    { space: "non_productivity", project: "general", memory_count: 1, updated_at: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString() },
-  ],
-  review_sources: [
-    {
-      id: "productivity:Cleo-AI-agent:desktop-ui",
-      space: "productivity",
-      project: "Cleo-AI-agent",
-      session_id: "desktop-ui",
-      title: "完成独立桌面 UI",
-      status: "pending",
-      source_version: 3,
-      last_event_seq: 28,
-      failure_count: 0,
-      last_error: null,
-      updated_at: new Date(Date.now() - 4 * 60 * 1000).toISOString(),
-    },
-    {
-      id: "non_productivity:general:product-tone",
-      space: "non_productivity",
-      project: "general",
-      session_id: "product-tone",
-      title: "Cleo 的产品语气",
-      status: "failed",
-      source_version: 2,
-      last_event_seq: 11,
-      failure_count: 1,
-      last_error: "模型请求在整理完成前中断，可以重新运行。",
-      updated_at: new Date(Date.now() - 42 * 60 * 1000).toISOString(),
-    },
-  ],
-  entries: [
-    {
-      id: "pref-desktop",
-      scope: "project",
-      space: "non_productivity",
-      project: "general",
-      category: "preference",
-      title: "偏好独立桌面应用",
-      content: "体验型 UI 应以独立应用交付，不把浏览器页面当作最终产品表面。",
-      confidence: 0.98,
-      importance: 5,
-      tags: ["desktop", "product"],
-      evidence: [{ space: "non_productivity", project: "general", session_id: "desktop-ui", event_id: "user-desktop", observed_at: new Date(Date.now() - 5 * 60 * 1000).toISOString() }],
-      evidence_count: 1,
-      updated_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-    },
-    {
-      id: "project-local-first",
-      scope: "project",
-      space: "productivity",
-      project: "Cleo-AI-agent",
-      category: "preference",
-      title: "修改后列出变更文件",
-      history: [{ commit: "0123456789abcdef0123456789abcdef01234567", created_at: new Date().toISOString(), summary: "Update change-report preference" }],
-      content: "在这个项目中，每次修改后简短列出变更文件和验证结果。",
-      confidence: 0.96,
-      importance: 5,
-      tags: ["architecture", "local-first"],
-      evidence: [{ space: "productivity", project: "Cleo-AI-agent", session_id: "desktop-ui", event_id: "assistant-desktop", observed_at: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString() }],
-      evidence_count: 1,
-      updated_at: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
-    },
-    {
-      id: "project-boundaries",
-      scope: "project",
-      space: "productivity",
-      project: "Cleo-AI-agent",
-      category: "preference",
-      title: "解释先给结论",
-      content: "解释这个项目的实现时，先给结论再说明依据。",
-      confidence: 0.94,
-      importance: 4,
-      tags: ["memory", "isolation"],
-      evidence: [{ space: "productivity", project: "Cleo-AI-agent", session_id: "session-hub", event_id: "assistant-session", observed_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString() }],
-      evidence_count: 1,
-      updated_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-    },
-  ],
-};
-
 export const snapshot: WorkspaceSnapshot = {
   backend: {
     connected: false,
@@ -573,8 +442,6 @@ export const snapshot: WorkspaceSnapshot = {
   },
   projects,
   threads,
-  memories,
-  memoryOverview,
   runtime: {
     provider: "Codex",
     model: "gpt-5.5",

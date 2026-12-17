@@ -60,7 +60,7 @@ def test_boundary_uses_real_subscription_configuration(tmp_path, monkeypatch, de
     client.close.assert_awaited_once()
     assert configs[0].codex_bin == "fake-cli"
     overrides = " ".join(configs[0].config_overrides)
-    assert "dream_extract" in overrides and "forced_login_method" in overrides
+    assert "tool_free" in overrides and "forced_login_method" in overrides
     assert "cleo_computer" not in overrides
 
 
@@ -69,5 +69,5 @@ def test_readonly_adapter_rejects_permission_expansion(tmp_path, monkeypatch):
     profile = AgentProfile(provider="codex", backend="codex", model="fixture")
     monkeypatch.setattr("cleo.integrations.subscriptions.executable", lambda profile: "fake-cli")
     with pytest.raises(ValueError):
-        AgentMcp(profile, tmp_path, "readonly", mode="dream_extract").codex_config(
+        AgentMcp(profile, tmp_path, "readonly", mode="tool_free").codex_config(
             approval_mode="user", computer_client="ignored")

@@ -39,7 +39,7 @@ def _methods(audience: Audience, *names: str) -> tuple[RpcMethod, ...]:
 
 DESKTOP_METHODS: tuple[RpcMethod, ...] = (
     # Workspace and projects.
-    *_methods("renderer", "load_workspace", "load_memory", "load_usage_report", "add_project",
+    *_methods("renderer", "load_workspace", "load_usage_report", "add_project",
               "remove_project", "restore_chat_backups", "reset_workspace"),
     # Threads.
     *_methods("renderer", "load_thread", "load_task_usage", "create_thread", "delete_thread",
@@ -66,20 +66,15 @@ DESKTOP_METHODS: tuple[RpcMethod, ...] = (
               "get_workflow_examples", "get_workflow_lessons", "save_workflow_lesson",
               "forget_workflow_lesson", "plan_workflow_fork", "workflow_from_swarm"),
     # Model connections (configuration writes).
-    *_methods("renderer", "save_model_profile", "save_dream_settings", "check_model_connection",
+    *_methods("renderer", "save_model_profile", "check_model_connection",
               "create_model_connection", "select_chat_model", "rename_model_connection",
               "remove_model_connection"),
     # Subscriptions.
     *_methods("renderer", "get_subscription_catalog", "check_subscription",
               "start_subscription_login", "read_subscription_login",
               "cancel_subscription_login"),
-    # Memory review.
-    *_methods("renderer", "get_memory_review_details", "review_memory_source", "edit_preference",
-              "get_background_memory_state", "save_background_memory_settings",
-              "get_memory_sources", "save_memory_sources"),
     # Electron main process only: computer use and lifecycle.
-    *_methods("main", "computer_host", "computer_host_stop", "computer_owner", "computer_scope",
-              "run_background_memory_review", "cancel_background_memory_review"),
+    *_methods("main", "computer_host", "computer_host_stop", "computer_owner", "computer_scope"),
     RpcMethod("shutdown", "main", server=True),
 )
 

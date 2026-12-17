@@ -8,7 +8,6 @@ from cleo.desktop.configuration import (
     read_model_settings,
     remove_model_connection,
     rename_model_connection,
-    save_dream_settings,
     save_model_profile,
     select_chat_model,
 )
@@ -67,7 +66,6 @@ def test_save_model_profile_can_activate_new_profile(tmp_path: Path) -> None:
             "baseUrl": "https://models.example/v1",
             "maxTokens": 128000,
             "activateAgent": True,
-            "activateDreamAgent": False,
         },
     )
 
@@ -93,25 +91,16 @@ def test_new_model_profile_requires_api_key(tmp_path: Path) -> None:
         )
 
 
-def test_subscription_profile_and_dream_selection(tmp_path):
+def test_subscription_profile_ignores_retired_settings(tmp_path):
     path = tmp_path / "cleo.json"
     _config(path)
     result = save_model_profile(path, {
         "name": "subscription", "backend": "grok", "provider": "grok", "model": "default",
         "activateAgent": True,
     })
-    assert result["activeDreamAgent"] == "current"
+    assert "activeDreamAgent" not in result
     raw = json.loads(path.read_text(encoding="utf-8"))
     assert not raw["profiles"]["agents"]["subscription"]["api_key"]
-    assert save_dream_settings(path, "mode:follow")["activeDreamAgent"] == ""
-    assert save_dream_settings(path, "mode:disabled")["dreamEnabled"] is False
-    assert save_dream_settings(path, "subscription")["dreamEnabled"] is True
-    with pytest.raises(ValueError, match="Unknown"):
-        save_dream_settings(path, "missing")
-    save_model_profile(path, {
-        "name": "follow", "backend": "codex", "provider": "codex", "model": "default",
-    })
-    assert save_dream_settings(path, "follow")["activeDreamAgent"] == "follow"
 
 
 def test_create_connection_preserves_defaults_and_accepts_display_names(tmp_path):
@@ -122,7 +111,7 @@ def test_create_connection_preserves_defaults_and_accepts_display_names(tmp_path
         "models": ["gpt-6-astra", "gpt-5.6-sol", "gpt-6-astra"],
     })
     assert result["activeAgent"] == "current"
-    assert result["activeDreamAgent"] == "current"
+    assert "activeDreamAgent" not in result
     added = next(p for p in result["profiles"] if p["displayName"] == "我的 Codex")
     assert added["models"] == ["gpt-6-astra", "gpt-5.6-sol"]
     assert "apiKey" not in added
@@ -135,7 +124,7 @@ def test_create_connection_preserves_defaults_and_accepts_display_names(tmp_path
     assert path.read_bytes() == before
 
 
-def test_default_model_change_does_not_change_dream_choice(tmp_path):
+def test_default_model_change_validates_new_model(tmp_path):
     path = tmp_path / "cleo.json"
     _config(path)
     raw = json.loads(path.read_text(encoding="utf-8"))
@@ -143,10 +132,6 @@ def test_default_model_change_does_not_change_dream_choice(tmp_path):
     path.write_text(json.dumps(raw), encoding="utf-8")
     result = select_chat_model(path, "current", "new-model")
     assert result["profiles"][0]["model"] == "new-model"
-    assert result["activeDreamModel"] == "existing-model"
-    result = save_dream_settings(path, "current", "new-model")
-    select_chat_model(path, "current", "existing-model")
-    assert read_model_settings(path)["activeDreamModel"] == "new-model"
     before = path.read_bytes()
     with pytest.raises(ValueError, match="不属于"):
         select_chat_model(path, "current", "unregistered-model")
@@ -166,10 +151,6 @@ def test_rename_retains_id_and_remove_blocks_active_connections(tmp_path):
         "models": ["spare-model"],
     })
     identifier = next(p["name"] for p in result["profiles"] if p["displayName"] == "备用 API")
-    save_dream_settings(path, identifier, "spare-model")
-    with pytest.raises(ValueError, match="正在被使用"):
-        remove_model_connection(path, identifier)
-    save_dream_settings(path, "mode:follow")
     result = remove_model_connection(path, identifier)
     assert len(result["profiles"]) == 1
     assert "spare-secret" not in path.read_text(encoding="utf-8")

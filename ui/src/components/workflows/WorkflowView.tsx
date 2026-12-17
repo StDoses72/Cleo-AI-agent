@@ -1,3 +1,4 @@
+import { LessonLibrary } from "../LessonLibrary";
 import { t as tr } from "../../../electron/i18n.mjs";
 import { CircleAlert, Copy, LoaderCircle, MessagesSquare, Play, Plus, Sparkles, Trash2, Workflow, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
@@ -17,6 +18,7 @@ export type WorkflowScreen =
 export const workflowHome: WorkflowScreen = { name: "library" };
 
 interface WorkflowViewProps {
+  onOpenThread: (id: string) => void;
   client: WorkflowClient;
   projects: Project[];
   activeProjectId: string | null;
@@ -36,7 +38,8 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 
 /** Purpose: The library: the workflows the user keeps and the node definitions saved for reuse.
  * A workflow is drawn in the editor here and started in a conversation. */
-export function WorkflowView({ client, projects, activeProjectId, onLearn, screen, onScreenChange, onRun, onAsk, onLibraryChange, onNotify }: WorkflowViewProps) {
+export function WorkflowView({ onOpenThread, client, projects, activeProjectId, onLearn, screen, onScreenChange, onRun, onAsk, onLibraryChange, onNotify }: WorkflowViewProps) {
+  const [showLessons, setShowLessons] = useState(false);
   const [library, setLibrary] = useState<WorkflowLibrary | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -158,6 +161,11 @@ export function WorkflowView({ client, projects, activeProjectId, onLearn, scree
           ) : null}
         </div>
       </header>
+
+      <details className="wf-lessons" onToggle={event => setShowLessons(event.currentTarget.open)}>
+        <summary>{tr("experiments.lessons")}</summary>
+        {showLessons && <LessonLibrary onOpenThread={onOpenThread} client={client} />}
+      </details>
 
       {library.workflows.length ? (
         <div className="wf-gallery" data-testid="workflow-list">

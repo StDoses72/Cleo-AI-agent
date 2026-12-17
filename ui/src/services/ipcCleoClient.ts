@@ -1,6 +1,4 @@
 import type {
-  MemorySourceSettings,
-  MemorySourcesState,
   HarnessSyncResult,
   HarnessSyncStatus,
   HarnessUsage,
@@ -12,8 +10,6 @@ import type {
   CreateThreadOptions,
   ModelProfileInput,
   ModelSettings,
-  BackgroundMemorySettings,
-  BackgroundMemoryState,
   ModelConnectionInput,
   ModelConnectionProbe,
   SubscriptionRuntime,
@@ -21,10 +17,6 @@ import type {
   ProductivityModelCatalog,
   RuntimeCatalog,
   ConfigStatus,
-  MemoryReviewAction,
-  MemoryReviewDetails,
-  MemoryReviewSource,
-  PreferenceEdit,
   RuntimeProfile,
   HarnessPermissions,
   RuntimeUpdate,
@@ -102,9 +94,6 @@ export class IpcCleoClient implements CleoClient {
     return this.bridge.request("load_workspace");
   }
 
-  loadMemory(): Promise<Pick<WorkspaceSnapshot, "memories" | "memoryOverview">> {
-    return this.bridge.request("load_memory");
-  }
 
   async loadThread(threadId: string, activate = true): Promise<Thread> {
     return this.bridge.request("load_thread", { thread_id: threadId, ...(!activate ? { activate: false } : {}) });
@@ -352,21 +341,6 @@ export class IpcCleoClient implements CleoClient {
     return this.bridge.request("save_model_profile", { profile });
   }
 
-  saveDreamSettings(selection: string, model?: string): Promise<ModelSettings> {
-    return this.bridge.request("save_dream_settings", { selection, model });
-  }
-  getBackgroundMemoryState(): Promise<BackgroundMemoryState> {
-    return this.bridge.request("get_background_memory_state");
-  }
-  getMemorySources(): Promise<MemorySourcesState> {
-    return this.bridge.request("get_memory_sources");
-  }
-  saveMemorySources(settings: MemorySourceSettings): Promise<MemorySourcesState> {
-    return this.bridge.request("save_memory_sources", { settings });
-  }
-  saveBackgroundMemorySettings(settings: BackgroundMemorySettings): Promise<BackgroundMemoryState> {
-    return this.bridge.request("save_background_memory_settings", { ...settings });
-  }
   checkModelConnection(connection: Partial<ModelConnectionInput> & { profileId?: string }): Promise<ModelConnectionProbe> {
     return this.bridge.request("check_model_connection", { connection });
   }
@@ -400,30 +374,6 @@ export class IpcCleoClient implements CleoClient {
 
   saveAgentInstructions(content: string): Promise<AgentInstructions> {
     return this.bridge.request("save_agent_instructions", { content });
-  }
-
-  editPreference(change: PreferenceEdit): Promise<void> {
-    return this.bridge.request("edit_preference", change);
-  }
-
-  getMemoryReviewDetails(source: MemoryReviewSource): Promise<MemoryReviewDetails> {
-    return this.bridge.request("get_memory_review_details", {
-      space: source.space,
-      project: source.project,
-      session_id: source.session_id,
-    });
-  }
-
-  reviewMemorySource(
-    source: MemoryReviewSource,
-    action: MemoryReviewAction,
-  ): Promise<WorkspaceSnapshot> {
-    return this.bridge.request("review_memory_source", {
-      space: source.space,
-      project: source.project,
-      session_id: source.session_id,
-      action,
-    });
   }
 
   undoChanges(threadId: string): Promise<UndoChangesResult> {

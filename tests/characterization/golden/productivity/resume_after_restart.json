@@ -10,7 +10,7 @@
         "content": "second task message",
         "cursor": "<cursor:1>",
         "id": "<turn:1>",
-        "order": 4,
+        "order": 3,
         "role": "user",
         "time": "",
         "turnId": "<turn:1>",
@@ -27,7 +27,7 @@
         "content": "Thinking about the request.",
         "cursor": "<cursor:2>",
         "id": "<turn:1>:thought:1",
-        "order": 5,
+        "order": 4,
         "status": "done",
         "turnId": "<turn:1>",
         "type": "thought"
@@ -170,7 +170,7 @@
     "hasBefore": false,
     "items": [
       {
-        "content": "first task message",
+        "content": "[Native message unavailable]",
         "cursor": "<cursor:3>",
         "id": "<turn:2>",
         "order": 1,
@@ -181,20 +181,10 @@
         "type": "message"
       },
       {
-        "content": "Thinking about the request.",
+        "content": "[Native message unavailable]",
         "cursor": "<cursor:4>",
-        "id": "<turn:2>:thought:1",
-        "order": 2,
-        "status": "done",
-        "turnHasAnswer": true,
-        "turnId": "<turn:2>",
-        "type": "thought"
-      },
-      {
-        "content": "ACP reply: first task message",
-        "cursor": "<cursor:5>",
         "id": "<turn:2>:answer",
-        "order": 3,
+        "order": 2,
         "role": "assistant",
         "time": "<clock-time>",
         "timing": {
@@ -240,7 +230,7 @@
         "content": "second task message",
         "cursor": "<cursor:1>",
         "id": "<turn:1>",
-        "order": 4,
+        "order": 3,
         "role": "user",
         "time": "<clock-time>",
         "turnHasAnswer": true,
@@ -251,7 +241,7 @@
         "content": "Thinking about the request.",
         "cursor": "<cursor:2>",
         "id": "<turn:1>:thought:1",
-        "order": 5,
+        "order": 4,
         "status": "done",
         "turnHasAnswer": true,
         "turnId": "<turn:1>",
@@ -259,9 +249,9 @@
       },
       {
         "content": "ACP reply: second task message",
-        "cursor": "<cursor:6>",
+        "cursor": "<cursor:5>",
         "id": "<turn:1>:answer",
-        "order": 6,
+        "order": 5,
         "role": "assistant",
         "time": "<clock-time>",
         "timing": {
@@ -305,6 +295,6 @@
       }
     ],
     "revision": "<revision:1>",
-    "total": 6
+    "total": 5
   }
 }

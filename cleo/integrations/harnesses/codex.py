@@ -16,7 +16,6 @@ from openai_codex import (
     CodexConfig,
     Input,
     Sandbox,
-    TextInput,
 )
 from openai_codex.api import (
     ReasoningEffort,
@@ -145,6 +144,7 @@ class CodexProvider:
 
     name = "codex"
     provider_type = "codex_sdk"
+    native_history = "codex"
     capabilities = PROVIDER_CAPABILITIES["codex_sdk"]
 
     def __init__(
@@ -1223,11 +1223,6 @@ class CodexProvider:
     ) -> AsyncTurnHandle:
         runtime.has_started_turn = True
         options = runtime.options
-        guidance = self._memory_mcp.sync_instructions if self._memory_mcp else ""
-        if guidance:
-            prompt = (guidance + "\n\n" + prompt if isinstance(prompt, str)
-                      else [TextInput(guidance), *(prompt if isinstance(prompt, list)
-                                                   else [prompt])])
         service_tier = await self._effective_service_tier(runtime)
         # The high-level SDK call cannot carry ``clientUserMessageId``; a tagged message is sent
         # through the request below, which builds the same parameters.

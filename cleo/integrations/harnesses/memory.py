@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -22,13 +23,6 @@ class MemoryMcp:
     index_path: Path | None = None
     context: ContextBinding | None = None
     computer_config_path: Path | None = None
-    source_config_path: Path | None = None
-
-    @property
-    def sync_instructions(self) -> str:
-        from cleo.memory.source_settings import sync_instructions
-        return sync_instructions(self.source_config_path or
-                                 self.root.parent / "config" / "memory-sources.json")
 
     def for_context(self, binding: ContextBinding) -> MemoryMcp:
         return replace(self, context=binding)
@@ -56,8 +50,14 @@ class MemoryMcp:
         args = ["-I", "-c", bootstrap, "--memory-root", str(self.root.expanduser().resolve())]
         if self.index_path is not None:
             args.extend(["--session-index-path", str(self.index_path.expanduser().resolve())])
-        if self.source_config_path is not None:
-            args.extend(["--source-config", str(self.source_config_path.expanduser().resolve())])
+        # MCP hosts may filter inherited environment variables. Forward only custom
+        # home paths so a sibling harness resolves the same data as the desktop.
+        from cleo.integrations.harness_home import HOME_VARIABLES, external_home
+        for family, variable in HOME_VARIABLES.items():
+            if os.environ.get(variable):
+                home = external_home(family)
+                if home != (Path.home() / f".{family}").resolve():
+                    args.extend([f"--{family}-home", str(home)])
         return args
 
     def _tool_args(self, parent_key: str | None) -> list[str]:

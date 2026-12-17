@@ -3,7 +3,6 @@ import { modifierKey } from "../platform";
 import { harnessLabel, isGeneralProject, projectLabel, projectsInSpace } from "../runtime-labels";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Brain,
   ChartNoAxesColumn,
   CornerDownRight,
   ChevronDown,
@@ -49,7 +48,6 @@ interface ThreadSidebarProps {
   /** Start an empty chat with Cleo. */
   onCreateChat: () => void;
   onOpenSearch: () => void;
-  onOpenMemory: () => void;
   /** Open the workflows page; the entry is shown only where the backend runs workflows. */
   onOpenWorkflows?: () => void;
   onOpenSettings: () => void;
@@ -57,8 +55,6 @@ interface ThreadSidebarProps {
   onOpenGitHub?: (kind: "pulls" | "issues") => void;
   /** Open the usage dashboard; offered where the backend keeps a usage report. */
   onOpenUsage?: () => void;
-  /** Memory sources waiting for consolidation, shown on the Memory entry. */
-  memoryPending?: number;
   recoverableChatBackups: number;
   onRestoreChatHistory: () => void;
   backendMode: "local" | "mock";
@@ -99,7 +95,7 @@ function worktreeParentPath(project: Project) {
   return at > 0 ? path.slice(0, at) : null;
 }
 
-/** Purpose: The one navigation column. Primary actions and the memory library sit at the top; below, every conversation is listed exactly once:
+/** Purpose: The one navigation column. Primary actions sit at the top; below, every conversation is listed exactly once:
  * work that is running or waiting on the user under "in progress" (with its project named),
  * everything else under development tasks grouped by project, then chats with Cleo. Rows stay
  * flat; indentation alone shows what belongs where.
@@ -119,12 +115,10 @@ export function ThreadSidebar({
   onCreateDevTask,
   onCreateChat,
   onOpenSearch,
-  onOpenMemory,
   onOpenWorkflows,
   onOpenSettings,
   onOpenGitHub,
   onOpenUsage,
-  memoryPending = 0,
   recoverableChatBackups,
   onRestoreChatHistory,
   backendMode,
@@ -306,12 +300,6 @@ export function ThreadSidebar({
           <Search size={15} />
           <span>{tr("sidebar.search")}</span>
           <kbd>{modifierKey} K</kbd>
-        </button>
-        <button className={`sidebar-nav-item ${view === "memory" ? "active" : ""}`} type="button" onClick={onOpenMemory}
-          aria-current={view === "memory" ? "page" : undefined} aria-label={tr("app.memory")}>
-          <Brain size={15} />
-          <span>{tr("app.memory")}</span>
-          {memoryPending ? <small title={tr("memoryview.pending_sources")}>{memoryPending}</small> : null}
         </button>
         {onOpenWorkflows ? (
           <button className={`sidebar-nav-item ${view === "workflows" ? "active" : ""}`} type="button" onClick={onOpenWorkflows}

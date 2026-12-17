@@ -170,6 +170,7 @@ class ClaudeProvider:
 
     name = "claude"
     provider_type = "claude_sdk"
+    native_history = "claude"
     capabilities = PROVIDER_CAPABILITIES["claude_sdk"]
 
     def __init__(
@@ -593,8 +594,7 @@ class ClaudeProvider:
             runtime.approvals.callback = question_event
             runtime.approvals.reviewed_items.clear()
             try:
-                guidance = self._memory_mcp.sync_instructions if self._memory_mcp else ""
-                await runtime.client.query(guidance + "\n\n" + prompt if guidance else prompt)
+                await runtime.client.query(prompt)
                 stream = runtime.client.receive_messages()
                 loop = asyncio.get_running_loop()
                 deadline = None

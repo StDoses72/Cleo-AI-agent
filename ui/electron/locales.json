@@ -152,8 +152,8 @@
     "en": "Shared native directory"
   },
   "harnessimportpage.shared_native_explanation": {
-    "zh-CN": "登录、配置、技能、会话和记忆使用同一原生目录，无需导入或导出。旧专用目录保留用于恢复；迁移冲突可在记忆来源中查看。",
-    "en": "Login, configuration, skills, sessions and memory use the same native directory. No import or export is needed. Retired directories remain available for recovery; review migration conflicts in Memory sources."
+    "zh-CN": "登录、配置、技能、会话和记忆使用同一原生目录，无需导入或导出。旧专用目录保留用于恢复。",
+    "en": "Login, configuration, skills, sessions and memory use the same native directory. No import or export is needed. Retired directories remain available for recovery."
   },
   "settings.language": {
     "zh-CN": "语言",

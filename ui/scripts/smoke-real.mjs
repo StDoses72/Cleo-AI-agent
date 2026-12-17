@@ -63,11 +63,6 @@ try {
   await window.locator(".breadcrumb strong").filter({ hasText: /^周末小游戏$/ }).waitFor();
   await window.reload();
   await window.locator(".breadcrumb strong").filter({ hasText: /^周末小游戏$/ }).waitFor({ timeout: 20000 });
-  await window.getByRole("button", { name: "记忆", exact: true }).click();
-  await window.getByTestId("memory-nav-projects").click();
-  await window.getByRole("heading", { name: "项目记忆", exact: true }).waitFor();
-  await window.getByTestId("memory-nav-pending").click();
-  await window.getByRole("heading", { name: "整理队列", exact: true }).waitFor();
   if (consoleErrors.length) throw new Error(`Console errors: ${consoleErrors.join(" | ")}`);
   console.log(JSON.stringify({ status: "passed", backend: "real", testHome }, null, 2));
 } finally {

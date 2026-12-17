@@ -19,7 +19,7 @@ Codex 连接使用 ChatGPT 订阅中的 **Codex 额度**，跟随此连接的 Dr
 | Claude Code | 未修改的本机 `claude -p`，stream-json | 设置页运行 `claude auth login` |
 
 先安装相应的官方 CLI，并放入 PATH，或在 Profile 中填写完整可执行文件路径。
-「设置 → 模型连接」查看、切换和管理已有连接，其中的「新增连接」添加新的；DreamAgent 使用的模型在「设置 → 记忆整理」中单独设置。
+通过「设置 → 模型连接」查看、切换和管理已有连接，点击「新增连接」添加新的连接。
 “新增连接”使用 **API 密钥 / 账号登录** 标签页。选择服务商后验证密钥或完成官方登录，
 再勾选需要添加的模型。验证读取模型元数据，不发送聊天 prompt；保存订阅连接时再次检查认证。
 API 支持 OpenAI 兼容、Anthropic 和 Google Gemini 接口。服务没有模型列表端点时允许手动
@@ -38,41 +38,9 @@ Cleo 不主动在额度耗尽后切换付费 API，也不自动购买额度。
 新建对话，现有会话仍使用其配置快照。连接显示名称可以修改，内部 Profile ID 保持不变。
 一个连接可保存多个 `models`，`model` 是该连接的对话默认模型；旧的单模型配置仍然有效。
 列表默认显示“已配置”，需要在连接详情中验证后才显示“已验证”。
-默认对话、当前打开的对话或独立 DreamAgent 正在使用的连接不能移除；原因仅在“移除连接”
+默认对话或当前打开的对话 正在使用的连接不能移除；原因仅在“移除连接”
 按钮旁的悬停/点击浮窗中显示。移除闲置连接会删除其本地配置和 API Key，历史会话记录仍可
 查看；继续运行这些历史会话需要可用的模型连接。
-
-## DreamAgent
-
-「设置 → 记忆整理」，修改后点击「保存设置」：
-
-- **跟随对话**：新配置的默认值。使用来源会话记录的 Profile、连接类型及模型。
-  修改全局 Chat 默认模型不改变已有会话的整理来源。
-- **独立模型**：从已配置连接中搜索并选择模型，适用于单独整理记忆或处理 Productivity 来源。
-- **停用 Dream Agent**：停止自动整理，保留原始会话与待整理来源。
-
-已有显式 `active_profiles.dream_agent` 配置继续生效；清空它即跟随 Chat。
-`active_profiles.dream_enabled` 默认 `true`，设为 `false` 停止自动整理。
-`active_profiles.dream_model` 保存独立模型选择；即使 Chat 使用同一连接，切换 Chat 模型也
-不会改动 DreamAgent 的独立选择。选择跟随或关闭时清除此覆盖值。
-Productivity 会话并非 Chat Profile，没有可跟随的 Chat 连接时会要求指定整理 Profile，
-不会悄悄使用当前全局 API 模型。
-
-订阅模式的 DreamAgent 开启独立运行时会话，不能续写或替换用户的 Chat 原生会话。
-它只获得用于当前来源的记忆整理 MCP 工具。仍必须完成既有的 source hash、证据
-event ID、Markdown 输出和显式完成协议；失败保留来源供重试。
-
-配置示例（放入已有 `profiles.agents`）：
-
-```json
-{
-  "chatgpt": {"backend": "codex", "provider": "codex", "model": "default"},
-  "google": {"backend": "gemini", "provider": "gemini", "model": "default"},
-  "github": {"backend": "copilot", "provider": "copilot", "model": "default"},
-  "grok": {"backend": "grok", "provider": "grok", "model": "default"},
-  "claude": {"backend": "claude_code", "provider": "claude_code", "model": "default"}
-}
-```
 
 ## 会话与工具边界
 

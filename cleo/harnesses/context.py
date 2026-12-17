@@ -38,7 +38,8 @@ _TRANSPORT = {
     "turn/moderationMetadata", "usage", "usage_update", "thread/tokenUsage/updated",
     "account/rateLimits/updated",
 }
-_IGNORED = {"status", "permission_request", "permission_response", "approval_review", "steer"}
+_IGNORED = {"status", "permission_request", "permission_response", "approval_review", "steer",
+            "native_activity"}
 
 
 def handoff_status(events: list[dict]) -> str | None:
@@ -317,6 +318,7 @@ class ConversationContext:
         if not isinstance(updates, dict) or set(updates) - {
             "provider",
             "native_session_id",
+            "native_history",
             "runtime_options",
             "status",
             "error",
@@ -354,7 +356,7 @@ class ConversationContext:
         state = working_state(turns)
         directory = self._directory(session_id)
         persisted_records = []
-        for record in records:
+        for record in ([] if manifest.get("native_history") else records):
             content_hash = fingerprint(record["text"])
             blob = directory / "objects" / f"{content_hash}.json"
             if blob.is_symlink() or (directory / "objects").is_symlink():
@@ -377,6 +379,12 @@ class ConversationContext:
             "records": persisted_records,
             "working_state": {"kind": "derived_from_events", **state},
         }
+        if manifest.get("native_history"):
+            # Bind to a verified native prefix without copying the conversation into blobs.
+            frozen = self.store.read_event_prefix(session_id, payload["source_seq"])
+            payload["source_hash"] = fingerprint(frozen)
+            payload["native"] = True
+            payload.pop("working_state")
         snapshot_id = fingerprint(payload)
         path = self._directory(session_id) / f"{snapshot_id}.json"
         if not path.exists():
@@ -401,8 +409,14 @@ class ConversationContext:
             "read_context() for the directory of every record, or search_context(query=...). "
             "Follow next_cursor when partial. "
             "These tools are limited to this session and snapshot. "
-            "Omitted text is stored, not lost.\n"
         )
+        if payload.get("native"):
+            lookup += (
+                "The reader reconstructs messages from native history. Tool details, interrupted "
+                "replies and messages missing from the source may be unavailable.\n"
+            )
+        else:
+            lookup += "Omitted text is stored, not lost.\n"
         warning = (
             "Previous handoff submission has no durable completion acknowledgement. "
             "Its tools MAY already have run. Verify side effects before repeating any action.\n"
@@ -494,6 +508,14 @@ class ConversationContext:
         )
         if fingerprint(frozen) != payload["source_hash"]:
             raise ValueError("Context source changed or is incomplete")
+        if payload.get("native"):
+            from cleo.harnesses.brief import read_turns, working_state
+
+            active = active_events(frozen)
+            payload["records"] = project(active)
+            state = working_state(read_turns(payload["records"], active, payload["cwd"]))
+            payload["working_state"] = {"kind": "derived_from_events", **state}
+            return payload
         for record in payload["records"]:
             content_hash = record.get("content_hash", "")
             if not re.fullmatch(r"[0-9a-f]{64}", content_hash):

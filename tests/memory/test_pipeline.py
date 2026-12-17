@@ -1,11 +1,8 @@
-import json
 from pathlib import Path
-from types import SimpleNamespace
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from cleo.memory.compaction import load_validated_compact
-from cleo.memory.paths import project_directory
 from cleo.memory.state import (
     get_session_source,
     mark_consolidated,
@@ -288,84 +285,3 @@ def test_history_search_rejects_stale_compact_event_sources(tmp_path: Path) -> N
         )
         == []
     )
-
-
-def test_event_to_dream_completion_protocol(tmp_path: Path, monkeypatch) -> None:
-    from cleo.agents.tools import dream_agent_tools
-    from cleo.memory import state
-    from cleo.memory import store as memory_store
-
-    memory_root = tmp_path / "memory"
-    fake_settings = SimpleNamespace(
-        MEMORY_DIR=memory_root,
-    )
-    monkeypatch.setattr(memory_store, "settings", fake_settings)
-    monkeypatch.setattr(dream_agent_tools, "settings", fake_settings)
-    monkeypatch.setattr("cleo.config.settings.settings", fake_settings)
-    session_store = SessionStore(memory_root)
-    session_store.sync_langchain_messages(
-        session_id="session-dream",
-        space="productivity",
-        project="cleo",
-        messages=[
-            HumanMessage(content="Use local lexical retrieval first.", id="human-1"),
-            AIMessage(content="Recorded the architecture decision.", id="ai-1"),
-        ],
-        status="completed",
-    )
-    payload = load_validated_compact(
-        memory_root=memory_root,
-        space="productivity",
-        project="cleo",
-        session_id="session-dream",
-    )
-    source_hash = payload["source"]["source_content_hash"]
-    evidence_event_id = next(event["id"] for event in payload["events"] if event["type"] == "human")
-
-    remembered = dream_agent_tools.remember_durable_knowledge.invoke(
-        {
-            "space": "productivity",
-            "project": "cleo",
-            "session_id": "session-dream",
-            "source_hash": source_hash,
-            "category": "decision",
-            "subject": "Initial retrieval backend",
-            "content": "Use local lexical retrieval before vector infrastructure.",
-            "evidence_event_ids": [evidence_event_id],
-            "tags": ["memory", "retrieval"],
-        }
-    )
-    assert json.loads(remembered)["status"] == "stored"
-
-    written = dream_agent_tools.write_memory_to_markdown.invoke(
-        {
-            "space": "productivity",
-            "project": "cleo",
-            "session_id": "session-dream",
-            "source_hash": source_hash,
-            "executive_summary": "Selected the initial retrieval backend.",
-            "decisions": "- Start with local lexical retrieval.",
-        }
-    )
-    assert written.startswith("Project memory written")
-    completed = dream_agent_tools.complete_memory_consolidation.invoke(
-        {
-            "space": "productivity",
-            "project": "cleo",
-            "session_id": "session-dream",
-            "source_hash": source_hash,
-            "durable_memory_count": 1,
-        }
-    )
-    assert json.loads(completed)["status"] == "complete"
-    source_state = state.get_session_source(
-        "productivity",
-        "cleo",
-        "session-dream",
-    )
-    assert source_state is not None
-    assert source_state["consolidated_hash"] == source_hash
-    memory_text = (project_directory(memory_root, "productivity", "cleo") / "MEMORY.md").read_text(
-        encoding="utf-8"
-    )
-    assert f"session-dream#{evidence_event_id}" in memory_text

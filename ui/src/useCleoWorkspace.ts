@@ -17,7 +17,6 @@ import type {
   ApplyModelSettings,
   CreateThreadOptions,
   ModelSettings,
-  MemoryReviewSource,
   ProductivityModelCatalog,
   RuntimeCatalog,
   RuntimeProfile,
@@ -115,32 +114,6 @@ export function useCleoWorkspace() {
     setUnreadThreadIds(current => (current.includes(threadId) ? current : [...current, threadId]));
   }, []);
   const [loadingError, setLoadingError] = useState<string | null>(null);
-  const [memoryError, setMemoryError] = useState<string | null>(null);
-  const [memoryRefreshing, setMemoryRefreshing] = useState(false);
-  const memoryRevision = useRef(0);
-  const memoryRefresh = useRef<Promise<void> | null>(null);
-  const refreshMemory = useCallback(() => {
-    memoryRevision.current++;
-    if (memoryRefresh.current) return memoryRefresh.current;
-    const read = async () => {
-      setMemoryRefreshing(true);
-      let revision: number;
-      do {
-        revision = memoryRevision.current;
-        try {
-          const memory = await cleoClient.loadMemory();
-          if (revision === memoryRevision.current) {
-            setSnapshot(current => current && { ...current, ...memory });
-            setMemoryError(null);
-          }
-        } catch (error) {
-          if (revision === memoryRevision.current) setMemoryError(error instanceof Error ? error.message : tr("usecleoworkspace.could_not_refresh_memories"));
-        }
-      } while (revision !== memoryRevision.current);
-    };
-    memoryRefresh.current = read().finally(() => { memoryRefresh.current = null; setMemoryRefreshing(false); });
-    return memoryRefresh.current;
-  }, []);
   const [bootstrapVersion, setBootstrapVersion] = useState(0);
   const [choosingWorkspace, setChoosingWorkspace] = useState(false);
   const workspacePickerOpen = useRef(false);
@@ -158,19 +131,6 @@ export function useCleoWorkspace() {
   const activeSpace = workspaceSpace;
   const activeProjectId = workspaceProjectId;
   const activeThreadId = workspaceThreadId;
-  useEffect(() => {
-    if (activeSpace !== "memory") return;
-    const refresh = () => { if (!document.hidden) void refreshMemory(); };
-    refresh();
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
-    const timer = window.setInterval(refresh, 15000);
-    return () => {
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refresh);
-      window.clearInterval(timer);
-    };
-  }, [activeSpace, refreshMemory]);
   const [runs, setRuns] = useState<Record<string, string>>({});
   const [restoredRuns, setRestoredRuns] = useState<Record<string, string>>({});
   const [recoveryErrors, setRecoveryErrors] = useState<Record<string, string>>({});
@@ -371,7 +331,7 @@ export function useCleoWorkspace() {
     [activeProjectId, snapshot],
   );
   useEffect(() => {
-    if (activeSpace === "memory" || activeProject?.space !== activeSpace) return;
+    if (activeProject?.space !== activeSpace) return;
     selectionBySpaceRef.current[activeSpace] = {
       projectId: activeProjectId,
       threadId: activeThreadId,
@@ -688,7 +648,6 @@ export function useCleoWorkspace() {
             setRuns(current => { const next = { ...current }; delete next[id]; return next; });
             setRestoredRuns(current => { const next = { ...current }; delete next[id]; return next; });
             questions.finish(id);
-            void refreshMemory();
           }
         } catch (error) {
           if (active && runLocks.current.get(id) === token) setRecoveryErrors(current => ({ ...current,
@@ -749,7 +708,7 @@ export function useCleoWorkspace() {
     if (space === activeSpace) return;
     selectionRef.current += 1;
     setActiveSpace(space);
-    if (space === "memory" || !snapshot) return;
+    if (!snapshot) return;
     const saved = selectionBySpaceRef.current[space];
     const savedProject = snapshot.projects.find(
       (project) => project.id === saved?.projectId && project.space === space,
@@ -788,7 +747,7 @@ export function useCleoWorkspace() {
    * saved threads keep the project they ran in, so a thread on screen is simply left.
    */
   const retargetDraft = (projectId: string) => {
-    if (activeSpace === "memory" || projectId === activeProjectId) return;
+    if (projectId === activeProjectId) return;
     clearLoadingError();
     selectionRef.current += 1;
     const from = `new:${activeSpace}:${activeProjectId}`;
@@ -943,7 +902,7 @@ export function useCleoWorkspace() {
   /** Purpose: Open the session a new development task would start with while its first message
    * is written, so sending does not wait for the harness and its tools to start (#183). */
   const prepareDraftAhead = () => {
-    if (activeThreadId !== null || activeSpace === "chat" || activeSpace === "memory" || !snapshot || !runtimeCatalog) return;
+    if (activeThreadId !== null || activeSpace === "chat" || !snapshot || !runtimeCatalog) return;
     const { space, projectId, options } = newThreadRequest();
     if (space !== "productivity" || !options.provider) return;
     const key = JSON.stringify([projectId, options]);
@@ -1005,7 +964,7 @@ export function useCleoWorkspace() {
         throw new Error(tr("usecleoworkspace.folder_added_but_its_project_could_not_be_located_select_it_in_the_project_list"));
       }
       if (selectionRef.current === selection) {
-        if (activeThreadId === null && activeSpace !== "memory") {
+        if (activeThreadId === null) {
           retargetDraft(projectId);
         } else {
           selectionRef.current += 1;
@@ -1380,20 +1339,6 @@ export function useCleoWorkspace() {
           (candidate) => candidate.threadId !== threadId,
         ));
         questions.finish(threadId);
-        void refreshMemory();
-        // The backend records which preferences the turn was given after the message itself;
-        // pick that record up so the turn shows it without a reload.
-        if (!failed && thread.space === "productivity") {
-          // A background read: it must not make this task the backend's current one (activate=false).
-          void cleoClient.loadThread(threadId, false).then(loaded => updateThread(threadId, current => ({
-            ...current,
-            items: current.items.map(item => {
-              const saved = item.type === "message" ? loaded.items.find(candidate => candidate.id === item.id) : undefined;
-              return item.type === "message" && saved?.type === "message" && saved.memoryContext && !item.memoryContext
-                ? { ...item, memoryContext: saved.memoryContext } : item;
-            }),
-          }))).catch(() => {});
-        }
         if (history.isActive(threadId) && history.isFollowing(threadId) && thread.history) await history.load("latest", { keepPosition: true });
         // Messages queued during a run go next; a stopped or failed run keeps them for the user.
         // A message whose delivery is unknown waits for the user to send it again, and the
@@ -1471,7 +1416,6 @@ export function useCleoWorkspace() {
     setRestoredRuns(current => { const next = { ...current }; if (next[threadId] === token) delete next[threadId]; return next; });
     setRecoveryErrors(current => ({ ...current, [threadId]: "" }));
     questions.finish(threadId);
-    void refreshMemory();
     setPendingApprovals((current) => current.filter(
       (candidate) => candidate.threadId !== threadId,
     ));
@@ -2202,17 +2146,6 @@ export function useCleoWorkspace() {
       setAgentInstructionsLoading(false);
     }
   };
-  const loadMemoryReviewDetails = (source: MemoryReviewSource) =>
-    cleoClient.getMemoryReviewDetails(source);
-  /** Re-run consolidation for a failed source through the manual review path. */
-  const retryMemorySource = async (source: MemoryReviewSource) => {
-    try {
-      return await cleoClient.reviewMemorySource(source, "consolidate");
-    } finally {
-      await refreshMemory();
-    }
-  };
-
   const waitingFor = (thread: Thread) => pendingApprovals.some(request => request.threadId === thread.id) ? "approval" as const
     : questions.pending.some(request => request.threadId === thread.id) ? "question" as const : undefined;
 
@@ -2224,9 +2157,6 @@ export function useCleoWorkspace() {
     skills: activeThread?.skills ?? (draftSkills?.key === skillKey ? draftSkills.skills : []),
     snapshot: snapshot && { ...snapshot, threads: snapshot.threads.map(thread => ({ ...thread, waitingFor: waitingFor(thread) })) },
     loadingError,
-    memoryError,
-    memoryRefreshing,
-    refreshMemory,
     clearLoadingError,
     retryLoading,
     activeSpace,
@@ -2314,7 +2244,5 @@ export function useCleoWorkspace() {
     applyModelSettings,
     loadAgentInstructions,
     saveAgentInstructions,
-    loadMemoryReviewDetails,
-    retryMemorySource,
   };
 }

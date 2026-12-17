@@ -41,24 +41,21 @@ try {
     thread.currentTiming = summary;
     fixture.activeThreadId = thread.id;
     fixture.activeSpace = "productivity";
-    fixture.memoryOverview.timings = [{ ...summary, id: "dream", kind: "dream", title: "界面调整", status: "failed" }];
     const listeners = new Set();
     const state = window.timingTest = { requests: [], fail: false, summary, thread, fixture };
     window.cleoDesktop = {
       request: async (method, params = {}, streamId) => {
         if (method === "load_workspace") return structuredClone(fixture);
         if (method === "load_thread") return structuredClone(thread);
-        if (method === "load_memory") return structuredClone({ memories: fixture.memories, memoryOverview: fixture.memoryOverview });
         if (method === "get_timing") {
           state.requests.push(params.timing_id);
           if (state.fail) { state.fail = false; throw new Error("计时读取暂时失败"); }
           if (params.timing_id === failed.id) return { ...failed, accumulatedMs: 3800, attempts: [failed],
             spans: [{ id: "p1", label: "Prepare context and task", labels: { "zh-CN": "准备上下文与任务", en: "Prepare context and task" },
               category: "stage", parentId: null, status: "failed", elapsedMs: 3800 }] };
-          const value = params.timing_id === "dream" ? fixture.memoryOverview.timings[0]
-            : params.timing_id === "old-attempt" ? { ...summary, id: "old-attempt", status: "cancelled", elapsedMs: 3000 } : summary;
+          const value = params.timing_id === "old-attempt" ? { ...summary, id: "old-attempt", status: "cancelled", elapsedMs: 3000 } : summary;
           return { ...value, accumulatedMs: 15500, attempts: [{ ...summary, id: "old-attempt", status: "cancelled", elapsedMs: 3000 },
-            params.timing_id === "dream" ? fixture.memoryOverview.timings[0] : summary],
+            summary],
             spans: [{ id: "1", label: "准备上下文", category: "stage", parentId: null, status: "completed", elapsedMs: 500 },
               { id: "2", label: "模型请求", category: "model", parentId: null, status: "completed", elapsedMs: 11000 },
               { id: "3", label: "保存结果", category: "stage", parentId: null, status: value.status, elapsedMs: 1000 }] };
@@ -130,17 +127,8 @@ try {
   await page.getByText("等待审批 · 2.5 秒", { exact: true }).waitFor();
   await page.evaluate(() => window.timingTest.finish());
   await page.getByTestId("send-button").waitFor();
-  await page.getByRole("button", { name: "记忆", exact: true }).click();
-  await page.locator(".memory-timing-history > summary").click();
-  await page.evaluate(() => { window.timingTest.fail = true; });
-  const dream = page.locator(".memory-timing-history .timing");
-  await dream.locator("summary").click();
-  await dream.getByText("计时读取暂时失败", { exact: false }).waitFor();
-  await dream.getByRole("button", { name: "重试", exact: true }).click();
-  await dream.getByText("本次 13 秒 · 失败", { exact: true }).waitFor();
-  if (process.env.CLEO_SMOKE_OUTPUT) await page.screenshot({ path: join(process.env.CLEO_SMOKE_OUTPUT, "timing-memory.png") });
   assert.deepEqual(errors, []);
-  console.log("PASS: measured summaries, lazy details, attempts, live updates, old records, a failure with its stage and reason, memory failure/retry, narrow layout and themes");
+  console.log("PASS: measured summaries, lazy details, attempts, live updates, old records, a failure with its stage and reason, narrow layout and themes");
 } finally {
   await browser?.close(); await server.close();
   assert.equal(dirname(scratch), resolve(tmpdir()));

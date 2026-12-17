@@ -89,6 +89,7 @@ class AntigravityProvider:
     """
 
     provider_type = "antigravity_sdk"
+    native_history = "antigravity"
     capabilities = PROVIDER_CAPABILITIES["antigravity_sdk"]
 
     def __init__(

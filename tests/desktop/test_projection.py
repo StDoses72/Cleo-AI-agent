@@ -131,28 +131,6 @@ def test_timeline_from_events_projects_messages_and_tools() -> None:
     assert "exitCode" not in items[1] and "durationMs" not in items[1]
 
 
-def test_the_memories_a_turn_was_given_sit_on_its_user_message() -> None:
-    from cleo.memory.provenance import MEMORY_CONTEXT_EVENT
-
-    events = [
-        {"id": "u1", "type": "user_message", "content": "first"},
-        {"id": "a1", "type": "assistant_message", "content": "ok"},
-        {"id": "u2", "type": "user_message", "content": "second"},
-        {"id": "m2", "type": "provider_event", "data": {"provider_event_type": MEMORY_CONTEXT_EVENT, "payload": {
-            "version": 1, "turn_id": "t2", "count": 2,
-            "entries": [{"id": "p1", "content": "prefers a desktop app"}, {"id": "p2", "content": "answer first"}],
-        }}},
-        {"id": "a2", "type": "assistant_message", "content": "done"},
-    ]
-
-    items = timeline_from_events(events)
-
-    assert [item["type"] for item in items] == ["message", "message", "message", "message"]
-    assert "memoryContext" not in items[0]
-    assert items[2]["memoryContext"] == {"count": 2, "entries": [
-        {"id": "p1", "content": "prefers a desktop app"}, {"id": "p2", "content": "answer first"}]}
-
-
 def test_command_results_carry_exit_code_duration_and_aggregated_output() -> None:
     """Codex reports a command's exit code, duration and combined output on completion."""
     result = {"id": "call-1", "type": "commandExecution", "status": "completed",

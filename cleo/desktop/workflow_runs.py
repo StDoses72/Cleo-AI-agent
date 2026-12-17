@@ -304,7 +304,7 @@ class WorkflowRuns:
             session_id=str(manifest["id"]),
             events=[{"id": turn_id, "type": "user_message", "actor": "agent",
                      "content": shown if target in {"@review", "@fork"} else prompt,
-                     "data": {"display_prompt": shown}},
+                     "data": {"display_prompt": shown, "workflow_local": True}},
                     {"type": "session_running", "actor": "system"}],
             manifest_updates={"status": "running", "workflow_run_id": run["id"]})
         await emit({"type": "turn-started",
@@ -345,7 +345,8 @@ class WorkflowRuns:
             written = service.store.append_event(
                 space=str(manifest["space"]), project=str(manifest["project"]),
                 session_id=str(manifest["id"]), event_type="assistant_message",
-                actor=str(manifest["provider"]), content=run.get("result") or "")
+                actor=str(manifest["provider"]), content=run.get("result") or "",
+                data={"workflow_local": True})
             await emit({"type": "upsert-item", "item": {
                 **_message(written["id"], "assistant", run.get("result") or "",
                            written.get("created_at")), "turnId": turn_id}})

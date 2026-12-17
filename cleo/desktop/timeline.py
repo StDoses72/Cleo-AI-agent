@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import sqlite3
 import uuid
@@ -47,8 +48,11 @@ class TimelineIndex:
         )
         self.path = self.source.with_name(".desktop-timeline-v1.sqlite3")
         self.session_id = manifest["id"]
+        self.native = bool(manifest.get("native_history"))
 
     def _connect(self):
+        if self.native:
+            return self._open_database()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if self.path.is_symlink():
             raise ValueError(tr("timeline.the_history_index_cannot_be_a_linked_file"))
@@ -64,7 +68,7 @@ class TimelineIndex:
             return self._open_database()
 
     def _open_database(self):
-        db = sqlite3.connect(self.path, timeout=30)
+        db = sqlite3.connect(":memory:" if self.native else self.path, timeout=30)
         db.row_factory = sqlite3.Row
         try:
             db.executescript("""
@@ -90,6 +94,14 @@ class TimelineIndex:
         # One rebuild must use one language even if the setting changes during I/O.
         with language_context(get_language()):
             return self._sync_projection(db, rebuild)
+
+    def _stream(self):
+        if not self.native:
+            return self.source.open("rb")
+        return io.BytesIO(b"".join(
+            _json(event).encode() + b"\n"
+            for event in self.store.read_events(self.session_id)
+        ))
 
     def _sync_projection(self, db, rebuild=True):
         db.execute("BEGIN IMMEDIATE")
@@ -129,6 +141,8 @@ class TimelineIndex:
             }
         start = 0 if reset else old["offset"]
         epoch = uuid.uuid4().hex if reset else old["epoch"]
+        if self.native:
+            epoch = self.session_id
         if reset:
             for table in ("items", "events", "turns", "relations"):
                 db.execute(f"DELETE FROM {table}")
@@ -136,7 +150,7 @@ class TimelineIndex:
         turn_id = "initial" if reset else old["turn_id"]
         offset = start
         if info is not None:
-            with self.source.open("rb") as stream:
+            with self._stream() as stream:
                 stream.seek(start)
                 while line := stream.readline():
                     line_start = stream.tell() - len(line)
@@ -150,7 +164,7 @@ class TimelineIndex:
                         ))
                     if event.get("type") == REWIND_EVENT:
                         position, turn_id = self._rewind(db, event, position, turn_id)
-                        epoch = uuid.uuid4().hex  # Cursors into removed items are stale.
+                        epoch = event["id"] if self.native else uuid.uuid4().hex
                         db.execute(
                             "INSERT INTO events VALUES (?,?,?)",
                             (line_start, REWIND_EVENT, _json(event)),
@@ -290,6 +304,9 @@ class TimelineIndex:
         after it as the page's size allows: the reader who dropped the thumb there sees that item.
         Output: items with stable cursors and the totals to page further.
         """
+        # A sidebar listing needs only the task title. Never scan native sessions at startup.
+        if self.native and not rebuild:
+            return {"items": [], "total": 0, "stale": True}
         if direction not in {"latest", "before", "after", "around"} or type(limit) is not int:
             raise ValueError(tr("timeline.invalid_history_pagination_parameters"))
         if position is not None and (

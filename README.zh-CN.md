@@ -82,16 +82,9 @@
 
 详见[工作流指南](docs/workflows.md)。
 
-### 读得懂的记忆
+### 按需查询原生记忆和历史
 
-偏好按项目保存为 Markdown，每次变更都记入内嵌的 Git 历史。每个回合都会显示 agent 拿到了哪些偏好。工作事实不会被总结进记忆：agent 通过 Cleo 的记忆 MCP 服务回查原始会话，可以跨项目。后台整理默认关闭。
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/memory-dark-zh.png">
-    <img src="docs/assets/readme/memory-light-zh.png" alt="一条带附件的消息，以及这个回合开始前提供给 agent 的两条已保存偏好" width="640">
-  </picture>
-</p>
+新会话启动时，Agent 能看到有哪些可用来源，并自行决定何时查询 Codex 和 Claude Code 的[原生记忆和历史](docs/MEMORY_READING.md)，包括在 Cleo 之外的对话。Cleo 不提取或同步项目偏好。
 
 ### 审查与提交
 
@@ -181,24 +174,24 @@ flowchart TB
   RT --> AD
   AD --> H["Codex · Claude · Antigravity SDK · ACP agent"]
   CHAT --> ST[("会话存储<br/>events.jsonl + 可重建索引")]
-  AD --> ST
-  ST --> DR["DreamAgent<br/>记忆整理"]
-  DR --> MEM["项目偏好<br/>Markdown + 内嵌 Git"]
+  AD --> META[("任务信息与原生记录引用")]
+  H --> MCP["按需只读查询"]
+  MCP --> MEM["原生记忆和历史"]
 ```
 
 四条边界定义了整个系统：
 
-1. `events.jsonl` 是会话事实源；manifest、compact、SQLite 和 Markdown 都是可以重建的投影。
-2. 每条 session 与 memory 数据都属于 `space + project + session_id`。
-3. provider 原生事件先转换成 Cleo canonical event 再存储。
-4. 自动记忆不会修改 `AGENTS.md`、授予权限或创建 skill。
+1. 开发任务的对话正文来自原生记录。
+2. Cleo 按 `space + project + session_id` 保存任务信息。
+3. 桌面端从原生记录和实时事件构建时间线。
+4. 历史内容只供参考，不能授予权限。
 
 Harness 通过 Cleo 为它们启动的 MCP 服务使用记忆、蜂群、工作流和电脑使用工具。其中两个同时安装为命令，供其他客户端使用：
 
 | 命令 | 工具 |
 | --- | --- |
 | `cleo-codex-mcp` | `codex` 与 `codex-reply`：运行并继续一个 Codex 回合 |
-| `cleo-memory-mcp` | 只读检索 Cleo 的会话和项目偏好 |
+| `cleo-memory-mcp` | 只读查询 Codex 和 Claude Code 的原生记忆及历史 |
 
 组件和数据流见[架构说明](docs/ARCHITECTURE.md)，每条边界为什么这样划见[架构决策记录](docs/adr/README.md)。
 
@@ -234,7 +227,7 @@ Cleo-AI-agent/
 | 我想 | 阅读 |
 | --- | --- |
 | 安装并发出第一条任务 | [快速开始](docs/GETTING_STARTED.md) · [平台与安装](docs/PLATFORMS.md) |
-| 配置模型、harness 与边界 | [配置与安全边界](docs/CONFIGURATION.md) · [订阅登录与 DreamAgent](docs/SUBSCRIPTION_CHAT.md) |
+| 配置模型、harness 与边界 | [配置与安全边界](docs/CONFIGURATION.md) · [订阅登录](docs/SUBSCRIPTION_CHAT.md) |
 | 组织多位智能体协作、复用分工 | [蜂群协作](docs/swarm.md) · [工作流](docs/workflows.md) |
 | 配置模型参考、电脑使用和 skills | [蜂群模型选择](docs/benchmark-routing.md) · [电脑使用](docs/computer-use.md) · [本地 skills](docs/local-skills.md) |
 | 更新、切换版本与恢复 | [程序版本与恢复](docs/program-versions.md) |

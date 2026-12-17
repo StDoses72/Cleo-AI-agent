@@ -169,8 +169,7 @@ try {
   await editor.waitFor();
   assert.match(await page.getByLabel("工作流名称", { exact: true }).inputValue(), /新版/);
   await page.getByTestId("workflow-back").click();
-  await page.getByRole("button", { name: "记忆", exact: true }).click();
-  await page.getByTestId("memory-nav-lessons").click();
+  await page.locator(".wf-lessons > summary").click();
   const lessons = page.getByTestId("lesson-library");
   await lessons.getByText("复核游标分页的边界条件").waitFor();
   await page.getByTestId("lesson-forget").click();
@@ -476,8 +475,7 @@ try {
   await page.getByTestId("workflow-add").click();
   await page.getByTestId("menu-planner").click();
   await page.getByLabel("工作流名称", { exact: true }).fill("临时流程");
-  await page.getByRole("button", { name: "记忆", exact: true }).click();
-  await page.getByTestId("memory-view").waitFor();
+  await conversation(/给导出文件名加上日期后缀/).click();
   await page.getByTestId("open-workflows").click();
   assert.equal(await page.getByLabel("工作流名称", { exact: true }).inputValue(), "临时流程");
   assert.deepEqual(await counts(), [1, 0]);

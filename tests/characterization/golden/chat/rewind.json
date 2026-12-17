@@ -58,7 +58,7 @@
       "from_seq": 1,
       "relative_path": "non_productivity/projects/general/sessions/<thread:1>/events.jsonl",
       "source_content_hash": "sha256:<hex:3>",
-      "source_version": 4,
+      "source_version": 3,
       "to_seq": 9
     },
     "space": "non_productivity"
@@ -149,7 +149,7 @@
     "messages": [
       {
         "includes_agents_md": true,
-        "includes_memory_policy": true,
+        "includes_memory_policy": false,
         "role": "system"
       },
       {
@@ -181,18 +181,13 @@
       "grep",
       "label_current_task",
       "list_memory_sources",
-      "list_threads",
       "ls",
-      "memory_history",
       "read_file",
       "read_memory_source",
-      "read_project_memory",
-      "read_thread",
       "retry_swarm",
       "run_shell_command",
       "run_swarm",
       "search_conversation_history",
-      "search_long_term_memory",
       "swarm_reference",
       "swarm_status",
       "task",

@@ -31,7 +31,6 @@ Start with [the configuration template](../cleo/config/templates/cleo.example.js
 {
   "active_profiles": {
     "agent": "primary",
-    "dream_agent": "economy",
     "directory": "default",
     "shell": "default",
     "tools": "default"
@@ -58,7 +57,7 @@ This illustrates the registry structure; fill in the referenced profiles before 
 }
 ```
 
-`agent` selects foreground Cleo. `dream_agent` selects memory consolidation; when omitted or null, it follows the source Chat session's model. Use values supported by your provider. Keys remain plaintext in the configuration file, although desktop read APIs do not return them in plaintext.
+`agent` selects foreground Cleo. Retired DreamAgent and background consolidation settings are ignored. Keys remain plaintext in the configuration file.
 
 Chat also supports subscription connections authenticated through official CLIs. See [subscription connections and DreamAgent (Chinese)](SUBSCRIPTION_CHAT.md).
 
@@ -71,17 +70,16 @@ Directory profiles resolve paths relative to `root_dir`:
 | `data_dir` | `data` | Runtime state and tool artifacts |
 | `skills_dir` | `skills` | Cleo skills |
 | `workspace_dir` | `workspace` | Workspace files |
-| `memory_dir` | `memory` | Sessions and project memory |
-| `memory_policy_path` | `memory/MEMORY_POLICY.md` | Developer-owned extraction policy |
+| `memory_dir` | `memory` | Task metadata and local state |
 | `session_index_path` | `memory/sessions.sqlite3` | Session registry |
 | `session_artifacts_dir` | `data/session_artifacts` | Large tool and browser artifacts |
 | `runtime_state_path` | `data/runtime.json` | Navigation state |
 
 Legacy persona configuration is ignored. Existing `PERSONA.md` and `persona.sqlite3` remain untouched, are not read or injected, and are not converted into project preferences.
 
-`events.jsonl` retains original session events. Manifests, compact views, and indexes support navigation and retrieval. Project `MEMORY.md` stores current preferences with independent Git history; it should not be discarded as a database-rendered cache. See [Markdown memory and migration (Chinese)](MEMORY_MARKDOWN_GIT.md).
+Cleo reads Codex and Claude Code history and preferences on demand. Old memory files are left untouched. There is no synchronization switch.
 
-`space` separates `non_productivity` and `productivity` data. `project` scopes memory; `cwd` is the real directory used by a development harness. Changing a chat project does not change a harness working directory.
+`space` and `project` group Cleo tasks. `cwd` is the project directory used by a harness.
 
 ## Shell and browser tools
 

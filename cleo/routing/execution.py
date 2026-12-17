@@ -313,7 +313,6 @@ def create_service(
             "providers": task_providers(settings.productivity),
         }),
         session_store=store,
-        source_config_path=Path(settings.PROFILE_DIR).with_name("memory-sources.json"),
         computer_config_path=Path(settings.PROFILE_DIR).with_name("computer-use.json"),
     )
     return RoutingService(

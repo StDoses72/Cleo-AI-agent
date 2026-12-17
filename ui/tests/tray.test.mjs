@@ -7,25 +7,14 @@ import { loadWorkspaceWindow, reopenWorkspaceWindow, workspaceInterfaceStarted, 
 import { createTrayController } from "../electron/tray.mjs";
 import { createQuitBarrier } from "../electron/shutdown.mjs";
 
-test("memory navigation arriving before React subscribes is delivered once and unsubscribes cleanly", () => {
+test("retired memory navigation is absent from the bridge", () => {
   const ipcRenderer = new EventEmitter();
   const exposed = {};
   runInNewContext(readFileSync(new URL("../electron/preload.cjs", import.meta.url), "utf8"), {
     process: { platform: "win32", argv: ["--cleo-desktop-mock"] },
     require: () => ({ ipcRenderer, contextBridge: { exposeInMainWorld: (name, value) => { exposed[name] = value; } } }),
   });
-  ipcRenderer.emit("cleo:open-memory");
-  let calls = 0;
-  const unsubscribe = exposed.cleoWindow.onOpenMemory(() => calls++);
-  assert.equal(calls, 1);
-  ipcRenderer.emit("cleo:open-memory");
-  assert.equal(calls, 2);
-  unsubscribe();
-  ipcRenderer.emit("cleo:open-memory");
-  assert.equal(calls, 2);
-  const finalUnsubscribe = exposed.cleoWindow.onOpenMemory(() => calls++);
-  assert.equal(calls, 3);
-  finalUnsubscribe();
+  assert.equal(exposed.cleoWindow.onOpenMemory, undefined);
 });
 
 function event() {
@@ -33,7 +22,7 @@ function event() {
 }
 
 function fixture({ platform = "win32", failure, canOpen = () => true, reopenWindow } = {}) {
-  const windows = [], trays = [], errors = [], memory = [];
+  const windows = [], trays = [], errors = [];
   const app = new EventEmitter();
   app.quitCalls = 0;
   app.quit = () => {
@@ -90,12 +79,11 @@ function fixture({ platform = "win32", failure, canOpen = () => true, reopenWind
     app, Tray, nativeImage: { createFromPath: () => image }, iconPath: "cleo.png",
     Menu: { buildFromTemplate: items => items }, platform, canOpen, createWindow, reopenWindow,
     onError: error => errors.push(error),
-    onOpenMemory: window => memory.push({ window, visible: window.isVisible() }),
   });
   controller.start();
   const window = createWindow();
   const click = label => trays[0].menu.find(item => item.label === label).click();
-  return { app, controller, window, windows, trays, errors, memory, click };
+  return { app, controller, window, windows, trays, errors, click };
 }
 
 test("closing hides the live main window and tray or activation restores that same window", () => {
@@ -128,13 +116,6 @@ test("opening Cleo again asks the window it already has for its workspace", () =
   f.click("打开 Cleo");
   assert.equal(f.windows.length, 2);
   assert.deepEqual(asked, [f.window]);
-});
-
-test("memory management opens the window before delivering navigation", () => {
-  const f = fixture();
-  f.window.close();
-  f.click("记忆管理");
-  assert.deepEqual(f.memory, [{ window: f.window, visible: true }]);
 });
 
 test("tray quit waits for all application writers and then closes the window and tray", async () => {
@@ -208,13 +189,11 @@ test("a destroyed window can be recreated and repeated startup does not duplicat
   assert.equal(f.controller.getWindow(), f.windows[1]);
 });
 
-test("restart preparation prevents opening or memory navigation", () => {
+test("restart preparation prevents reopening", () => {
   const f = fixture({ canOpen: () => false });
   f.window.hide();
   f.click("打开 Cleo");
-  f.click("记忆管理");
   assert.equal(f.window.isVisible(), false);
-  assert.equal(f.memory.length, 0);
 });
 
 test("failed workspace load and renderer crash offer a retry without a reload loop", async () => {

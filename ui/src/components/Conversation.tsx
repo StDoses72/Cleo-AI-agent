@@ -1335,7 +1335,6 @@ function MessageText({ item, threadId, projectPath, onOpenPath, onEdit, onReveal
       </div>}
     {item.role === "user" && item.attachments?.length ? <AttachmentChips attachments={item.attachments}
       className="message-attachments" testId="message-attachments" onReveal={onRevealPath ?? (path => void cleoClient.revealPath(path))} /> : null}
-    {item.role === "user" && item.memoryContext?.count ? <MemoryContextNote context={item.memoryContext} /> : null}
     {draft === null && <div className="message-actions">
       <button type="button" aria-label={tr("conversation.copy")} title={copied ? tr("conversation.copied") : tr("conversation.copy")} onClick={() => void copy()}>
         {copied ? <Check size={14} /> : <Copy size={14} />}
@@ -1700,27 +1699,6 @@ function ChangesCard({ thread, undoing, compact = false, onReview, onReviewFile,
  * the main session, subtasks the router delegated, and the evaluator that judged them. Built from
  * the task usage ledger the backend records per task; hidden when one model did everything.
  */
-/** Purpose: Which saved preferences this message's turn was given, as Cleo recorded them before the
- * run: a quiet line under the message that unfolds to the entries. */
-function MemoryContextNote({ context }: { context: NonNullable<Extract<TimelineItem, { type: "message" }>["memoryContext"]> }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="memory-context-note" data-testid="memory-context">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        <Brain size={12} />
-        <span>{tr("conversation.memory_context_value", { p0: context.count })}</span>
-        <ChevronRight size={12} className={open ? "rotated" : ""} />
-      </button>
-      {open ? (
-        <ul>
-          {context.entries.map((entry) => <li key={entry.id || entry.content}>{entry.content}</li>)}
-          {context.count > context.entries.length ? <li className="more">{tr("conversation.memory_context_more", { p0: context.count - context.entries.length })}</li> : null}
-        </ul>
-      ) : null}
-    </div>
-  );
-}
-
 /** The ledger records the task-boundary classifier as an evaluator in every mode; it judges where a
  * task starts, not the work, so it is not shown as a reviewer. */
 const BOUNDARY_PART = "任务边界判断";

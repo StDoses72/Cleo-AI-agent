@@ -544,8 +544,7 @@
 
 .timeline-section-heading,
 .section-kicker,
-.change-summary,
-.memory-list-heading {
+.change-summary {
   display: flex;
   align-items: center;
 }
@@ -1297,40 +1296,6 @@
 .collaboration-line small { display: inline-flex; align-items: baseline; gap: 5px; color: var(--text-soft); font-size: 12px; white-space: nowrap; }
 .collaboration-line small em { color: var(--muted); font-style: normal; }
 .collaboration-line small > svg { flex: 0 0 auto; align-self: center; margin-left: 3px; color: var(--muted-2); }
-
-/* The saved preferences a turn was given: a quiet line under the user's message. */
-.memory-context-note {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  margin-top: 4px;
-}
-
-.memory-context-note > button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 6px;
-  border-radius: var(--radius-xs);
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.memory-context-note > button:hover { color: var(--text-soft); background: var(--surface-hover); }
-.memory-context-note > button .rotated { transform: rotate(90deg); }
-
-.memory-context-note ul {
-  max-width: min(520px, 100%);
-  margin: 4px 0 0;
-  padding: 6px 10px 6px 24px;
-  border-left: 2px solid var(--border);
-  color: var(--text-soft);
-  font-size: 12px;
-  line-height: 1.6;
-  text-align: left;
-}
-
-.memory-context-note li.more { color: var(--muted); list-style: none; margin-left: -14px; }
 
 /* Delegated subtasks under the answer: one flat row each, opening the subtask's conversation. */
 .subtask-list {

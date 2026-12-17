@@ -24,7 +24,7 @@ import {
   X,
   FolderMinus,
 } from "lucide-react";
-import type { ChangeFile, MemoryEntry, Project, RuntimeCatalog, RuntimeProfile, RuntimeUpdate, Thread } from "../types";
+import type { ChangeFile, Project, RuntimeCatalog, RuntimeProfile, RuntimeUpdate, Thread } from "../types";
 import { accessLabel, approvalLabel, effortLabels, isGeneralProject, projectLabel, projectPathLabel } from "../runtime-labels";
 import { TaskTokenUsage } from "./TaskTokenUsage";
 import { ComputerPanel } from "./ComputerPanel";
@@ -55,7 +55,6 @@ interface InspectorProps {
   project: Project | null;
   runtime: RuntimeProfile;
   runtimeCatalog?: RuntimeCatalog | null;
-  memories: MemoryEntry[];
   activeTab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
   onClose: () => void;
@@ -107,7 +106,6 @@ export function Inspector({
   project,
   runtime,
   runtimeCatalog,
-  memories,
   activeTab,
   onTabChange,
   onClose,
@@ -203,7 +201,7 @@ export function Inspector({
             comments={reviewComments} branchHold={branchHold} onAddComment={onAddReviewComment} onRemoveComment={onRemoveReviewComment}
             onSendComments={onSendReviewComments} onClearComments={onClearReviewComments} />
         ) : (
-          <DetailsPanel thread={thread} project={project} runtime={runtime} memories={memories} onRevealPath={onRevealPath}
+          <DetailsPanel thread={thread} project={project} runtime={runtime} onRevealPath={onRevealPath}
             onPermissionsChange={onPermissionsChange} />
         )}
       </div>
@@ -306,24 +304,6 @@ export function hunkPatch(file: ChangeFile, hunkIndex: number): string {
       file.status === "deleted" ? "+++ /dev/null" : `+++ b/${file.path}`];
   }
   return [...header, ...lines.slice(start, end)].join("\n").replace(/\n*$/, "\n");
-}
-
-/** How much of each preference the backend records for a turn, in code points (Python slicing in
- * cleo/harnesses/service.py), so lengths are compared as code points too. */
-const MEMORY_EXCERPT_LIMIT = 160;
-
-/** Purpose: Compare what a turn was given with the memory library's text now.
- * Input: the recorded text (the backend keeps up to 160 characters of each preference) and the
- * library's current text, if the entry still exists.
- * Output: "changed" when they differ; "partial" only when the library's text runs past a full-length
- * record, so the rest cannot be compared; otherwise "same" ("missing" without a library entry).
- */
-export function compareRecordedMemory(recorded: string, saved: string | undefined) {
-  if (saved === undefined) return "missing" as const;
-  // A shorter record is the whole preference, so any difference (an added sentence too) counts.
-  if ([...recorded].length < MEMORY_EXCERPT_LIMIT) return saved === recorded ? "same" as const : "changed" as const;
-  if (!saved.startsWith(recorded)) return "changed" as const;
-  return [...saved].length > [...recorded].length ? "partial" as const : "same" as const;
 }
 
 /** The last changes-card request the Changes tab acted on (the tab remounts when switched to). */
@@ -612,14 +592,12 @@ function DetailsPanel({
   thread,
   project,
   runtime,
-  memories,
   onRevealPath,
   onPermissionsChange,
 }: {
   thread: Thread | null;
   project: Project | null;
   runtime: RuntimeProfile;
-  memories: MemoryEntry[];
   onRevealPath: (value: string) => void;
   onPermissionsChange?: (threadId: string, update: RuntimeUpdate) => Promise<void>;
 }) {
@@ -627,15 +605,6 @@ function DetailsPanel({
   const running = thread?.status === "running" && !waiting;
   const hasIssue = thread?.status === "attention" || Boolean(waiting);
   const completed = thread?.status === "completed";
-  // What the latest turn was actually given, as recorded when it was sent; without such a record
-  // (chats, older turns) the section is honestly labelled as the most recently updated entries.
-  const supplied = useMemo(() => {
-    for (const item of [...(thread?.items ?? [])].reverse()) {
-      if (item.type === "message" && item.role === "user") return item.memoryContext ?? null;
-    }
-    return null;
-  }, [thread?.items]);
-  const relevantMemories = useMemo(() => memories.slice(0, 3), [memories]);
   return (
     <div className="details-panel run-panel context-panel">
       <section className="run-status">
@@ -670,32 +639,6 @@ function DetailsPanel({
         ) : null}
         <button className="workspace-context-row" type="button" onClick={() => project?.path && onRevealPath(project.path)}><span className={`project-glyph compact ${isGeneralProject(project) ? "plain" : ""}`} style={{ "--project-accent": project?.accent } as CSSProperties}>{isGeneralProject(project) ? <FolderMinus size={12} /> : projectLabel(project).slice(0, 1)}</span><div><strong>{projectLabel(project) || tr("inspector.no_project")}</strong>{projectPathLabel(project) ? <small>{projectPathLabel(project)}</small> : null}</div></button>
       </section>
-      {supplied?.count ? (
-        <section className="inspector-section memory-context" data-testid="memory-supplied">
-          <div className="section-kicker"><CircleCheck size={14} /><span>{tr("inspector.memories_given_last_turn")}</span><small>{supplied.count}</small></div>
-          {supplied.entries.map((entry) => {
-            // What the turn was given is the recorded text; the library's current wording is shown
-            // separately, and only when it has changed since.
-            const saved = memories.find((memory) => memory.id === entry.id);
-            const comparison = compareRecordedMemory(entry.content, saved?.content);
-            return (
-              <details key={entry.id || entry.content}>
-                <summary>{entry.content.length > 40 ? `${entry.content.slice(0, 40)}…` : entry.content}</summary>
-                <p>{entry.content}</p>
-                {saved && comparison === "changed" ? <p className="memory-now"><small>{tr("inspector.memory_changed_since")}</small>{saved.content}</p>
-                  : comparison === "partial" ? <p className="memory-now"><small>{tr("inspector.memory_excerpt_partial")}</small></p> : null}
-              </details>
-            );
-          })}
-        </section>
-      ) : (
-        <section className="inspector-section memory-context">
-          <div className="section-kicker"><CircleCheck size={14} /><span>{tr("memoryview.recently_updated")}</span><small>{relevantMemories.length}</small></div>
-          {relevantMemories.length ? relevantMemories.map((memory) => (
-            <details key={memory.id}><summary>{memory.title}</summary><p>{memory.content}</p></details>
-          )) : <p className="muted">{tr("inspector.no_memories_yet")}</p>}
-        </section>
-      )}
     </div>
   );
 }

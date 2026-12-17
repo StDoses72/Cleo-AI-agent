@@ -38,9 +38,6 @@
   "local_skills": [],
   "model_settings": {
     "activeAgent": "fake_chat",
-    "activeDreamAgent": "",
-    "activeDreamModel": "",
-    "dreamEnabled": true,
     "profiles": [
       {
         "backend": "api",

@@ -218,7 +218,6 @@ def workspace_view(
     *,
     projects: list[dict[str, Any]],
     threads: list[dict[str, Any]],
-    memory: dict[str, Any],
     runtime: dict[str, Any],
     active: dict[str, Any] | None,
     backend: dict[str, Any],
@@ -227,7 +226,6 @@ def workspace_view(
     return {
         "projects": projects,
         "threads": threads,
-        **memory,
         "runtime": runtime,
         "activeThreadId": active["id"] if active else None,
         "activeSpace": ui_space(active["space"]) if active else "productivity",
