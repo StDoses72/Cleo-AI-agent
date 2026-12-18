@@ -17,6 +17,21 @@ let application;
 let window;
 const crashes = [];
 
+/** The window a user works in is the one with the desktop bridge. A first launch on macOS
+ * prepares the account's runtime behind a progress window, which comes and goes before it. */
+async function workspaceWindow(timeout) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    for (const page of application.windows()) {
+      if (page.isClosed()) continue;
+      const bridged = await page.evaluate(() => typeof window.cleoDesktop?.request === "function").catch(() => false);
+      if (bridged) return page;
+    }
+    if (Date.now() >= deadline) throw new Error("The workspace window did not open.");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
 try {
   await mkdir(dirname(screenshotPath), { recursive: true });
   application = await electron.launch({
@@ -26,7 +41,9 @@ try {
     env: { ...process.env, CLEO_HOME: testHome, CLEO_CONFIG_PATH: "", CLEO_HARNESSES_CONFIG_PATH: "" },
     timeout: 60_000,
   });
-  window = await application.firstWindow({ timeout: 60_000 });
+  await application.firstWindow({ timeout: 60_000 });
+  // Preparing a runtime downloads Python, Node and the pinned packages: minutes, not seconds.
+  window = await workspaceWindow(15 * 60_000);
   window.on("crash", () => crashes.push("Renderer process crashed"));
   await window.waitForLoadState("domcontentloaded");
   await window.waitForFunction(() => {
@@ -50,8 +67,9 @@ try {
   await window.screenshot({ path: screenshotPath });
   console.log(JSON.stringify({ status: "passed", check: "package-launch", executablePath, screenshotPath }));
 } catch (error) {
-  if (window && !window.isClosed())
-    await window.screenshot({ path: screenshotPath.replace(".png", "-failure.png") }).catch(() => {});
+  // Whatever is on screen says where startup stopped, the progress window included.
+  const shown = window && !window.isClosed() ? window : application?.windows().find((page) => !page.isClosed());
+  if (shown) await shown.screenshot({ path: screenshotPath.replace(".png", "-failure.png") }).catch(() => {});
   throw error;
 } finally {
   try {
