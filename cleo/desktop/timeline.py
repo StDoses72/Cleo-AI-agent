@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
 import sqlite3
 import uuid
-from contextlib import closing
+from contextlib import closing, nullcontext
+from functools import lru_cache
+from threading import Lock
+from typing import NamedTuple
 
 from cleo.desktop.projection import timeline_from_events
 from cleo.harnesses.handoff import DELIVERED_EVENT, SWITCH_EVENT
@@ -38,6 +42,74 @@ def _json(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
+class StaleTimelineCursor(ValueError):
+    """The cursor belongs to a different ordering of this conversation."""
+
+
+class _NativeSlot(NamedTuple):
+    """The first journal event that allocated a row owns its place across evictions."""
+
+    identifier: str
+    relation: str | None
+    alias: str | None
+
+    @classmethod
+    def capture(cls, item, state):
+        # A later result or plan update can have a different fallback id. Preserve
+        # its lookup alias as well. Text fragments already share a timeline id.
+        relation = {"tool": "tools", "plan": "plans"}.get(item["type"])
+        return cls(item["id"], relation, state[relation].alias if relation else None)
+
+    def placeholder(self, state):
+        item = {
+            "id": self.identifier, "turnId": state["turn_id"], "type": "notice",
+            "unavailable": True, "tone": "info", "detail": "",
+            "title": tr("timeline.activity_unavailable"),
+        }
+        if self.alias is not None:
+            state[self.relation][self.alias] = item
+        return item
+
+
+class _TimelineOrder:
+    """Serialize native reads and remember the identities of volatile rows, never their bodies."""
+
+    def __init__(self):
+        self.lock = Lock()
+        self.epoch = None
+        self.prefix = None
+        self.slots: dict[str, _NativeSlot] = {}
+
+    def native_epoch(self, db, boundary, count, durable):
+        # Evicted activities still have rows. Check the prefix as a guard against
+        # actual changes to the projection (including a rewind with an identical tail).
+        boundary = (boundary, PROJECTION_VERSION, get_language())
+        digest = hashlib.sha256(_json(boundary).encode() + b"\n")
+        length, previous = self.prefix or (0, None)
+        prefix = digest.digest()
+        rows = db.execute("SELECT position,id FROM items ORDER BY position")
+        for position, identifier in rows:
+            digest.update(_json(identifier).encode() + b"\n")
+            if position == length:
+                prefix = digest.digest()
+        # A projection made solely of local records (e.g. a workflow waiting for
+        # review) must reopen with the same cursors after restart. Never extend that
+        # deterministic epoch with a volatile suffix in two different processes.
+        if durable and count:
+            self.epoch = digest.hexdigest()
+            self.prefix = None
+            return self.epoch
+        if count < length or previous != prefix:
+            self.epoch = uuid.uuid4().hex
+        self.prefix = count, digest.digest()
+        return self.epoch
+
+
+@lru_cache(maxsize=256)
+def _ordering(source, native):
+    return _TimelineOrder()
+
+
 class TimelineIndex:
     """Incrementally project new events; page logical items with stable indexed positions."""
 
@@ -49,6 +121,10 @@ class TimelineIndex:
         self.path = self.source.with_name(".desktop-timeline-v1.sqlite3")
         self.session_id = manifest["id"]
         self.native = bool(manifest.get("native_history"))
+
+    @property
+    def ordering(self):
+        return _ordering(self.source, self.native)
 
     def _connect(self):
         if self.native:
@@ -92,8 +168,11 @@ class TimelineIndex:
 
     def _sync(self, db, *, rebuild=True):
         # One rebuild must use one language even if the setting changes during I/O.
-        with language_context(get_language()):
-            return self._sync_projection(db, rebuild)
+        # Lock before reading the native journal. Otherwise an older snapshot could
+        # finish last and invalidate cursors issued by a concurrent, newer read.
+        ordering = self.ordering
+        with ordering.lock if self.native else nullcontext(), language_context(get_language()):
+            return self._sync_projection(db, rebuild, ordering)
 
     def _stream(self):
         if not self.native:
@@ -103,7 +182,7 @@ class TimelineIndex:
             for event in self.store.read_events(self.session_id)
         ))
 
-    def _sync_projection(self, db, rebuild=True):
+    def _sync_projection(self, db, rebuild, ordering):
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT value FROM metadata WHERE id=1").fetchone()
         old = json.loads(row[0]) if row else None
@@ -115,6 +194,7 @@ class TimelineIndex:
         if (old and old.get("projection_version") == PROJECTION_VERSION
                 and old.get("ui_language", "zh-CN") == get_language()
                 and old["signature"] == signature):
+            ordering.epoch = old["epoch"]
             db.commit()
             return old
         reset = (
@@ -149,6 +229,8 @@ class TimelineIndex:
         position = db.execute("SELECT coalesce(max(position),0) FROM items").fetchone()[0]
         turn_id = "initial" if reset else old["turn_id"]
         offset = start
+        slots = {}
+        durable = True
         if info is not None:
             with self._stream() as stream:
                 stream.seek(start)
@@ -177,11 +259,19 @@ class TimelineIndex:
                     state.update(
                         {kind: _ProjectionMap(db, turn_id, kind, changed) for kind in kinds}
                     )
-                    projected = timeline_from_events([event], state=state)
+                    # Restore the first emission at its original journal event. A later
+                    # fragment or result updates the same row, even across intervening tools.
+                    slot = (ordering.slots.get(event["id"]) if self.native
+                            and event["type"] == "native_activity" else None)
+                    projected = ([slot.placeholder(state)] if slot
+                                 else timeline_from_events([event], state=state))
+                    if (self.native and projected and event["type"] != "workflow_run"
+                            and not (event.get("data") or {}).get("workflow_local")):
+                        durable = False
                     turn_id = state["turn_id"]
                     db.execute("INSERT OR IGNORE INTO turns VALUES (?,0)", (turn_id,))
                     for item in {item["id"]: item for item in projected}.values():
-                        if item["type"] not in {"message", "question"} and not item[
+                        if not slot and item["type"] not in {"message", "question"} and not item[
                             "id"
                         ].startswith(item["turnId"] + ":"):
                             item["id"] = f"{item['turnId']}:{item['id']}"
@@ -193,6 +283,11 @@ class TimelineIndex:
                         ).fetchone()
                         if saved is None:
                             position += 1
+                            if self.native and event["type"] not in {
+                                "user_message", "assistant_message", "steer", "question_request",
+                                "workflow_run", "workflow_proposal",
+                            }:
+                                slots[event["id"]] = slot or _NativeSlot.capture(item, state)
                         preview = dict(item)
                         for field in ("output", "command"):
                             value = preview.get(field)
@@ -214,6 +309,11 @@ class TimelineIndex:
                         (line_start, str(event.get("type") or ""), _json(event)),
                     )
                     offset = stream.tell()
+        if self.native:
+            epoch = ordering.native_epoch(db, epoch, position, durable)
+            ordering.slots = slots
+        else:
+            ordering.epoch = epoch
         meta = {
             "ui_language": get_language(),
             "projection_version": PROJECTION_VERSION,
@@ -286,8 +386,10 @@ class TimelineIndex:
             version, position = json.loads(decoded)
         except (ValueError, TypeError, UnicodeError) as exc:
             raise ValueError(tr("timeline.invalid_history_cursor_jump_to_latest")) from exc
-        if version != epoch or type(position) is not int or position < 0:
+        if type(position) is not int or position < 0:
             raise ValueError(tr("timeline.history_changed_jump_to_latest_to_reload"))
+        if version != epoch:
+            raise StaleTimelineCursor(tr("timeline.history_changed_jump_to_latest_to_reload"))
         return position
 
     def page(self, *, cursor=None, direction="latest", limit=PAGE_SIZE, rebuild=True, position=None,
@@ -369,9 +471,11 @@ class TimelineIndex:
             for position, item in selected:
                 item["cursor"] = self._cursor(meta["epoch"], position)
                 item["order"] = position
+                item["epoch"] = meta["epoch"]
             return {
                 "items": [item for _, item in selected],
                 "total": meta["total"],
+                "epoch": meta["epoch"],
                 "before": self._cursor(meta["epoch"], first),
                 "after": self._cursor(meta["epoch"], last),
                 "hasBefore": first > 1,
@@ -463,7 +567,17 @@ class TimelineIndex:
         with closing(self._connect()) as db, db:
             meta = self._sync(db)
             row = db.execute("SELECT position FROM items WHERE id=?", (item_id,)).fetchone()
-            return {"cursor": self._cursor(meta["epoch"], row[0]), "order": row[0]} if row else None
+            if not row:
+                return None
+            location = {"cursor": self._cursor(meta["epoch"], row[0]), "order": row[0],
+                        "epoch": meta["epoch"]}
+            # An independently delivered steer receipt may race a change of epoch. Its
+            # predecessor is an identity anchor even when the two orders cannot be compared.
+            if item_id.startswith("steer-") and row[0] > 1:
+                location["previousId"] = db.execute(
+                    "SELECT id FROM items WHERE position=?", (row[0] - 1,),
+                ).fetchone()[0]
+            return location
 
 
 class _ProjectionMap:
@@ -471,6 +585,7 @@ class _ProjectionMap:
 
     def __init__(self, db, turn_id, kind, changed):
         self.db, self.turn_id, self.kind, self.changed = db, turn_id, kind, changed
+        self.alias = None
         if kind == "steers":
             self.turn_id = ""  # Receipts retain one position across subsequent turn boundaries.
 
@@ -482,6 +597,13 @@ class _ProjectionMap:
         ).fetchone()
         if row is not None:
             item = json.loads(row[0])
+            if item.get("unavailable"):
+                # The start expired while its result was still in the live cache.
+                item = {"id": item["id"], "turnId": item["turnId"]}
+                if self.kind == "plans":
+                    item.update(type="plan", title=tr("projection.execution_plan"))
+                else:
+                    item.update(type="tool", name=tr("timeline.activity_unavailable"), command="")
             self.changed.append(item)
             return item
         return None
@@ -502,6 +624,7 @@ class _ProjectionMap:
         return result
 
     def __setitem__(self, key, item):
+        self.alias = key
         if item["type"] not in {"question", "message"} and not item["id"].startswith(
             self.turn_id + ":"
         ):

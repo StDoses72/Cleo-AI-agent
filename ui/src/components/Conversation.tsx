@@ -1106,6 +1106,12 @@ export function groupTimelineItems(items: TimelineItem[]): TimelineBlock[] {
     for (const item of turn) {
       if (isProcess(item)) { run.push(item); continue; }
       closeRun();
+      // Activities whose details are gone say so once for the run, not once each.
+      const last = blocks.at(-1);
+      if (item.type === "notice" && item.unavailable && last?.type === "notice" && last.unavailable) {
+        blocks[blocks.length - 1] = { ...last, count: (last.count ?? 1) + 1 };
+        continue;
+      }
       blocks.push(item);
     }
     closeRun();
@@ -1225,7 +1231,7 @@ function TimelineEntry({
         {item.tone === "success" ? <Check size={15} /> : <Sparkles size={15} />}
       </span>
       <div>
-        <strong>{item.title}</strong>
+        <strong>{item.count ? tr("conversation.activities_unavailable", { p0: item.count }) : item.title}</strong>
         {item.detail ? <p>{item.detail}</p> : null}
       </div>
     </div>

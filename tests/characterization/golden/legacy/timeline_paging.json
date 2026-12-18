@@ -2,12 +2,14 @@
   "after": {
     "after": "<after:1>",
     "before": "<before:1>",
+    "epoch": "<hex:1>",
     "hasAfter": false,
     "hasBefore": true,
     "items": [
       {
         "content": "Summarize what changed",
         "cursor": "<cursor:1>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>",
         "order": 7,
         "role": "user",
@@ -19,6 +21,7 @@
       {
         "content": "Thinking about the request.",
         "cursor": "<cursor:2>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:thought:1",
         "order": 8,
         "status": "done",
@@ -29,6 +32,7 @@
       {
         "content": "ACP reply: Summarize what changed",
         "cursor": "<cursor:3>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:answer",
         "order": 9,
         "role": "assistant",
@@ -44,12 +48,14 @@
   "before": {
     "after": "<after:2>",
     "before": "<before:2>",
+    "epoch": "<hex:1>",
     "hasAfter": true,
     "hasBefore": true,
     "items": [
       {
         "command": "README.md",
         "cursor": "<cursor:4>",
+        "epoch": "<hex:1>",
         "id": "<turn:2>:tool:tool-read-1",
         "name": "Read README.md",
         "order": 4,
@@ -61,6 +67,7 @@
       {
         "command": "notes.txt",
         "cursor": "<cursor:5>",
+        "epoch": "<hex:1>",
         "id": "<turn:2>:tool:tool-write-1",
         "name": "Write notes.txt",
         "order": 5,
@@ -72,6 +79,7 @@
       {
         "content": "ACP reply: Write the notes file [[plan]] [[tool]] [[write]]",
         "cursor": "<cursor:6>",
+        "epoch": "<hex:1>",
         "id": "<turn:2>:answer",
         "order": 6,
         "role": "assistant",
@@ -93,12 +101,14 @@
   "latest": {
     "after": "<after:1>",
     "before": "<before:1>",
+    "epoch": "<hex:1>",
     "hasAfter": false,
     "hasBefore": true,
     "items": [
       {
         "content": "Summarize what changed",
         "cursor": "<cursor:1>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>",
         "order": 7,
         "role": "user",
@@ -110,6 +120,7 @@
       {
         "content": "Thinking about the request.",
         "cursor": "<cursor:2>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:thought:1",
         "order": 8,
         "status": "done",
@@ -120,6 +131,7 @@
       {
         "content": "ACP reply: Summarize what changed",
         "cursor": "<cursor:3>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:answer",
         "order": 9,
         "role": "assistant",

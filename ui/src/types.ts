@@ -118,6 +118,7 @@ export interface UserQuestion {
 }
 
 export interface QuestionRequest {
+  epoch?: string;
   order?: number;
   cursor?: string;
   id: string;
@@ -130,6 +131,7 @@ export interface QuestionRequest {
 }
 
 export interface TimelinePageInfo {
+  epoch?: string;
   before: string;
   after: string;
   hasBefore: boolean;
@@ -137,7 +139,7 @@ export interface TimelinePageInfo {
   total: number;
   revision: string;
 }
-export interface TimelinePage extends TimelinePageInfo { items: TimelineItem[] }
+export interface TimelinePage extends TimelinePageInfo { items: TimelineItem[]; reset?: boolean }
 export interface TimelineContent { text: string; offset: number; next: number; total: number }
 
 export interface SteerReceipt {
@@ -155,8 +157,10 @@ export interface SteerReceipt {
 }
 
 export type TimelineItem = {
+  previousId?: string;
   timing?: TimingSummary;
   timingError?: string | null;
+  epoch?: string;
   order?: number;
   turnId?: string;
   turnHasAnswer?: boolean;
@@ -201,6 +205,9 @@ export type TimelineItem = {
   | {
       id: string;
       type: "notice";
+      unavailable?: boolean;
+      /** How many activities without details this line stands for; set where the timeline is grouped. */
+      count?: number;
       tone: "info" | "success" | "warning";
       title: string;
       detail: string;

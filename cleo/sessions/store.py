@@ -17,8 +17,9 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
-from threading import RLock
+from threading import Event, RLock
 from typing import TYPE_CHECKING, Any
+from weakref import WeakValueDictionary
 
 from cleo.memory.paths import session_directory, validate_name, validate_space
 from cleo.sessions.compact import CompactProjection
@@ -61,6 +62,7 @@ class SessionStore:
         self._lock = RLock()
         self._manifests = JsonManifestRepository(self.memory_root)
         self._native = NativeHistory(self.memory_root)
+        self._pending_items: WeakValueDictionary[tuple[str, str], Event] = WeakValueDictionary()
         self._events = JsonlEventStore(self.memory_root)
         self._index = SqliteSessionIndex(self.index_path, self._lock)
         self._compact = CompactProjection(self.memory_root)
@@ -258,6 +260,15 @@ class SessionStore:
         )
         return events[0]
 
+    def watch_item(self, session_id: str, item_id: str) -> Event:
+        """Signal a local append for this event or timeline id. Only the reader owns the watch."""
+        with self._lock:
+            key = session_id, item_id
+            pending = self._pending_items.get(key)
+            if pending is None:
+                self._pending_items[key] = pending = Event()
+            return pending
+
     def append_events(
         self,
         *,
@@ -306,6 +317,13 @@ class SessionStore:
                 )
                 if native:
                     self._native.observe(session_id, appended)
+                if self._pending_items:
+                    for event in appended:
+                        for key in (event["id"], (event.get("data") or {}).get("timeline_id")):
+                            if isinstance(key, str) and (
+                                pending := self._pending_items.pop((session_id, key), None)
+                            ):
+                                pending.set()
                 self._compact.note_append(session_id, previous.signature, revision.signature)
                 if not manifest.get("title"):
                     title = title_from_events(appended)

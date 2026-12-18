@@ -100,6 +100,12 @@ export class BackendBridge {
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
     createInterface({ input: child.stdout }).on("line", (line) => this.handleLine(line));
+    // Timeline diagnostics must never turn on the general protocol dump (it includes text).
+    if (process.env.CLEO_DESKTOP_DEBUG === "timeline") {
+      createInterface({ input: child.stderr }).on("line", line => {
+        if (line.startsWith("[cleo-service] timeline ")) console.error(line);
+      });
+    }
     child.stderr.on("data", (chunk) => {
       this.stderr = `${this.stderr}${chunk}`.slice(-8000);
       this.debug(`stderr ${chunk}`);

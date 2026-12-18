@@ -5559,6 +5559,10 @@
     "zh-CN": "{p0} 个失败",
     "en": "{p0} failed"
   },
+  "conversation.activities_unavailable": {
+    "zh-CN": "{p0} 项活动的详情已不可用",
+    "en": "Details of {p0} activities are no longer available"
+  },
   "inspector.details": {
     "zh-CN": "概况",
     "en": "Details"

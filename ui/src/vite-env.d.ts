@@ -2,6 +2,8 @@
 
 interface Window {
   cleoWindow?: {
+    checkTimeline?: boolean;
+    timelineDebug?: boolean;
     language?: "zh-CN" | "en";
     /** The theme the desktop saved, when one was chosen. */
     theme?: "dark" | "light";

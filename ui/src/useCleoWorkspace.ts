@@ -3,7 +3,7 @@ import { t as tr } from "../electron/i18n.mjs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { requestKey } from "./request-key";
 import { cleoClient } from "./services/cleoClient";
-import { boundTimeline } from "./timeline-cache";
+import { boundTimeline, placeLiveItem } from "./timeline-cache";
 import { useTimelineHistory } from "./useTimelineHistory";
 import { useQuestions } from "./useQuestions";
 import type {
@@ -591,17 +591,10 @@ export function useCleoWorkspace() {
     const following = history.isFollowing(threadId);
     if (!following || !history.isPinned(threadId)) history.notify(threadId);
     updateThread(threadId, current => {
-      const index = current.items.findIndex(item => item.id === projected.id);
-      const previous = current.items[index];
+      const previous = current.items.find(item => item.id === projected.id);
       if (previous?.type === "message" && previous.steer && projected.type === "message"
           && projected.steer && previous.steer.revision > projected.steer.revision) return current;
-      const items = [...current.items];
-      // An item shown live before it was saved keeps the place a page has given it since.
-      if (index >= 0) items[index] = projected.order === undefined && previous.order !== undefined
-        ? { ...projected, order: previous.order, cursor: previous.cursor } : projected;
-      else if (following && (projected.order === undefined || items[0]?.order === undefined
-          || projected.order >= items[0].order)) items.push(projected);
-      items.sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
+      const items = placeLiveItem(current.items, projected, following, projected.id, current.history?.epoch);
       const answered = projected.type === "message" && projected.role === "assistant" && projected.content.trim();
       return { ...current, items: answered ? items.map(item => item.turnId === projected.turnId
         ? { ...item, turnHasAnswer: true } : item) : items,
@@ -1159,7 +1152,7 @@ export function useCleoWorkspace() {
         } else if (event.type === "turn-started") {
           turnId = event.item.turnId ?? event.item.id;
           updateThread(threadId, current => ({ ...current, steerReady: true,
-            items: current.items.map(item => item.id === userItem.id ? event.item : item) }));
+            items: placeLiveItem(current.items, event.item, false, userItem.id, current.history?.epoch) }));
         } else if (event.type === "upsert-item") {
           const projected = { ...event.item, turnId: event.item.turnId ?? turnId };
           upsertTimelineItem(threadId, projected);

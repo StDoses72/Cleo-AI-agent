@@ -24,7 +24,7 @@ with shared sessions, memory, workflows and Swarm collaboration across them.
 
 <p align="center"><sub>Screenshots show Cleo's demo mode with sample data, and follow your GitHub theme.</sub></p>
 
-> Current version: [v0.17.0](https://github.com/StDoses72/Cleo-AI-agent/releases/tag/v0.17.0) · [Download the desktop app](https://stdoses72.github.io/Cleo-AI-agent/)
+> Current version: [v0.17.1](https://github.com/StDoses72/Cleo-AI-agent/releases/tag/v0.17.1) · [Download the desktop app](https://stdoses72.github.io/Cleo-AI-agent/)
 
 ## Why Cleo
 
@@ -233,7 +233,7 @@ Cleo-AI-agent/
 | Use skills, updates and recovery | [Local skills](docs/local-skills.en.md) · [Program versions and recovery](docs/program-versions.en.md) |
 | Understand the system | [Architecture](docs/ARCHITECTURE.en.md) · [Decision records](docs/adr/README.md) (Chinese) |
 | Contribute | [Development and releases](docs/DEVELOPMENT.md) (Chinese) · [Desktop subsystem](ui/README.md) (Chinese) |
-| See what changed | [Release notes for v0.17.0](docs/release-notes-v0.17.0.md) |
+| See what changed | [Release notes for v0.17.1](docs/release-notes-v0.17.1.md) |
 
 The [documentation index](docs/README.en.md) lists everything. The main guides are in Chinese and English; development references and research notes keep their original language.
 

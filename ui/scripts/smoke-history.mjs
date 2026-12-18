@@ -86,7 +86,9 @@ try {
       if (event.type === "upsert-item") {
         const all = storage[stream.threadId];
         const index = all.findIndex(i => i.id === event.item.id);
-        if (index < 0) all.push(event.item); else all[index] = event.item;
+        // A live item's position is of the reading it was placed in; a page numbers its own.
+        const { order: _order, cursor: _cursor, ...saved } = event.item;
+        if (index < 0) all.push(saved); else all[index] = saved;
       }
       for (const listener of listeners) listener({ streamId: stream.id, event });
     };
@@ -695,6 +697,59 @@ try {
     throw error;
   });
   assert.equal(await page.getByRole("button", { name: "回答问题", exact: true }).count(), 0);
+
+  // A reply keeps its place above the next turn (#278). A Codex task numbers its history anew as
+  // the content of older tool calls goes: the reply was item 20 when its text began and is item 12
+  // by the end of its turn, so the next message is 13 and its tools 14 to 16. The page read when
+  // the turn ended is still on its way, and the window holds the reply as item 20.
+  const rowIds = () => page.evaluate(() => [...document.querySelectorAll("[data-row-id]")].map(node => node.dataset.rowId));
+  const emitItem = item => page.evaluate(item => window.emitTest({ type: "upsert-item", item }), item);
+  const sendTurn = async prompt => {
+    await page.getByTestId("composer-input").fill(prompt);
+    await page.getByTestId("send-button").click();
+    await page.getByTestId("stop-button").waitFor();
+    await page.locator(`[data-row-id="${prompt}"]`).waitFor();
+  };
+  const [firstTurn, secondTurn] = ["Send from the first turn", "Send from the second turn"];
+  const asked = (turn, order) => ({ id: turn, turnId: turn, type: "message", role: "user", content: turn, time: "", order, cursor: String(order) });
+  const ran = (turn, order, status) => ({ id: `${turn} tool ${order}`, turnId: turn, type: "tool", name: "test", command: `step ${order}`, status, order, cursor: String(order) });
+  const replied = (turn, content, order) => ({ id: `${turn} reply`, turnId: turn, type: "message", role: "assistant", content, time: "", order, cursor: String(order) });
+  await sendTurn(firstTurn);
+  await emitItem(asked(firstTurn, 11));
+  await emitItem(ran(firstTurn, 12, "done"));
+  await emitItem(replied(firstTurn, "First reply", 20));
+  await page.getByText("First reply", { exact: true }).waitFor();
+  await page.evaluate(() => { window.holdHistory = true; window.finishTurn(); });
+  await page.getByTestId("send-button").waitFor();
+  await sendTurn(secondTurn);
+  const inOrder = async step => {
+    const ids = await rowIds();
+    const [reply, next] = [ids.indexOf(`${firstTurn} reply`), ids.indexOf(secondTurn)];
+    assert(reply >= 0 && next === reply + 1, `${step}: the first reply is not right above the next message in ${JSON.stringify(ids.slice(-8))}`);
+    return ids.length - 1 - next;
+  };
+  assert.equal(await inOrder("message sent"), 0);
+  await emitItem(asked(secondTurn, 13));
+  assert.equal(await inOrder("message placed"), 0);
+  for (const order of [14, 15, 16]) {
+    await emitItem(ran(secondTurn, order, "running"));
+    await page.waitForFunction(turn => document.querySelector(`[data-row-id="${turn}"]`)?.nextElementSibling, secondTurn);
+    assert.equal(await inOrder(`tool ${order}`), 1, "The second turn's tools are not in one line below its message");
+  }
+  // The late page arrives: it holds both turns, and nothing moves.
+  await page.evaluate(() => window.releaseHistory());
+  await settle();
+  assert.equal(await inOrder("late page"), 1);
+  await emitItem(replied(secondTurn, "Second reply", 17));
+  await page.getByText("Second reply", { exact: true }).waitFor();
+  assert((await inOrder("second reply")) >= 1);
+  assert.equal((await rowIds()).at(-1), `${secondTurn} reply`);
+  await page.evaluate(() => { window.historyRequests.length = 0; window.finishTurn(); });
+  await page.getByTestId("send-button").waitFor();
+  await page.waitForFunction(() => window.historyRequests.some(request => request.direction === "latest"));
+  await settle();
+  assert((await inOrder("turn ended")) >= 1);
+  assert.equal((await rowIds()).at(-1), `${secondTurn} reply`);
   assert.deepEqual(errors, []);
 
   // Remove the entry bundle only from this smoke's disposable build, then recover via the visible link.

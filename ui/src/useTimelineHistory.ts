@@ -75,7 +75,8 @@ export function useTimelineHistory(thread: Thread | null, update: (id: string, f
         ? mergeTimelinePage(saved, page, "latest", page.hasAfter ? undefined : current, !page.hasAfter, { retain: "start" })
         : mergeTimelinePage(saved, page, direction, current, preserveUnpersisted, { retain, keepEarlier: keepPosition });
       const shown = latest.current.thread;
-      const merged = accept && shown ? merge(shown) : null;
+      // A stale edge got a replacement page. The old viewport cannot veto it using old positions.
+      const merged = accept && shown && !page.reset ? merge(shown) : null;
       if (merged && !accept!(merged)) return false;
       beforeApply?.();
       latest.current.update(current.id, saved => merged && saved === shown ? merged : merge(saved));
@@ -91,6 +92,20 @@ export function useTimelineHistory(thread: Thread | null, update: (id: string, f
       if (token === generation.current) { inFlight.current = false; setBusy(null); }
     }
   };
+
+  // A new native projection may reach the stream before the end-of-turn refresh. Keep
+  // receiving live content while the replacement loads. Readers of older pages reload on
+  // their next cursor request instead of being pulled to the bottom by an incoming item.
+  useEffect(() => {
+    if (window.cleoWindow?.timelineDebug && thread) {
+      console.debug("[cleo-timeline] display", JSON.stringify(thread.items.map(({ id, order, epoch }) => ({ id, order, epoch }))));
+    }
+    const epoch = thread?.history?.epoch;
+    if (epoch && !thread?.history?.hasAfter && !busy && !failed.current && !inFlight.current
+        && thread?.items.some(item => item.epoch && item.epoch !== epoch)) {
+      void request("latest", { keepPosition: true, preserveUnpersisted: true });
+    }
+  }, [thread?.items, thread?.history?.epoch, busy]);
 
   /** Purpose: Load one page and merge it into the window. Output: true once the page is applied,
    * false when `accept` turned it down.

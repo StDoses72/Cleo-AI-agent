@@ -9,6 +9,7 @@
     "history": {
       "after": "<after:1>",
       "before": "<before:1>",
+      "epoch": "<hex:1>",
       "hasAfter": false,
       "hasBefore": false,
       "revision": "<revision:1>",
@@ -96,7 +97,7 @@
           "project": "general",
           "review_result": null,
           "session_id": "<thread:1>",
-          "source_hash": "sha256:<hex:2>",
+          "source_hash": "sha256:<hex:3>",
           "source_version": 1,
           "space": "non_productivity",
           "status": "pending"
@@ -173,7 +174,7 @@
           "event_count": 4,
           "from_seq": 1,
           "relative_path": "non_productivity/projects/general/sessions/<thread:1>/events.jsonl",
-          "source_content_hash": "sha256:<hex:2>",
+          "source_content_hash": "sha256:<hex:3>",
           "source_version": 1,
           "to_seq": 4
         },
@@ -310,7 +311,7 @@
           }
         },
         "schema_version": 1,
-        "source_hash": "sha256:<hex:2>",
+        "source_hash": "sha256:<hex:3>",
         "source_version": 1,
         "space": "non_productivity",
         "status": "completed",
@@ -373,7 +374,7 @@
     "currentTiming": {
       "createdAt": "<time>",
       "elapsedMs": "<number>",
-      "id": "<hex:1>",
+      "id": "<hex:2>",
       "kind": "reply",
       "persistenceError": null,
       "phase": null,
@@ -400,6 +401,7 @@
     "history": {
       "after": "<after:2>",
       "before": "<before:1>",
+      "epoch": "<hex:1>",
       "hasAfter": false,
       "hasBefore": false,
       "revision": "<revision:2>",
@@ -410,6 +412,7 @@
       {
         "content": "Hello Cleo, plan my week",
         "cursor": "<cursor:1>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>",
         "order": 1,
         "role": "user",
@@ -421,6 +424,7 @@
       {
         "content": "Echo: Hello Cleo, plan my week",
         "cursor": "<cursor:2>",
+        "epoch": "<hex:1>",
         "id": "<event:1>",
         "order": 2,
         "role": "assistant",
@@ -428,7 +432,7 @@
         "timing": {
           "createdAt": "<time>",
           "elapsedMs": "<number>",
-          "id": "<hex:1>",
+          "id": "<hex:2>",
           "kind": "reply",
           "persistenceError": null,
           "phase": null,
@@ -560,7 +564,7 @@
       "timing": {
         "createdAt": "<time>",
         "elapsedMs": "<number>",
-        "id": "<hex:1>",
+        "id": "<hex:2>",
         "kind": "reply",
         "persistenceError": null,
         "phase": null,

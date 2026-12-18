@@ -9,6 +9,7 @@
     "history": {
       "after": "<after:1>",
       "before": "<before:1>",
+      "epoch": "<hex:1>",
       "hasAfter": false,
       "hasBefore": false,
       "revision": "<revision:1>",
@@ -128,7 +129,7 @@
           "created_at": "<time>",
           "data": {
             "native_message": {
-              "digest": "<hex:8>",
+              "digest": "<hex:9>",
               "family": "acp",
               "id": "acp-session-1",
               "length": 40
@@ -275,7 +276,7 @@
           "created_at": "<time>",
           "data": {
             "native_message": {
-              "digest": "<hex:9>",
+              "digest": "<hex:10>",
               "family": "acp",
               "id": "acp-session-1",
               "length": 51
@@ -357,12 +358,12 @@
         "tags": [],
         "title": "Update notes [[plan]] [[tool]] [[write]]",
         "undo_checkpoint": {
-          "after_index": "<hex:7>",
-          "after_worktree": "<hex:6>",
-          "before_index": "<hex:5>",
-          "before_worktree": "<hex:4>",
-          "head": "<hex:3>",
-          "ref": "refs/cleo/undo/<hex:2>",
+          "after_index": "<hex:8>",
+          "after_worktree": "<hex:7>",
+          "before_index": "<hex:6>",
+          "before_worktree": "<hex:5>",
+          "head": "<hex:4>",
+          "ref": "refs/cleo/undo/<hex:3>",
           "repo_root": "<WORKSPACE>",
           "version": 1
         },
@@ -402,7 +403,7 @@
     "currentTiming": {
       "createdAt": "<time>",
       "elapsedMs": "<number>",
-      "id": "<hex:1>",
+      "id": "<hex:2>",
       "kind": "reply",
       "marks": {
         "firstEvent": "<number>",
@@ -438,6 +439,7 @@
     "history": {
       "after": "<after:2>",
       "before": "<before:1>",
+      "epoch": "<hex:1>",
       "hasAfter": false,
       "hasBefore": false,
       "revision": "<revision:2>",
@@ -448,6 +450,7 @@
       {
         "content": "Update notes [[plan]] [[tool]] [[write]]",
         "cursor": "<cursor:1>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>",
         "order": 1,
         "role": "user",
@@ -459,6 +462,7 @@
       {
         "content": "Thinking about the request.",
         "cursor": "<cursor:2>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:thought:1",
         "order": 2,
         "status": "done",
@@ -468,6 +472,7 @@
       },
       {
         "cursor": "<cursor:3>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:plan",
         "order": 3,
         "steps": [
@@ -488,6 +493,7 @@
       {
         "command": "README.md",
         "cursor": "<cursor:4>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:tool:tool-read-1",
         "name": "Read README.md",
         "order": 4,
@@ -499,6 +505,7 @@
       {
         "command": "notes.txt",
         "cursor": "<cursor:5>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:tool:tool-write-1",
         "name": "Write notes.txt",
         "order": 5,
@@ -510,6 +517,7 @@
       {
         "content": "ACP reply: Update notes [[plan]] [[tool]] [[write]]",
         "cursor": "<cursor:6>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:answer",
         "order": 6,
         "role": "assistant",
@@ -517,7 +525,7 @@
         "timing": {
           "createdAt": "<time>",
           "elapsedMs": "<number>",
-          "id": "<hex:1>",
+          "id": "<hex:2>",
           "kind": "reply",
           "marks": {
             "firstEvent": "<number>",
@@ -627,6 +635,7 @@
       "item": {
         "content": "Update notes [[plan]] [[tool]] [[write]]",
         "cursor": "<cursor:1>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>",
         "order": 1,
         "role": "user",
@@ -644,6 +653,7 @@
       "item": {
         "content": "Thinking about the request.",
         "cursor": "<cursor:2>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:thought:1",
         "order": 2,
         "status": "done",
@@ -655,6 +665,7 @@
     {
       "item": {
         "cursor": "<cursor:3>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:plan",
         "order": 3,
         "steps": [
@@ -677,6 +688,7 @@
       "item": {
         "command": "README.md",
         "cursor": "<cursor:4>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:tool:tool-read-1",
         "name": "Read README.md",
         "order": 4,
@@ -694,6 +706,7 @@
       "item": {
         "command": "notes.txt",
         "cursor": "<cursor:5>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:tool:tool-write-1",
         "name": "Write notes.txt",
         "order": 5,
@@ -830,7 +843,7 @@
       "timing": {
         "createdAt": "<time>",
         "elapsedMs": "<number>",
-        "id": "<hex:1>",
+        "id": "<hex:2>",
         "kind": "reply",
         "marks": {
           "firstEvent": "<number>",
