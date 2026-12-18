@@ -9,6 +9,7 @@
       "item": {
         "content": "second task message",
         "cursor": "<cursor:1>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>",
         "order": 3,
         "role": "user",
@@ -26,6 +27,7 @@
       "item": {
         "content": "Thinking about the request.",
         "cursor": "<cursor:2>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:thought:1",
         "order": 4,
         "status": "done",
@@ -124,7 +126,7 @@
       "timing": {
         "createdAt": "<time>",
         "elapsedMs": "<number>",
-        "id": "<hex:1>",
+        "id": "<hex:2>",
         "kind": "reply",
         "marks": {
           "firstEvent": "<number>",
@@ -166,12 +168,14 @@
   "timeline": {
     "after": "<after:1>",
     "before": "<before:1>",
+    "epoch": "<hex:1>",
     "hasAfter": false,
     "hasBefore": false,
     "items": [
       {
         "content": "[Native message unavailable]",
         "cursor": "<cursor:3>",
+        "epoch": "<hex:1>",
         "id": "<turn:2>",
         "order": 1,
         "role": "user",
@@ -183,6 +187,7 @@
       {
         "content": "[Native message unavailable]",
         "cursor": "<cursor:4>",
+        "epoch": "<hex:1>",
         "id": "<turn:2>:answer",
         "order": 2,
         "role": "assistant",
@@ -190,7 +195,7 @@
         "timing": {
           "createdAt": "<time>",
           "elapsedMs": "<number>",
-          "id": "<hex:2>",
+          "id": "<hex:3>",
           "kind": "reply",
           "marks": {
             "firstEvent": "<number>",
@@ -229,6 +234,7 @@
       {
         "content": "second task message",
         "cursor": "<cursor:1>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>",
         "order": 3,
         "role": "user",
@@ -240,6 +246,7 @@
       {
         "content": "Thinking about the request.",
         "cursor": "<cursor:2>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:thought:1",
         "order": 4,
         "status": "done",
@@ -250,6 +257,7 @@
       {
         "content": "ACP reply: second task message",
         "cursor": "<cursor:5>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:answer",
         "order": 5,
         "role": "assistant",
@@ -257,7 +265,7 @@
         "timing": {
           "createdAt": "<time>",
           "elapsedMs": "<number>",
-          "id": "<hex:1>",
+          "id": "<hex:2>",
           "kind": "reply",
           "marks": {
             "firstEvent": "<number>",

@@ -12,6 +12,7 @@
       "item": {
         "content": "long job [[slow]]",
         "cursor": "<cursor:1>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>",
         "order": 1,
         "role": "user",
@@ -29,6 +30,7 @@
       "item": {
         "content": "Thinking about the request.",
         "cursor": "<cursor:2>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>:thought:1",
         "order": 2,
         "status": "done",
@@ -96,7 +98,7 @@
       "timing": {
         "createdAt": "<time>",
         "elapsedMs": "<number>",
-        "id": "<hex:1>",
+        "id": "<hex:2>",
         "kind": "reply",
         "marks": {
           "firstEvent": "<number>",
@@ -207,6 +209,7 @@
       "item": {
         "content": "not allowed [[refuse]]",
         "cursor": "<cursor:3>",
+        "epoch": "<hex:1>",
         "id": "<turn:2>",
         "order": 4,
         "role": "user",
@@ -224,6 +227,7 @@
       "item": {
         "content": "Thinking about the request.",
         "cursor": "<cursor:4>",
+        "epoch": "<hex:1>",
         "id": "<turn:2>:thought:1",
         "order": 5,
         "status": "done",
@@ -329,14 +333,14 @@
         "failure": {
           "kind": "error",
           "reason": "运行状态：refusal",
-          "spanId": "<hex:3>",
+          "spanId": "<hex:4>",
           "stage": "整理文件改动与保存结果",
           "stageLabels": {
             "en": "Collect file changes and save results",
             "zh-CN": "整理文件改动与保存结果"
           }
         },
-        "id": "<hex:2>",
+        "id": "<hex:3>",
         "kind": "reply",
         "marks": {
           "firstEvent": "<number>",

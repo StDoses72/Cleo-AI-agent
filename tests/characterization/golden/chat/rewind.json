@@ -57,7 +57,7 @@
       "event_count": 9,
       "from_seq": 1,
       "relative_path": "non_productivity/projects/general/sessions/<thread:1>/events.jsonl",
-      "source_content_hash": "sha256:<hex:3>",
+      "source_content_hash": "sha256:<hex:4>",
       "source_version": 3,
       "to_seq": 9
     },
@@ -229,6 +229,7 @@
     "history": {
       "after": "<after:1>",
       "before": "<before:1>",
+      "epoch": "<hex:2>",
       "hasAfter": false,
       "hasBefore": false,
       "revision": "<revision:1>",
@@ -239,6 +240,7 @@
       {
         "content": "keep this",
         "cursor": "<cursor:1>",
+        "epoch": "<hex:2>",
         "id": "<turn:1>",
         "order": 1,
         "role": "user",
@@ -250,6 +252,7 @@
       {
         "content": "Echo: keep this",
         "cursor": "<cursor:2>",
+        "epoch": "<hex:2>",
         "id": "<event:1>",
         "order": 2,
         "role": "assistant",
@@ -257,7 +260,7 @@
         "timing": {
           "createdAt": "<time>",
           "elapsedMs": "<number>",
-          "id": "<hex:2>",
+          "id": "<hex:3>",
           "kind": "reply",
           "persistenceError": null,
           "phase": null,
@@ -325,12 +328,14 @@
   "timeline_after_edit": {
     "after": "<after:2>",
     "before": "<before:1>",
+    "epoch": "<hex:2>",
     "hasAfter": false,
     "hasBefore": false,
     "items": [
       {
         "content": "keep this",
         "cursor": "<cursor:1>",
+        "epoch": "<hex:2>",
         "id": "<turn:1>",
         "order": 1,
         "role": "user",
@@ -342,6 +347,7 @@
       {
         "content": "Echo: keep this",
         "cursor": "<cursor:2>",
+        "epoch": "<hex:2>",
         "id": "<event:1>",
         "order": 2,
         "role": "assistant",
@@ -349,7 +355,7 @@
         "timing": {
           "createdAt": "<time>",
           "elapsedMs": "<number>",
-          "id": "<hex:2>",
+          "id": "<hex:3>",
           "kind": "reply",
           "persistenceError": null,
           "phase": null,
@@ -377,6 +383,7 @@
       {
         "content": "edited text",
         "cursor": "<cursor:3>",
+        "epoch": "<hex:2>",
         "id": "<turn:3>",
         "order": 3,
         "role": "user",
@@ -388,6 +395,7 @@
       {
         "content": "Echo: edited text",
         "cursor": "<cursor:4>",
+        "epoch": "<hex:2>",
         "id": "<event:2>",
         "order": 4,
         "role": "assistant",
@@ -395,7 +403,7 @@
         "timing": {
           "createdAt": "<time>",
           "elapsedMs": "<number>",
-          "id": "<hex:4>",
+          "id": "<hex:5>",
           "kind": "reply",
           "persistenceError": null,
           "phase": null,

@@ -593,6 +593,22 @@ try {
     assert.deepEqual(blocks.map(block => block.id), ["u1", "a1", "work-group-t1", "u2", "work-group-t2", "a2"]);
     assert.equal(new Set(blocks.map(block => block.id)).size, blocks.length);
   });
+  await check("activities without details show as one line per run", async page => {
+    const blocks = await page.evaluate(async () => {
+      const { groupTimelineItems } = await import("/src/components/Conversation.tsx");
+      const gone = id => ({ id, type: "notice", unavailable: true, tone: "info", title: "gone", detail: "", turnId: "turn" });
+      return groupTimelineItems([
+        { id: "u1", type: "message", role: "user", content: "开始", turnId: "turn" },
+        gone("g1"), gone("g2"), gone("g3"),
+        { id: "t1", type: "tool", name: "Read", status: "done", turnId: "turn" },
+        gone("g4"),
+        { id: "n1", type: "notice", tone: "info", title: "kept", detail: "", turnId: "turn" },
+        { id: "a1", type: "message", role: "assistant", content: "已完成", turnId: "turn" },
+      ]);
+    });
+    assert.deepEqual(blocks.map(block => [block.id, block.count]),
+      [["u1", undefined], ["g1", 3], ["work-group-g1", undefined], ["g4", undefined], ["n1", undefined], ["a1", undefined]]);
+  });
   await check("one work group keeps a turn's thoughts and tool calls in arrival order", async page => {
     const blocks = await page.evaluate(async () => {
       const { groupTimelineItems } = await import("/src/components/Conversation.tsx");

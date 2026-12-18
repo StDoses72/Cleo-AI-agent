@@ -3,6 +3,7 @@
     {
       "content": "needs approval [[permission]]",
       "cursor": "<cursor:1>",
+      "epoch": "<hex:2>",
       "id": "<turn:1>",
       "order": 1,
       "role": "user",
@@ -14,6 +15,7 @@
     {
       "content": "Thinking about the request.",
       "cursor": "<cursor:2>",
+      "epoch": "<hex:2>",
       "id": "<turn:1>:thought:1",
       "order": 2,
       "status": "done",
@@ -26,6 +28,7 @@
       "approvalPending": false,
       "command": "Run fixture command",
       "cursor": "<cursor:3>",
+      "epoch": "<hex:2>",
       "id": "<turn:1>:approval:approval-<hex:1>",
       "name": "人工审批 · 已允许",
       "order": 3,
@@ -38,6 +41,7 @@
     {
       "content": "ACP reply: needs approval [[permission]] (permission: allow)",
       "cursor": "<cursor:4>",
+      "epoch": "<hex:2>",
       "id": "<turn:1>:answer",
       "order": 4,
       "role": "assistant",
@@ -45,7 +49,7 @@
       "timing": {
         "createdAt": "<time>",
         "elapsedMs": "<number>",
-        "id": "<hex:2>",
+        "id": "<hex:3>",
         "kind": "reply",
         "marks": {
           "firstEvent": "<number>",
@@ -168,6 +172,7 @@
       "item": {
         "content": "needs approval [[permission]]",
         "cursor": "<cursor:1>",
+        "epoch": "<hex:2>",
         "id": "<turn:1>",
         "order": 1,
         "role": "user",
@@ -185,6 +190,7 @@
       "item": {
         "content": "Thinking about the request.",
         "cursor": "<cursor:2>",
+        "epoch": "<hex:2>",
         "id": "<turn:1>:thought:1",
         "order": 2,
         "status": "done",
@@ -270,6 +276,7 @@
         "approvalPending": false,
         "command": "Run fixture command",
         "cursor": "<cursor:3>",
+        "epoch": "<hex:2>",
         "id": "<turn:1>:approval:approval-<hex:1>",
         "name": "人工审批 · 已允许",
         "order": 3,
@@ -370,7 +377,7 @@
       "timing": {
         "createdAt": "<time>",
         "elapsedMs": "<number>",
-        "id": "<hex:2>",
+        "id": "<hex:3>",
         "kind": "reply",
         "marks": {
           "firstEvent": "<number>",

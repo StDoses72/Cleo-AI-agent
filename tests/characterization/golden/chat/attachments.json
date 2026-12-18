@@ -17,6 +17,7 @@
       ],
       "content": "Review these\nAttachment 1: brief.txt\nAttachment 2: pixel.png",
       "cursor": "<cursor:1>",
+      "epoch": "<hex:2>",
       "id": "<turn:1>",
       "order": 1,
       "role": "user",
@@ -28,6 +29,7 @@
     {
       "content": "Echo: Review these Attachment 1: brief.txt [read_file: the requested file was not attached because this model does not support file content (text/plain).] Attachment 2: pixel.png",
       "cursor": "<cursor:2>",
+      "epoch": "<hex:2>",
       "id": "<event:1>",
       "order": 2,
       "role": "assistant",

@@ -68,6 +68,7 @@
       "history": {
         "after": "<after:3>",
         "before": "<before:3>",
+        "epoch": "<hex:3>",
         "hasAfter": false,
         "hasBefore": false,
         "revision": "<revision:3>",
@@ -78,6 +79,7 @@
         {
           "content": "Plan my week, I like concise weekly plans [[prefer]]",
           "cursor": "<cursor:1>",
+          "epoch": "<hex:3>",
           "id": "<turn:1>",
           "order": 1,
           "role": "user",
@@ -89,6 +91,7 @@
         {
           "content": "Echo: Plan my week, I like concise weekly plans [[prefer]]",
           "cursor": "<cursor:2>",
+          "epoch": "<hex:3>",
           "id": "<event:1>",
           "order": 2,
           "role": "assistant",
@@ -100,6 +103,7 @@
         {
           "content": "Add a gym session on Saturday",
           "cursor": "<cursor:3>",
+          "epoch": "<hex:3>",
           "id": "<turn:2>",
           "order": 3,
           "role": "user",
@@ -111,6 +115,7 @@
         {
           "content": "Echo: Add a gym session on Saturday",
           "cursor": "<cursor:4>",
+          "epoch": "<hex:3>",
           "id": "<event:2>",
           "order": 4,
           "role": "assistant",
@@ -170,6 +175,7 @@
       "history": {
         "after": "<after:2>",
         "before": "<before:4>",
+        "epoch": "<hex:2>",
         "hasAfter": false,
         "hasBefore": false,
         "revision": "<revision:2>",
@@ -180,6 +186,7 @@
         {
           "content": "Collect reading notes",
           "cursor": "<cursor:5>",
+          "epoch": "<hex:2>",
           "id": "<turn:3>",
           "order": 1,
           "role": "user",
@@ -191,6 +198,7 @@
         {
           "content": "Echo: Collect reading notes",
           "cursor": "<cursor:6>",
+          "epoch": "<hex:2>",
           "id": "<event:3>",
           "order": 2,
           "role": "assistant",
@@ -263,6 +271,7 @@
       "history": {
         "after": "<after:1>",
         "before": "<before:5>",
+        "epoch": "<hex:1>",
         "hasAfter": false,
         "hasBefore": false,
         "revision": "<revision:1>",
@@ -273,6 +282,7 @@
         {
           "content": "Write the notes file [[plan]] [[tool]] [[write]]",
           "cursor": "<cursor:7>",
+          "epoch": "<hex:1>",
           "id": "<turn:4>",
           "order": 1,
           "role": "user",
@@ -284,6 +294,7 @@
         {
           "content": "Thinking about the request.",
           "cursor": "<cursor:8>",
+          "epoch": "<hex:1>",
           "id": "<turn:4>:thought:1",
           "order": 2,
           "status": "done",
@@ -293,6 +304,7 @@
         },
         {
           "cursor": "<cursor:9>",
+          "epoch": "<hex:1>",
           "id": "<turn:4>:plan",
           "order": 3,
           "steps": [
@@ -313,6 +325,7 @@
         {
           "command": "README.md",
           "cursor": "<cursor:10>",
+          "epoch": "<hex:1>",
           "id": "<turn:4>:tool:tool-read-1",
           "name": "Read README.md",
           "order": 4,
@@ -324,6 +337,7 @@
         {
           "command": "notes.txt",
           "cursor": "<cursor:11>",
+          "epoch": "<hex:1>",
           "id": "<turn:4>:tool:tool-write-1",
           "name": "Write notes.txt",
           "order": 5,
@@ -335,6 +349,7 @@
         {
           "content": "ACP reply: Write the notes file [[plan]] [[tool]] [[write]]",
           "cursor": "<cursor:12>",
+          "epoch": "<hex:1>",
           "id": "<turn:4>:answer",
           "order": 6,
           "role": "assistant",
@@ -346,6 +361,7 @@
         {
           "content": "Summarize what changed",
           "cursor": "<cursor:13>",
+          "epoch": "<hex:1>",
           "id": "<turn:5>",
           "order": 7,
           "role": "user",
@@ -357,6 +373,7 @@
         {
           "content": "Thinking about the request.",
           "cursor": "<cursor:14>",
+          "epoch": "<hex:1>",
           "id": "<turn:5>:thought:1",
           "order": 8,
           "status": "done",
@@ -367,6 +384,7 @@
         {
           "content": "ACP reply: Summarize what changed",
           "cursor": "<cursor:15>",
+          "epoch": "<hex:1>",
           "id": "<turn:5>:answer",
           "order": 9,
           "role": "assistant",
@@ -569,6 +587,7 @@
         "history": {
           "after": "<after:1>",
           "before": "<before:1>",
+          "epoch": "<hex:1>",
           "hasAfter": false,
           "hasBefore": true,
           "revision": "<revision:1>",
@@ -649,6 +668,7 @@
         "history": {
           "after": "<after:2>",
           "before": "<before:2>",
+          "epoch": "<hex:2>",
           "hasAfter": false,
           "hasBefore": true,
           "revision": "<revision:2>",
@@ -707,6 +727,7 @@
         "history": {
           "after": "<after:3>",
           "before": "<before:3>",
+          "epoch": "<hex:3>",
           "hasAfter": false,
           "hasBefore": false,
           "revision": "<revision:3>",
@@ -717,6 +738,7 @@
           {
             "content": "Plan my week, I like concise weekly plans [[prefer]]",
             "cursor": "<cursor:1>",
+            "epoch": "<hex:3>",
             "id": "<turn:1>",
             "order": 1,
             "role": "user",
@@ -728,6 +750,7 @@
           {
             "content": "Echo: Plan my week, I like concise weekly plans [[prefer]]",
             "cursor": "<cursor:2>",
+            "epoch": "<hex:3>",
             "id": "<event:1>",
             "order": 2,
             "role": "assistant",
@@ -739,6 +762,7 @@
           {
             "content": "Add a gym session on Saturday",
             "cursor": "<cursor:3>",
+            "epoch": "<hex:3>",
             "id": "<turn:2>",
             "order": 3,
             "role": "user",
@@ -750,6 +774,7 @@
           {
             "content": "Echo: Add a gym session on Saturday",
             "cursor": "<cursor:4>",
+            "epoch": "<hex:3>",
             "id": "<event:2>",
             "order": 4,
             "role": "assistant",

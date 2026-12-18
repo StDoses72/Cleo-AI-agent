@@ -285,6 +285,7 @@ function createWindow() {
       sandbox: true,
       preload: join(here, "preload.cjs"),
       additionalArguments: [`--cleo-ui-language=${getLanguage()}`, ...(windowTheme ? [`--cleo-window-theme=${windowTheme}`] : []),
+        ...(process.env.CLEO_DESKTOP_DEBUG === "timeline" ? ["--cleo-timeline-debug"] : []),
         ...(process.env.CLEO_DESKTOP_MOCK === "1" ? ["--cleo-desktop-mock"] : [])],
     },
   });

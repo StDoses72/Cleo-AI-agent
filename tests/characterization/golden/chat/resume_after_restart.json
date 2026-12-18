@@ -52,12 +52,14 @@
   "timeline": {
     "after": "<after:1>",
     "before": "<before:1>",
+    "epoch": "<hex:1>",
     "hasAfter": false,
     "hasBefore": false,
     "items": [
       {
         "content": "first message",
         "cursor": "<cursor:1>",
+        "epoch": "<hex:1>",
         "id": "<turn:1>",
         "order": 1,
         "role": "user",
@@ -69,6 +71,7 @@
       {
         "content": "Echo: first message",
         "cursor": "<cursor:2>",
+        "epoch": "<hex:1>",
         "id": "<event:1>",
         "order": 2,
         "role": "assistant",
@@ -76,7 +79,7 @@
         "timing": {
           "createdAt": "<time>",
           "elapsedMs": "<number>",
-          "id": "<hex:1>",
+          "id": "<hex:2>",
           "kind": "reply",
           "persistenceError": null,
           "phase": null,
@@ -104,6 +107,7 @@
       {
         "content": "second message",
         "cursor": "<cursor:3>",
+        "epoch": "<hex:1>",
         "id": "<turn:2>",
         "order": 3,
         "role": "user",
@@ -115,6 +119,7 @@
       {
         "content": "Echo: second message",
         "cursor": "<cursor:4>",
+        "epoch": "<hex:1>",
         "id": "<event:2>",
         "order": 4,
         "role": "assistant",
@@ -122,7 +127,7 @@
         "timing": {
           "createdAt": "<time>",
           "elapsedMs": "<number>",
-          "id": "<hex:2>",
+          "id": "<hex:3>",
           "kind": "reply",
           "persistenceError": null,
           "phase": null,

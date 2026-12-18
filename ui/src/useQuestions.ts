@@ -1,5 +1,6 @@
 import { t as tr } from "../electron/i18n.mjs";
 import { useEffect, useRef, useState } from "react";
+import { placeLiveItem } from "./timeline-cache";
 import { requestKey } from "./request-key";
 import { cleoClient } from "./services/cleoClient";
 import type { QuestionRequest, Thread } from "./types";
@@ -40,7 +41,9 @@ export function useQuestions(thread: Thread | null, update: (id: string, fn: (t:
     bump(request.threadId);
     owners.current.set(requestKey(request.threadId, request.id), request.threadId);
     setRequests(current => [...current.filter(q => q.threadId !== request.threadId || q.id !== request.id), request]);
-    if (showInTimeline) update(request.threadId, current => ({ ...current, items: [...current.items.filter(i => i.id !== request.id), { id: request.id, type: "question", request, turnId, cursor: request.cursor, order: request.order }] }));
+    if (showInTimeline) update(request.threadId, current => ({ ...current, items: placeLiveItem(current.items, {
+      id: request.id, type: "question", request, turnId, cursor: request.cursor, order: request.order, epoch: request.epoch,
+    }, true, request.id, current.history?.epoch) }));
   };
   const resolve = (threadId: string, value: Pick<QuestionRequest, "id" | "status" | "answers">) => {
     bump(threadId);

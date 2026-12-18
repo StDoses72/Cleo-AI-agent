@@ -955,6 +955,10 @@
     "zh-CN": "正文分页参数无效。",
     "en": "Invalid content pagination parameters."
   },
+  "timeline.activity_unavailable": {
+    "zh-CN": "此活动的详情已不可用",
+    "en": "Activity details are no longer available"
+  },
   "timeline.this_historical_content_was_not_found_reload_it": {
     "zh-CN": "找不到这条历史内容，请重新加载。",
     "en": "This historical content was not found. Reload it."

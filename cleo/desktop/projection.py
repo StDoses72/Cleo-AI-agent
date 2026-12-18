@@ -540,20 +540,32 @@ def stream_event_item(event: AgentEvent, state: dict[str, Any]) -> list[dict[str
             identifier, "assistant", content, None,
         )})
     elif event.type == "assistant_message_chunk" and event.text:
-        active_id = state.get("assistant:active_id")
-        if not isinstance(active_id, str):
-            active_id = (
-                "live-assistant"
-                if event.provider != "codex"
-                else f"live-assistant-{event_key}"
-            )
-            state["assistant:active_id"] = active_id
+        message_key = _tool_key(item, payload) if event.provider == "codex" else None
+        if message_key:
+            # Codex names the message each delta belongs to. The deltas of two messages of one
+            # turn can alternate (a commentary and the answer): each keeps its own text (#278).
+            active_id = f"live-assistant-{message_key}"
+        else:
+            active_id = state.get("assistant:active_id")
+            if not isinstance(active_id, str):
+                active_id = (
+                    "live-assistant"
+                    if event.provider != "codex"
+                    else f"live-assistant-{event_key}"
+                )
+                state["assistant:active_id"] = active_id
         content_key = f"assistant:content:{active_id}"
         content = str(state.get(content_key) or "") + event.text
         state[content_key] = content
         phase = str(item.get("phase") or payload.get("phase") or "")
+        if phase in {"final_answer", "final"}:
+            state["assistant:final"] = True
         if event.provider != "codex" or phase in {"final_answer", "final"}:
             state["assistant"] = content
+        if phase == "partial_answer" and state.get("assistant:final"):
+            # A partial answer is shown in the place of the turn's answer. Once the final
+            # answer has begun, the place is the final answer's.
+            return output
         output.append(
             {
                 "type": "upsert-item",
@@ -577,6 +589,10 @@ def stream_event_item(event: AgentEvent, state: dict[str, Any]) -> list[dict[str
         content = event.text or str(state.get(content_key) or "")
         state.pop(content_key, None)
         phase = str(item.get("phase") or payload.get("phase") or "")
+        if phase in {"final_answer", "final"}:
+            state["assistant:final"] = True
+        if phase == "partial_answer" and state.get("assistant:final"):
+            return output
         if phase == "commentary":
             output.append(
                 {

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import mimetypes
 import os
 import secrets
 import sqlite3
 import sys
 from collections.abc import Awaitable, Callable
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -48,7 +50,7 @@ from cleo.desktop.projection import (
 )
 from cleo.desktop.runs import RunSupervisor
 from cleo.desktop.task_harnesses import task_providers
-from cleo.desktop.timeline import TimelineIndex
+from cleo.desktop.timeline import StaleTimelineCursor, TimelineIndex
 from cleo.desktop.turn_hooks import (
     ComputerUseHook,
     SkillExpander,
@@ -395,9 +397,14 @@ class DesktopService:
             await recover_steers(
                 self.store, manifest, is_active=lambda: self._runs.is_running(thread_id),
             )
-        page = await asyncio.to_thread(TimelineIndex(self.store, manifest).page,
-                                       cursor=cursor, direction=direction, limit=limit,
-                                       position=position, lead=lead)
+        index = TimelineIndex(self.store, manifest)
+        try:
+            page = await asyncio.to_thread(index.page, cursor=cursor, direction=direction,
+                                           limit=limit, position=position, lead=lead)
+        except StaleTimelineCursor:
+            # An edge from a different epoch cannot extend this window.
+            page = await asyncio.to_thread(index.page, limit=limit)
+            page["reset"] = True
         timings, timing_error = await self._timing_summaries(
             session_id=thread_id, kind="reply",
             turn_ids=list({item.get("turnId") for item in page["items"] if item.get("turnId")}),
@@ -2146,7 +2153,7 @@ class DesktopService:
         Input: The session, the stream's projection state, the harness event and one event
         ``stream_event_item`` made of it. Output: None; a shown item or question gets the
         ``cursor`` and ``order`` of the saved item with its id, once it is saved. The lookup is
-        made once per item and stream.
+        reused within the last observed epoch. Retry a miss when this item is saved.
         """
         visible = (projected.get("item")
                    if projected["type"] in {"upsert-item", "turn-started"}
@@ -2157,12 +2164,31 @@ class DesktopService:
         ):
             return
         key = f"cursor:{visible['id']}"
-        if key not in state:
-            state[key] = await asyncio.to_thread(
-                TimelineIndex(self.store, manifest).location_for, visible["id"],
-            )
-        if state[key]:
-            visible.update(state[key])
+        if "timeline:index" not in state:
+            # Opening an older conversation can have enabled native history on this send.
+            current = self.store.load_manifest(manifest["id"])
+            state["timeline:index"] = TimelineIndex(self.store, current)
+        index = state["timeline:index"]
+        cached = state.get(key)
+        if cached and cached[0] == index.ordering.epoch:
+            _, location, pending = cached
+            if location:
+                visible.update(location)
+                return
+            if not pending.is_set():
+                return
+
+        def locate():
+            # Register before reading, so a save racing the lookup cannot be missed.
+            pending = self.store.watch_item(index.session_id, visible["id"])
+            location = index.location_for(visible["id"])
+            if location:
+                return location["epoch"], location, None
+            return index.ordering.epoch, None, pending
+
+        state[key] = await asyncio.to_thread(locate)
+        if location := state[key][1]:
+            visible.update(location)
 
     async def _stream_productivity(
         self,
@@ -2289,9 +2315,12 @@ class DesktopService:
                 state["operation:delivered"] = True
                 self._operation_delivered(manifest["id"], run_id)
 
+        sequence = count(1) if os.environ.get("CLEO_DESKTOP_DEBUG") == "timeline" else None
+
         async def on_event(event: Any) -> None:
             from cleo.harnesses.events import capture_context_usage
 
+            arrival = next(sequence) if sequence else None
             if not state.get("delivery") and event.type not in {"turn_started", "status",
                                                                 "usage"}:
                 # The harness answered for this message: it was received (#183, #210).
@@ -2320,7 +2349,8 @@ class DesktopService:
                 await emit({"type": "task-usage", "usage": await asyncio.to_thread(
                     task_usage, self.store, manifest["id"],
                 )})
-            for projected in stream_event_item(event, state):
+            projections = stream_event_item(event, state)
+            for projected in projections:
                 if projected["type"] == "approval-request":
                     request = {**projected["request"], "threadId": manifest["id"]}
                     self._runs.add_approval(manifest["id"], request)
@@ -2330,6 +2360,27 @@ class DesktopService:
                     state["changes:emitted"] = projected.get("changes")
                 await self._place_live_item(manifest, state, event, projected)
                 await emit(projected)
+            if arrival is not None:
+                from cleo.harnesses.events import event_payload
+
+                payload = event_payload(event)
+                item = payload.get("item")
+                item = item if isinstance(item, dict) else {}
+                for projection in projections or [{}]:
+                    shown = projection.get("item") or projection.get("request") or {}
+                    fields = {
+                        "arrival": arrival,
+                        "method": event.data.get("provider_event_type", event.type),
+                        "turnId": event.data.get("turn_id") or state["run_id"],
+                        "itemId": payload.get("itemId") or item.get("id"),
+                        "phase": payload.get("phase") or item.get("phase"),
+                        "id": shown.get("id"), "order": shown.get("order"),
+                        "epoch": shown.get("epoch"),
+                    }
+                    # Never serialize a nested provider object, even for malformed IDs.
+                    metadata = {k: v if isinstance(v, (str, int)) else None
+                                for k, v in fields.items()}
+                    self._debug("timeline " + json.dumps(metadata), timeline=True)
             if provider_type == "acp" and event.type == "tool_result":
                 payload = event.data.get("payload")
                 status = payload.get("status") if isinstance(payload, dict) else None
@@ -3538,7 +3589,7 @@ class DesktopService:
         }
 
     @staticmethod
-    def _debug(message: str) -> None:
-        if os.environ.get("CLEO_DESKTOP_DEBUG") == "1":
+    def _debug(message: str, *, timeline: bool = False) -> None:
+        if os.environ.get("CLEO_DESKTOP_DEBUG") == ("timeline" if timeline else "1"):
             sys.stderr.write(f"[cleo-service] {message}\n")
             sys.stderr.flush()

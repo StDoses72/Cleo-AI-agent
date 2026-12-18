@@ -4,6 +4,8 @@ let uiLanguage = process.argv.includes("--cleo-ui-language=en") ? "en" : "zh-CN"
 ipcRenderer.on("cleo:language-changed", (_event, language) => { uiLanguage = language; });
 
 contextBridge.exposeInMainWorld("cleoWindow", {
+  checkTimeline: process.argv.includes("--cleo-desktop-mock"),
+  timelineDebug: process.argv.includes("--cleo-timeline-debug"),
   language: process.argv.includes("--cleo-ui-language=en") ? "en" : "zh-CN",
   theme: process.argv.includes("--cleo-window-theme=dark") ? "dark"
     : process.argv.includes("--cleo-window-theme=light") ? "light" : undefined,

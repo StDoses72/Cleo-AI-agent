@@ -10,6 +10,7 @@
     {
       "content": "this will [[fail]]",
       "cursor": "<cursor:1>",
+      "epoch": "<hex:2>",
       "id": "<turn:1>",
       "order": 1,
       "role": "user",
@@ -51,6 +52,7 @@
     {
       "cursor": "<cursor:2>",
       "detail": "Error code: 500 - fake upstream failure",
+      "epoch": "<hex:2>",
       "id": "<turn:1>:<event:1>",
       "order": 2,
       "title": "运行需要查看",
