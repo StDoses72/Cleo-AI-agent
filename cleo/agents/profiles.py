@@ -3,7 +3,6 @@
 from typing import Any
 
 from cleo.config.settings import AgentProfile
-from cleo.i18n import tr
 
 
 def profile_snapshot(profile: AgentProfile) -> dict[str, Any]:
@@ -29,28 +28,3 @@ def session_profile(settings: Any, manifest: dict[str, Any]) -> AgentProfile:
     return AgentProfile.model_validate({
         **snapshot, "api_key": profile.api_key, "executable": profile.executable,
     })
-
-
-def dream_profile(settings: Any, manifest: dict[str, Any]) -> AgentProfile:
-    """Purpose: Follow a source session's model unless an explicit DreamAgent overrides it.
-    Input: Current settings and saved manifest. Output: Transient profile; no configuration writes.
-    """
-    name = settings.active_profiles.dream_agent
-    if name:
-        return settings.active_dream_agent_profile
-    if manifest.get("space") == "productivity" and not (manifest.get("runtime_options") or {}).get(
-        "agent_profile"
-    ):
-        provider = settings.productivity.providers.get(manifest.get("provider"))
-        backend = {"codex_sdk": "codex", "claude_sdk": "claude_code"}.get(
-            getattr(provider, "type", None)
-        )
-        if backend is None or not provider.enabled:
-            raise ValueError(tr("profiles.this_development_task_s_model_cannot_be_used_for"))
-        options = manifest.get("runtime_options") or {}
-        return AgentProfile(
-            backend=backend,
-            provider=backend,
-            model=options.get("model") or provider.model or "default",
-        )
-    return session_profile(settings, manifest)

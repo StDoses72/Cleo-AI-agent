@@ -7,7 +7,7 @@
 **所有 agent，一个工作区。**
 
 在同一个桌面应用里运行 Codex、Claude Code、Gemini 和 ACP agent，<br>
-共用会话、记忆、工作流和子任务路由。
+共用会话、记忆、工作流和蜂群协作。
 
 [![Release](https://img.shields.io/github/v/release/StDoses72/Cleo-AI-agent?label=release&color=222225)](https://github.com/StDoses72/Cleo-AI-agent/releases/latest)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-222225)](docs/PLATFORMS.md)
@@ -24,7 +24,7 @@
 
 <p align="center"><sub>截图来自 Cleo 的演示模式，内容为示例数据；明暗随你的 GitHub 主题切换。</sub></p>
 
-> 当前版本：[v0.16.1](https://github.com/StDoses72/Cleo-AI-agent/releases/tag/v0.16.1) · [下载桌面版](https://stdoses72.github.io/Cleo-AI-agent/)
+> 当前版本：[v0.17.0](https://github.com/StDoses72/Cleo-AI-agent/releases/tag/v0.17.0) · [下载桌面版](https://stdoses72.github.io/Cleo-AI-agent/)
 
 ## 为什么用 Cleo
 
@@ -54,9 +54,11 @@
 
 在开发任务里选另一个 harness，等当前回合结束后，它从下一条消息开始接手。接手时拿到一份此前对话的简报：最近 8 轮的请求和回复原文、工具调用及其结果，以及更早请求的目录；其余细节通过只读的 MCP 服务回查原始记录。只有最近一次切换之后发出的消息可以编辑。
 
-### 子任务路由
+### 蜂群协作
 
-开启路由后，对话当前的模型始终是协调者，把子任务委派给你已连接的其他 harness。子任务列在侧栏的任务下面，各有自己的对话；台账列出每个模型的用量。详见[子任务路由](docs/benchmark-routing.md)。
+在开发对话里试试 `/swarm 检查这次改动可能引入的回归和漏掉的测试`。规划者可以把复杂的分支再拆成子蜂群，执行者各自完成分工，最后由独立的验证者核对结果。
+
+你可以为整个团队指定 harness 和模型，也可以让规划者参考你的偏好与本地 [Artificial Analysis 评测](docs/benchmark-routing.md)选模型。分工列在回答下方的「子任务」里：打开任意子会话、重试未完成的任务，或把这次分工保存为可编辑的工作流。详见[蜂群协作](docs/swarm.md)。
 
 ### 工作流
 
@@ -80,16 +82,9 @@
 
 详见[工作流指南](docs/workflows.md)。
 
-### 读得懂的记忆
+### 按需查询原生记忆和历史
 
-偏好按项目保存为 Markdown，每次变更都记入内嵌的 Git 历史。每个回合都会显示 agent 拿到了哪些偏好。工作事实不会被总结进记忆：agent 通过 Cleo 的记忆 MCP 服务回查原始会话，可以跨项目。后台整理默认关闭。
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/memory-dark-zh.png">
-    <img src="docs/assets/readme/memory-light-zh.png" alt="一条带附件的消息，以及这个回合开始前提供给 agent 的两条已保存偏好" width="640">
-  </picture>
-</p>
+新会话启动时，Agent 能看到有哪些可用来源，并自行决定何时查询 Codex 和 Claude Code 的[原生记忆和历史](docs/MEMORY_READING.md)，包括在 Cleo 之外的对话。Cleo 不提取或同步项目偏好。
 
 ### 审查与提交
 
@@ -104,6 +99,7 @@ AI 按任务选择目标：按会话隔离的内置浏览器，经 Cleo 扩展�
 ### 其他细节
 
 - **上下文与用量**：发送按钮旁的圆环对所有 harness 用同一口径计算上下文占用。点开可看 Codex 或 Claude 账号的用量窗口和重置时间。侧栏底部的用量窗口按任务台账汇总最近 7、30 或 90 天的消耗：每日 token、按模型和按任务的分布，价格已知时附参考费用。
+- **回复里的演示**：agent 可以在回复里放一个能直接操作的小演示。它在原位运行，处于沙箱中：没有网络、不能读写文件，也碰不到 Cleo。
 - **排队与 Steer**：回合运行期间发送的消息先进入队列。可以 Steer 进当前回合，也可以等它作为下一条发送。
 - **编辑即回退**：编辑之前的消息，对话回到那一刻并重新发送。
 - **共享 Codex 会话**：空闲时 Cleo 会释放 Codex 会话，Codex 应用或 CLI 可以接着同一个线程继续。
@@ -122,7 +118,7 @@ AI 按任务选择目标：按会话隔离的内置浏览器，经 Cleo 扩展�
 | Windows x64 | [Cleo-windows-x64-setup.exe](https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-windows-x64-setup.exe) |
 | Debian / Ubuntu x64 | [Cleo-linux-x64.deb](https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-linux-x64.deb) |
 
-安装器下载主程序和一组经过测试的依赖，校验后才首次启动。macOS 包采用开发签名，尚未通过 Apple 公证。带 SHA-256 校验的下载脚本、数据位置和签名细节见[平台与安装](docs/PLATFORMS.md)。
+安装器下载并校验主程序。macOS 用户首次打开时需要联网，Cleo 会为当前账户下载并校验依赖。Windows 和 Linux 在安装时准备依赖。macOS 包采用开发签名，尚未通过 Apple 公证。带 SHA-256 校验的下载脚本、数据位置和签名细节见[平台与安装](docs/PLATFORMS.md)。
 
 首次启动后：
 
@@ -173,30 +169,30 @@ flowchart TB
   UI["Cleo Desktop<br/>Electron · React"] -- "JSONL over stdio" --> SVC["桌面服务<br/>Python，运行在本机"]
   SVC --> CHAT["对话 agent<br/>Deep Agents + 你配置的模型"]
   SVC --> WF["工作流编排器<br/>每一步一段子会话"]
-  SVC --> RT["子任务路由<br/>委派出的子会话"]
+  SVC --> RT["蜂群协作<br/>规划者、执行者与验证者"]
   SVC --> AD["Harness 适配器"]
   WF --> AD
   RT --> AD
   AD --> H["Codex · Claude · Antigravity SDK · ACP agent"]
   CHAT --> ST[("会话存储<br/>events.jsonl + 可重建索引")]
-  AD --> ST
-  ST --> DR["DreamAgent<br/>记忆整理"]
-  DR --> MEM["项目偏好<br/>Markdown + 内嵌 Git"]
+  AD --> META[("任务信息与原生记录引用")]
+  H --> MCP["按需只读查询"]
+  MCP --> MEM["原生记忆和历史"]
 ```
 
 四条边界定义了整个系统：
 
-1. `events.jsonl` 是会话事实源；manifest、compact、SQLite 和 Markdown 都是可以重建的投影。
-2. 每条 session 与 memory 数据都属于 `space + project + session_id`。
-3. provider 原生事件先转换成 Cleo canonical event 再存储。
-4. 自动记忆不会修改 `AGENTS.md`、授予权限或创建 skill。
+1. 开发任务的对话正文来自原生记录。
+2. Cleo 按 `space + project + session_id` 保存任务信息。
+3. 桌面端从原生记录和实时事件构建时间线。
+4. 历史内容只供参考，不能授予权限。
 
-Harness 通过 Cleo 为它们启动的 MCP 服务使用记忆、路由、工作流和电脑使用工具。其中两个同时安装为命令，供其他客户端使用：
+Harness 通过 Cleo 为它们启动的 MCP 服务使用记忆、蜂群、工作流和电脑使用工具。其中两个同时安装为命令，供其他客户端使用：
 
 | 命令 | 工具 |
 | --- | --- |
 | `cleo-codex-mcp` | `codex` 与 `codex-reply`：运行并继续一个 Codex 回合 |
-| `cleo-memory-mcp` | 只读检索 Cleo 的会话和项目偏好 |
+| `cleo-memory-mcp` | 只读查询 Codex 和 Claude Code 的原生记忆及历史 |
 
 组件和数据流见[架构说明](docs/ARCHITECTURE.md)，每条边界为什么这样划见[架构决策记录](docs/adr/README.md)。
 
@@ -216,7 +212,7 @@ local-first 不等于离线：
 
 ```text
 Cleo-AI-agent/
-├── cleo/        Python 后端：agent、桌面服务、会话、记忆、harness、路由、工作流
+├── cleo/        Python 后端：agent、桌面服务、会话、记忆、harness、蜂群、工作流
 ├── ui/          Electron + React 桌面客户端
 ├── download/    Cleo 官网与下载脚本（GitHub Pages）
 ├── docs/        使用指南、架构、决策记录与发布说明
@@ -232,13 +228,13 @@ Cleo-AI-agent/
 | 我想 | 阅读 |
 | --- | --- |
 | 安装并发出第一条任务 | [快速开始](docs/GETTING_STARTED.md) · [平台与安装](docs/PLATFORMS.md) |
-| 配置模型、harness 与边界 | [配置与安全边界](docs/CONFIGURATION.md) · [订阅登录与 DreamAgent](docs/SUBSCRIPTION_CHAT.md) |
-| 编排并运行工作流 | [工作流](docs/workflows.md) |
-| 使用路由、电脑使用和 skills | [子任务路由](docs/benchmark-routing.md) · [电脑使用](docs/computer-use.md) · [本地 skills](docs/local-skills.md) |
+| 配置模型、harness 与边界 | [配置与安全边界](docs/CONFIGURATION.md) · [订阅登录](docs/SUBSCRIPTION_CHAT.md) |
+| 组织多位智能体协作、复用分工 | [蜂群协作](docs/swarm.md) · [工作流](docs/workflows.md) |
+| 配置模型参考、电脑使用和 skills | [蜂群模型选择](docs/benchmark-routing.md) · [电脑使用](docs/computer-use.md) · [本地 skills](docs/local-skills.md) |
 | 更新、切换版本与恢复 | [程序版本与恢复](docs/program-versions.md) |
 | 理解系统 | [架构说明](docs/ARCHITECTURE.md) · [双向记忆读取](docs/MEMORY_READING.md) · [架构决策记录](docs/adr/README.md) |
 | 参与开发 | [开发与发布](docs/DEVELOPMENT.md) · [后端代码导读](docs/BACKEND_CODE_REVIEW.md) · [Desktop 子系统](ui/README.md) |
-| 了解变化 | [v0.16.1 发布说明](docs/release-notes-v0.16.1.md) |
+| 了解变化 | [v0.17.0 发布说明](docs/release-notes-v0.17.0.md) |
 
 全部文档见[文档中心](docs/README.md)。主要使用指南有中英文两版；开发参考和调研记录保留原文语言。
 

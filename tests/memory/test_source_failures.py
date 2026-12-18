@@ -2,7 +2,6 @@ import asyncio
 
 import pytest
 
-from cleo.memory.source_settings import validate_source_settings
 from cleo.memory.sources import MemorySources
 
 
@@ -19,28 +18,11 @@ def sources(tmp_path, monkeypatch):
     return MemorySources(tmp_path / "cleo/memory"), codex, claude
 
 
-@pytest.mark.parametrize("bad", [None, [], {"sources": None}, {"sources": [None]},
-                                  {"sources": [{"id": []}]}, {"disabled_sources": [[]]},
-                                  {"sources": [{"id": "notes", "root": None}]}])
-def test_invalid_source_settings_fail_with_validation_error(bad):
-    with pytest.raises(ValueError):
-        validate_source_settings(bad)
-
-
-def test_invalid_source_configuration_is_not_ignored_or_reenabled(tmp_path, monkeypatch):
-    service, codex, _ = sources(tmp_path, monkeypatch)
-    write(codex / "memories/MEMORY.md", "private notes")
-    write(service.config_path, '{"sources":[null]}')
-    result = service.list_memory_sources()
-    assert result["sources"] == []
-    assert result["errors"]
-
-
 def test_bad_discovery_member_does_not_hide_other_configured_sources(tmp_path, monkeypatch):
     service, _, _ = sources(tmp_path, monkeypatch)
-    write(service.config_path.parent / "harnesses.json", '{"providers":{"broken":null,'
+    write(service.config_dir / "harnesses.json", '{"providers":{"broken":null,'
           '"valid":{"type":"codex_sdk"},"badType":{"type":[]}}}')
-    write(service.config_path.parent / "cleo.json", "[]")
+    write(service.config_dir / "cleo.json", "[]")
     result = service.list_memory_sources()
     assert next(item for item in result["sources"] if item["id"] == "codex")["configured"]
     assert len(result["errors"]) == 3
@@ -130,21 +112,9 @@ def test_same_home_credential_aliases_are_rejected_before_read(tmp_path, monkeyp
     assert service.read_memory_source("codex", "memories/alias.md")["status"] == "no_match"
 
 
-def test_named_harness_usage_maps_to_native_family(tmp_path, monkeypatch):
-    service, _, _ = sources(tmp_path, monkeypatch)
-    write(service.config_path.parent / "harnesses.json",
-          '{"providers":{"company-codex":{"type":"codex_sdk"}}}')
-    write(service.root / "productivity/projects/work/sessions/one/manifest.json",
-          '{"provider":"company-codex"}')
-    state = service.list_memory_sources()["sources"]
-    assert next(item for item in state if item["id"] == "codex")["used"]
-    assert not any(item["id"] == "company-codex" for item in state)
-
-
-def test_user_claude_custom_memory_directory_is_read_only_and_revocable(tmp_path, monkeypatch):
+def test_user_claude_custom_memory_directory_is_read_only(tmp_path, monkeypatch):
     import json
 
-    from cleo.memory.source_settings import save_source_settings
 
     service, _, claude = sources(tmp_path, monkeypatch)
     custom = tmp_path / "custom-native-memory"
@@ -157,16 +127,12 @@ def test_user_claude_custom_memory_directory_is_read_only_and_revocable(tmp_path
                  if item["id"] == "claude-auto-memory")
     assert state["origin"] == str(settings)
     assert state["configured"] and state["detected"] and state["readable_memory"]
-    assert not state["manual"]
     assert state["native_auto_update"]["generation"] == "unknown"
     directory = service.browse_memory_source("claude-auto-memory")
     assert directory["entries"][0]["scope"]["native_scope"] == "unknown"
     assert directory["entries"][0]["scope"]["project_path"] is None
     assert service.read_memory_source("claude-auto-memory", "MEMORY.md")["content"] == \
         "Native custom notes"
-    save_source_settings(service.config_path, {"disabled_sources": ["claude-auto-memory"]})
-    with pytest.raises(ValueError, match="disabled"):
-        service.read_memory_source("claude-auto-memory", "MEMORY.md")
     assert {path: path.read_bytes() for path in before} == before
     assert list(custom.iterdir()) == [note]
 
@@ -194,23 +160,3 @@ def test_user_custom_memory_accepts_native_home_relative_setting(tmp_path, monke
     result = service.read_memory_source("claude-auto-memory", "MEMORY.md")
     assert result["status"] == "ok"
     assert result["content"] == "Home-relative native notes"
-
-
-def test_manual_source_id_does_not_duplicate_unsupported_harness(tmp_path, monkeypatch):
-    from cleo.memory.source_settings import save_source_settings
-
-    service, _, _ = sources(tmp_path, monkeypatch)
-    root = tmp_path / "manual-gemini"
-    write(root / "MEMORY.md", "Explicit source")
-    write(service.config_path.parent / "harnesses.json",
-          '{"providers":{"gemini":{"type":"acp"}}}')
-    save_source_settings(service.config_path, {"sources": [
-        {"id": "gemini", "kind": "markdown", "root": str(root)},
-    ]})
-    matching = [item for item in service.list_memory_sources()["sources"]
-                if item["id"] == "gemini"]
-    assert len(matching) == 1 and matching[0]["status"] == "available"
-    with pytest.raises(ValueError, match="unique"):
-        save_source_settings(service.config_path, {"sources": [
-            {"id": "claude-auto-memory", "root": str(root)},
-        ]})

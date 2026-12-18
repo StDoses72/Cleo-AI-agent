@@ -56,7 +56,7 @@
         "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
       },
       "provider": "scripted",
-      "routingMode": "manual",
+      "routingMode": "auto",
       "serviceTier": null,
       "settingsRevision": 0,
       "steerMode": "boundary",
@@ -102,155 +102,6 @@
       }
     ],
     "session": {
-      "compact.json": {
-        "compression": {
-          "compact_characters": "<path-dependent>",
-          "compressed_at": "<time>",
-          "omitted_tool_characters": 0,
-          "raw_characters": "<path-dependent>",
-          "tool_body_version": 1,
-          "tool_event_count": 2
-        },
-        "events": [
-          {
-            "content": "Update notes [[plan]] [[tool]] [[write]]",
-            "created_at": "<time>",
-            "id": "<turn:1>",
-            "source_event_ids": [
-              "<turn:1>"
-            ],
-            "source_message_id": "<turn:1>",
-            "type": "human"
-          },
-          {
-            "args": {},
-            "created_at": "<time>",
-            "id": "<event:7>",
-            "name": "unknown",
-            "source_event_ids": [
-              "<event:7>"
-            ],
-            "status": "success",
-            "type": "tool_event"
-          },
-          {
-            "args": {},
-            "created_at": "<time>",
-            "id": "<event:9>",
-            "name": "unknown",
-            "source_event_ids": [
-              "<event:9>"
-            ],
-            "status": "success",
-            "type": "tool_event"
-          },
-          {
-            "content": "ACP reply: Update notes [[plan]] [[tool]] [[write]]",
-            "created_at": "<time>",
-            "id": "<turn:1>:answer",
-            "source_event_ids": [
-              "<turn:1>:answer"
-            ],
-            "source_message_id": "<turn:1>:answer",
-            "type": "ai"
-          },
-          {
-            "content": null,
-            "created_at": "<time>",
-            "data": {
-              "payload": {
-                "entries": [
-                  {
-                    "content": "<omitted:21 chars>",
-                    "priority": "medium",
-                    "status": "completed"
-                  },
-                  {
-                    "content": "<omitted:16 chars>",
-                    "priority": "medium",
-                    "status": "in_progress"
-                  }
-                ],
-                "sessionUpdate": "plan"
-              },
-              "provider": "scripted",
-              "provider_event_type": "plan",
-              "schema_version": 1,
-              "timeline_id": "<turn:1>:plan",
-              "turn_id": "<turn:1>"
-            },
-            "id": "<event:5>",
-            "source_event_ids": [
-              "<event:5>"
-            ],
-            "type": "plan_update"
-          },
-          {
-            "content": null,
-            "created_at": "<time>",
-            "data": {
-              "payload": {
-                "kind": "read",
-                "rawInput": {
-                  "path": "README.md"
-                },
-                "sessionUpdate": "tool_call",
-                "status": "in_progress",
-                "title": "Read README.md",
-                "toolCallId": "tool-read-1"
-              },
-              "provider": "scripted",
-              "provider_event_type": "tool_call",
-              "schema_version": 1,
-              "timeline_id": "<turn:1>:tool:tool-read-1",
-              "turn_id": "<turn:1>"
-            },
-            "id": "<event:6>",
-            "source_event_ids": [
-              "<event:6>"
-            ],
-            "type": "tool_call"
-          },
-          {
-            "content": null,
-            "created_at": "<time>",
-            "data": {
-              "payload": {
-                "kind": "edit",
-                "rawInput": {
-                  "path": "notes.txt"
-                },
-                "sessionUpdate": "tool_call",
-                "status": "in_progress",
-                "title": "Write notes.txt",
-                "toolCallId": "tool-write-1"
-              },
-              "provider": "scripted",
-              "provider_event_type": "tool_call",
-              "schema_version": 1,
-              "timeline_id": "<turn:1>:tool:tool-write-1",
-              "turn_id": "<turn:1>"
-            },
-            "id": "<event:8>",
-            "source_event_ids": [
-              "<event:8>"
-            ],
-            "type": "tool_call"
-          }
-        ],
-        "project": "workspace",
-        "schema_version": 2,
-        "session_id": "<agent:1>",
-        "source": {
-          "event_count": 12,
-          "from_seq": 1,
-          "relative_path": "productivity/projects/workspace/sessions/<agent:1>/events.jsonl",
-          "source_content_hash": "sha256:<hex:2>",
-          "source_version": 2,
-          "to_seq": 12
-        },
-        "space": "productivity"
-      },
       "events.jsonl": [
         {
           "actor": "system",
@@ -274,8 +125,15 @@
         },
         {
           "actor": "agent",
-          "content": "Update notes [[plan]] [[tool]] [[write]]",
           "created_at": "<time>",
+          "data": {
+            "native_message": {
+              "digest": "<hex:8>",
+              "family": "acp",
+              "id": "acp-session-1",
+              "length": 40
+            }
+          },
           "id": "<turn:1>",
           "project": "workspace",
           "schema_version": 1,
@@ -287,6 +145,9 @@
         {
           "actor": "system",
           "created_at": "<time>",
+          "data": {
+            "native_session_id": "acp-session-1"
+          },
           "id": "<event:3>",
           "project": "workspace",
           "schema_version": 1,
@@ -297,16 +158,9 @@
         },
         {
           "actor": "scripted",
-          "content": "Thinking about the request.",
           "created_at": "<time>",
           "data": {
-            "payload": {
-              "content": {
-                "text": "Thinking about the request.",
-                "type": "text"
-              },
-              "sessionUpdate": "agent_thought_chunk"
-            },
+            "event_kind": "thought",
             "provider": "scripted",
             "provider_event_type": "agent_thought_chunk",
             "schema_version": 1,
@@ -319,27 +173,13 @@
           "seq": 4,
           "session_id": "<agent:1>",
           "space": "productivity",
-          "type": "thought"
+          "type": "native_activity"
         },
         {
           "actor": "scripted",
           "created_at": "<time>",
           "data": {
-            "payload": {
-              "entries": [
-                {
-                  "content": "Inspect the workspace",
-                  "priority": "medium",
-                  "status": "completed"
-                },
-                {
-                  "content": "Write the answer",
-                  "priority": "medium",
-                  "status": "in_progress"
-                }
-              ],
-              "sessionUpdate": "plan"
-            },
+            "event_kind": "plan_update",
             "provider": "scripted",
             "provider_event_type": "plan",
             "schema_version": 1,
@@ -352,22 +192,13 @@
           "seq": 5,
           "session_id": "<agent:1>",
           "space": "productivity",
-          "type": "plan_update"
+          "type": "native_activity"
         },
         {
           "actor": "scripted",
           "created_at": "<time>",
           "data": {
-            "payload": {
-              "kind": "read",
-              "rawInput": {
-                "path": "README.md"
-              },
-              "sessionUpdate": "tool_call",
-              "status": "in_progress",
-              "title": "Read README.md",
-              "toolCallId": "tool-read-1"
-            },
+            "event_kind": "tool_call",
             "provider": "scripted",
             "provider_event_type": "tool_call",
             "schema_version": 1,
@@ -380,29 +211,13 @@
           "seq": 6,
           "session_id": "<agent:1>",
           "space": "productivity",
-          "type": "tool_call"
+          "type": "native_activity"
         },
         {
           "actor": "scripted",
           "created_at": "<time>",
           "data": {
-            "payload": {
-              "content": [
-                {
-                  "content": {
-                    "text": "# Fixture workspace",
-                    "type": "text"
-                  },
-                  "type": "content"
-                }
-              ],
-              "rawOutput": {
-                "lines": 1
-              },
-              "sessionUpdate": "tool_call_update",
-              "status": "completed",
-              "toolCallId": "tool-read-1"
-            },
+            "event_kind": "tool_result",
             "provider": "scripted",
             "provider_event_type": "tool_call_update",
             "schema_version": 1,
@@ -415,22 +230,13 @@
           "seq": 7,
           "session_id": "<agent:1>",
           "space": "productivity",
-          "type": "tool_result"
+          "type": "native_activity"
         },
         {
           "actor": "scripted",
           "created_at": "<time>",
           "data": {
-            "payload": {
-              "kind": "edit",
-              "rawInput": {
-                "path": "notes.txt"
-              },
-              "sessionUpdate": "tool_call",
-              "status": "in_progress",
-              "title": "Write notes.txt",
-              "toolCallId": "tool-write-1"
-            },
+            "event_kind": "tool_call",
             "provider": "scripted",
             "provider_event_type": "tool_call",
             "schema_version": 1,
@@ -443,24 +249,13 @@
           "seq": 8,
           "session_id": "<agent:1>",
           "space": "productivity",
-          "type": "tool_call"
+          "type": "native_activity"
         },
         {
           "actor": "scripted",
           "created_at": "<time>",
           "data": {
-            "payload": {
-              "content": [
-                {
-                  "newText": "scripted note\n",
-                  "path": "notes.txt",
-                  "type": "diff"
-                }
-              ],
-              "sessionUpdate": "tool_call_update",
-              "status": "completed",
-              "toolCallId": "tool-write-1"
-            },
+            "event_kind": "tool_result",
             "provider": "scripted",
             "provider_event_type": "tool_call_update",
             "schema_version": 1,
@@ -473,12 +268,19 @@
           "seq": 9,
           "session_id": "<agent:1>",
           "space": "productivity",
-          "type": "tool_result"
+          "type": "native_activity"
         },
         {
           "actor": "scripted",
-          "content": "ACP reply: Update notes [[plan]] [[tool]] [[write]]",
           "created_at": "<time>",
+          "data": {
+            "native_message": {
+              "digest": "<hex:9>",
+              "family": "acp",
+              "id": "acp-session-1",
+              "length": 51
+            }
+          },
           "id": "<turn:1>:answer",
           "project": "workspace",
           "schema_version": 1,
@@ -491,6 +293,7 @@
           "actor": "system",
           "created_at": "<time>",
           "data": {
+            "native_session_id": "acp-session-1",
             "native_turn_id": "<acp-turn:1>",
             "turn_id": "<turn:1>"
           },
@@ -504,10 +307,9 @@
         },
         {
           "actor": "scripted",
-          "content": "diff --git a/notes.txt b/notes.txt\nnew file mode 100644\nindex 0000000..e8a0e97\n--- /dev/null\n+++ b/notes.txt\n@@ -0,0 +1 @@\n+scripted note",
           "created_at": "<time>",
           "data": {
-            "title": "Update notes [[plan]] [[tool]] [[write]]"
+            "event_kind": "turn_diff"
           },
           "id": "<event:1>",
           "project": "workspace",
@@ -515,11 +317,10 @@
           "seq": 12,
           "session_id": "<agent:1>",
           "space": "productivity",
-          "type": "turn_diff"
+          "type": "native_activity"
         }
       ],
       "files": [
-        "compact.json",
         "context-v1",
         "events.jsonl",
         "manifest.json"
@@ -529,15 +330,17 @@
         "cwd": "<WORKSPACE>",
         "error": null,
         "id": "<agent:1>",
-        "last_compacted_seq": 12,
+        "last_compacted_seq": 0,
         "last_event_seq": 12,
         "last_query_at": "<time>",
+        "native_history": "acp",
         "native_session_id": "acp-session-1",
         "owner_id": null,
         "owner_type": "agent",
         "parent_session_id": null,
         "project": "workspace",
         "provider": "scripted",
+        "routing_permission_run_id": null,
         "runtime_options": {
           "approval_mode": "user",
           "effort": "high",
@@ -546,19 +349,20 @@
           "service_tier": null
         },
         "schema_version": 1,
-        "source_hash": "sha256:<hex:2>",
-        "source_version": 2,
+        "source_hash": null,
+        "source_version": 0,
         "space": "productivity",
         "status": "completed",
+        "swarm_selection": null,
         "tags": [],
         "title": "Update notes [[plan]] [[tool]] [[write]]",
         "undo_checkpoint": {
-          "after_index": "<hex:8>",
-          "after_worktree": "<hex:7>",
-          "before_index": "<hex:6>",
-          "before_worktree": "<hex:5>",
-          "head": "<hex:4>",
-          "ref": "refs/cleo/undo/<hex:3>",
+          "after_index": "<hex:7>",
+          "after_worktree": "<hex:6>",
+          "before_index": "<hex:5>",
+          "before_worktree": "<hex:4>",
+          "head": "<hex:3>",
+          "ref": "refs/cleo/undo/<hex:2>",
           "repo_root": "<WORKSPACE>",
           "version": 1
         },
@@ -790,7 +594,7 @@
         "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
       },
       "provider": "scripted",
-      "routingMode": "manual",
+      "routingMode": "auto",
       "serviceTier": null,
       "settingsRevision": 0,
       "steerMode": "boundary",
@@ -974,7 +778,7 @@
           "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
         },
         "provider": "scripted",
-        "routingMode": "manual",
+        "routingMode": "auto",
         "serviceTier": null,
         "settingsRevision": 0,
         "steerMode": "boundary",

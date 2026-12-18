@@ -18,7 +18,6 @@ METHODS = (
     "get_model_settings", "get_routing_settings", "save_routing_settings",
     "refresh_routing_benchmarks",
     "save_benchmark_connection",
-    "submit_routing_feedback",
     "get_task_usage_preview",
 )
 
@@ -117,10 +116,6 @@ class LocalConfigService:
     async def refresh_routing_benchmarks(self):
         """Purpose: Explicitly refresh public benchmark metadata. Output: cache status."""
         return await (await self._controls()).refresh_benchmarks()
-
-    async def submit_routing_feedback(self, update):
-        """Purpose: Record user outcomes through shared controls. Output: refreshed view."""
-        return await (await self._controls()).submit_feedback(update)
 
     async def save_benchmark_connection(self, update):
         """Purpose: Save AA settings through shared controls. Output: credential-free view."""

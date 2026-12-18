@@ -31,6 +31,7 @@ from cleo.harnesses.approvals import PermissionBroker
 from cleo.harnesses.capabilities import PROVIDER_CAPABILITIES
 from cleo.harnesses.control import HarnessModel, SessionOptions, SteerRejected
 from cleo.harnesses.events import context_usage_data, request_input_tokens
+from cleo.harnesses.guidance import host_guidance
 from cleo.harnesses.models import AgentEvent, EventCallback, emit_event
 from cleo.harnesses.provider import ProviderSession, ProviderTurn, TurnRejectedError
 from cleo.harnesses.questions import QuestionBroker, normalize_questions
@@ -43,6 +44,7 @@ from cleo.integrations.harness_home import (
 )
 from cleo.integrations.harnesses.memory import MemoryMcp
 from cleo.integrations.runtime_diagnostics import CLAUDE_MESSAGE_BUFFER_BYTES, diagnostic_text
+from cleo.routing.scope import can_delegate, current_swarm_role, swarm_role
 
 ClaudePermissionMode = Literal[
     "default",
@@ -125,6 +127,7 @@ class _ClaudeRuntime:
     external_home: bool = False
     # Identifies this session's computer MCP server to the desktop broker.
     computer_client: str = ""
+    swarm_role: str = field(default_factory=current_swarm_role.get)
     # Native background tasks (task_id -> description/type) still running for this turn.
     background: dict[str, dict[str, Any]] = field(default_factory=dict)
     # True between a stage ResultMessage and the follow-up turn its background tasks owe.
@@ -168,6 +171,7 @@ class ClaudeProvider:
 
     name = "claude"
     provider_type = "claude_sdk"
+    native_history = "claude"
     capabilities = PROVIDER_CAPABILITIES["claude_sdk"]
 
     def __init__(
@@ -379,13 +383,14 @@ class ClaudeProvider:
         Input: Existing runtime and desired launch options. Output: Fresh connected process
         with the same host-owned task identity; a failed replacement leaves it unchanged.
         """
-        replacement = await self._connect(
-            runtime.cwd, model, effort=effort, resume=runtime.native_session_id,
-            permission_mode=permission_mode,
-            computer_client=runtime.computer_client,
-            **({"context": runtime.context_binding} if runtime.context_binding else {}),
-            **({"external_home": True} if runtime.external_home else {}),
-        )
+        with swarm_role(runtime.swarm_role):
+            replacement = await self._connect(
+                runtime.cwd, model, effort=effort, resume=runtime.native_session_id,
+                permission_mode=permission_mode,
+                computer_client=runtime.computer_client,
+                **({"context": runtime.context_binding} if runtime.context_binding else {}),
+                **({"external_home": True} if runtime.external_home else {}),
+            )
         try:
             await runtime.client.disconnect()
         except BaseException:
@@ -590,8 +595,7 @@ class ClaudeProvider:
             runtime.approvals.callback = question_event
             runtime.approvals.reviewed_items.clear()
             try:
-                guidance = self._memory_mcp.sync_instructions if self._memory_mcp else ""
-                await runtime.client.query(guidance + "\n\n" + prompt if guidance else prompt)
+                await runtime.client.query(prompt)
                 stream = runtime.client.receive_messages()
                 loop = asyncio.get_running_loop()
                 deadline = None
@@ -1313,8 +1317,17 @@ class ClaudeProvider:
                 "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask"}
             }
 
-        from cleo.workflows.receipts import ITEMS_TOOL, VERDICT_TOOL, current_receipt
-        receipt_tools = [f"mcp__cleo_memory__{name}" for name in (ITEMS_TOOL, VERDICT_TOOL)
+        from cleo.workflows.receipts import (
+            ITEMS_TOOL,
+            VERDICT_TOOL,
+            current_receipt,
+            read_only_submissions,
+        )
+        # Capture the attempt at connection time. The SDK invokes the callback on its own
+        # task, and the node may switch to plan mode only after the connection opens.
+        required = read_only_submissions.get()
+        names = (ITEMS_TOOL, VERDICT_TOOL) if required is None else required
+        receipt_tools = [f"mcp__cleo_memory__{name}" for name in names
                          if current_receipt.get() and self._memory_mcp]
 
         async def can_use_tool(tool_name, input_data, context):
@@ -1347,6 +1360,15 @@ class ClaudeProvider:
                         "claude.claude_requests_your_confirmation",
                     ),
                 )
+                if tool_name == "ExitPlanMode" and required is not None:
+                    # A read-only workflow step has no plan approver. An unavailable
+                    # approval would cancel the turn before it can return its work.
+                    await approvals.record(request, "decline", source="policy", policy="plan")
+                    message = ("This workflow step is read-only. Stay in plan mode and "
+                               "complete the task directly without requesting plan approval.")
+                    if required:
+                        message += f" Before replying, call {' and '.join(required)}."
+                    return PermissionResultDeny(message=message, interrupt=False)
                 decision = await approvals.ask(request)
                 if decision == "accept":
                     return PermissionResultAllow(updated_input=input_data)
@@ -1387,6 +1409,10 @@ class ClaudeProvider:
             cwd=project_path,
             # Native discovery keeps explicit-only and automatic skills distinct.
             setting_sources=["user", "project"],
+            # Claude Code's own system prompt, with Cleo's guidance after it (ADR 0028). Left
+            # unset, the SDK would start Claude with an empty system prompt instead.
+            system_prompt={"type": "preset", "preset": "claude_code",
+                           "append": host_guidance()},
             model=model or self._default_model,
             effort=effort,
             permission_mode=permission_mode or self._permission_mode,
@@ -1494,7 +1520,7 @@ class ClaudeProvider:
 
     def delegation_parent_key(self, session_id: str) -> str | None:
         """Purpose: Bind child tools to their host. Input: session ID. Output: launch key."""
-        if self._memory_mcp is None or not self._memory_mcp.routing_enabled:
+        if self._memory_mcp is None or not can_delegate(self._sessions[session_id].swarm_role):
             return None
         return self._sessions[session_id].computer_client
 

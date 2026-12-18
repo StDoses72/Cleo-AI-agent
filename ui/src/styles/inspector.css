@@ -107,6 +107,21 @@
   box-shadow: var(--shadow-sm);
 }
 
+/* A workflow and the desktop tools can add up to five tabs. Keep the selected label and
+ * show the other tabs as named icons when there is no room for all labels. */
+.inspector-tabs button svg { display: none; }
+@container (max-width: 400px) {
+  .inspector-tabs:has(button:nth-child(5)) { --tab-icon: block; --tab-text: none; --tab-padding: 5px; }
+}
+@container (max-width: 330px) {
+  .inspector-tabs:has(button:nth-child(4)) { --tab-icon: block; --tab-text: none; --tab-padding: 4px; }
+}
+@container (max-width: 450px) {
+  :root .inspector-header .inspector-tabs button:not(.active) { padding-inline: var(--tab-padding, 6px); }
+  .inspector-tabs button:not(.active) svg { display: var(--tab-icon, none); }
+  :root .inspector-tabs button:not(.active) :is(small, span) { display: var(--tab-text, revert); }
+}
+
 .inspector-tabs small {
   display: grid;
   min-width: 16px;

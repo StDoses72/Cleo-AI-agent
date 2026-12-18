@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cleo.harnesses.context import ContextBinding
+from cleo.routing.scope import can_delegate, current_swarm_role
 
 if TYPE_CHECKING:
     from acp.schema import McpServerStdio
@@ -21,14 +23,6 @@ class MemoryMcp:
     index_path: Path | None = None
     context: ContextBinding | None = None
     computer_config_path: Path | None = None
-    source_config_path: Path | None = None
-    routing_enabled: bool = False
-
-    @property
-    def sync_instructions(self) -> str:
-        from cleo.memory.source_settings import sync_instructions
-        return sync_instructions(self.source_config_path or
-                                 self.root.parent / "config" / "memory-sources.json")
 
     def for_context(self, binding: ContextBinding) -> MemoryMcp:
         return replace(self, context=binding)
@@ -56,18 +50,27 @@ class MemoryMcp:
         args = ["-I", "-c", bootstrap, "--memory-root", str(self.root.expanduser().resolve())]
         if self.index_path is not None:
             args.extend(["--session-index-path", str(self.index_path.expanduser().resolve())])
-        if self.source_config_path is not None:
-            args.extend(["--source-config", str(self.source_config_path.expanduser().resolve())])
+        # MCP hosts may filter inherited environment variables. Forward only custom
+        # home paths so a sibling harness resolves the same data as the desktop.
+        from cleo.integrations.harness_home import HOME_VARIABLES, external_home
+        for family, variable in HOME_VARIABLES.items():
+            if os.environ.get(variable):
+                home = external_home(family)
+                if home != (Path.home() / f".{family}").resolve():
+                    args.extend([f"--{family}-home", str(home)])
         return args
 
-    def _tool_args(self, parent_key: str | None) -> list[str]:
-        """Purpose: Bind delegation to its session. Input: key. Output: stdio arguments."""
+    def _tool_args(self, parent_key: str | None, *, host_guidance: bool = False) -> list[str]:
+        """Purpose: Bind delegation to its session. Input: key, and whether the harness's system
+        prompt carries Cleo's guidance. Output: stdio arguments."""
         from cleo.workflows.receipts import current_receipt
         args = self.args
-        if self.routing_enabled and parent_key:
-            args.extend(["--routing-parent-key", parent_key])
+        if host_guidance:
+            args.append("--host-guidance")
         if path := current_receipt.get():
             args.extend(["--workflow-receipt", str(path)])
+        elif parent_key and can_delegate(current_swarm_role.get()):
+            args.extend(["--swarm-parent-key", parent_key])
         return args
 
     def codex_config(
@@ -119,7 +122,7 @@ class MemoryMcp:
         return CodexConfig(
             config_overrides=(
                 f"{prefix}.command={json.dumps(sys.executable)}",
-                f"{prefix}.args={json.dumps(self._tool_args(computer_client))}",
+                f"{prefix}.args={json.dumps(self._tool_args(computer_client, host_guidance=True))}",
                 f"{prefix}.enabled=true",
                 f"{prefix}.required=true",
                 *receipts,
@@ -133,7 +136,7 @@ class MemoryMcp:
         """Purpose: Compose local tools. Input: bound settings. Output: Claude stdio entries."""
         from cleo.integrations.computer import server_configuration
         servers = {"cleo_memory": {"type": "stdio", "command": sys.executable,
-                                   "args": self._tool_args(computer_client)}}
+                                   "args": self._tool_args(computer_client, host_guidance=True)}}
         if self.context is not None:
             servers["cleo_context"] = {
                 "type": "stdio",

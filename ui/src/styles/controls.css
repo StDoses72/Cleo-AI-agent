@@ -1,0 +1,73 @@
+/* The controls every pane shares, after the macOS conventions: one filled default button at the
+ * trailing edge, pop-up buttons that show their chevron, disclosure triangles that turn from
+ * right to down, and a caption under the thing it describes. A pane adds layout, not a new look. */
+:root {
+  /* The chevron of a pop-up button, in the muted ink of each theme. */
+  --wf-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23858585' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  /* A disclosure triangle as a mask, so it takes the colour of the text beside it. */
+  --disclosure-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 6 6 6-6 6'/%3E%3C/svg%3E");
+}
+
+.wf-button {
+  display: inline-flex;
+  height: 32px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  background: var(--surface-raised);
+  font-size: var(--font-size-control);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.wf-button:hover:not(:disabled) { background: var(--surface-hover); }
+.wf-button.primary { border-color: var(--accent); color: var(--accent-ink); background: var(--accent); }
+.wf-button.primary:hover:not(:disabled) { background: var(--accent-strong); }
+.wf-button[aria-pressed="true"],
+.wf-button[aria-pressed="true"]:hover:not(:disabled) { border-color: var(--muted-2); background: var(--surface-active); }
+.wf-button.small { height: 28px; padding: 0 10px; }
+.wf-button:disabled { cursor: default; opacity: 0.45; }
+
+.wf-card-text { width: 100%; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); outline: 0; color: var(--text); background: var(--canvas); font-family: inherit; font-size: var(--font-size-control); line-height: 1.6; resize: vertical; user-select: text; }
+.wf-card-text::placeholder { color: var(--muted-2); }
+.wf-card-text:focus,
+select.popup:focus-visible { border-color: color-mix(in srgb, var(--accent) 60%, var(--border-strong)); }
+
+select.popup {
+  min-width: 0;
+  height: 28px;
+  padding: 0 24px 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  outline: 0;
+  appearance: none;
+  color: var(--text);
+  background: var(--canvas) var(--wf-chevron) no-repeat right 7px center / 12px;
+  font-size: var(--font-size-caption);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+select.popup:hover:not(:disabled) { border-color: var(--muted-2); }
+select.popup:disabled { cursor: default; opacity: 0.55; }
+
+.wf-rule { margin: 10px 0 0; color: var(--muted-2); font-size: var(--font-size-caption); line-height: 1.6; }
+
+/* A setting that is on or off: its name, then the switch at the trailing edge. */
+.wf-toggle { display: flex; min-height: 32px; align-items: center; gap: 8px; color: var(--text-soft); font-size: var(--font-size-caption); }
+.wf-toggle > span { min-width: 0; flex: 1; }
+
+/* A disclosure: <details class="disclosure">. */
+.disclosure > summary { display: flex; width: fit-content; max-width: 100%; align-items: center; gap: 4px; padding: 2px 0; color: var(--muted); font-size: var(--font-size-caption); line-height: 1.5; text-align: left; cursor: pointer; list-style: none; }
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure > summary::before { width: 12px; height: 12px; flex: 0 0 auto; background: currentColor; content: ""; mask: var(--disclosure-mark) center / contain no-repeat; -webkit-mask: var(--disclosure-mark) center / contain no-repeat; transition: transform 150ms ease; }
+.disclosure[open] > summary::before { transform: rotate(90deg); }
+.disclosure > summary:hover,
+.disclosure[open] > summary { color: var(--text-soft); }
+
+/* What a pane ends with: a note on the left, its actions at the trailing edge. */
+.pane-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 16px; }
+.pane-footer > p { min-width: min(100%, 180px); flex: 1; margin: 0; color: var(--muted); font-size: var(--font-size-caption); line-height: 1.5; }

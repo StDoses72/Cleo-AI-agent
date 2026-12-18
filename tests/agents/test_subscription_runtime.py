@@ -4,7 +4,7 @@ import pytest
 from langchain_core.messages import HumanMessage
 
 from cleo.agents import runtime as module
-from cleo.agents.profiles import dream_profile, profile_snapshot, session_profile
+from cleo.agents.profiles import profile_snapshot, session_profile
 from cleo.config.settings import AgentProfile, SettingsModel
 from cleo.desktop.presenters import usage_from_events, usage_view
 from cleo.harnesses.models import AgentEvent, emit_event
@@ -26,56 +26,6 @@ def configuration(tmp_path):
             },
         }
     )
-
-
-def test_dream_follows_source_and_explicit_override(tmp_path):
-    settings = configuration(tmp_path)
-    original = settings.active_agent_profile
-    manifest = {
-        "space": "non_productivity",
-        "runtime_options": {
-            "agent_profile": "login",
-            "chat_profile": profile_snapshot(original),
-        },
-    }
-    settings.active_profiles.agent = "other"
-    settings.profiles.agents["login"].model = "new-global-model"
-    assert dream_profile(settings, manifest).model == "model-a"
-    assert dream_profile(settings, manifest).backend == "codex"
-    settings.active_profiles.dream_agent = "other"
-    assert dream_profile(settings, manifest).model == "model-b"
-    assert "secret" not in str(profile_snapshot(settings.profiles.agents["other"]))
-
-
-def test_dream_follows_development_session_model_without_a_chat_profile(tmp_path):
-    settings = configuration(tmp_path)
-    settings.active_profiles.agent = "other"
-    manifest = {"space": "productivity", "provider": "codex",
-                "runtime_options": {"model": "original-task-model", "future": ["keep"]}}
-    before = repr(manifest)
-    profile = dream_profile(settings, manifest)
-    assert profile.backend == "codex"
-    assert profile.model == "original-task-model"
-    assert not profile.api_key.get_secret_value()
-    assert repr(manifest) == before
-    settings.active_profiles.dream_agent = "other"
-    assert dream_profile(settings, manifest).model == "model-b"
-
-
-def test_dream_follows_claude_task_and_rejects_unsupported_or_disabled_harness(tmp_path):
-    from cleo.config.settings import ClaudeHarnessSettings
-
-    settings = configuration(tmp_path)
-    settings.productivity.providers["custom-claude"] = ClaudeHarnessSettings(model="fallback-model")
-    manifest = {"space": "productivity", "provider": "custom-claude"}
-    profile = dream_profile(settings, manifest)
-    assert (profile.backend, profile.model) == ("claude_code", "fallback-model")
-    settings.productivity.providers["custom-claude"].enabled = False
-    with pytest.raises(ValueError, match="独立模型"):
-        dream_profile(settings, manifest)
-    manifest["provider"] = "unknown-harness"
-    with pytest.raises(ValueError, match="独立模型"):
-        dream_profile(settings, manifest)
 
 
 def test_changed_or_removed_connection_never_falls_back(tmp_path):
@@ -302,21 +252,6 @@ def test_cancel_closes_runtime_and_keeps_partial_response(tmp_path, monkeypatch)
 
     asyncio.run(exercise())
     assert provider.closes == ["native"]
-
-
-def test_dream_starts_separate_runtime_and_does_not_replace_chat_id(tmp_path, monkeypatch):
-    graph, provider, store = setup_runtime(tmp_path, monkeypatch, "dream")
-    store.create_session(
-        session_id="chat",
-        space="non_productivity",
-        project="general",
-        provider="cleo",
-        owner_type="user",
-    )
-    store.update_manifest("chat", runtime_options={"chat_native_id": "original-chat"})
-    asyncio.run(collect(graph, "consolidate"))
-    assert not provider.resumes
-    assert store.load_manifest("chat")["runtime_options"]["chat_native_id"] == "original-chat"
 
 
 def test_subscription_usage_reaches_agent_and_saved_history(tmp_path, monkeypatch):

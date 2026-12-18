@@ -3,7 +3,7 @@
  * order; the agent inside a node cannot start or skip an edge. A node receives its input (the
  * task and what the nodes before it produced) and returns its output, and never sees the graph.
  *
- * A workflow is drawn as a graph of agent nodes between two fixed ends, the task going in and
+ * A workflow is drawn as a graph of agents and human reviews between two ends, the task going in and
  * the result coming out. Its edges are the only control structures there are: a node follows
  * another (sequence), a node with several edges out starts them side by side and a node with
  * several edges in waits for all of them (parallel and join), and an edge back to an earlier
@@ -31,7 +31,7 @@ export interface WorkflowHarness {
 export type WorkflowAccess = "read" | "write";
 /** Where a node that may edit files works: the task's folder, or a git worktree of its own. */
 export type WorkflowWorkspace = "shared" | "worktree";
-/** Whether the node may hand subtasks to other models; "default" follows the routing switch. */
+/** Read older node definitions. Workflow sessions do not expose Swarm tools. */
 export type WorkflowDelegation = "default" | "on" | "off";
 /** A node's permission preset, the same three a session chooses from: ask the user (in the
  * conversation that started the run), let the harness review, or go on without asking. */
@@ -40,6 +40,8 @@ export type WorkflowPermission = "ask" | "review" | "full";
 /** What a node is, apart from where it sits: the part that can be kept and used again. */
 export interface WorkflowNodeFields {
   role: string;
+  /** A human review has instructions and incoming edges but starts no agent session. */
+  human?: boolean;
   /** What the node is responsible for, in one text: written by the user or drafted by Cleo. */
   instructions: string;
   /** `null` runs on the harness and model of the conversation that starts the workflow. */
@@ -102,7 +104,18 @@ export interface WorkflowDefinition {
   updatedAt?: string;
 }
 
-export type WorkflowNodeStatus = "pending" | "running" | "done" | "failed" | "cancelled";
+export type WorkflowNodeStatus = "pending" | "running" | "done" | "failed" | "cancelled" | "waiting" | "rejected";
+
+/** The inputs are frozen when the node is reached. A decision belongs to that review only. */
+export interface WorkflowReview {
+  id: string;
+  nodeId: string;
+  requestedAt: number;
+  inputs: { role: string; text: string }[];
+  decision?: "approve" | "reject";
+  note?: string;
+  decidedAt?: number;
+}
 
 /** One piece of a node's work in a run: a node inside a loop has one per round, a node that runs
  * per item one per item, and a retried node one per attempt. */
@@ -129,9 +142,12 @@ export interface WorkflowSession {
 }
 
 /** "paused": the app quit or crashed while it ran; it goes on from the nodes that had not finished. */
-export type WorkflowRunStatus = "running" | "paused" | "completed" | "failed" | "cancelled";
+export type WorkflowRunStatus = "running" | "paused" | "completed" | "failed" | "cancelled" | "waiting" | "rejected";
 
 export interface WorkflowRun {
+  fork?: { runId: string; nodeId: string; reused: string[]; originalResult: string; truncated: boolean;
+    checks?: Array<{ text: string; before: boolean; after: boolean }> };
+  lessons?: WorkflowLesson[];
   id: string;
   /** The saved workflow it came from; `null` for a draft that was run without saving. */
   workflowId: string | null;
@@ -142,6 +158,7 @@ export interface WorkflowRun {
   status: WorkflowRunStatus;
   /** Every agent session the run started, oldest first. */
   sessions: WorkflowSession[];
+  reviews?: WorkflowReview[];
   /** The round each loop is in, by the id of its edge back; absent before the loop is entered.
    * A loop taken up again after its rounds ran out goes on counting. */
   rounds: Record<string, number>;
@@ -160,7 +177,26 @@ export interface WorkflowLibrary {
 
 /** The library of workflows and node definitions. A workflow is started in a conversation, with
  * the `/workflow` command, and its run arrives there as a timeline item; nothing here runs one. */
+export interface WorkflowLesson {
+  id: string;
+  project: string;
+  workflowId: string;
+  workflowName: string;
+  nodeId: string;
+  role: string;
+  text: string;
+  threadId: string;
+  runId: string;
+  createdAt: number;
+}
+
 export interface WorkflowClient {
+  fromSwarm(threadId: string, swarmId: string): Promise<WorkflowDefinition>;
+  examples(projectId: string): Promise<Array<{id: string; title: string; updatedAt: string}>>;
+  lessons(): Promise<WorkflowLesson[]>;
+  remember(runId: string, nodeId: string, text: string): Promise<WorkflowLesson>;
+  forget(id: string): Promise<void>;
+  planFork(runId: string, nodeId: string): Promise<{reused: string[]; rerun: string[]; writes: string[]}>;
   /** `models` asks for every harness's models too, which the canvas needs and which can take a
    * while; without it the answer is immediate. `onProgress` receives the library each time one
    * harness's models arrive, so a page can show what is known instead of waiting for the slowest. */

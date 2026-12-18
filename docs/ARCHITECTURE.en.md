@@ -53,18 +53,15 @@ Electron main ── JSONL over stdio ── cleo.desktop.server
 - `cleo/desktop/agent_system.py`: a session is bound to an agent system, not to one agent. The only system today is `SingleAgentSystem`: chat sessions run the built-in LangGraph agent in `desktop/chat_runtime.py`, development tasks run the selected harness.
 - `cleo/workflows/` with `cleo/desktop/workflows.py` and `workflow_runs.py`: custom workflows. `workflows/engine.py` is a deterministic orchestrator that follows the edges of the definition a run started with and knows nothing of harnesses. `WorkflowLibrary` stores and validates definitions; `WorkflowRuns` executes a run inside one turn of the conversation that started it, and each node is a child session created through `AgentAdapter` (see [Multi-agent work](#multi-agent-work)).
 - `cleo/desktop/projection.py`, `presenters.py`, `timeline.py`: project persisted state into the renderer contract; the timeline index is a rebuildable SQLite projection.
-- `cleo/agents/cleo.py`: the foreground Cleo agent; `cleo/agents/dream.py`: the background memory-consolidation agent. Agent-callable tools live under `cleo/agents/tools/`.
+- `cleo/agents/cleo.py` assembles the foreground agent and tools.
 - `cleo/harnesses/`: the provider-neutral harness API, capability declarations, control plane, approvals and questions, and the session adapter.
 - `cleo/integrations/harnesses/`: Codex, Claude, ACP, and Antigravity SDK providers plus their composition factory. The rest of `cleo/integrations/` covers native home resolution and migration, subscription runtimes, model catalogs, Git and workspaces.
 - `cleo/sessions/`: `store.py` composes manifests (`manifests.py`), the append-only event log (`event_log.py`), the global index (`index.py`), the incremental compact cache (`compact.py`) and rewinds (`rewind.py`).
-- `cleo/memory/`: compact projections, Markdown project preferences with their nested Git history, evidence, cross-source reading, paths, and consolidation state.
+- `cleo/memory/sources.py` reads native memory and history.
 - `cleo/runtime/`: `state.py` stores UI navigation state; `usage.py` and `context_capacity.py` handle context readings; `task_*.py` keep the task usage ledger; `timing.py` measures replies.
-- `cleo/routing/`: constrained subtask routing that never changes the coordinating session's model (see [subtask routing](benchmark-routing.md), Chinese). `python -m cleo.routing` is a maintainer command for benchmarks and candidates, not a product entry point.
-- `cleo/computer/` and `cleo/integrations/computer.py`: the built-in browser and local computer control (see [computer use](computer-use.md), Chinese).
-- `cleo/mcp/`: stdio MCP entry points: `codex_server`, `memory_server`, `agent_server`, and `computer_server`. The first two are also installed as the commands `cleo-codex-mcp` and `cleo-memory-mcp`; Cleo starts the other two for harnesses. Besides memory reading, `memory_server` serves the subtask delegation tools and the workflow receipt tools for the scope it was launched with.
-- `cleo/routing/`: constrained subtask routing that never changes the coordinating session's model (see [subtask routing](benchmark-routing.md), Chinese).
-- `cleo/computer/` and `cleo/integrations/computer.py`: the built-in browser and local computer control (see [computer use](computer-use.md), Chinese).
-- `cleo/mcp/`: stdio MCP entry points: `codex_server`, `memory_server`, `agent_server` and `computer_server`.
+- `cleo/routing/` runs [Swarm](swarm.en.md), tracks agent identities and prepares local model references. Maintainers can inspect candidates and benchmarks with `python -m cleo.routing`.
+- `cleo/computer/` and `cleo/integrations/computer.py` provide the built-in browser and local computer control (see [computer use](computer-use.md), Chinese).
+- `cleo/mcp/` contains the stdio entry points `codex_server`, `memory_server`, `agent_server` and `computer_server`. The first two also ship as `cleo-codex-mcp` and `cleo-memory-mcp`. The host scopes Swarm tools and workflow receipts separately when it starts `memory_server`.
 
 Dependencies flow from `desktop` into `agents`, `harnesses`, `sessions`, `runtime`, and `integrations`. Session persistence may depend on memory projections, but sessions, memory and integrations do not depend back on the desktop entry point, and provider SDK types do not leak into `SessionStore` or the renderer.
 
@@ -115,61 +112,25 @@ space + project + session_id
 
 The implemented spaces are:
 
-- `non_productivity`: Cleo chat, personal context, preferences, and general plans.
+- `non_productivity`: Cleo chat.
 - `productivity`: engineering work performed by Codex, Claude, or ACP harnesses.
 
-The same project name in two spaces still represents separate data. SQLite queries, compact validation, DreamAgent tools, and evidence all require the space to prevent productivity records from silently entering personal memory. Reading across spaces happens only through explicit retrieval tools (see [bidirectional memory reading](MEMORY_READING.md), Chinese).
-
-A project in chat is an optional logical memory boundary for a long-running topic, plan, or workflow; it does not require a code directory, and chats without a project are recorded under `general`. A development task instead treats normalized `cwd` as the user-visible project identity. The internal session `project` field still partitions Cleo-owned records and defaults to the folder name; the harness code boundary always comes from `cwd` or the repository.
-
-A Cleo thread title is derived from its first `user_message` and can be changed as metadata. An active, unconsolidated thread can move between projects; its session directory, manifest, event bindings, SQLite registry, compact view, memory state, and conversation chunks move together. Once DreamAgent has consolidated the source, migration is rejected because durable knowledge in the old project cannot be retracted reliably. The desktop exposes this through the `move_thread` RPC and the conversation menu's "Move to project…" dialog, and `/project move <name>` works for chat and development tasks alike. Running threads, cross-space targets, and tasks that carry a harness handoff snapshot are rejected with a stated reason. After a development task moves, its `cwd` points at the target project directory, the resident harness session is closed and resumed in the new directory on the next turn, and the previous turn's Git undo checkpoint is discarded ([ADR 0002](adr/0002-move-conversation-into-project.md)).
+Cleo groups tasks by project and space. Native queries match project directories by `cwd`.
 
 ## Session Storage
 
-```text
-memory/
-├── MEMORY_POLICY.md
-├── sessions.sqlite3
-├── non_productivity/
-│   ├── memory.sqlite3
-│   ├── memory_state.json
-│   └── projects/<project>/
-│       ├── MEMORY.md
-│       └── sessions/<session_id>/
-│           ├── manifest.json
-│           ├── events.jsonl
-│           └── compact.json
-└── productivity/
-    ├── memory.sqlite3
-    ├── memory_state.json
-    └── projects/<project>/
-        ├── MEMORY.md
-        └── sessions/<session_id>/
-            ├── manifest.json
-            ├── events.jsonl
-            └── compact.json
-```
-
-`manifest.json` is an atomically replaced projection of title, provider, native session ID, current status, cwd, event sequence, source hash and update time. `events.jsonl` is the authoritative append-only record: each line carries a global event ID, a strictly increasing sequence number, its space/project/session binding, actor, type, time and payload. Completed semantic messages are persisted rather than individual streaming token deltas. Large outputs go to `data/session_artifacts/`, and the event stores a reference.
-
-Editing an earlier user message never rewrites the log. Cleo appends a `rewind` event whose `data.turn_id` names the edited turn. The timeline, chat history restore, harness handoff context, and memory compaction skip every event from that turn up to the `rewind` marker, while sequence numbers and source hashes still cover the full log.
-
-`compact.json` merges tool calls and results, redacts secrets, omits low-value bulk output, and records source event IDs, source hash, and sequence range. The file uses v3 immutable batches followed by a replaceable footer, so each turn appends only new records. Loading validates range, sequence and file version; a bounded validation record is reused for an unchanged file, and the full events are read and hashed on first use, change or damage.
-
-`memory/sessions.sqlite3` is a rebuildable global metadata registry. Each space has its own `memory.sqlite3` containing atomic memory, event evidence, consolidation records, and lexical conversation chunks. The `.desktop-timeline-v1.sqlite3` file in a session directory is the rebuildable index of the desktop timeline. SQLite is not the raw conversation source of truth.
-
-Loading the workspace does not grow with history: indexes read only appended events, and a projection version is raised only when an old index is wrong ([ADR 0010](adr/0010-startup-cost-independent-of-history.md)).
-
-Persona storage has left the runtime path. Existing `persona.sqlite3` and `PERSONA.md` remain untouched; they are not read, injected, updated, or converted into project preferences, and a legacy `persona_path` setting is ignored during validation.
+Development task manifests and the SQLite registry support navigation. The journal holds control events and native message references. The desktop projects its timeline in memory. Restart recovery depends on readable native transcripts. Moving a task does not copy native messages. Existing legacy data remains in place. See [native memory and history](MEMORY_READING.md).
 
 ## Multi-agent Work
 
-Work shared between agents has two layers ([ADR 0007](adr/0007-orchestration-layer-and-in-node-delegation.md)):
+Cleo supports two ways to organize work. Both create child sessions through `AgentAdapter` and record their `parent_session_id`.
 
-- **Orchestration: workflows.** A graph the user defines is executed by `workflows/engine.py`. The orchestrator is code, not an agent: the agent inside a node never sees the graph, and review decisions and lists come back through MCP receipt tools (`submit_workflow_verdict`, `submit_workflow_items`) that the backend validates. A run, and the start and end of each node, are written as session events, so an interrupted run can continue from the node where it stopped ([ADR 0021](adr/0021-workflow-execution-semantics.md)).
-- **Delegation inside a node: subtask routing.** The model of a session hands subtasks to other connected harnesses through `delegate_subtask` / `route_subtask`. `RoutingService` creates the child sessions through the same `AgentAdapter`, and the coordinating session keeps its model.
+- In a [Swarm](swarm.en.md), the coordinator or a planner can submit a dependency graph with `run_swarm`. The desktop goal command adds a separate verification step. Each child has a `swarm_agent_id` and a `swarm_role`. Only the root and active planners can start swarms. The host checks a planner’s chain of running parent tasks before accepting a new graph or forwarding an approval. Workers and verifiers receive no Swarm tools.
+- In a [workflow](workflows.en.md), `workflows/engine.py` runs the saved graph. Steps have no Swarm tools. The backend validates review decisions and lists from `submit_workflow_verdict` and `submit_workflow_items`. Session events support resuming interrupted runs ([ADR 0021](adr/0021-workflow-execution-semantics.md)).
 
-Both layers produce child sessions with a `parent_session_id`, and today each session holds its own runtime. **Planned:** [ADR 0026](adr/0026-root-task-harness-lifecycle.md) decides that derived sessions belong to the top-level task that started them and that each harness adapter reuses a compatible runtime within that task; this is not implemented yet. The user guides are [workflows](workflows.en.md) and [subtask routing](benchmark-routing.md) (Chinese).
+An explicit team selection follows the planner’s descendants. Otherwise `swarm_reference` offers configured models, recent catalog checks and cached Artificial Analysis results to the agent choosing a runtime. Reading that reference makes no external request. The scheduler saves each graph and its task states under `.routing/swarms/`. Exporting a completed run copies its task instructions and dependencies into a workflow draft.
+
+[ADR 0007](adr/0007-orchestration-layer-and-in-node-delegation.md) describes the earlier delegation design. Sessions currently hold separate runtimes. [ADR 0026](adr/0026-root-task-harness-lifecycle.md) proposes sharing compatible runtimes within a root task.
 
 ## Desktop Turn Flow
 
@@ -256,24 +217,6 @@ Every harness's context reading is normalized as a `status` event: Codex `thread
 
 The generic `AgentAdapter` data plane remains limited to create/resume/prompt/cancel/close. Codex history, models, and thread lifecycle are optional control-plane capabilities, so Claude and ACP providers do not need to pretend they expose the same native operations. Completed content remains in SessionStore after provider connections close.
 
-## DreamAgent Flow
-
-```text
-raw events.jsonl → bounded projection with source references and omission markers
-  → current project preferences + user evidence → old/new candidate edits
-  → skip individual conflicts that lack evidence, keep the other valid edits
-  → re-check against the latest text → atomically publish MEMORY.md and commit to Git
-  → advance committed_seq and clear pending once publication is durable
-```
-
-Both spaces extract only project preferences backed by user evidence. Facts, code and task results are found through history retrieval. A project's `MEMORY.md` is the only place preference text is stored, and its changes are recorded in a nested Git repository (see [Markdown memory and migration](MEMORY_MARKDOWN_GIT.md), Chinese).
-
-DreamAgent independently selects a model profile from `profiles.agents` through `active_profiles.dream_agent`. Legacy configurations fall back to the foreground `active_profiles.agent` selection when this field is absent.
-
-Background consolidation runs inside the desktop process as one sequential, cancellable batch (`desktop/background_memory.py`), triggered by elapsed time or by the number of pending sources. It is off by default, and manual consolidation remains available while it is off. A failed source retries automatically with bounded backoff and can be retried from the queue ([ADR 0001](adr/0001-retry-failed-memory-sources.md)). Automatic consolidation never edits `AGENTS.md` and never creates or updates a skill. The consolidation switch is independent of read-only memory queries and of staying in the tray; turning it off stops new model calls, and cancellation and restart resume from the existing pending/checkpoint state.
-
-After the user confirms consolidation, DreamAgent processes the validated compact directly. Manual skip records `processed_hash` and a skipped state. `consolidated_hash` remains reserved for a source that completed the project-memory protocol, so manually skipped threads remain movable under the unconsolidated-thread rule.
-
 ## Runtime State
 
 `data/runtime.json` only stores UI state: the interface language, the active space, project and thread, and space-partitioned project/recent-thread lists. It contains no transcript and is not the session registry.
@@ -288,16 +231,12 @@ Implement the `AgentProvider` create/resume/prompt/cancel/close contract, transl
 
 Implement a method of the same name on `DesktopService` and list it with its caller in the method table in `desktop/rpc.py`; a method the renderer may call must also enter the allowlist in `ui/electron/main.mjs`. The protocol must define streaming events, cancellation, errors, shutdown, and secret-safe DTOs.
 
-### Adding a memory projection
-
-Projections must be derived from a validated compact view or the authoritative event log and bound to space/project/session plus source hash. A projection failure must never rewrite or damage the raw event log.
-
 ## Current Deployment Boundaries
 
 - Desktop packages target Windows x64, macOS Apple Silicon / Intel and Linux x64; there are no native Linux ARM64 or Windows ARM64 packages.
 - The application follows a local single-user model and has no multi-tenant identity, remote sync, or server-side authorization layer.
 - `events.jsonl` assumes one append writer per session; external tools must not edit live runtime files concurrently.
 - Provider capabilities differ. UI features must degrade by capability rather than assume every harness behaves like Codex.
-- Automatic memory is auditable supporting context, not a replacement for raw sessions or user confirmation.
+- Treat historical text as reference material only.
 
 See [configuration](CONFIGURATION.en.md) for deployment and security defaults. The development guide is maintained in Chinese: [development and releases](DEVELOPMENT.md).

@@ -58,10 +58,10 @@ def test_thread_view_links_a_delegated_subtask_to_its_parent() -> None:
 
 
 def test_workspace_view_defaults_to_productivity_without_an_active_thread() -> None:
-    view = workspace_view(projects=[], threads=[], memory={"memories": []}, runtime={},
+    view = workspace_view(projects=[], threads=[], runtime={},
                           active=None, backend={})
     assert view["activeThreadId"] is None and view["activeSpace"] == "productivity"
-    assert view["memories"] == []
-    chat = workspace_view(projects=[], threads=[], memory={}, runtime={},
+    assert "memories" not in view and "memoryOverview" not in view
+    chat = workspace_view(projects=[], threads=[], runtime={},
                           active={"id": "c", "space": "non_productivity"}, backend={})
     assert chat["activeThreadId"] == "c" and chat["activeSpace"] == "chat"

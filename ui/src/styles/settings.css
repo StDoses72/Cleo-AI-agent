@@ -35,9 +35,8 @@
 .settings-setup-link:hover { color: var(--text-soft); background: var(--surface-hover); }
 .settings-setup-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .settings-content { display: flex; min-width: 0; min-height: 0; flex-direction: column; }
-.settings-header { flex-shrink: 0; padding: 28px 46px 24px; }
-.settings-breadcrumb { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; padding-right: 25px; color: var(--muted); font-size: var(--font-size-caption); line-height: 18px; }
-.settings-breadcrumb span { color: var(--text-soft); }
+/* The heading starts below the close button, so a button at its trailing edge stays clear of it. */
+.settings-header { flex-shrink: 0; padding: 42px 46px 24px; }
 .settings-heading { display: flex; min-height: 44px; align-items: center; justify-content: space-between; gap: 18px; }
 .settings-content h2 { margin: 0; font-size: var(--font-size-page-title); line-height: 1.25; font-weight: 500; letter-spacing: -.6px; }
 .settings-primary { display: inline-flex; flex-shrink: 0; align-items: center; gap: 8px; padding: 10px 15px; border: 1px solid transparent; border-radius: 7px; color: var(--canvas); background: var(--accent); font-size: var(--font-size-control); font-weight: 500; }
@@ -69,7 +68,7 @@
 .settings-value,
 .status-good { color: var(--text-soft); font-size: var(--font-size-control); }
 .status-good { color: var(--success); }
-.settings-control select { min-width: 150px; height: 37px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; outline: 0; color: var(--text-soft); background: var(--surface); font-size: var(--font-size-control); }
+.settings-control select { min-width: 150px; height: 37px; padding: 0 30px 0 12px; border: 1px solid var(--border); border-radius: 7px; outline: 0; appearance: none; color: var(--text-soft); background: var(--surface) var(--wf-chevron) no-repeat right 10px center / 13px; font-size: var(--font-size-control); }
 .theme-options { display: flex; gap: 7px; }
 .theme-options > button { position: relative; display: grid; width: 94px; grid-template-columns: 32px 1fr; align-items: center; gap: 7px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; color: var(--muted); font-size: var(--font-size-caption); text-align: left; }
 .theme-options > button.active { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); color: var(--text-soft); }
@@ -170,13 +169,13 @@
 
 @media (max-width: 1100px) {
   .settings-modal { grid-template-columns: 200px minmax(0, 1fr); }
-  .settings-header { padding: 25px 27px 24px; }
+  .settings-header { padding: 42px 27px 24px; }
   .settings-scroll { padding: 0 27px 30px; }
 }
 @media (max-width: 800px) {
   .settings-modal { --settings-gutter-x: 2.5vw; grid-template-columns: 172px minmax(0, 1fr); }
   .settings-modal > aside { padding: 20px 11px; }
-  .settings-header { padding: 22px 20px 24px; }
+  .settings-header { padding: 42px 20px 24px; }
   .settings-scroll { padding: 0 20px 24px; }
   .settings-row { flex-wrap: wrap; gap: 14px; padding: 18px 0; }
   .agent-instructions-intro { flex-wrap: wrap; gap: 12px; }
@@ -200,7 +199,7 @@
 .update-notice-minimized button { display: flex; align-items: center; gap: 8px; }
 .timing, .timing-unrecorded { color: var(--muted); font-size: 12px; line-height: 1.6; }
 .timing { margin-top: 8px; }
-.timing summary, .memory-timing-history > summary { cursor: pointer; width: fit-content; }
+.timing summary { cursor: pointer; width: fit-content; }
 .timing-detail { margin-top: 8px; padding: 0 0 4px 12px; border-left: 1px solid var(--border); }
 .timing-detail p { margin: 6px 0; }
 .timing-detail button { color: var(--text); text-decoration: underline; }
@@ -215,8 +214,6 @@
 .timing-stages li.timing-failure-row { display: block; padding-top: 0; }
 .timing-failure { margin: 0; color: var(--text-soft); overflow-wrap: anywhere; }
 .timing-failure small { margin-left: 8px; font-size: inherit; color: var(--muted); font-variant-numeric: tabular-nums; }
-.memory-timing-history { margin-bottom: 18px; color: var(--text-soft); font-size: 12px; }
-.memory-timing-history > div { padding: 10px 0; border-bottom: 1px solid var(--border); }
 
 /* Settings -> Import: compare Cleo's harness directories with the local setup. */
 .harness-sync-toolbar { display: flex; justify-content: flex-end; margin: 14px 0; }

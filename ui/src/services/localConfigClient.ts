@@ -26,7 +26,6 @@ export const localConfigClient = {
   getModelSettings: () => request<ModelSettings>("get_model_settings"),
   getRoutingSettings: (refresh = false) => request<RoutingSettings>("get_routing_settings", { refresh }),
   saveRoutingSettings: (update: RoutingSettingsUpdate) => request<RoutingSettings>("save_routing_settings", { update }),
-  submitRoutingFeedback: (update: import("../routing-types").RoutingFeedback) => request<RoutingSettings>("submit_routing_feedback", { update }),
   refreshRoutingBenchmarks: () => request<RoutingSettings>("refresh_routing_benchmarks"),
   saveBenchmarkConnection: (update: BenchmarkConnectionUpdate) => request<RoutingSettings>("save_benchmark_connection", { update }),
 };

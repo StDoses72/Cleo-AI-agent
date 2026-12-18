@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f7f7f6" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Cleo 把 Codex、Claude Code 和 ACP agent 放进同一个桌面工作区，共用会话、记忆和子任务路由。提供 macOS、Windows 与 Linux 版本。">
+  <meta name="description" content="Cleo 把 Codex、Claude Code、Gemini 和 ACP agent 放进同一个桌面工作区，共用会话、记忆、工作流和蜂群协作。提供 macOS、Windows 与 Linux 版本。">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Cleo">
   <meta property="og:description" content="所有 agent，一个工作区。">
@@ -82,7 +82,7 @@
       <div class="wrap hero-copy">
         <svg class="hero-icon" viewBox="0 0 1024 1024" role="img" aria-label="Cleo"><use href="#cleo-icon"/></svg>
         <h1 data-en="Every agent. One workspace.">所有 agent，一个工作区。</h1>
-        <p class="lede" data-en="Codex, Claude Code and ACP agents, sharing sessions, memory and subtask routing.">Codex、Claude Code 与 ACP agent，共用会话、记忆和子任务路由。</p>
+        <p class="lede" data-en="Codex, Claude Code, Gemini and ACP agents, sharing sessions, memory, workflows and Swarm.">Codex、Claude Code、Gemini 与 ACP agent，共用会话、记忆、工作流和蜂群协作。</p>
         <div class="cta" id="cta">
           <a class="button large primary" href="#download" data-en="Download">下载</a>
         </div>
@@ -94,7 +94,6 @@
           <span class="segmented-thumb" aria-hidden="true"></span>
           <button type="button" role="tab" id="tab-code" aria-controls="scene-code" aria-selected="true" data-scene="code" data-en="Development">开发</button>
           <button type="button" role="tab" id="tab-chat" aria-controls="scene-chat" aria-selected="false" tabindex="-1" data-scene="chat" data-en="Chat">对话</button>
-          <button type="button" role="tab" id="tab-memory" aria-controls="scene-memory" aria-selected="false" tabindex="-1" data-scene="memory" data-en="Memory">记忆</button>
           <button type="button" role="tab" id="tab-workflows" aria-controls="scene-workflows" aria-selected="false" tabindex="-1" data-scene="workflows" data-en="Workflows">工作流</button>
         </div>
 
@@ -108,7 +107,6 @@
               <div class="side-group">
                 <div class="side-row"><svg class="i"><use href="#i-square-pen"/></svg><span data-en="New task">新任务</span></div>
                 <div class="side-row"><svg class="i"><use href="#i-search"/></svg><span data-en="Search">搜索</span></div>
-                <button type="button" class="side-row" data-scene="memory"><svg class="i"><use href="#i-brain"/></svg><span data-en="Memory">记忆</span><small class="count">2</small></button>
                 <button type="button" class="side-row" data-scene="workflows"><svg class="i"><use href="#i-workflow"/></svg><span data-en="Workflows">工作流</span></button>
               </div>
 
@@ -139,7 +137,7 @@
                     <svg class="i dim"><use href="#i-ellipsis"/></svg>
                   </header>
                   <div class="timeline">
-                    <p class="bubble" data-en="Add pagination to the notes export endpoint. Requests without parameters keep today's behaviour.">给笔记导出接口加上分页，不带参数的请求保持现有行为。</p>
+                    <p class="bubble" data-en="/swarm Add pagination to the notes export endpoint. Requests without parameters keep today's behaviour.">/swarm 给笔记导出接口加上分页，不带参数的请求保持现有行为。</p>
                     <p class="worked"><svg class="i"><use href="#i-circle-check"/></svg><strong data-en="Worked">已处理</strong><span data-en="ran 6 commands · 1 memory lookup · 48 s">运行 6 条命令 · 查阅记忆 1 次 · 48 秒</span><svg class="i"><use href="#i-chevron-right"/></svg></p>
                     <div class="reply">
                       <p class="reply-meta"><span class="mark" aria-hidden="true"></span><strong>Cleo</strong><time>16:47</time></p>
@@ -147,8 +145,8 @@
                     </div>
                     <div class="subtasks">
                       <p class="subtasks-head"><svg class="i"><use href="#i-git-fork"/></svg><span data-en="Subtasks">子任务</span><small>2</small></p>
-                      <p class="subtask"><svg class="i ok"><use href="#i-circle-check"/></svg><span data-en="Refactor the query layer">重构查询层</span><small>Claude Code</small><small data-en="Done">已完成</small><svg class="i dim"><use href="#i-chevron-right"/></svg></p>
-                      <p class="subtask"><svg class="i spin"><use href="#i-loader-circle"/></svg><span data-en="Add regression tests">补充回归测试</span><small>Codex</small><small data-en="Running">运行中</small><svg class="i dim"><use href="#i-chevron-right"/></svg></p>
+                      <p class="subtask"><svg class="i ok"><use href="#i-circle-check"/></svg><span data-en="Refactor the query layer">重构查询层</span><small data-en="Worker · Claude Code">执行者 · Claude Code</small><small data-en="Done">已完成</small><svg class="i dim"><use href="#i-chevron-right"/></svg></p>
+                      <p class="subtask"><svg class="i spin"><use href="#i-loader-circle"/></svg><span data-en="Add regression tests">补充回归测试</span><small data-en="Worker · Codex">执行者 · Codex</small><small data-en="Running">运行中</small><svg class="i dim"><use href="#i-chevron-right"/></svg></p>
                     </div>
                     <p class="changed"><svg class="i"><use href="#i-file-diff"/></svg><span data-en="4 files changed">4 个文件有改动</span><span class="mono add">+186</span><span class="mono del">−24</span></p>
                   </div>
@@ -227,39 +225,6 @@
                 </div>
               </section>
 
-              <!-- Memory -->
-              <section class="scene scene-memory" id="scene-memory" role="tabpanel" aria-labelledby="tab-memory" hidden>
-                <div class="page">
-                  <header class="page-head">
-                    <h2 data-en="Memory">记忆</h2>
-                    <span class="search"><svg class="i"><use href="#i-search"/></svg><span data-en="Search memories">搜索记忆</span></span>
-                  </header>
-                  <div class="page-tabs">
-                    <span class="tab on"><span data-en="All memories">全部记忆</span><small>3</small></span>
-                    <span class="tab"><span data-en="Project memories">项目记忆</span><small>2</small></span>
-                    <span class="tab"><span data-en="Consolidation queue">整理队列</span><small>2</small></span>
-                  </div>
-                  <p class="list-head"><svg class="i"><use href="#i-brain"/></svg><span data-en="Recently updated">最近更新</span></p>
-                  <ul class="memories">
-                    <li>
-                      <span class="kind" data-en="Preference">偏好</span>
-                      <div><strong data-en="List changed files after an edit">修改后列出变更文件</strong><p data-en="In this project, follow every edit with a short list of changed files and how they were verified.">在这个项目中，每次修改后简短列出变更文件和验证结果。</p><small><span data-en="Development space">开发空间</span> / Orbit-Notes</small></div>
-                      <time data-en="8 min ago">8 分钟前</time>
-                    </li>
-                    <li>
-                      <span class="kind" data-en="Preference">偏好</span>
-                      <div><strong data-en="Conclusion first">解释先给结论</strong><p data-en="When explaining an implementation, give the conclusion, then the evidence.">解释这个项目的实现时，先给结论再说明依据。</p><small><span data-en="Development space">开发空间</span> / Orbit-Notes</small></div>
-                      <time data-en="1 day ago">1 天前</time>
-                    </li>
-                    <li>
-                      <span class="kind" data-en="Preference">偏好</span>
-                      <div><strong data-en="Keep replies short">回复保持简短</strong><p data-en="Everyday answers stay within three sentences unless asked for more.">日常对话默认三句话以内，需要时再展开。</p><small><span data-en="Chat space">对话空间</span> / general</small></div>
-                      <time data-en="3 days ago">3 天前</time>
-                    </li>
-                  </ul>
-                </div>
-              </section>
-
               <!-- Workflows -->
               <section class="scene scene-workflows" id="scene-workflows" role="tabpanel" aria-labelledby="tab-workflows" hidden>
                 <div class="canvas">
@@ -300,39 +265,39 @@
               <div class="menu">
                 <p class="on"><span>Codex</span><svg class="i"><use href="#i-check"/></svg></p>
                 <p><span>Claude Code</span></p>
+                <p><span>Gemini</span></p>
                 <p><span>ACP agent</span></p>
               </div>
             </div>
             <h3 data-en="One entry, every harness">一个入口，多个 harness</h3>
-            <p data-en="Start and switch between Codex, Claude Code and ACP agents in one place.">Codex、Claude Code 与 ACP agent 在同一处启动和切换。</p>
+            <p data-en="Start and switch between Codex, Claude Code, Gemini and ACP agents in one place.">Codex、Claude Code、Gemini 与 ACP agent 在同一处启动和切换。</p>
           </article>
 
           <article class="cell">
             <div class="art art-routing" aria-hidden="true">
               <div class="route">
-                <span class="chip strong" data-en="Main · Codex">主任务 · Codex</span>
+                <span class="chip strong mono">/swarm</span>
                 <div class="branches">
                   <span class="chip"><svg class="i ok"><use href="#i-circle-check"/></svg>Claude Code</span>
                   <span class="chip"><svg class="i spin"><use href="#i-loader-circle"/></svg>Codex</span>
                 </div>
               </div>
             </div>
-            <h3 data-en="Subtask routing">子任务路由</h3>
-            <p data-en="The conversation's model coordinates and hands subtasks to the harnesses you have connected.">当前模型负责协调，把子任务委派给已连接的 harness。</p>
+            <h3 data-en="Swarm">蜂群协作</h3>
+            <p data-en="One /swarm goal: a planner splits the work, workers run in parallel and a verifier checks the result.">一句 /swarm：规划者拆分任务，执行者并行完成，验证者核对结果。</p>
           </article>
 
           <article class="cell">
             <div class="art art-memory" aria-hidden="true">
               <div class="doc mono">
-                <p class="doc-name"><svg class="i"><use href="#i-file-text"/></svg>MEMORY.md</p>
-                <p># Orbit Notes</p>
-                <p data-en="- Conclusion first, then evidence">- 解释先给结论</p>
-                <p class="add" data-en="+ List changed files after an edit">+ 修改后列出变更文件</p>
-                <p class="commit"><svg class="i"><use href="#i-git-branch"/></svg>a3f9c21</p>
+                <p class="doc-name"><svg class="i"><use href="#i-search"/></svg><span data-en="Native memory and history">原生记忆与历史</span></p>
+                <p>Codex · ~/.codex</p>
+                <p class="add">Claude Code · ~/.claude</p>
+                <p class="commit"><svg class="i"><use href="#i-brain"/></svg><span data-en="Looked up on demand">按需查询</span></p>
               </div>
             </div>
-            <h3 data-en="Memory with boundaries">有边界的记忆</h3>
-            <p data-en="Preferences are kept per project as Markdown, and Git records every change.">偏好按项目保存为 Markdown，每次变更由 Git 记录。</p>
+            <h3 data-en="Native memory on demand">按需查询原生记忆</h3>
+            <p data-en="Agents look up Codex and Claude Code's own memory and history when they need it, conversations outside Cleo included.">Agent 按需查询 Codex 和 Claude Code 的原生记忆和历史，包括 Cleo 之外的对话。</p>
           </article>
 
           <article class="cell">

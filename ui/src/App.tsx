@@ -11,7 +11,6 @@ import { Inspector, noteVersion, type InspectorTab } from "./components/Inspecto
 import { reviewCommentsPrompt, type BranchHold, type ReviewComment } from "./components/ReviewActions";
 import { isComputerTool } from "./components/ComputerPanel";
 import type { FileReveal } from "./components/FilesPanel";
-import { MemoryView } from "./components/MemoryView";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import {
   CommandPalette,
@@ -37,7 +36,7 @@ import { CREATE_WORKFLOW_SKILL } from "./workflow-command";
 import { projectBranchName, useCleoWorkspace } from "./useCleoWorkspace";
 import { cleoClient } from "./services/cleoClient";
 import { useLanguage, setLanguage, type UiLanguage } from "./i18n";
-import type { ConfigStatus, MemoryViewMode, Project, RepositoryFiles, Thread, UpdateState } from "./types";
+import type { ConfigStatus, Project, RepositoryFiles, Thread, UpdateState } from "./types";
 
 /** The harnesses whose signed-in accounts report plan windows. */
 const usageHarnesses = [{ provider: "codex", label: "Codex" }, { provider: "claude", label: "Claude" }];
@@ -76,6 +75,14 @@ export function App() {
     }).catch((error: unknown) => notify(error instanceof Error ? error.message : String(error), "error"));
   };
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+  const [examples, setExamples] = useState<{projectId: string; prompt: string} | null>(null);
+  useEffect(() => {
+    if (!examples || showWorkflows || workspace.activeThreadId || workspace.activeSpace !== "productivity"
+      || workspace.activeProjectId !== examples.projectId) return;
+    setExamples(null);
+    // The selection is a complete request. Leave the project's unsent composer draft alone.
+    void workspace.sendPrompt(examples.prompt, undefined, { attachments: [], preserveDraft: true });
+  }, [examples, showWorkflows, workspace.activeThreadId, workspace.activeSpace, workspace.activeProjectId]);
   const startTaskWith = (prompt: string, projectId?: string) => {
     setWorkflowsOpen(false);
     workspace.selectSpace("productivity");
@@ -95,7 +102,6 @@ export function App() {
   }, [pendingPrompt, workspace.activeSpace, workspace.activeThreadId, workspace.activeProjectId, showWorkflows]);
   const newTask = () => {
     setWorkflowsOpen(false);
-    if (workspace.activeSpace === "memory") workspace.selectSpace("productivity");
     void workspace.createThread();
   };
   const newChat = () => {
@@ -108,11 +114,6 @@ export function App() {
     setWorkflowsOpen(false);
     workspace.selectSpace("productivity");
     void workspace.createThread();
-  };
-  const openMemory = () => {
-    setWorkflowsOpen(false);
-    setMemoryView("all");
-    workspace.selectSpace("memory");
   };
   /** Open a conversation from anywhere, leaving the workflows page if it is on screen. */
   const openThread = (threadId: string) => {
@@ -140,7 +141,7 @@ export function App() {
   const inspectorSpace = workspace.activeSpace === "chat" ? "chat" : "productivity";
   // An unsent draft has nothing to inspect, so it starts with the panel closed; opening it there
   // does not change the remembered choice for saved tasks.
-  const drafting = workspace.activeSpace !== "memory" && Boolean(workspace.snapshot) && !workspace.activeThread;
+  const drafting = Boolean(workspace.snapshot) && !workspace.activeThread;
   const [draftInspectorOpen, setDraftInspectorOpen] = useState(false);
   useEffect(() => { if (drafting) setDraftInspectorOpen(false); }, [drafting, workspace.activeProjectId]);
   const inspectorOpen = drafting ? draftInspectorOpen : inspectorBySpace[inspectorSpace];
@@ -194,7 +195,7 @@ export function App() {
     }).catch(() => { /* The task timeline reports connection failures. */ });
     return () => { cancelled = true; };
   }, [computerRun, inspectorSpace]);
-  const showInspector = inspectorOpen && workspace.activeSpace !== "memory" && !showWorkflows;
+  const showInspector = inspectorOpen && !showWorkflows;
   // A conversation's workflow run brings its graph forward once: a run that is going opens the
   // pane beside the conversation; one that has ended takes the tab unless the user picked another.
   // A node session shows the run it belongs to: the latest copy any loaded conversation holds.
@@ -202,7 +203,11 @@ export function App() {
   for (const thread of workspace.snapshot?.threads ?? []) {
     for (const item of thread.items) if (item.type === "workflow") seenRuns.current.set(item.run.id, item.run);
   }
-  const activeRun = latestWorkflowRun(workspace.activeThread?.items)
+  const [selectedRun, setSelectedRun] = useState<string>();
+  const latestRun = latestWorkflowRun(workspace.activeThread?.items);
+  useEffect(() => { setSelectedRun(undefined); }, [workspace.activeThreadId, latestRun?.id]);
+  const selectedCard = workspace.activeThread?.items.find(item => item.type === "workflow" && item.run.id === selectedRun);
+  const activeRun = (selectedCard?.type === "workflow" ? selectedCard.run : latestRun)
     ?? (workspace.activeThread?.workflowSession ? seenRuns.current.get(workspace.activeThread.workflowSession.runId) ?? null : null);
   activeRunRef.current = activeRun;
   const shownRun = useRef<string | null>(null);
@@ -235,7 +240,6 @@ export function App() {
   const [removingProject, setRemovingProject] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [undoingChanges, setUndoingChanges] = useState(false);
-  const [memoryView, setMemoryView] = useState<MemoryViewMode>("all");
   const [theme, setTheme] = useState<"dark" | "light">(() =>
     (window.cleoWindow?.theme ?? localStorage.getItem("cleo-theme")) === "dark" ? "dark" : "light",
   );
@@ -299,15 +303,6 @@ export function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
   };
 
-  useEffect(() => window.cleoWindow?.onOpenMemory?.(() => {
-    setSettingsOpen(false);
-    setGitHubOpen(false);
-    setUsageOpen(false);
-    setCommandOpen(false);
-    setWorkflowsOpen(false);
-    setMemoryView("all");
-    workspace.selectSpace("memory");
-  }), [workspace.selectSpace]);
 
   // Finished replies the user has not opened yet show as a count on the app icon.
   useEffect(() => {
@@ -434,7 +429,7 @@ export function App() {
     previous: () => cycleThread(-1),
     shortcuts: () => setShortcutsOpen(true),
     // The composer's own menus, from anywhere: model and effort, then file access and approval. Where
-    // no composer is on screen (memory library, settings) the shortcut says so instead of doing nothing.
+    // no composer is on screen (settings) the shortcut says so instead of doing nothing.
     model: () => openComposerMenu('[data-testid="runtime-selector"]'),
     access: () => openComposerMenu('[data-testid="permission-selector"]'),
     composer: focusComposer,
@@ -510,13 +505,6 @@ export function App() {
         hint: tr("app.choose_a_local_folder_tasks_run_in_that_directory"),
         icon: commandIcons.folder,
         run: () => void workspace.chooseWorkspace().catch((error: unknown) => notify(error instanceof Error ? error.message : tr("app.could_not_open_the_working_directory"), "error")),
-      },
-      {
-        id: "memory",
-        label: tr("app.view_memories"),
-        hint: tr("app.view_saved_memories"),
-        icon: commandIcons.memory,
-        run: openMemory,
       },
       ...(workflowClient ? [{
         id: "workflows",
@@ -772,12 +760,10 @@ export function App() {
         onCreateDevTask={newDevTask}
         onCreateChat={newChat}
         onOpenSearch={() => setCommandOpen(true)}
-        onOpenMemory={openMemory}
         onOpenWorkflows={workflowClient ? () => setWorkflowsOpen(true) : undefined}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenGitHub={githubClient ? openGitHub : undefined}
         onOpenUsage={usageClient ? () => setUsageOpen(true) : undefined}
-        memoryPending={workspace.snapshot.memoryOverview.summary.pending_sources}
         recoverableChatBackups={workspace.snapshot.backend?.recoverableChatBackups ?? 0}
         onRestoreChatHistory={() => void workspace.restoreChatHistory().catch((error: unknown) => notify(error instanceof Error ? error.message : tr("app.could_not_restore_previous_chats"), "error"))}
         backendMode={workspace.snapshot.backend?.mode ?? "mock"}
@@ -785,24 +771,22 @@ export function App() {
       />
       {showWorkflows && workflowClient ? (
         <WorkflowView
+          onOpenThread={openThread}
           client={workflowClient}
+          projects={workspace.snapshot.projects}
+          activeProjectId={workspace.activeProjectId}
+          onLearn={(projectId, ids, intent) => {
+            setWorkflowsOpen(false);
+            workspace.selectSpace("productivity");
+            workspace.createThread(projectId);
+            setExamples({ projectId, prompt: `${CREATE_WORKFLOW_SKILL} @examples ${ids.join(",")} ${intent}`.trim() });
+          }}
           screen={workflowScreen}
           onScreenChange={setWorkflowScreen}
           onRun={(definition) => runWorkflow(definition.id)}
           onAsk={askForWorkflow}
           onLibraryChange={refreshWorkflowChoices}
           onNotify={notify}
-        />
-      ) : workspace.activeSpace === "memory" ? (
-        <MemoryView
-          overview={workspace.snapshot.memoryOverview}
-          mode={memoryView}
-          onModeChange={setMemoryView}
-          refreshError={workspace.memoryError}
-          refreshing={workspace.memoryRefreshing}
-          onRetryRefresh={() => void workspace.refreshMemory()}
-          onLoadReviewDetails={workspace.loadMemoryReviewDetails}
-          onRetrySource={workspace.retryMemorySource}
         />
       ) : (
           <Conversation
@@ -892,7 +876,6 @@ export function App() {
           onPickAttachments={workspace.pickAttachments}
           onPrepareAttachments={workspace.prepareAttachments}
           onRemoveAttachment={workspace.removeAttachment}
-          onShowRun={() => showInspectorTab("details")}
           onShowContext={() => showInspectorTab("details")}
           onShowChanges={() => showInspectorTab("changes")}
           onShowChangeFile={(path) => { setChangeReveal({ path, nonce: Date.now() }); showInspectorTab("changes"); }}
@@ -916,10 +899,10 @@ export function App() {
           }}
           onLinkMenu={workspace.showLinkMenu && ((href, workspacePath) => void workspace.showLinkMenu!(href, workspacePath)
             .catch((error: unknown) => notify(error instanceof Error ? error.message : tr("app.could_not_open_the_local_file"), "error")))}
-          onThreadCommand={(command) => void workspace.sendPrompt(command)}
+          onThreadCommand={(command) => void workspace.sendPrompt(command, undefined, { preserveDraft: true })}
           commands={workspace.snapshot.backend?.commands[workspace.activeSpace === "chat" ? "chat" : "productivity"] ?? []}
           workflows={workflowChoices}
-          onShowWorkflow={() => showInspectorTab("workflow")}
+          onShowWorkflow={id => { setSelectedRun(id); showInspectorTab("workflow"); }}
           onOpenWorkflow={workflowClient ? openWorkflow : undefined}
           history={workspace.history}
           questionUI={<QuestionDialog questions={workspace.questions} />}
@@ -931,6 +914,9 @@ export function App() {
       )}
       {showInspector ? (
         <Inspector
+          onKeepVariant={workflowClient ? openWorkflow : undefined}
+          onSwarmModeChange={async routingMode => workspace.updateRuntime({ routingMode })}
+          onWorkflowCommand={command => workspace.sendPrompt(command, undefined, { preserveDraft: true, attachments: [] })}
           running={workspace.running}
           onStop={() => void workspace.cancelRun()}
           resizeHandle={<div className="inspector-resize-handle" {...inspectorResize.handleProps} />}
@@ -942,7 +928,6 @@ export function App() {
           onOpenThread={openThread}
           project={conversationProject}
           runtime={activeRuntime}
-          memories={workspace.snapshot.memories}
           activeTab={inspectorTab}
           onTabChange={chooseInspectorTab}
           onClose={() => setInspectorOpen(false)}
@@ -997,6 +982,7 @@ export function App() {
         onRuntimeChange={workspace.updateRuntime}
         onLoadModelSettings={workspace.loadModelSettings}
         onApplyModelSettings={workspace.applyModelSettings}
+        onSwarmSettingsSaved={workspace.refreshSwarmMode}
         onLoadAgentInstructions={workspace.loadAgentInstructions}
         onSaveAgentInstructions={workspace.saveAgentInstructions}
         onCheckForUpdates={async (tag) => {

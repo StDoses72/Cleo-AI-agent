@@ -56,13 +56,13 @@ def test_intermediate_api_call_without_usage_is_disclosed():
 
 
 def test_real_delegate_persistence_counts_worker_usage_across_session_spaces(
-    service_factory, assessment,
+    service_factory,
 ):
     async def scenario():
         service, _ = service_factory(events=[{"type": "usage", "data": {
             "call_id": "worker-call", "usage": {"input_tokens": 10, "output_tokens": 2,
                                                    "cache_read_input_tokens": 20}}}])
-        result = await service.delegate("offline", assessment)
+        result = await service.run_worker("offline")
         assert result["status"] == "completed"
         usage = task_usage(service.store, "parent")
         assert usage["total"] == 32 and usage["input"] == 30 and usage["output"] == 2

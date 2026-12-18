@@ -81,8 +81,7 @@
 :root .thought-process-list.virtual-process-row { background: transparent; border-left-color: var(--border-strong); }
 :root .tool-process pre { border-radius: var(--radius-sm); background: var(--surface); }
 :root .timeline-section-heading svg,
-:root .section-kicker svg,
-:root .memory-list-heading svg { color: var(--muted); }
+:root .section-kicker svg { color: var(--muted); }
 :root .plan-entry li[data-status="running"] svg { color: var(--text); }
 :root .notice-icon { border-radius: var(--radius-sm); color: var(--success); background: color-mix(in srgb, var(--success) 12%, transparent); }
 :root .notice-entry.success .notice-icon { color: var(--success); background: color-mix(in srgb, var(--success) 12%, transparent); }
@@ -166,14 +165,7 @@
 :root .run-status > span.running { color: var(--accent-ink); background: var(--accent); }
 :root .section-kicker { text-transform: none; letter-spacing: 0.01em; font-size: 12px; font-weight: 600; }
 
-/* ----- Memory / overlays ----- */
-:root .memory-view-header h2 { font-weight: 650; letter-spacing: -0.02em; }
-:root .memory-view-header { border-bottom: 1px solid var(--border); }
-:root .memory-search { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--canvas); padding: 0 10px; }
-:root .memory-project-filter button { border-radius: var(--radius-sm); }
-:root .memory-project-filter button.active { box-shadow: none; color: var(--text); background: var(--surface-active); }
-:root .memory-scope { border-radius: 4px; }
-:root .memory-list-heading svg { color: var(--muted); }
+/* ----- Overlays ----- */
 :root .overlay-backdrop { background: rgba(10, 10, 12, 0.32); backdrop-filter: none; }
 :root[data-theme="dark"] .overlay-backdrop { background: rgba(0, 0, 0, 0.55); }
 :root .command-palette,

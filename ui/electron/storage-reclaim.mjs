@@ -4,8 +4,10 @@ import * as nativeFs from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
 import { bundledPython, desktopPlatform, installationRoot } from "./platform.mjs";
+import { isAlphaVersion, versionForReleaseTag } from "./release-channel.mjs";
 import { compareVersions } from "./updater.mjs";
 import { BUILDS_DIRECTORY, readJson } from "./program-store.mjs";
+import { MAC_SYSTEM_ROOT, systemTarget, reclaimMacSystem } from "./macos-reclaim.mjs";
 import { runtimeInUse } from "./install-state.mjs";
 import { CLEANUP_LOCK, parsePendingInstall, parseRuntimeRegistry, PENDING_INSTALL_MS, PENDING_INSTALLS, RUNTIME_REGISTRY } from "./online-runtime.mjs";
 
@@ -203,7 +205,8 @@ async function liveResources({ fs, state, buildsRoot, target, currentResources, 
     try {
       const resources = join(installationRoot(executable, target), target.resources);
       // The launcher may have been upgraded in place since it was journaled; its bundle says which version runs now.
-      add(resources, tr("storage_reclaim.installed_cleo_value", { p0: version }), await bundleVersion(fs, resources, target) || version, "installed-launcher");
+      const installed = await bundleVersion(fs, resources, target) || version;
+      add(resources, tr("storage_reclaim.installed_cleo_value", { p0: installed }), installed, "installed-launcher");
     } catch { /* A foreign layout is not a runtime owner. */ }
   }
   for (const executable of installedExecutables || []) {
@@ -249,8 +252,12 @@ async function bundleVersion(fs, resources, target) {
 
 /** Input: a directory. Output: an identity of this instance (inode and creation time), or null when it is gone.
  * A directory rebuilt under the same name is a different instance; other read errors propagate. */
+function directoryInstance(info) {
+  return `${info.ino}:${Math.round(info.birthtimeMs || 0)}`;
+}
+
 async function instanceOf(fs, path) {
-  try { const info = await fs.lstat(path); return `${info.ino}:${Math.round(info.birthtimeMs || 0)}`; }
+  try { return directoryInstance(await fs.lstat(path)); }
   catch (error) { if (["ENOENT", "ENOTDIR"].includes(error.code)) return null; throw error; }
 }
 
@@ -310,6 +317,45 @@ async function completeSnapshot(fs, path) {
   } catch { return false; }
 }
 
+/** Determine which registered launchers dispatch to this healthy program before
+ * starting their own backend. Independent and newer installations remain owners. */
+async function launcherPlans({ fs, target, state, buildsRoot, currentResources, currentVersion, pruneOnlineRuntimes }) {
+  const retiredBaseline = state.active && state.baseline === state.active ? state.retiredBaselineRuntime : null;
+  const forwardingLaunchers = new Map();
+  const installed = new Set([currentResources]);
+  for (const executable of retiredBaseline?.launchers || []) {
+    if (!Object.hasOwn(state.installedReleases || {}, executable)) continue;
+    try { forwardingLaunchers.set(join(installationRoot(executable, target), target.resources), retiredBaseline.key); }
+    catch { /* A foreign path is not a managed launcher. */ }
+  }
+  // A package installer may have replaced the original launcher in place. Its plan no
+  // longer matches retiredBaseline.key, but bootstrap still goes straight to the newer
+  // active build. Only a registered, published official launcher in this channel qualifies.
+  const active = state.builds?.find(build => build.id === state.active);
+  const runningOfficial = pruneOnlineRuntimes && !state.transaction && active?.kind === "official"
+    && active.id === state.baseline && active.version === currentVersion && BUILD.test(active.id)
+    && currentResources === join(buildsRoot, active.id, target.bundle, target.resources);
+  if (runningOfficial) {
+    for (const executable of Object.keys(state.installedReleases || {})) {
+      try {
+        const bundle = installationRoot(executable, target);
+        const resources = join(bundle, target.resources);
+        installed.add(resources);
+        const release = JSON.parse(await fs.readFile(join(target.platform === "darwin" ? resources : bundle, "release.json"), "utf8"));
+        if (release.app !== "Cleo" || release.platform !== target.id || release.build_kind !== "official"
+            || release.evolution_protocol !== 3 || isAlphaVersion(release.version) !== isAlphaVersion(currentVersion)
+            || compareVersions(release.version, currentVersion) >= 0) continue;
+        const raw = await fs.readFile(join(resources, "runtime-plan.json"));
+        const plan = JSON.parse(raw);
+        if (plan.schema === 1 && plan.version === release.version && plan.platform === target.id) {
+          forwardingLaunchers.set(resources, createHash("sha256").update(raw).digest("hex"));
+        }
+      } catch { /* No proof of forwarding. Keep the launcher's ordinary references. */ }
+    }
+  }
+  return { retiredBaseline, installed, forwardingLaunchers };
+}
+
 /** Purpose: Build an auditable inventory of Cleo-owned storage with a keep-or-reclaim decision per entry.
  * Input: data home, program store, current process locations and policy. Output: entries, totals and the reasons.
  * Unknown content is always kept; user data is listed for size only.
@@ -318,20 +364,16 @@ export async function storageInventory({
   dataHome, store, currentResources = null, currentRuntimeNamespace = null, currentBaseResources = null,
   onlineRoots = [], installedExecutables = [], protectedVersions = [], currentVersion = null,
   siblings = [], downloadsBusy = () => false, cacheLimit = PACKAGE_CACHE_LIMIT, measure = "all",
-  pruneOnlineRuntimes = false, confirmed = [],
+  pruneOnlineRuntimes = false, autoRequestAdmin = false, confirmed = [],
   target = desktopPlatform(), fs = filesystem(), signal, now = Date.now(),
 } = {}) {
   dataHome = resolve(dataHome);
   const state = await store.read();
   const buildsRoot = join(store.root, BUILDS_DIRECTORY);
-  const retiredBaseline = state.active && state.baseline === state.active ? state.retiredBaselineRuntime : null;
-  const forwardingLaunchers = new Set();
-  for (const executable of retiredBaseline?.launchers || []) {
-    if (!Object.hasOwn(state.installedReleases || {}, executable)) continue;
-    try { forwardingLaunchers.add(join(installationRoot(executable, target), target.resources)); }
-    catch { /* A foreign path is not a managed launcher. */ }
-  }
-  const forwardsToCurrent = (path, key) => key === retiredBaseline?.key && forwardingLaunchers.has(path);
+  const { retiredBaseline, installed, forwardingLaunchers } = await launcherPlans({
+    fs, target, state, buildsRoot, currentResources, currentVersion, pruneOnlineRuntimes,
+  });
+  const forwardsToCurrent = (path, key) => forwardingLaunchers.get(path) === key;
   const entries = [];
   const size = path => directorySize(path, { fs, signal });
   // Startup passes measure only what they remove; walking retained programs and user data is for the UI.
@@ -351,6 +393,7 @@ export async function storageInventory({
       versions: new Set(currentVersion ? [currentVersion] : []), unknownVersion: !currentVersion });
   }
   // Every program that provably still uses an online runtime, with the kind of evidence that found it.
+  const forwardedPlans = new Set(forwardingLaunchers.values());
   const livePlans = new Map();
   const planOwners = new Map();
   let unreadableOwnership = false;
@@ -421,8 +464,22 @@ export async function storageInventory({
           catch (error) { if (error.code !== "ENOENT") ownershipIncomplete = true; continue; }
           if (!intent) { ownershipIncomplete = true; continue; }
           const fresh = now - Date.parse(intent.createdAt) < PENDING_INSTALL_MS;
-          // Fresh, published as planned, or not readable right now: the record keeps its runtime.
-          if (fresh || ["match", "unknown"].includes(await planState(fs, intent.location, intent.key))) {
+          const published = await planState(fs, intent.location, intent.key);
+          // A forwarding launcher never loads its own backend to settle this record.
+          const preActivation = state.lastApplication?.to === state.active
+            && Date.parse(intent.createdAt) < Date.parse(state.lastApplication?.healthyAt);
+          if (!fresh || preActivation) {
+            const forwarding = published === "match" && forwardsToCurrent(intent.location, intent.key);
+            // A PKG may instead have replaced the old launcher with the current
+            // program. Only a receipt pointing at that published plan proves this.
+            const replaced = root === MAC_SYSTEM_ROOT && published === "other" && installed.has(intent.location)
+              && currentBaseResources && await planKey(intent.location, fs) === basename(currentBaseResources);
+            if (forwarding || replaced) {
+              if (root === MAC_SYSTEM_ROOT) retiredUpdatePaths.add(join(root, intent.key));
+              continue;
+            }
+          }
+          if (fresh || published === "match" || published === "unknown") {
             claim(intent.key, tr("storage_reclaim.cleo_value_being_installed_at_value", { p0: intent.version || "", p1: intent.location }), "installation-pending");
           }
         }
@@ -467,7 +524,9 @@ export async function storageInventory({
       } else {
         evidence(entry.key, "installation-upgraded", tr("storage_reclaim.installation_now_uses_another_runtime_value", { p0: installation }));
         // Upgraded in place but not started since: its next (possibly offline) start needs the runtime it now plans.
-        claim(planned, tr("storage_reclaim.cleo_at_value_upgraded_not_yet_started", { p0: installation }), "installation-plan");
+        if (!forwardsToCurrent(installation, planned)) {
+          claim(planned, tr("storage_reclaim.cleo_at_value_upgraded_not_yet_started", { p0: installation }), "installation-plan");
+        }
       }
     }
   }
@@ -559,7 +618,8 @@ export async function storageInventory({
         const ready = JSON.parse(await fs.readFile(join(path, "ready.json"), "utf8"));
         version = ready.version ?? null;
         completed = ready.key === name;
-        managedUpdate = (root === managedRoot && ready.managedUpdateRoot === store.root)
+        managedUpdate = (root === managedRoot && (ready.managedUpdateRoot === store.root
+          || (!ready.managedUpdateRoot && forwardedPlans.has(name))))
           || retiredUpdatePaths.has(path) || retiredBaseline?.key === name;
       } catch (error) {
         if (!["ENOENT", "ENOTDIR"].includes(error.code) && !(error instanceof SyntaxError)) throw error;
@@ -650,7 +710,7 @@ export async function storageInventory({
       reason: cacheBytes > cacheLimit ? tr("storage_reclaim.rebuildable_download_cache_exceeds_its_retention_limit") : tr("storage_reclaim.rebuildable_download_cache_reclaimed_during_manual_cleanup") });
   }
 
-  // Release archives: keep the newest and anything an update or the running version still needs.
+  // A verified, running release no longer needs its ZIP. Keep downloads awaiting activation.
   const downloadsRoot = join(store.root, "downloads");
   const busy = Boolean(downloadsBusy());
   const archives = [];
@@ -676,6 +736,8 @@ export async function storageInventory({
       }
     }
   }
+  // A stray directory with an invalid version must not block startup cleanup.
+  for (const archive of archives) archive.version = versionForReleaseTag(archive.version);
   const versions = archives.map(item => item.version).filter(Boolean).sort(compareVersions);
   const newest = versions.at(-1) || null;
   const protectedSet = new Set([...protectedVersions, currentVersion, newest].filter(Boolean));
@@ -683,7 +745,9 @@ export async function storageInventory({
     const entry = { ...archive, kind: "release-download", policy: "automatic" };
     if (busy) Object.assign(entry, { action: "keep", reason: tr("storage_reclaim.an_update_is_downloading_cleanup_is_deferred") });
     else if (archive.partial) Object.assign(entry, { action: "keep", reason: tr("storage_reclaim.download_incomplete") });
-    else if (archive.version && protectedSet.has(archive.version)) {
+    else if (pruneOnline && archive.version && compareVersions(archive.version, currentVersion) <= 0 && !protectedVersions.includes(archive.version)) {
+      Object.assign(entry, { action: "reclaim", reason: tr("storage_reclaim.installed_archive") });
+    } else if (archive.version && protectedSet.has(archive.version)) {
       Object.assign(entry, { action: "keep", reason: archive.version === newest && !protectedVersions.includes(archive.version)
         ? tr("storage_reclaim.most_recently_downloaded_installer") : tr("storage_reclaim.installer_for_the_current_version_or_pending_update") });
     } else if (!archive.version) Object.assign(entry, { action: "keep", reason: tr("storage_reclaim.unrecognized_version_retaining_it_conservatively") });
@@ -742,6 +806,23 @@ export async function storageInventory({
     // Nothing that overlaps protected user data may ever be reclaimed, whatever its category,
     // whichever path (logical or real) reaches it.
     if (entry.action !== "reclaim") continue;
+    if (target.platform === "darwin" && dirname(entry.path) === MAC_SYSTEM_ROOT) {
+      // Ask once per root-owned instance on a healthy start. A refusal is sticky
+      // until the user chooses Reclaim or a different instance replaces this one.
+      entry.policy = "manual";
+      const info = await probe(fs, entry.path);
+      entry.instance = info ? directoryInstance(info) : null;
+      if (!pruneOnline || !info || !systemTarget(entry, info)
+          || (entry.kind === "online-runtime" && !onlineRuntimes.some(item => item.id === entry.id && item.completed))) {
+        entry.action = "keep";
+        entry.reason = tr("storage_reclaim.mac_keep");
+        continue;
+      }
+      entry.requiresAdmin = true;
+      if (autoRequestAdmin && !confirmed.length && reliableInstance(entry.instance)
+          && state.storageAdminAttempts?.[entry.id] !== entry.instance) entry.policy = "automatic";
+      entry.reason = tr("storage_reclaim.mac_manual");
+    }
     const locations = [entry.path, await realLocation(fs, entry.path)].filter(Boolean);
     if (locations.some(location => [...userData].some(path => within(location, path) || within(path, location)))) {
       Object.assign(entry, { action: "keep", reason: tr("storage_reclaim.overlaps_user_data_cleanup_refused") });
@@ -803,12 +884,13 @@ export async function reclaimStorage(options, { manual = false, confirmed = [], 
     // A pass the user asked for returns the inventory the storage page shows: measure all of it.
     const inventory = await storageInventory({ measure: manual || confirmed.length ? "all" : "reclaim", ...options, confirmed, fs });
     const state0 = await store.read();
-    // `copies`: the old data copies the user saw in the storage page when confirming a manual pass, with their
+    // `copies`: backups and system entries the user saw when confirming a manual pass, with their
     // instances. A copy not among them, or replaced since, is not part of that confirmation.
-    const seenCopy = entry => !Array.isArray(copies)
-      || copies.some(item => item?.id === entry.id && item.instance && item.instance === entry.instance);
+    const seen = entry => Array.isArray(copies)
+      && copies.some(item => item?.id === entry.id && item.instance && item.instance === entry.instance);
     const targets = inventory.entries.filter(entry => entry.action === "reclaim" && (manual || entry.policy === "automatic")
-      && !(entry.kind === "backup" && entry.policy === "manual" && !seenCopy(entry)));
+      && (!entry.requiresAdmin || !manual || seen(entry))
+      && !(entry.kind === "backup" && entry.policy === "manual" && Array.isArray(copies) && !seen(entry)));
     const previous = inventory.pending.filter(id => !targets.some(entry => entry.id === id));
     if (!targets.length) {
       // A full scan that found nothing to do still retires confirmations whose instance is gone or replaced.
@@ -829,7 +911,7 @@ export async function reclaimStorage(options, { manual = false, confirmed = [], 
       .map(entry => ({ id: entry.id, path: entry.path, instance: expected.get(entry.id) }));
     const confirmations = [...await liveConfirmations(fs, confirmationRecords(state0)), ...confirmedNow]
       .filter((item, index, all) => all.findIndex(other => other.id === item.id && other.instance === item.instance) === index);
-    await store.update({ storageCleanupPending: targets.map(entry => entry.id), storageConfirmed: confirmations });
+    await store.update({ storageCleanupPending: targets.filter(entry => !entry.requiresAdmin).map(entry => entry.id), storageConfirmed: confirmations });
     // Deletion is allowed only below roots that are real directories where they belong, never through a link.
     const dataHome = resolve(options.dataHome);
     const ownedRoots = [];
@@ -844,7 +926,9 @@ export async function reclaimStorage(options, { manual = false, confirmed = [], 
     // Only a backups directory that is not itself a link may hold anything to delete.
     if (await ownedBackups(fs, store.root)) ownedRoots.push(await fs.realpath(join(store.root, "backups")));
     const protectedData = (await Promise.all(USER_DATA_ENTRIES.map(name => realLocation(fs, join(resolve(options.dataHome), name))))).filter(Boolean);
-    const removed = [], failed = [];
+    const removed = [], failed = [], system = [];
+    const attempts = { ...state0.storageAdminAttempts };
+    let adminError;
     // Sizes come from the scan (sums of file sizes); what the disk gained is measured separately, when the
     // filesystem can say, and both are reported as such.
     let estimatedBytes = 0;
@@ -864,6 +948,12 @@ export async function reclaimStorage(options, { manual = false, confirmed = [], 
         if (!ownedRoots.some(root => within(real, root))) throw new Error("Storage entry outside Cleo-owned roots.");
         if (protectedData.some(path => within(real, path) || within(path, real))) throw new Error("Storage entry overlaps user data.");
         if (entry.kind === "backup" && (await store.read()).transaction) throw new Error("版本切换尚未完成，稍后重试。");
+        if (entry.requiresAdmin) {
+          const target = systemTarget(entry, info);
+          if (!target || real !== entry.path) throw new Error("System storage entry changed.");
+          system.push({ entry, target });
+          continue;
+        }
         let lock = null;
         try {
           if (entry.kind === "online-runtime") {
@@ -895,18 +985,46 @@ export async function reclaimStorage(options, { manual = false, confirmed = [], 
       } catch (error) {
         // Already gone (for example removed by another program): nothing was freed by this pass.
         if (error.code === "ENOENT" && !await probe(fs, entry.path)) { removed.push(entry.id); continue; }
-        failed.push({ id: entry.id, error: error.message });
+        if (entry.requiresAdmin) adminError = tr("storage_reclaim.mac_failed");
+        else failed.push({ id: entry.id, error: error.message });
       }
+    }
+    if (system.length && (options.tasksBusy?.() || options.downloadsBusy?.())) {
+      if (manual) adminError = tr("storage_reclaim.mac_failed");
+    } else if (system.length) {
+      // Persist before opening the dialog, even if the application exits while it is open.
+      // An attempt suppresses prompts only. It never grants permission to delete.
+      for (const { entry } of system) attempts[entry.id] = entry.instance;
+      await store.update({ storageAdminAttempts: attempts });
+      // Ownership may change while macOS waits for a decision. Re-scan after authorization,
+      // under the system lock, and let the helper act only on the exact approved instances.
+      const recheck = async () => {
+        if (options.downloadsBusy?.() || options.tasksBusy?.() || (await store.read()).transaction) return false;
+        const again = await storageInventory({ ...options, fs, measure: "none" });
+        return system.every(({ entry }) => again.entries.some(item => item.requiresAdmin && item.action === "reclaim"
+          && item.id === entry.id && item.path === entry.path && item.instance === entry.instance));
+      };
+      try {
+        const done = await (options.reclaimMacSystem ?? reclaimMacSystem)(system.map(item => item.target), recheck);
+        for (const { entry, target } of system) {
+          if (done.includes(target.name) && !await probe(fs, entry.path)) {
+            removed.push(entry.id);
+            estimatedBytes += entry.bytes;
+          } else adminError = tr(done.includes("cancelled") ? "storage_reclaim.mac_cancelled" : "storage_reclaim.mac_failed");
+        }
+      } catch { adminError = tr("storage_reclaim.mac_failed"); }
     }
     const after = await available();
     const diskFreedBytes = before === null || after === null ? null : Math.max(0, after - before);
     // `freedBytes` keeps its name for programs up to v0.15.1 that read lastStorageCleanup; it is the estimate.
     const result = { at: Date.now(), removed: removed.length, failed: failed.length, freedBytes: estimatedBytes,
       estimatedBytes, diskFreedBytes, manual };
+    for (const id of removed) delete attempts[id];
     await store.update({ storageCleanupPending: failed.map(item => item.id), lastStorageCleanup: result,
+      storageAdminAttempts: attempts,
       storageConfirmed: await liveConfirmations(fs, confirmations, removed) });
     const gone = inventory.entries.filter(entry => removed.includes(entry.id)).reduce((sum, entry) => sum + entry.bytes, 0);
-    return { removed, failed, freedBytes: estimatedBytes, estimatedBytes, diskFreedBytes, inventory: { ...inventory,
+    return { removed, failed, adminError, freedBytes: estimatedBytes, estimatedBytes, diskFreedBytes, inventory: { ...inventory,
       entries: inventory.entries.filter(entry => !removed.includes(entry.id)),
       totalBytes: inventory.totalBytes - gone,
       reclaimableBytes: Math.max(0, inventory.reclaimableBytes - gone),

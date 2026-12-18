@@ -1,4 +1,112 @@
 {
+  "experiments.remember": {
+    "zh-CN": "留下经验",
+    "en": "Save lesson"
+  },
+  "experiments.saved": {
+    "zh-CN": "已记住，下次运行这个步骤时会用到。",
+    "en": "Saved for the next run of this step."
+  },
+  "experiments.tip": {
+    "zh-CN": "这个项目里，下次做这一步该注意什么？",
+    "en": "What should this step remember for this project?"
+  },
+  "experiments.reused": {
+    "zh-CN": "沿用原结果",
+    "en": "Reused"
+  },
+  "experiments.rerun": {
+    "zh-CN": "将重跑",
+    "en": "Will rerun"
+  },
+  "experiments.write": {
+    "zh-CN": "会重复写入，改选写入后的步骤",
+    "en": "Would repeat edits. Choose a later step."
+  },
+  "experiments.criteria": {
+    "zh-CN": "本地检查项（可选）",
+    "en": "Local checks (optional)"
+  },
+  "experiments.help": {
+    "zh-CN": "每行一段必须出现的原文，排除项以 ! 开头。区分大小写，只在两版都完成后显示结果。",
+    "en": "One required literal per line. Start with ! to exclude. Case sensitive. Results appear after both runs finish."
+  },
+  "experiments.run": {
+    "zh-CN": "运行新版",
+    "en": "Run variant"
+  },
+  "experiments.original": {
+    "zh-CN": "原版",
+    "en": "Original"
+  },
+  "experiments.variant": {
+    "zh-CN": "新版",
+    "en": "Variant"
+  },
+  "experiments.partial": {
+    "zh-CN": "仅展示前 6,000 字，检查覆盖全文",
+    "en": "First 6,000 characters shown. Checks use the full result."
+  },
+  "experiments.regressed": {
+    "zh-CN": "退步",
+    "en": "Regressed"
+  },
+  "experiments.improved": {
+    "zh-CN": "改善",
+    "en": "Improved"
+  },
+  "experiments.keep": {
+    "zh-CN": "另存为新工作流",
+    "en": "Save as new workflow"
+  },
+  "experiments.lessons": {
+    "zh-CN": "步骤经验",
+    "en": "Step lessons"
+  },
+  "experiments.source": {
+    "zh-CN": "查看来源",
+    "en": "View source"
+  },
+  "experiments.forget": {
+    "zh-CN": "忘记",
+    "en": "Forget"
+  },
+  "experiments.confirm": {
+    "zh-CN": "确认忘记",
+    "en": "Confirm removal"
+  },
+  "experiments.cancel": {
+    "zh-CN": "取消",
+    "en": "Cancel"
+  },
+  "experiments.applied": {
+    "zh-CN": "本次使用的经验",
+    "en": "Lessons used in this run"
+  },
+  "experiments.verdict": {
+    "zh-CN": "检查项",
+    "en": "Check"
+  },
+  "experiments.preview": {
+    "zh-CN": "正在计算影响范围…",
+    "en": "Checking affected steps…"
+  },
+  "experiments.examples": {
+    "zh-CN": "/create-workflow · 从 {p0} 次对话提炼工作流",
+    "en": "/create-workflow · Learn from {p0} conversations"
+  },
+  "experiments.fork": {
+    "zh-CN": "分叉重跑",
+    "en": "Fork and rerun"
+  },
+  "experiments.swarm": {
+    "zh-CN": "/swarm · 团队任务",
+    "en": "/swarm · Team tasks"
+  },
+  "experiments.retry": {
+    "zh-CN": "/swarm · 重试未完成的任务",
+    "en": "/swarm · Retry unfinished tasks"
+  },
   "memorysources.migration": {
     "zh-CN": "旧目录迁移",
     "en": "Retired home migration"
@@ -12,8 +120,8 @@
     "en": "Shared native directory"
   },
   "harnessimportpage.shared_native_explanation": {
-    "zh-CN": "登录、配置、技能、会话和记忆使用同一原生目录，无需导入或导出。旧专用目录保留用于恢复；迁移冲突可在记忆来源中查看。",
-    "en": "Login, configuration, skills, sessions and memory use the same native directory. No import or export is needed. Retired directories remain available for recovery; review migration conflicts in Memory sources."
+    "zh-CN": "登录、配置、技能、会话和记忆使用同一原生目录，无需导入或导出。旧专用目录保留用于恢复。",
+    "en": "Login, configuration, skills, sessions and memory use the same native directory. No import or export is needed. Retired directories remain available for recovery."
   },
   "settings.language": {
     "zh-CN": "语言",
@@ -731,10 +839,6 @@
     "zh-CN": "运行记录",
     "en": "Run history"
   },
-  "conversation.view_run_history": {
-    "zh-CN": "查看运行记录",
-    "en": "View run history"
-  },
   "conversation.command_palette": {
     "zh-CN": "命令面板",
     "en": "Command palette"
@@ -854,6 +958,30 @@
   "conversation.copy_failed": {
     "zh-CN": "复制失败",
     "en": "Copy failed"
+  },
+  "inlinedemo.pending": {
+    "zh-CN": "演示生成中…",
+    "en": "Building demo…"
+  },
+  "inlinedemo.loading": {
+    "zh-CN": "正在加载演示…",
+    "en": "Loading demo…"
+  },
+  "inlinedemo.empty": {
+    "zh-CN": "演示内容为空",
+    "en": "The demo is empty"
+  },
+  "inlinedemo.too_large": {
+    "zh-CN": "演示超过 256 KB，无法显示",
+    "en": "The demo is over 256 KB and cannot be shown"
+  },
+  "inlinedemo.failed": {
+    "zh-CN": "演示加载失败",
+    "en": "The demo failed to load"
+  },
+  "inlinedemo.title": {
+    "zh-CN": "交互演示",
+    "en": "Interactive demo"
   },
   "conversation.could_not_read_the_message": {
     "zh-CN": "无法读取消息",
@@ -1683,9 +1811,41 @@
     "zh-CN": " 条",
     "en": " entries"
   },
-  "memoryview.recent_changes": {
-    "zh-CN": "最近变更",
-    "en": "Recent changes"
+  "preferences.project_history": {
+    "zh-CN": "项目记忆变更记录",
+    "en": "Project memory history"
+  },
+  "preferences.edit": {
+    "zh-CN": "编辑偏好",
+    "en": "Edit preference"
+  },
+  "preferences.remove": {
+    "zh-CN": "移除偏好",
+    "en": "Remove preference"
+  },
+  "preferences.confirm": {
+    "zh-CN": "从「{p0}」移除这条偏好？Git 历史和原始对话仍会保留。",
+    "en": "Remove this preference from “{p0}”? Git history and original conversations will remain."
+  },
+  "preferences.cancel": {
+    "zh-CN": "取消",
+    "en": "Cancel"
+  },
+  "preferences.confirm_remove": {
+    "zh-CN": "确认移除",
+    "en": "Confirm removal"
+  },
+  "preferences.save": {
+    "zh-CN": "保存",
+    "en": "Save"
+  },
+  "preferences.one_line": {
+    "zh-CN": "每条偏好只能写一行。",
+    "en": "Use one line per preference."
+  },
+  "preferences.invalid_change": {
+    "zh-CN": "无法修改这条偏好。请检查内容或刷新后重试。",
+    "en": "Could not change this preference. Check the text or refresh and retry."
   },
   "memoryview.no_committed_memory_changes_yet": {
     "zh-CN": "还没有已提交的记忆变更。",
@@ -2387,10 +2547,6 @@
     "zh-CN": " 个模型",
     "en": " models"
   },
-  "modelsettingspanel.set_as_default": {
-    "zh-CN": "设为默认",
-    "en": "Set as default"
-  },
   "modelsettingspanel.manage_value": {
     "zh-CN": "管理 {p0}",
     "en": "Manage {p0}"
@@ -2690,6 +2846,10 @@
   "overlays.copy_runtime_configuration": {
     "zh-CN": "复制运行配置",
     "en": "Copy runtime configuration"
+  },
+  "overlays.reset": {
+    "zh-CN": "重置…",
+    "en": "Reset…"
   },
   "overlays.reset_workspace": {
     "zh-CN": "重置工作区",
@@ -4779,6 +4939,30 @@
     "zh-CN": "下载尚未完成",
     "en": "Download incomplete"
   },
+  "storage_reclaim.mac_prompt": {
+    "zh-CN": "允许 Cleo 清理此 Mac 上旧版安装器留下的运行环境或下载缓存？其他账户使用旧版 Cleo 时可能需要重新安装。",
+    "en": "Allow Cleo to remove old system runtimes or download caches on this Mac? Other accounts using older versions may need to reinstall Cleo."
+  },
+  "storage_reclaim.mac_manual": {
+    "zh-CN": "旧安装器留下的系统文件，回收需要管理员授权",
+    "en": "System files left by the old installer. Reclaim requires administrator approval."
+  },
+  "storage_reclaim.mac_keep": {
+    "zh-CN": "无法确认系统目录现在可安全清理，已保留",
+    "en": "Cleo could not verify that this system directory is safe to remove."
+  },
+  "storage_reclaim.mac_cancelled": {
+    "zh-CN": "已取消管理员授权。系统文件已保留。",
+    "en": "Administrator approval was cancelled. System files were kept."
+  },
+  "storage_reclaim.mac_failed": {
+    "zh-CN": "部分系统文件未清理。请确认管理员授权并退出使用旧环境的程序，再点击清理。",
+    "en": "Some system files were kept. Close programs using the old runtime and approve administrator access when you click Reclaim again."
+  },
+  "storage_reclaim.installed_archive": {
+    "zh-CN": "当前版本已启动，无需保留这个安装包",
+    "en": "The current version has started successfully and no longer needs the installer."
+  },
   "storage_reclaim.most_recently_downloaded_installer": {
     "zh-CN": "最新下载的安装包",
     "en": "Most recently downloaded installer"
@@ -5051,37 +5235,285 @@
     "zh-CN": "可选记忆来源",
     "en": "Optional memory sources"
   },
-  "routing.subtask_routing": {
-    "zh-CN": "子任务路由",
-    "en": "Subtask routing"
+  "routing.swarm": {
+    "zh-CN": "蜂群协作",
+    "en": "Swarm"
+  },
+  "routing.auto": {
+    "zh-CN": "允许自动启动蜂群",
+    "en": "Allow automatic swarms"
+  },
+  "routing.auto_hint": {
+    "zh-CN": "开启后，智能体可按需拆分任务。你可以为单个对话调整此项，也可以随时用 /swarm 手动发起。",
+    "en": "Let agents split work as needed. Change this per chat or start a swarm with /swarm at any time."
+  },
+  "routing.reference": {
+    "zh-CN": "模型选择参考",
+    "en": "Model guidance"
+  },
+  "routing.reference_hint": {
+    "zh-CN": "未指定运行环境或模型时，规划者可参考你的偏好和 AA 评测。你明确指定的选择优先。",
+    "en": "Planners can use your preferences and AA benchmarks when choosing models. Your explicit harness and model choices take priority."
+  },
+  "routing.models": {
+    "zh-CN": "参考模型",
+    "en": "Reference models"
+  },
+  "routing.preference": {
+    "zh-CN": "优先考虑",
+    "en": "Prioritize"
+  },
+  "routing.quality": {
+    "zh-CN": "质量",
+    "en": "Quality"
+  },
+  "routing.cost": {
+    "zh-CN": "成本",
+    "en": "Cost"
+  },
+  "routing.latency": {
+    "zh-CN": "速度",
+    "en": "Speed"
+  },
+  "routing.economy": {
+    "zh-CN": "经济",
+    "en": "Economy"
+  },
+  "routing.balanced": {
+    "zh-CN": "均衡",
+    "en": "Balanced"
+  },
+  "routing.strong": {
+    "zh-CN": "强能力",
+    "en": "Strong"
+  },
+  "routing.cost_api": {
+    "zh-CN": "API · 按用量",
+    "en": "API · Metered"
+  },
+  "routing.cost_subscription": {
+    "zh-CN": "订阅 · 消耗额度",
+    "en": "Subscription · Quota"
+  },
+  "routing.cost_unknown": {
+    "zh-CN": "成本未知",
+    "en": "Unknown cost"
+  },
+  "routing.available": {
+    "zh-CN": "可用",
+    "en": "Available"
+  },
+  "routing.unavailable": {
+    "zh-CN": "连接不可用",
+    "en": "Connection unavailable"
+  },
+  "routing.unsupported": {
+    "zh-CN": "不支持",
+    "en": "Unsupported"
+  },
+  "routing.unsupported_effort": {
+    "zh-CN": "不支持此推理档位",
+    "en": "Unsupported reasoning effort"
+  },
+  "routing.unknown": {
+    "zh-CN": "未知",
+    "en": "Unknown"
+  },
+  "routing.read_error": {
+    "zh-CN": "暂时无法读取蜂群设置，请重试。",
+    "en": "Could not read Swarm settings. Try again."
+  },
+  "routing.refresh_models": {
+    "zh-CN": "刷新模型目录",
+    "en": "Refresh models"
+  },
+  "routing.refresh_data": {
+    "zh-CN": "更新数据",
+    "en": "Refresh data"
+  },
+  "routing.calibrate": {
+    "zh-CN": "模型档位与评测校准",
+    "en": "Model tiers and benchmark matching"
+  },
+  "routing.all": {
+    "zh-CN": "显示全部组合",
+    "en": "Show all variants"
+  },
+  "routing.enable": {
+    "zh-CN": "参考 {p0}",
+    "en": "Include {p0}"
+  },
+  "routing.tier": {
+    "zh-CN": "{p0} 能力档位",
+    "en": "Tier for {p0}"
+  },
+  "routing.track": {
+    "zh-CN": "按任务统计用量",
+    "en": "Track usage by task"
+  },
+  "routing.selected": {
+    "zh-CN": "已选择 {p0} 个模型",
+    "en": "{p0} models selected"
+  },
+  "routing.selected_one": {
+    "zh-CN": "已选择 {p0} 个模型",
+    "en": "{p0} model selected"
+  },
+  "routing.search": {
+    "zh-CN": "搜索{p0}",
+    "en": "Search {p0}"
+  },
+  "benchmark.connected": {
+    "zh-CN": "已配置连接",
+    "en": "Connected"
+  },
+  "benchmark.not_connected": {
+    "zh-CN": "未配置连接",
+    "en": "No connection configured"
+  },
+  "benchmark.cached": {
+    "zh-CN": "缓存可用",
+    "en": "Cached"
+  },
+  "benchmark.expired": {
+    "zh-CN": "缓存已过期",
+    "en": "Outdated"
+  },
+  "benchmark.count": {
+    "zh-CN": "{p0} 条",
+    "en": "{p0} records"
+  },
+  "benchmark.count_one": {
+    "zh-CN": "{p0} 条",
+    "en": "{p0} record"
+  },
+  "benchmark.empty": {
+    "zh-CN": "暂无数据",
+    "en": "No data"
+  },
+  "benchmark.coverage": {
+    "zh-CN": "所选 {p0} 个模型 · 精确匹配 {p1} · 系列参考 {p2} · 待匹配 {p3}",
+    "en": "Selected {p0} · Exact {p1} · Family {p2} · Unmatched {p3}"
+  },
+  "benchmark.key_error": {
+    "zh-CN": "密钥无效，请更新连接",
+    "en": "Invalid API key. Update the connection."
+  },
+  "benchmark.forbidden": {
+    "zh-CN": "当前密钥无此数据权限",
+    "en": "This key cannot access the data."
+  },
+  "benchmark.quota": {
+    "zh-CN": "数据请求额度已用完，稍后重试",
+    "en": "Request limit reached. Try again later."
+  },
+  "benchmark.error": {
+    "zh-CN": "数据暂未更新",
+    "en": "Could not refresh data"
+  },
+  "benchmark.reference": {
+    "zh-CN": "模型参考数据",
+    "en": "Model reference data"
+  },
+  "benchmark.exact": {
+    "zh-CN": "精确匹配",
+    "en": "Exact match"
+  },
+  "benchmark.family": {
+    "zh-CN": "系列参考",
+    "en": "Model family"
+  },
+  "benchmark.unmatched": {
+    "zh-CN": "未匹配",
+    "en": "Unmatched"
+  },
+  "benchmark.scores": {
+    "zh-CN": "能力 {p0} · 输入 ${p1}/M · 输出 ${p2}/M · {p3} token/s",
+    "en": "Intelligence {p0} · Input ${p1}/M · Output ${p2}/M · {p3} tokens/s"
+  },
+  "benchmark.connection": {
+    "zh-CN": "数据连接设置",
+    "en": "Connection settings"
+  },
+  "benchmark.replace": {
+    "zh-CN": "已保存，输入以更换",
+    "en": "Saved. Enter a new key to replace it."
+  },
+  "benchmark.enter": {
+    "zh-CN": "输入 API Key",
+    "en": "Enter API key"
+  },
+  "benchmark.access": {
+    "zh-CN": "数据权限",
+    "en": "API access"
+  },
+  "benchmark.cache": {
+    "zh-CN": "缓存（小时）",
+    "en": "Cache (hours)"
+  },
+  "benchmark.remove": {
+    "zh-CN": "移除密钥",
+    "en": "Remove key"
+  },
+  "benchmark.source": {
+    "zh-CN": "数据来源为 Artificial Analysis",
+    "en": "Data from Artificial Analysis"
+  },
+  "benchmark.edit": {
+    "zh-CN": "修改评测校准",
+    "en": "Change benchmark match"
+  },
+  "benchmark.match": {
+    "zh-CN": "校准模型版本",
+    "en": "Match model version"
+  },
+  "benchmark.indices": {
+    "zh-CN": "AA 综合 {p0} · 编码 {p1} · 输出 {p2} token/s",
+    "en": "AA intelligence {p0} · Coding {p1} · Output {p2} tokens/s"
+  },
+  "benchmark.prices": {
+    "zh-CN": "每百万 token 的参考 API 价格为输入 ${p0}、输出 ${p1}",
+    "en": "API price per million tokens · Input ${p0} · Output ${p1}"
+  },
+  "benchmark.variants": {
+    "zh-CN": "多个候选变体",
+    "en": "Multiple candidate variants"
+  },
+  "benchmark.version": {
+    "zh-CN": "实际模型版本",
+    "en": "Actual model version"
+  },
+  "benchmark.search": {
+    "zh-CN": "搜索榜单模型",
+    "en": "Search benchmarks"
+  },
+  "benchmark.record": {
+    "zh-CN": "相同推理档位的评测",
+    "en": "Benchmarks for this reasoning effort"
+  },
+  "benchmark.index": {
+    "zh-CN": "指数 v{p0}",
+    "en": "Index v{p0}"
+  },
+  "benchmark.confirm": {
+    "zh-CN": "我已确认实际版本和推理档位与评测相符",
+    "en": "I verified that the model version and reasoning effort match this benchmark."
+  },
+  "benchmark.apply": {
+    "zh-CN": "应用到草稿",
+    "en": "Apply to draft"
+  },
+  "benchmark.clear": {
+    "zh-CN": "清除匹配",
+    "en": "Clear match"
   },
   "routing.task_usage": {
     "zh-CN": "当前任务用量",
     "en": "Current task usage"
   },
-  "routing.routing": {
-    "zh-CN": "路由",
-    "en": "Routing"
-  },
   "routing.refresh": {
     "zh-CN": "刷新",
     "en": "Refresh"
-  },
-  "routing.permissions_managed": {
-    "zh-CN": "在子任务路由设置中统一修改执行权限。",
-    "en": "Manage execution permissions in Subtask routing settings."
-  },
-  "routing.permission_ask": {
-    "zh-CN": "请求批准",
-    "en": "Request approval"
-  },
-  "routing.permission_review": {
-    "zh-CN": "帮我审批",
-    "en": "Review for me"
-  },
-  "routing.permission_full": {
-    "zh-CN": "完全访问",
-    "en": "Full access"
   },
   "overlays.recent_conversations": {
     "zh-CN": "最近",
@@ -6615,6 +7047,50 @@
     "zh-CN": "等待中",
     "en": "Waiting"
   },
+  "workflows.waiting_review": {
+    "zh-CN": "等待人工审核",
+    "en": "Awaiting review"
+  },
+  "workflows.approved_by_user": {
+    "zh-CN": "已通过",
+    "en": "Approved"
+  },
+  "workflows.rejected_by_user": {
+    "zh-CN": "已拒绝",
+    "en": "Rejected"
+  },
+  "workflows.review_unavailable": {
+    "zh-CN": "这次审核已失效或决定无效。",
+    "en": "This review has expired or the decision is invalid."
+  },
+  "workflows.review_required": {
+    "zh-CN": "请先完成当前工作流的人工审核。",
+    "en": "Complete the pending review before starting another workflow."
+  },
+  "workflows.human_reviewer": {
+    "zh-CN": "由你审核",
+    "en": "You review"
+  },
+  "workflows.review_instructions": {
+    "zh-CN": "审核说明",
+    "en": "Review instructions"
+  },
+  "workflows.review_sources": {
+    "zh-CN": "审核内容",
+    "en": "Inputs for review"
+  },
+  "workflows.review_note": {
+    "zh-CN": "审核备注（选填）",
+    "en": "Review note (optional)"
+  },
+  "workflows.review_approve": {
+    "zh-CN": "通过并继续",
+    "en": "Approve and continue"
+  },
+  "workflows.review_reject": {
+    "zh-CN": "拒绝",
+    "en": "Reject"
+  },
   "workflows.status_running": {
     "zh-CN": "运行中",
     "en": "Running"
@@ -6728,8 +7204,8 @@
     "en": "The loop “{p0}” no longer returns to a node before it"
   },
   "workflows.issue_loop_rounds": {
-    "zh-CN": "循环「{p0}」的轮数要在 1 到 5 之间",
-    "en": "The loop “{p0}” needs a round limit from 1 to 5"
+    "zh-CN": "循环「{p0}」的轮数须为正整数",
+    "en": "The round limit for “{p0}” must be a positive integer"
   },
   "workflows.issue_loop_leak": {
     "zh-CN": "循环「{p0}」只能从起点进、从判定节点出",
@@ -6744,8 +7220,8 @@
     "en": "“{p0}” needs exactly one node before it that returns a list"
   },
   "workflows.issue_each_range": {
-    "zh-CN": "「{p0}」的项数上限要在 2 到 8 之间",
-    "en": "“{p0}” needs an item limit from 2 to 8"
+    "zh-CN": "「{p0}」的项数上限须为不小于 2 的整数",
+    "en": "The item limit for “{p0}” must be a whole number of at least 2"
   },
   "workflows.loop_label": {
     "zh-CN": "未通过时返回 · 最多 {p0} 轮",
@@ -6770,6 +7246,110 @@
   "workflows.port_hint": {
     "zh-CN": "拖出连线",
     "en": "Drag to connect"
+  },
+  "swarms.keep": {
+    "zh-CN": "保存为工作流",
+    "en": "Save as workflow"
+  },
+  "swarms.queued": {
+    "zh-CN": "排队中",
+    "en": "Queued"
+  },
+  "swarms.running": {
+    "zh-CN": "运行中",
+    "en": "Running"
+  },
+  "swarms.completed": {
+    "zh-CN": "已完成",
+    "en": "Done"
+  },
+  "swarms.failed": {
+    "zh-CN": "失败",
+    "en": "Failed"
+  },
+  "swarms.blocked": {
+    "zh-CN": "受阻",
+    "en": "Blocked"
+  },
+  "swarms.cancelled": {
+    "zh-CN": "已取消",
+    "en": "Cancelled"
+  },
+  "swarms.mode": {
+    "zh-CN": "允许本对话自动启动蜂群",
+    "en": "Allow agents to start swarms in this chat"
+  },
+  "swarms.planner": {
+    "zh-CN": "规划者",
+    "en": "Planner"
+  },
+  "swarms.worker": {
+    "zh-CN": "执行者",
+    "en": "Worker"
+  },
+  "swarms.verifier": {
+    "zh-CN": "验证者",
+    "en": "Verifier"
+  },
+  "swarms.retry": {
+    "zh-CN": "重试未完成的任务",
+    "en": "Retry unfinished tasks"
+  },
+  "swarms.retry_warning": {
+    "zh-CN": "保留已完成的结果。未完成的任务可能已经修改了文件，重试前可打开子会话查看。",
+    "en": "Completed results stay in place. Check unfinished tasks for partial changes before retrying."
+  },
+  "examples.title": {
+    "zh-CN": "从历史对话起草",
+    "en": "From conversations"
+  },
+  "examples.project": {
+    "zh-CN": "来源项目",
+    "en": "Source project"
+  },
+  "examples.no_project": {
+    "zh-CN": "没有可选的开发项目",
+    "en": "No development projects available"
+  },
+  "examples.empty": {
+    "zh-CN": "此项目暂无可选对话",
+    "en": "No conversations available in this project"
+  },
+  "examples.no_matches": {
+    "zh-CN": "没有匹配的对话",
+    "en": "No matching conversations"
+  },
+  "examples.search": {
+    "zh-CN": "搜索对话标题或 ID",
+    "en": "Search by title or ID"
+  },
+  "examples.count": {
+    "zh-CN": "已选 {p0} / {p1}",
+    "en": "{p0} of {p1} selected"
+  },
+  "examples.remove": {
+    "zh-CN": "移除「{p0}」",
+    "en": "Remove “{p0}”"
+  },
+  "examples.intent": {
+    "zh-CN": "想复用哪些步骤？（选填）",
+    "en": "Which steps should the workflow reuse? (optional)"
+  },
+  "examples.disclosure": {
+    "zh-CN": "起草时，新任务的运行环境会收到所选对话中你的消息和助手最终回复的节选，以及你填写的要求。工具输出和系统提示不包含在内。",
+    "en": "The agent for the new task will receive excerpts of your messages and final assistant replies from the selected conversations, plus your instructions. Tool outputs and system prompts are excluded."
+  },
+  "examples.draft": {
+    "zh-CN": "起草工作流",
+    "en": "Draft workflow"
+  },
+  "examples.submit": {
+    "zh-CN": "用 {p0} 段对话起草",
+    "en": "Draft from {p0} conversations"
+  },
+  "examples.submit_one": {
+    "zh-CN": "用 {p0} 段对话起草",
+    "en": "Draft from {p0} conversation"
   },
   "workflows.preset_blank": {
     "zh-CN": "空白节点",
@@ -6806,6 +7386,14 @@
   "workflows.preset_acceptance_text": {
     "zh-CN": "对照任务和方案逐项核对改动，给出通过或未通过的结论和证据。",
     "en": "Check the changes against the task and the plan, item by item, and give a verdict with evidence."
+  },
+  "workflows.preset_human": {
+    "zh-CN": "人工审核",
+    "en": "Human review"
+  },
+  "workflows.preset_human_text": {
+    "zh-CN": "对照任务检查上游产出，决定是否继续。",
+    "en": "Check the work against the task and decide whether to continue."
   },
   "workflows.refused_exists": {
     "zh-CN": "这两个节点已经连上了",
@@ -6923,10 +7511,6 @@
     "zh-CN": "独立 worktree",
     "en": "Own worktree"
   },
-  "workflows.limit_delegate": {
-    "zh-CN": "可以派子任务",
-    "en": "May delegate subtasks"
-  },
   "workflows.fresh_rounds": {
     "zh-CN": "每轮新开会话",
     "en": "New session each round"
@@ -6986,6 +7570,14 @@
   "workflows.issue_tools_missing": {
     "zh-CN": "「{p0}」要交回判定或清单，它的 harness 做不到",
     "en": "“{p0}” returns a verdict or a list, which its harness cannot do"
+  },
+  "workflows.issue_human_loop": {
+    "zh-CN": "请把人工审核移到「{p0}」循环外",
+    "en": "Move the human review outside the “{p0}” loop"
+  },
+  "workflows.issue_human_settings": {
+    "zh-CN": "人工审核「{p0}」不能配置执行环境、逐项处理或提供清单",
+    "en": "Human review “{p0}” cannot use agent settings, run per item or supply a list"
   },
   "workflows.status_paused": {
     "zh-CN": "已暂停",

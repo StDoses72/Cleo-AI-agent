@@ -1,0 +1,11 @@
+/* Step lessons on the workflows page: a plain list, one row a lesson, its actions at the trailing edge. */
+.wf-lessons { margin-top: 32px; }
+.wf-lessons ul { margin: 0; padding: 0; border-top: 1px solid var(--border); list-style: none; }
+.wf-lessons li { display: flex; align-items: baseline; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.wf-lessons li > div { display: grid; min-width: 0; flex: 1; gap: 3px; user-select: text; }
+.wf-lessons li p { margin: 0; color: var(--text); font-size: var(--font-size-control); line-height: 1.55; overflow-wrap: anywhere; }
+.wf-lessons li small { overflow: hidden; color: var(--muted); font-size: var(--font-size-caption); text-overflow: ellipsis; white-space: nowrap; }
+.wf-lessons li button { flex: none; color: var(--muted); font-size: var(--font-size-caption); }
+.wf-lessons li button:not(.danger):hover:not(:disabled) { color: var(--text); }
+.wf-lessons li button.danger { color: var(--danger); }
+.wf-lessons li button:disabled { cursor: default; opacity: 0.45; }

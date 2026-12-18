@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { BUILDS_DIRECTORY, ProgramStore, exists, readJson, writeJson, ownedPath } from "./program-store.mjs";
 import { fetchRelease, extract, copyProgramBundle } from "./program-bundles.mjs";
 import { ReleaseDownloads } from "./release-downloads.mjs";
-import { installRuntime } from "./online-runtime.mjs";
+import { installRuntime, prepareUserRuntime } from "./online-runtime.mjs";
 import { desktopPlatform, installationRoot } from "./platform.mjs";
 import { compareVersions, validateManifest } from "./updater.mjs";
 import { RELEASE_REPOSITORY as REPOSITORY, isAlphaVersion, releaseTagForVersion, versionForReleaseTag } from "./release-channel.mjs";
@@ -136,7 +136,7 @@ export class ProgramVersions {
   }
 
   /** Retain the verified local installation and journal its first activation under the desktop instance lock. */
-  async stageInstalledRelease() {
+  async stageInstalledRelease({ onMissing } = {}) {
     return this.operation("preparing", async (signal) => {
       const installed = await this.installedRelease();
       if (!installed) return null;
@@ -147,7 +147,17 @@ export class ProgramVersions {
       let record = state.builds.find(build => build.kind === "official" && build.installSource === installed.path
         && build.version === installed.version && build.installHash === hash);
       if (record && !await exists(join(this.store.root, BUILDS_DIRECTORY, record.id, record.executable))) record = null;
-      if (!record) {
+      // Finish downloads before publishing the build and starting the health timeout.
+      const prepare = async bundle => {
+        if (this.target.platform !== "darwin") return;
+        await prepareUserRuntime({ resources: join(bundle, this.target.resources), dataHome: this.store.dataHome,
+          controlRoot: this.store.root, signal, onMissing });
+        signal.throwIfAborted();
+      };
+      if (record) {
+        const build = await this.store.build(record.id);
+        await prepare(join(build.directory, this.target.bundle));
+      } else {
         const id = `official-${randomUUID()}`;
         const directory = ownedPath(this.store.root, BUILDS_DIRECTORY, id);
         try {
@@ -156,6 +166,7 @@ export class ProgramVersions {
           if (await archiveHash(bundle) !== hash || !await exists(join(bundle, this.target.executable))) {
             throw new Error(tr("evolution.new_program_copy_verification_failed_reinstall_and_retry"));
           }
+          await prepare(bundle);
           record = { id, kind: "official", version: installed.version, baseTag: releaseTagForVersion(installed.version),
             executable: `${this.target.bundle}/${this.target.executable}`, createdAt: new Date().toISOString(),
             installSource: installed.path, installHash: hash };

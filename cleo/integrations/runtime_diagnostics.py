@@ -20,8 +20,10 @@ def diagnostic_text(value: str, *, prompt: str = "", limit: int = 2000) -> str:
         value = value.replace(secret, "<redacted>")
     value = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", value)
     value = re.sub(r"(?i)\b(?:Bearer|Basic)\s+[^\s\"',;]+", "Bearer <redacted>", value)
+    # Only start a scan at the beginning of a name. Long unbroken worker output
+    # (e.g. encoded data) otherwise makes both this and the email scan quadratic.
     value = re.sub(
-        r"(?i)([\w-]*(?:api[_-]?key|token|secret|password|authorization|cookie)[\w-]*"
+        r"(?i)(?<![\w-])((?=[\w-]*(?:api[_-]?key|token|secret|password|authorization|cookie))[\w-]+"
         r"[\"']?\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s,;}]+)",
         r"\1<redacted>", value,
     )
@@ -29,7 +31,7 @@ def diagnostic_text(value: str, *, prompt: str = "", limit: int = 2000) -> str:
     value = re.sub(r"\beyJ[\w-]+\.[\w-]+\.[\w-]+", "<redacted>", value)
     # URLs can carry proxy credentials, signed queries or login codes.
     value = re.sub(r"https?://[^\s<>\"']+", "<url>", value)
-    value = re.sub(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", "<email>", value)
+    value = re.sub(r"(?<![\w.+-])[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", "<email>", value)
     home = str(Path.home())
     for path in (home, home.replace("\\", "/"), home.replace("\\", "\\\\")):
         value = re.sub(re.escape(path), "<home>", value, flags=re.I)

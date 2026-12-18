@@ -28,10 +28,7 @@ def test_preview_shares_routing_controls_and_cannot_execute(
         preview = LocalConfigService(config)
         registry = RpcRegistry(RpcMethod(name, "renderer") for name in METHODS)
         view = await registry.dispatch(preview, "get_routing_settings", {}, None)
-        update = {key: view[key] for key in (
-            "revision", "enabled", "preference", "fallbackCandidate",
-        )}
-        update.update(preference="cost", candidates=[])
+        update = {"revision": view["revision"], "preference": "cost", "candidates": []}
         saved = await registry.dispatch(preview, "save_routing_settings", {"update": update}, None)
         assert saved["preference"] == "cost"
         assert json.loads((tmp_path / "routing.json").read_text())["preference"] == "cost"

@@ -14,13 +14,13 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from cleo.workflows.models import END, MAX_ITEMS, MAX_ROUNDS, START, Definition, NodeFields
+from cleo.workflows.models import END, START, Definition, NodeFields
 
 BLOCK = re.compile(r"```cleo-workflow\s*\n(.*?)\n```", re.S)
 NODE_BLOCK = re.compile(r"```cleo-node\s*\n(.*?)\n```", re.S)
 NODE_WIDTH, NODE_HEIGHT, TERMINAL_WIDTH, TERMINAL_HEIGHT = 208, 64, 64, 30
 
-GUIDE = f"""The user owns the graph from "start" (their task) to "end" (their deliverable).
+GUIDE = """The user owns the graph from "start" (their task) to "end" (their deliverable).
 A node sees the original task and the outputs of its immediate predecessors. A loop's judge
 also sees what the loop's first node was given. Give a node an input and an output. Write its
 instructions in three short lines:
@@ -38,9 +38,10 @@ Choose edges to match the work:
 - In sequence, the next node uses the previous output. Independent branches can run in parallel.
   A join waits for every incoming branch.
 - For a review loop, enter at the first node and exit through the judge. Point the return edge
-  at the step that can make the correction. Set "maxRounds" from 1 to {MAX_ROUNDS}.
+  at the step that can make the correction. Set "maxRounds" to a positive integer.
 - Use "each" when every item from one predecessor can be processed independently under the same
-  criteria. Set its limit from 2 to {MAX_ITEMS}. The predecessor submits an ordered list via MCP.
+  criteria. Set "each" to an integer of at least 2. The predecessor submits an ordered list via MCP.
+  Respect the user's requested number of items and rounds.
 
 Write the two roles of a review loop so that it converges:
 - The judge passes or revises on the task's acceptance criteria only. What it finds beyond them
@@ -89,11 +90,18 @@ EXAMPLE = {
 }
 
 
-def workflow_request(needs: str, harnesses: list[str]) -> str:
+def workflow_request(needs: str, harnesses: list[str], *, from_examples: bool = False) -> str:
     """The message that asks the conversation's agent for a workflow."""
-    return "\n\n".join([
+    opening = (
+        "Design an editable Cleo workflow using only the current request and the selected "
+        "historical excerpts. This is a read-only drafting task. Do not use tools, read "
+        "other sources, write files, save a workflow or execute any steps."
+        if from_examples else
         "Design a Cleo workflow for the user's request. Use the conversation and, when helpful, "
-        "read the project. Identify the deliverable and how the user can tell it is complete.",
+        "read the project."
+    )
+    return "\n\n".join([
+        opening + " Identify the deliverable and how the user can tell it is complete.",
         "Ask before drafting when the request leaves its scope open: which cases must hold, how "
         "exact the result must be, or what may be changed. A workflow with a judge always needs "
         "these from the user: when the request does not state them in terms that can be "
@@ -105,6 +113,11 @@ def workflow_request(needs: str, harnesses: list[str]) -> str:
         "returns findings. Choose sensible defaults for other missing details and briefly "
         "mention any that affects the design.",
         GUIDE,
+        'When the user wants to review or approve the work themselves, use a node with '
+        '"human": true, a key, a role and instructions telling the user what to check. '
+        'Connect each output they should see directly to it. Approval passes those outputs '
+        'and an optional note on. Rejection stops the run. Keep this node outside loops, '
+        'with no harness or execution settings, and do not use it to supply an "each" list.',
         ('A node may name a "harness" from this list when the user asks for a particular one; '
          f"otherwise leave it out and the node follows the conversation: {', '.join(harnesses)}."),
         "When drafting, explain the design in a few sentences and return exactly one "
@@ -162,15 +175,15 @@ def read_workflow(reply: str) -> Definition | None:
         ends = {START: START, END: END, **ids}
         nodes = [{
             "id": ids[str(node["key"])], "role": str(node.get("role") or "")[:24],
-            "instructions": str(node.get("instructions") or "")[:2000],
+            "instructions": str(node.get("instructions") or ""),
             "harness": node.get("harness"), "access": node.get("access") or "read",
-            "each": node.get("each"), "drafted": True,
+            "each": node.get("each"), "human": node.get("human", False), "drafted": True,
         } for node in raw["nodes"]]
         edges = [{
             "id": f"{prefix}-e{index}",
             "from": ends[str(edge["from"])], "to": ends[str(edge["to"])],
-            **({"loop": {"maxRounds": int(edge["maxRounds"]), "onExhausted": "stop"}}
-               if edge.get("maxRounds") else {}),
+            **({"loop": {"maxRounds": edge["maxRounds"], "onExhausted": "stop"}}
+               if "maxRounds" in edge else {}),
         } for index, edge in enumerate(raw["edges"])]
         definition = Definition.model_validate({
             "id": f"{prefix}-{secrets.token_hex(4)}", "name": str(raw.get("name") or "")[:60],
@@ -186,24 +199,9 @@ def read_workflow(reply: str) -> Definition | None:
 def lay_out(definition: Definition) -> Definition:
     """Purpose: Place the graph top to bottom, a row per step away from the task, as the
     canvas's own tidy does. Only positions change."""
-    following: dict[str, list[str]] = {}
-    for edge in definition.edges:
-        if edge.loop is None:
-            following.setdefault(edge.from_, []).append(edge.to)
-    depth: dict[str, int] = {}
+    from cleo.workflows.topology import levels
 
-    def walk(node: str, level: int, trail: frozenset[str]) -> None:
-        if node in trail or depth.get(node, -1) >= level:
-            return
-        depth[node] = level
-        for target in following.get(node, []):
-            if target != END:
-                walk(target, level + 1, trail | {node})
-
-    walk(START, 0, frozenset())
-    for node in definition.nodes:
-        if node.id not in depth:
-            walk(node.id, 1, frozenset())
+    depth, _ = levels(definition)
     rows: dict[int, list] = {}
     for node in definition.nodes:
         rows.setdefault(depth[node.id], []).append(node)

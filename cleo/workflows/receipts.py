@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,11 +14,14 @@ from typing import Annotated, Literal
 from pydantic import Field, StringConstraints
 
 from cleo.workflows.engine import Handoff, NodeFailed, NodeTask
-from cleo.workflows.models import MAX_ITEMS
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
-Items = Annotated[list[Text], Field(min_length=1, max_length=MAX_ITEMS)]
+Items = Annotated[list[Text], Field(min_length=1)]
 current_receipt: ContextVar[Path | None] = ContextVar("workflow_receipt", default=None)
+# An empty tuple is a read-only step that just replies. None means an editing step
+# or a session outside the workflow.
+read_only_submissions: ContextVar[tuple[str, ...] | None] = ContextVar(
+    "read_only_submissions", default=None)
 VERDICT_TOOL = "submit_workflow_verdict"
 ITEMS_TOOL = "submit_workflow_items"
 
@@ -26,21 +29,20 @@ ITEMS_TOOL = "submit_workflow_items"
 @contextmanager
 def submission_scope(task: NodeTask) -> Iterator[Path | None]:
     """Only this attempt's launched transports receive the private database path."""
-    if not (task.judge or task.lists):
-        yield None
-        return
-    with TemporaryDirectory(prefix="cleo-handoff-") as directory:
-        path = Path(directory).resolve() / "receipt.sqlite3"
-        with closing(sqlite3.connect(path)) as db, db:
-            db.execute("CREATE TABLE receipts (kind TEXT PRIMARY KEY, body TEXT)")
-            for kind, needed in ((VERDICT_TOOL, task.judge), (ITEMS_TOOL, task.lists)):
-                if needed:
-                    db.execute("INSERT INTO receipts (kind) VALUES (?)", (kind,))
-        token = current_receipt.set(path)
-        try:
-            yield path
-        finally:
-            current_receipt.reset(token)
+    kinds = tuple(name for name, needed in ((VERDICT_TOOL, task.judge), (ITEMS_TOOL, task.lists))
+                  if needed)
+    with ExitStack() as scope:
+        path = None
+        if kinds:
+            directory = scope.enter_context(TemporaryDirectory(prefix="cleo-handoff-"))
+            path = Path(directory).resolve() / "receipt.sqlite3"
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("CREATE TABLE receipts (kind TEXT PRIMARY KEY, body TEXT)")
+                db.executemany("INSERT INTO receipts (kind) VALUES (?)", [(k,) for k in kinds])
+        scope.callback(current_receipt.reset, current_receipt.set(path))
+        required = kinds if task.node.access == "read" else None
+        scope.callback(read_only_submissions.reset, read_only_submissions.set(required))
+        yield path
 
 
 def _connect(path: Path):

@@ -35,7 +35,6 @@ Cleo 与原生客户端共用登录和配置；登录或退出会影响使用相
 {
   "active_profiles": {
     "agent": "primary",
-    "dream_agent": "economy",
     "directory": "default",
     "shell": "default",
     "tools": "default"
@@ -65,7 +64,7 @@ Cleo 与原生客户端共用登录和配置；登录或退出会影响使用相
 ```
 
 - `agent` 用于前台 Cleo。
-- `dream_agent` 用于后台记忆整理；省略或设为 `null` 时跟随来源 Chat 会话的模型。
+- 旧的记忆整理、模型选择和同步配置不再生效。
 - `api_key` 在内存中使用 secret 类型，但配置文件本身仍是明文，必须保护文件权限。
 - `max_tokens` 是传给模型的生成上限，应填写 provider 实际支持的值；上下文窗口取自模型元数据，不由它决定。
 
@@ -81,15 +80,14 @@ Directory profile 定义产品数据布局。相对路径基于 `root_dir`：
 | `data_dir` | `data` | runtime state、工具审计和 session artifacts |
 | `skills_dir` | `skills` | Cleo 可加载的本地 skills |
 | `workspace_dir` | `workspace` | 可选工作区输入/输出 |
-| `memory_dir` | `memory` | session event log、memory DB 与投影 |
-| `memory_policy_path` | `memory/MEMORY_POLICY.md` | 开发者维护的记忆提取策略 |
+| `memory_dir` | `memory` | 任务信息和本地状态 |
 | `session_index_path` | `memory/sessions.sqlite3` | 全局 session metadata registry |
 | `session_artifacts_dir` | `data/session_artifacts` | 大型 browser/tool 产物 |
 | `runtime_state_path` | `data/runtime.json` | 当前界面导航状态 |
 
 旧 `persona_path` 配置兼容忽略；`PERSONA.md`、`persona.sqlite3` 原样保留，不读取、不生成、不注入，也不自动转换成项目偏好。
 
-把数据目录迁移到新位置时，应整体迁移相关文件并保持 scope 结构，不要只复制 Markdown 记忆投影。
+迁移时保留目录结构，原生对话和记忆需要在各 Harness 中单独备份。
 
 ### Shell profile
 
@@ -189,21 +187,18 @@ ACP 的 `env` 可能包含 secret；不要把含真实 token 的 `harnesses.json
 这三个概念不能互换：
 
 - `space`：`non_productivity` 或 `productivity`，是最高级数据隔离边界。
-- `project`：Cleo memory scope。通用聊天中是逻辑名称；Productivity 中通常由工作目录名称派生。
+- `project` 是任务的逻辑分组。
 - `cwd`：外部 coding harness 实际读写的文件目录。
 
-切换聊天的 project 不会改变开发任务的代码目录，改变 `cwd` 也不会让通用聊天跨 project 读取记忆。
 
 ## 本地文件的权威级别
 
 | 文件 | 权威级别 | 是否可重建 |
 | --- | --- | --- |
-| `events.jsonl` | session 原始事实源 | 否，应优先备份 |
+| `events.jsonl` | 任务运行记录和原生消息引用 | 否 |
 | `manifest.json` | 当前 metadata/status 投影 | 可从事件和上下文部分重建 |
-| `compact.json` | 脱敏压缩投影 | 是 |
+| 原生会话文件 | 对话正文 | 由对应 Harness 管理 |
 | `sessions.sqlite3` | 全局 session registry | 是 |
-| space `memory.sqlite3` | 长期记忆、evidence、chunks | 部分内容来自 consolidation，不应随意删除 |
-| 项目 `MEMORY.md` | 当前用户偏好，独立 Git 记录历史 | 不应作为数据库缓存删除 |
 | `runtime.json` | 当前导航状态 | 是，不含对话正文 |
 
 ## 部署前安全清单
@@ -214,6 +209,6 @@ ACP 的 `env` 可能包含 secret；不要把含真实 token 的 `harnesses.json
 - 为 coding harness 选择最小可用 sandbox/approval，不默认使用 full access 或 auto approve。
 - 浏览器默认保持 `allow_private_network: false`，需要内网测试时再临时开放并限制域名。
 - 在备份或迁移前正常关闭 Cleo，避免复制正在写入的 SQLite/event 文件。
-- 把重要自动记忆回查到 evidence 与 `events.jsonl`，不要把生成投影当作未经验证的事实。
+- 参阅[原生记忆与历史](MEMORY_READING.md)了解跨项目查询范围。
 
 架构层面的数据流与不变量见[架构说明](ARCHITECTURE.md)。

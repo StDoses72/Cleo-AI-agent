@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from cleo.workflows.handoff import NODE_CONTEXT
+
 from .support.backend import Backend
 from .support.home import CleoHome
 from .support.views import read_jsonl
@@ -227,7 +229,8 @@ def test_a_loop_goes_round_again_in_the_sessions_its_nodes_have(cleo_home: CleoH
         assert sorted(item["title"] for item in nodes) == ["Executor", "Planner"]
         opened = backend.call("load_thread", thread_id=plan["threadId"])
         said = [item["content"] for item in _items(opened, "message") if item["role"] == "user"]
-        assert said[0].startswith("You are the Planner.") and "This is round 1 of 2." in said[0]
+        assert said[0].startswith(NODE_CONTEXT) and "\n\nYou are the Planner." in said[0]
+        assert "This is round 1 of 2." in said[0]
         assert said[1].startswith("This is round 2 of 2. Address what the review below asks for.")
         assert "Cover the empty export." in said[1] and "Task:" not in said[1].split("From ")[0]
     finally:
@@ -244,3 +247,48 @@ def test_a_loop_goes_round_again_in_the_sessions_its_nodes_have(cleo_home: CleoH
                 if "--workflow-receipt" in args]
     assert len(receipts) == len(set(receipts)) == 2, "one receipt per round of the judge"
     assert created, "the first round opened new sessions"
+
+
+def test_human_review_survives_restart_and_approves_the_saved_inputs_once(cleo_home):
+    definition = _workflow()
+    definition["nodes"].append({"id": "review", "role": "Owner", "human": True,
+                                "instructions": "Check the plan before implementation."})
+    definition["edges"][1]["to"] = "review"
+    definition["edges"].append({"id": "e3", "from": "review", "to": "do"})
+    backend = Backend(cleo_home).start()
+    try:
+        backend.call("save_workflow", definition=definition)
+        thread_id = _task(backend, cleo_home)["id"]
+        backend.stream_turn(thread_id, "/workflow wf-two-steps ship").result()
+        thread = backend.call("load_thread", thread_id=thread_id)
+        card, = _items(thread, "workflow")
+        run = card["run"]
+        assert run["status"] == "waiting" and thread["activeRunId"] is None
+        planner, = run["sessions"]
+        review, = run["reviews"]
+        assert review["inputs"] == [{"role": "Planner", "text": planner["output"]}]
+        # Approval resumes the frozen graph even if the library has since changed.
+        backend.call("remove_workflow", workflow_id=definition["id"])
+    finally:
+        backend.kill()
+
+    backend = Backend(cleo_home).start()
+    try:
+        backend.call("load_workspace")
+        opened = backend.call("load_thread", thread_id=thread_id)
+        assert _items(opened, "workflow") == [card]
+        command = f"/workflow @review {run['id']} {review['id']} approve ship\nonly on staging"
+        backend.stream_turn(thread_id, command).result()
+        finished = backend.call("load_thread", thread_id=thread_id)
+        updated, = _items(finished, "workflow")
+        assert updated["id"] == card["id"]
+        result = updated["run"]
+        assert result["status"] == "completed"
+        assert result["reviews"][0]["decision"] == "approve"
+        assert result["reviews"][0]["note"] == "ship\nonly on staging"
+        assert result["sessions"][0] == planner and len(result["sessions"]) == 2
+        assert "only on staging" in result["result"] and planner["output"] in result["result"]
+        assert backend.call_error("stream_turn", thread_id=thread_id, prompt=command,
+                                  attachments=None).name == "ValueError"
+    finally:
+        backend.kill()

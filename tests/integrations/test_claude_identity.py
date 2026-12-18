@@ -60,7 +60,7 @@ def host(tmp_path, monkeypatch):
     monkeypatch.setattr("cleo.config.settings.APP_HOME", tmp_path)
     store = SessionStore(tmp_path / "memory")
     provider = ClaudeProvider(memory_mcp=MemoryMcp(
-        store.memory_root, routing_enabled=True, computer_config_path=tmp_path / "computer.json"))
+        store.memory_root, computer_config_path=tmp_path / "computer.json"))
     adapter = AgentAdapter(tmp_path, session_store=store)
     adapter.register(provider)
     desktop = DesktopService.__new__(DesktopService)
@@ -79,7 +79,7 @@ def launch_key(client):
     args = servers["cleo_computer"]["args"]
     key = args[args.index("--client-key") + 1]
     args = servers["cleo_memory"]["args"]
-    assert args[args.index("--routing-parent-key") + 1] == key
+    assert args[args.index("--swarm-parent-key") + 1] == key
     return key
 
 

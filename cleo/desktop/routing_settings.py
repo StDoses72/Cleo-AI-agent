@@ -1,4 +1,4 @@
-"""Credential-free desktop controls over the existing routing policy and catalog."""
+"""Desktop controls for Swarm defaults, model choices and local AA evidence."""
 
 import hashlib
 import json
@@ -11,13 +11,9 @@ from cleo.routing.benchmarks import BenchmarkCache, match_record
 from cleo.routing.catalog import CandidateCatalog
 from cleo.routing.context import reference_records
 from cleo.routing.credentials import read_key, save_key
-from cleo.routing.evaluator import evaluator_profile
-from cleo.routing.feedback import FeedbackStore, project_key
 from cleo.routing.models import (
     BenchmarkBinding,
     CandidatePolicy,
-    EvaluatorSettings,
-    FeedbackUpdate,
     Schema,
     load_policy,
     save_policy,
@@ -34,15 +30,9 @@ class CandidateUpdate(Schema):
 
 class SettingsUpdate(Schema):
     revision: str
-    enabled: bool
     preference: Literal["quality", "cost", "latency"]
-    fallbackCandidate: str | None
     candidates: list[CandidateUpdate]
     defaultMode: Literal["manual", "auto"] | None = None
-    permissionPreset: Literal["inherit", "ask", "review", "full"] | None = None
-    evaluator: EvaluatorSettings | None = None
-    strategy: Literal["rules", "evaluator"] | None = None
-    feedbackEnabled: bool | None = None
     taskTrackingEnabled: bool | None = None
 
 
@@ -73,8 +63,6 @@ class RoutingControls:
         content = b"\0".join(
             path.read_bytes() if path.exists() else b""
             for path in (self.path, self.path.with_name("routing-execution.json"),
-                         self.path.with_name("routing-v2.json"),
-                         self.path.with_name("routing-permissions.json"),
                          self.path.with_name("task-tracking.json"))
         )
         return hashlib.sha256(content).hexdigest()
@@ -121,34 +109,9 @@ class RoutingControls:
             )
         return {
             "revision": revision,
-            "enabled": policy.enabled,
-            "strategy": policy.strategy,
-            "feedbackEnabled": policy.feedback_enabled,
             "taskTrackingEnabled": policy.task_tracking_enabled,
-            "feedbackMinSamples": policy.feedback_min_samples,
-            "feedbackWeightCap": policy.feedback_weight_cap,
             "defaultMode": policy.default_mode,
-            "permissionPreset": policy.permission_preset,
-            "evaluator": policy.evaluator.model_dump(mode="json"),
-            "evaluatorDefault": {
-                "id": self.settings.active_profiles.agent,
-                "label": self.settings.active_agent_profile.display_name
-                or self.settings.active_profiles.agent,
-                "model": self.settings.active_agent_profile.model,
-                "backend": self.settings.active_agent_profile.backend,
-            } if getattr(self.settings, "active_profiles", None) else None,
-            "evaluatorConnections": [
-                {"id": name, "label": profile.display_name or name, "backend": profile.backend,
-                 "models": profile.available_models}
-                for name, profile in getattr(
-                    getattr(self.settings, "profiles", None), "agents", {},
-                ).items()
-                if profile.backend in {"api", "codex", "claude_code"}
-            ],
             "preference": policy.preference,
-            "fallbackCandidate": policy.fallback_candidate,
-            "automaticUpgrade": policy.automatic_upgrade,
-            "crossBackendDelegation": policy.allow_cross_backend_delegation,
             "candidates": entries,
             "benchmark": {
                 "source": view.snapshot.source if view.snapshot else None,
@@ -186,7 +149,6 @@ class RoutingControls:
                         "candidate": item.get("final_candidate_id")
                         or item.get("decision", {}).get("selected"),
                         "createdAt": item.get("created_at"),
-                        "feedback": FeedbackStore(self.state).read(item["task_id"]),
                         "taskType": item.get("assessment", {}).get("task_type"),
                         "reasons": item.get("decision", {}).get("reasons", []),
                     }
@@ -195,24 +157,6 @@ class RoutingControls:
                 continue
         return records
 
-    async def submit_feedback(self, update):
-        """Purpose: Accept explicit local user attribution for a finished workspace task.
-
-        Input: Validated task ID, outcome and revision. Output: refreshed settings.
-        """
-        update = FeedbackUpdate.model_validate(update)
-        path = self.state / "tasks" / f"{update.task_id}.json"
-        if path.stat().st_size > 256_000:
-            raise ValueError("Task record too large")
-        record = json.loads(path.read_text(encoding="utf-8"))
-        root = self.settings.active_directory_profile.root_path
-        if record.get("project_key") != project_key(root):
-            raise ValueError("只能反馈当前工作区的任务。")
-        if not record.get("final_candidate_id"):
-            raise ValueError("尚无执行结果。")
-        FeedbackStore(self.state).submit(record, update, source="user")
-        return await self.view()
-
     async def save(self, update):
         """Purpose: Persist explicit user changes. Input: validated edits. Output: fresh view."""
         update = SettingsUpdate.model_validate(update)
@@ -220,20 +164,11 @@ class RoutingControls:
         if update.revision != self.revision():
             raise ValueError("路由配置已变化，请重新加载后保存。")
         policy = load_policy(self.path)
-        if update.strategy is not None:
-            policy.strategy = update.strategy
-        if update.feedbackEnabled is not None:
-            policy.feedback_enabled = update.feedbackEnabled
+        policy.preference = update.preference
         if update.taskTrackingEnabled is not None:
             policy.task_tracking_enabled = update.taskTrackingEnabled
-        if update.evaluator is not None:
-            if update.evaluator.mode == "independent":
-                evaluator_profile(self.settings, update.evaluator)
-            policy.evaluator = update.evaluator
         if update.defaultMode is not None:
             policy.default_mode = update.defaultMode
-        if update.permissionPreset is not None:
-            policy.permission_preset = update.permissionPreset
         known = {item["id"]: item for item in view["candidates"]}
         if len({item.id for item in update.candidates}) != len(update.candidates):
             raise ValueError("候选配置不能重复。")
@@ -269,24 +204,7 @@ class RoutingControls:
                         record_id=item.benchmarkRecordId, model_version=item.modelVersion,
                         effort=known[item.id]["effort"],
                     )
-        if update.enabled:
-            fallback = policy.candidates.get(update.fallbackCandidate)
-            if not fallback or not fallback.enabled or update.fallbackCandidate not in known:
-                raise ValueError("开启路由前，请选择一个已启用的保守回退配置。")
-            if known[update.fallbackCandidate]["available"] is not True:
-                raise ValueError("保守回退的执行目录当前不可用。")
-        policy.enabled, policy.preference = update.enabled, update.preference
-        policy.fallback_candidate = update.fallbackCandidate
         save_policy(self.path, policy)
-        if hasattr(self.adapter, "provider_settings"):
-            from cleo.integrations.harnesses.factory import sync_providers
-
-            sync_providers(
-                self.adapter,
-                self.settings.productivity.model_copy(
-                    update={"providers": dict(self.adapter.provider_settings)}
-                ),
-            )
         return await self.view()
 
     async def refresh_benchmarks(self):

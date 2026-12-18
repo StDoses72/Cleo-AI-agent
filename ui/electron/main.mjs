@@ -10,6 +10,7 @@ import {
 } from "electron";
 import { trustedPreviewSender } from "./computer-preview.mjs";
 import { ComputerUse, registerComputerSchemes } from "./computer/index.mjs";
+import { DEMO_SCHEME, demoResponse, guardDemoFrames } from "./demo-frame.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -30,14 +31,13 @@ import { ReleaseDownloads } from "./release-downloads.mjs";
 import { createQuitBarrier } from "./shutdown.mjs";
 import { loadWorkspaceWindow, reopenWorkspaceWindow, workspaceInterfaceStarted, workspaceWindowState } from "./workspace-window.mjs";
 import { createTrayController } from "./tray.mjs";
-import { createBackgroundMemoryScheduler } from "./background-memory.mjs";
 import { DependencyUpdater } from "./dependencies.mjs";
 import { acquireSingleInstance } from "./install-state.mjs";
 
 import { SetupManager } from "./setup-manager.mjs";
 import { CONTROL_DIRECTORY, readJson, updateTimings } from "./program-store.mjs";
 import { createStorageQueue, defaultLauncherPaths, reclaimStorage, storageInventory } from "./storage-reclaim.mjs";
-import { defaultRuntimeRoot } from "./online-runtime.mjs";
+import { defaultRuntimeRoot, prepareUserRuntime } from "./online-runtime.mjs";
 
 /** The theme chosen in the main window (light/dark), handed to the restart window; null = system. */
 let windowTheme = null;
@@ -113,15 +113,20 @@ const storageOptions = () => ({
   currentResources: process.resourcesPath, currentRuntimeNamespace: dependencies.installationRoot,
   currentBaseResources: dependencies.baseResources, onlineRoots: [defaultRuntimeRoot(), defaultRuntimeRoot(true)],
   installedExecutables: [process.execPath, ...defaultLauncherPaths()], currentVersion: app.getVersion(),
-  protectedVersions: [updater.getState().latestVersion, updater.getState().selectedTag?.replace(/^v/, "")].filter(Boolean),
+  protectedVersions: updater.archivePath && updater.manifest ? [updater.manifest.version] : [],
+  cacheLimit: storageReady ? 0 : undefined,
   downloadsBusy: () => releaseDownloads.busy || programUpdates.busy || versions.phase !== "idle" || setup.busy,
+  // Snapshot refreshes during startup should not suppress the legacy cleanup prompt.
+  tasksBusy: () => backend.hasRunningTurns(),
   pruneOnlineRuntimes: storageReady,
 });
 const storage = createStorageQueue();
 app.on("cleo:healthy", (transactionId) => {
   storageReady = true;
   // Reclaim after the program proved itself; locked entries stay journaled for the next start.
-  void storage(() => reclaimStorage(storageOptions())).then(result => {
+  void storage(() => reclaimStorage({ ...storageOptions(),
+    autoRequestAdmin: app.isPackaged && process.env.CLEO_DESKTOP_MOCK !== "1" })).then(result => {
+    if (result.adminError) console.warn(result.adminError);
     if (result.removed.length || result.failed.length) console.log(`Storage cleanup: removed ${result.removed.length}, failed ${result.failed.length}, freed ${result.freedBytes} bytes.`);
   }).catch(error => console.error("Storage cleanup:", error.message));
   void versions.store.read().then(state => {
@@ -177,7 +182,6 @@ const allowedMethods = new Set([
   "set_ui_language",
   "set_ui_theme",
   "load_workspace",
-  "load_memory",
   "load_thread",
   "load_task_usage",
   "load_usage_report",
@@ -210,26 +214,27 @@ const allowedMethods = new Set([
   "save_routing_settings",
   "refresh_routing_benchmarks",
   "save_benchmark_connection",
-  "submit_routing_feedback",
   "get_runtime_catalog",
   "get_config_status",
   "get_productivity_models",
   "get_harness_usage",
   "get_local_skills",
   "get_workflow_library",
+  "list_swarms",
   "save_workflow",
   "remove_workflow",
   "save_workflow_role",
   "remove_workflow_role",
   "draft_workflow_node",
+  "get_workflow_examples",
+  "get_workflow_lessons",
+  "save_workflow_lesson",
+  "forget_workflow_lesson",
+  "plan_workflow_fork",
+  "workflow_from_swarm",
   "get_harness_sync",
   "sync_harness_items",
   "save_model_profile",
-  "save_dream_settings",
-  "get_background_memory_state",
-  "get_memory_sources",
-  "save_memory_sources",
-  "save_background_memory_settings",
   "check_model_connection",
   "create_model_connection",
   "select_chat_model",
@@ -241,8 +246,6 @@ const allowedMethods = new Set([
   "read_subscription_login",
   "cancel_subscription_login",
   "save_agent_instructions",
-  "get_memory_review_details",
-  "review_memory_source",
   "undo_changes",
   "reset_workspace",
 ]);
@@ -256,17 +259,6 @@ desktopTray = createTrayController({
   app, Menu, Tray, nativeImage, iconPath, createWindow,
   reopenWindow: reopenWorkspaceWindow,
   canOpen: () => !programUpdates.closed,
-  onOpenMemory: window => {
-    const send = () => { if (!window.isDestroyed()) window.webContents.send("cleo:open-memory"); };
-    if (window.webContents.isLoading()) window.webContents.once("did-finish-load", send);
-    else send();
-  },
-});
-const backgroundMemory = createBackgroundMemoryScheduler({
-  backend,
-  canRun: () => !programUpdates.closed && !programUpdates.busy && !setup.busy
-    && versions.phase === "idle" && backend.pending.size === 0,
-  onError: error => console.error("Background memory:", error.message),
 });
 
 
@@ -305,6 +297,7 @@ function createWindow() {
   window.webContents.on("will-navigate", (event, url) => {
     if (url !== window.webContents.getURL()) event.preventDefault();
   });
+  guardDemoFrames(window.webContents);
   desktopTray.attachWindow(window);
   window.once("ready-to-show", () => {
     if (!desktopTray.isQuitting()) window.show();
@@ -319,8 +312,31 @@ function createWindow() {
   return window;
 }
 
+const firstLaunch = new AbortController();
+let preparingRuntime;
 app.setAppUserModelId(appUserModelId(alphaChannel));
 app.whenReady().then(async () => {
+  // Only the program that actually starts needs a runtime. A forwarding launcher
+  // has already handed off in bootstrap, before this module is loaded.
+  if (process.platform === "darwin" && app.isPackaged && !process.env.CLEO_PYTHON && process.env.CLEO_DESKTOP_MOCK !== "1") {
+    let view;
+    try {
+      preparingRuntime = prepareUserRuntime({ resources: process.resourcesPath, dataHome: versions.store.dataHome,
+        controlRoot, signal: firstLaunch.signal, onMissing: async () => {
+          const { createRestartWindow, runtimeProgress } = await import("./restart-window.mjs");
+          view = await createRestartWindow();
+          return runtimeProgress(view);
+        } });
+      await preparingRuntime;
+    } catch (error) {
+      if (!firstLaunch.signal.aborted) {
+        await dialog.showMessageBox({ type: "error", message: tr("bootstrap.operation_incomplete"), detail: error.message });
+      }
+      app.quit();
+      return;
+    } finally { preparingRuntime = null; view?.finish(); }
+    if (firstLaunch.signal.aborted) return;
+  }
   startup = new StartupTimeline({ path: join(app.getPath("userData"), "startup-timings.jsonl"), version: app.getVersion() });
   app.on("before-quit", () => startup.failed("quit-before-ready"));
   backend.onStarted = () => startup.mark("backendStarted");
@@ -334,6 +350,8 @@ app.whenReady().then(async () => {
     else if (action === "retry") return retryStartup({ startup, backend, runtime: dependencies.runtime });
     return startup.state();
   });
+  // Inline demos in replies (#177) load from their own scheme, under their own CSP.
+  if (!await session.defaultSession.protocol.isProtocolHandled(DEMO_SCHEME)) session.defaultSession.protocol.handle(DEMO_SCHEME, demoResponse);
   // The computer bridge must exist before the backend starts so tool processes can find it.
   // A failure here disables computer use only; Cleo itself must still start.
   await computer.start().catch(error => console.error("Computer use:", error.message));
@@ -457,7 +475,7 @@ app.whenReady().then(async () => {
       }
     }
     // Backends without hot reload still need a restart.
-    if (!backend.hotReload && ["save_model_profile", "save_dream_settings", "create_model_connection",
+    if (!backend.hotReload && ["save_model_profile", "create_model_connection",
       "select_chat_model", "rename_model_connection", "remove_model_connection"].includes(method)) {
       await backend.restart();
     }
@@ -537,7 +555,8 @@ app.whenReady().then(async () => {
   ipcMain.handle("cleo:update:download", () => programUpdates.download());
   ipcMain.handle("cleo:update:install", () => programUpdates.install());
   ipcMain.handle("cleo:storage:inventory", () => storage(() => storageInventory(storageOptions())));
-  ipcMain.handle("cleo:storage:reclaim", (_event, copies) => {
+  ipcMain.handle("cleo:storage:reclaim", (event, copies) => {
+    if (!trustedPreviewSender(event, appUrl)) throw new Error(tr("main.manage_dependencies_in_cleo_s_main_window"));
     if (backend.pending.size) throw new Error(tr("main.wait_for_the_current_task_to_finish_or_stop_it_before_reclaiming_storage"));
     // Old data copies are reclaimed only as the user saw them listed when confirming (#166, #141).
     const seen = Array.isArray(copies) ? copies.filter(item => typeof item?.id === "string" && typeof item?.instance === "string") : [];
@@ -593,7 +612,6 @@ app.whenReady().then(async () => {
   void (backend.preparing ?? Promise.resolve()).then(() => {
     try { backend.start(); } catch (error) { console.error("Backend start:", error.message); }
   });
-  backgroundMemory.start();
   // External setup and internal runtime updates require a user-approved setup action.
   const refresh = () => programUpdates.check().catch((error) => console.error("Update check:", error.message));
   if (!process.env.CLEO_EVOLUTION_TRANSACTION) setTimeout(() => void refresh(), 1500);
@@ -602,7 +620,8 @@ app.whenReady().then(async () => {
 });
 
 app.on("before-quit", createQuitBarrier({
-  close: [() => backgroundMemory.stop(), () => setup.close(), () => computer.close(), () => programUpdates.close(), () => backend.shutdown(), () => dependencies.close(),
+  close: [() => { firstLaunch.abort(); return preparingRuntime?.catch(() => {}); },
+    () => setup.close(), () => computer.close(), () => programUpdates.close(), () => backend.shutdown(), () => dependencies.close(),
     () => releaseDownloads.close(), () => versions.close()],
   onError: error => console.error("Cleo shutdown failed:", error),
   quit: () => app.quit(),

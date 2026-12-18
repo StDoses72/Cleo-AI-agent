@@ -32,6 +32,7 @@
     "parent_session_id": null,
     "project": "general",
     "provider": "cleo",
+    "routing_permission_run_id": null,
     "runtime_options": {
       "agent_profile": "fake_chat",
       "chat_profile": {
@@ -51,6 +52,7 @@
     "source_version": 4,
     "space": "non_productivity",
     "status": "completed",
+    "swarm_selection": null,
     "tags": [],
     "title": "Weekly plan",
     "undo_checkpoint_shared": false,

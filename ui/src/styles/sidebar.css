@@ -206,8 +206,8 @@
 .thread-row.two-line .thread-context { max-width: none; flex: 0 1 auto; }
 .thread-row.two-line .thread-subline .thread-state { visibility: visible; }
 
-/* Delegated subtasks, indented under the conversation that started them. */
-.thread-children { display: flex; flex-direction: column; padding-left: 14px; }
+/* Let deep planner trees keep enough width for the task name. */
+.thread-children { display: flex; flex-direction: column; padding-left: clamp(0px, 100% - 150px, 14px); }
 .thread-row.child-row .thread-row-select { min-height: 26px; }
 .thread-row.child-row .thread-title-line strong { color: var(--muted); font-size: 12px; }
 .thread-row.child-row.active .thread-title-line strong { color: var(--text); }
@@ -256,7 +256,6 @@
   content: "";
 }
 
-.memory-view-header h2,
 .settings-content h2 {
   margin: 0;
   color: var(--text);
@@ -696,8 +695,7 @@
 .thread-row:hover .thread-state,
 .thread-row:focus-within .thread-state { visibility: hidden; }
 
-/* Borderless text inputs inside the palette and memory search fields (the field draws the frame). */
-.memory-search input,
+/* Borderless text inputs inside the palette search field (the field draws the frame). */
 .command-search input {
   min-width: 0;
   flex: 1;
@@ -708,7 +706,6 @@
   font-size: var(--font-size-control);
 }
 
-.memory-search input::placeholder,
 .command-search input::placeholder {
   color: var(--muted-2);
 }

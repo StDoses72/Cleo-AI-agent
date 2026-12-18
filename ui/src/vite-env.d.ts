@@ -10,7 +10,6 @@ interface Window {
     setTheme(theme: "dark" | "light"): void;
     /** Unread-reply count for the app icon; `overlay` is a PNG data URL used where the OS has no native badge. */
     setBadge?(count: number, overlay: string | null): void;
-    onOpenMemory?(listener: () => void): () => void;
   };
   cleoDesktop?: {
     getUiLanguage?(): Promise<"zh-CN" | "en">;

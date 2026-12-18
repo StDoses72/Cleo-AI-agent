@@ -1,7 +1,6 @@
-/* Inspector panels: changes, diff viewer, context, run. */
+/* Inspector panels: changes with its diff viewer, and details (the run). */
 .changes-panel,
-.context-panel,
-.run-panel {
+.details-panel {
   min-width: 0;
   min-height: 0;
   flex: 1;
@@ -244,10 +243,6 @@
 .diff-hunk-revert:hover:not(:disabled) { color: var(--text); border-color: var(--border-strong); }
 .diff-hunk-revert:disabled { opacity: 0.3; cursor: default; }
 
-.context-panel {
-  padding: 0 14px 24px;
-}
-
 .inspector-section {
   padding: 17px 0;
   border-bottom: 1px solid var(--border);
@@ -331,10 +326,6 @@
   font-size: var(--font-size-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.run-panel {
-  padding: 14px;
 }
 
 .run-status {

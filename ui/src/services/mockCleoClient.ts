@@ -1,6 +1,4 @@
 import type {
-  MemorySourceSettings,
-  MemorySourcesState,
   HarnessSyncResult,
   HarnessSyncStatus,
   HarnessUsage,
@@ -11,8 +9,6 @@ import type {
   CreateThreadOptions,
   ModelProfileInput,
   ModelSettings,
-  BackgroundMemorySettings,
-  BackgroundMemoryState,
   ModelConnectionInput,
   ModelConnectionProbe,
   SubscriptionRuntime,
@@ -20,9 +16,6 @@ import type {
   ProductivityModelCatalog,
   RuntimeCatalog,
   ConfigStatus,
-  MemoryReviewAction,
-  MemoryReviewDetails,
-  MemoryReviewSource,
   RuntimeProfile,
   HarnessPermissions,
   RuntimeUpdate,
@@ -38,12 +31,13 @@ import type {
   TimelineContent,
   QuestionRequest,
 } from "../types";
+import { t as tr } from "../../electron/i18n.mjs";
 import { mockThumbnail, permissionPresets, snapshot, uiChanges } from "./mockData";
 import { runtimeWithPendingSwitch } from "../harness-handoff";
 import { MockWorkflowClient } from "./mockWorkflows";
 import { MockGitHubClient } from "./mockGitHub";
 import { MockUsageClient } from "./mockUsage";
-import { workflowCommand, workflowNeeds } from "../workflow-command";
+import { displayCommand, workflowCommand, workflowNeeds } from "../workflow-command";
 import type { WorkflowRun } from "../workflow-types";
 import type { LocalSkill } from "../types";
 
@@ -57,23 +51,13 @@ const clone = <T,>(value: T): T => structuredClone(value);
 const workflowReply = (result: string) => result.replace(/^· /gm, "- ").replace(/\n(?!- |\d+\. |\n)/g, "\n\n");
 
 export class MockCleoClient implements CleoClient {
-  readonly workflows = new MockWorkflowClient();
+  readonly workflows = new MockWorkflowClient((thread, id) => this.swarms.get(thread)?.find(run => run.id === id));
+  private readonly swarms = new Map<string, import("../types").SwarmRun[]>();
+  async listSwarms(threadId: string) { return clone(this.swarms.get(threadId) ?? []); }
   readonly github = new MockGitHubClient();
   readonly usage = new MockUsageClient();
   /** Settles once the conversations that open with a workflow run in them are in place. */
   private readonly seeded = this.seedWorkflowConversations();
-  private memorySourceSettings: MemorySourceSettings = { sync_enabled: false, sources: [], disabled_sources: [] };
-  async getMemorySources(): Promise<MemorySourcesState> {
-    return { settings: clone(this.memorySourceSettings), sources: ["cleo", "codex", "claude"].map(id => ({
-      id, kind: id, root: `C:/Users/demo/.${id}`, enabled: !this.memorySourceSettings.disabled_sources.includes(id),
-      installed: true, detected: true, configured: true, readable_memory: true, status: "available",
-      native_auto_update: { generation: "unknown" },
-    })) };
-  }
-  async saveMemorySources(settings: MemorySourceSettings): Promise<MemorySourcesState> {
-    this.memorySourceSettings = clone(settings);
-    return this.getMemorySources();
-  }
   async getUiLanguage(): Promise<"zh-CN" | "en"> {
     return localStorage.getItem("cleo-mock-ui-language") === "en" ? "en" : "zh-CN";
   }
@@ -84,8 +68,7 @@ export class MockCleoClient implements CleoClient {
   }
 
   private routingSettings: import("../routing-types").RoutingSettings = {
-    revision: "mock", enabled: false, preference: "quality", fallbackCandidate: "codex/demo@high",
-    automaticUpgrade: false, crossBackendDelegation: false,
+    revision: "mock", preference: "quality", defaultMode: "auto",
     candidates: [{ id: "codex/demo@high", provider: "codex", backend: "codex_sdk", model: "demo",
       effort: "high", enabled: true, tier: "strong", available: true, costType: "subscription",
       checkedAt: null, statusReason: null, benchmarkMatch: "benchmark_missing", benchmarkVersion: null }],
@@ -107,14 +90,9 @@ export class MockCleoClient implements CleoClient {
     return this.getRoutingSettings();
   }
 
-  async submitRoutingFeedback(): Promise<import("../routing-types").RoutingSettings> {
-    throw new Error("演示数据不支持反馈，请连接本地配置。");
-  }
-
   async refreshRoutingBenchmarks(): Promise<import("../routing-types").RoutingSettings> {
     return this.getRoutingSettings();
   }
-  private backgroundMemorySettings: BackgroundMemorySettings = { enabled: false, intervalMinutes: 30, pendingThreshold: 5 };
   private harnessSync: HarnessSyncStatus[] = [
     { harness: "claude", localPath: "C:\\Users\\demo\\.claude", localExists: true, cleoPath: "C:\\Users\\demo\\.claude", sharedHome: true,
       items: [
@@ -131,12 +109,11 @@ export class MockCleoClient implements CleoClient {
       { name: "kimi", displayName: "Moonshot · 个人", provider: "openai", model: "kimi-k2.6", models: ["kimi-k2.6"], baseUrl: "https://api.moonshot.cn/v1", maxTokens: 100000, hasApiKey: true },
       { name: "chatgpt", displayName: "Codex · 个人", provider: "codex", backend: "codex", model: "gpt-5.6-sol", models: ["gpt-6-astra", "gpt-5.6-sol", "gpt-5.5"], baseUrl: null, maxTokens: 100000, hasApiKey: false },
     ],
-    activeAgent: "deepseek-flash", activeDreamAgent: "", dreamEnabled: true,
+    activeAgent: "deepseek-flash",
   };
   /** The workflow run each conversation started last. */
   private readonly workflowRuns = new Map<string, string>();
   private readonly approvalResolvers = new Map<string, { threadId: string; resolve: (decision: ApprovalDecision) => void }>();
-  private readonly reviewingMemorySourceIds = new Set<string>();
   private readonly histories = new Map<string, TimelineItem[]>();
   private readonly runVersions = new Map<string, number>();
   private readonly activeRuns = new Map<string, string>();
@@ -257,6 +234,7 @@ export class MockCleoClient implements CleoClient {
     const result = clone(snapshot);
     for (const thread of result.threads) {
       const { items, ...history } = await this.loadTimeline(thread.id);
+      if (thread.runtime) thread.runtime.routingMode ??= this.routingSettings.defaultMode;
       thread.items = items;
       thread.history = history;
       thread.editableTurnIds = this.editableTurns(thread.id);
@@ -266,10 +244,6 @@ export class MockCleoClient implements CleoClient {
     return result;
   }
 
-  async loadMemory(): Promise<Pick<WorkspaceSnapshot, "memories" | "memoryOverview">> {
-    await delay(60);
-    return clone({ memories: snapshot.memories, memoryOverview: snapshot.memoryOverview });
-  }
 
   async loadThread(threadId: string, activate = true): Promise<Thread> {
     await delay(120);
@@ -280,6 +254,7 @@ export class MockCleoClient implements CleoClient {
     if (!thread) throw new Error(`Unknown thread: ${threadId}`);
     const { items, ...history } = await this.loadTimeline(threadId);
     const { taskUsage: _usage, ...view } = clone(thread);
+    if (view.runtime) view.runtime.routingMode ??= this.routingSettings.defaultMode;
     return { ...view, items, history, editableTurnIds: this.editableTurns(threadId) };
   }
 
@@ -486,7 +461,9 @@ export class MockCleoClient implements CleoClient {
       // A workflow command shows as the task it was started with, as the backend folds its own commands.
       const workflow = workflowCommand(prompt);
       const paused = this.workflows.run(this.workflowRuns.get(threadId) ?? "")?.status === "paused";
-      const shown = workflow ? workflow.task || (paused ? "继续" : "从失败处重试") : prompt;
+      const shown = workflow?.target === "@fork" ? displayCommand(prompt) : workflow?.target === "@review"
+        ? (workflow.task.split(" ")[2] === "approve" ? tr("workflows.approved_by_user") : tr("workflows.rejected_by_user"))
+        : workflow ? workflow.task || (paused ? "继续" : "从失败处重试") : displayCommand(prompt);
       // As the backend does: a conversation is named after the first thing asked in it.
       if (!items.length) {
         storedThread.title = (workflowNeeds(prompt) || shown).slice(0, 26);
@@ -538,6 +515,34 @@ export class MockCleoClient implements CleoClient {
     prompt: string,
     _attachments: Attachment[] = [],
   ): AsyncGenerator<StreamEvent> {
+    if (prompt.startsWith("/swarm ")) {
+      const spec = prompt.slice(7).trim();
+      const previous = this.swarms.get(threadId) ?? [];
+      const input = spec.startsWith("{") ? JSON.parse(spec) : { goal: spec };
+      const plan = input.tasks ? input : { tasks: [
+        {id: "research", prompt: "调查需求"}, {id: "risks", prompt: "检查边界"},
+        {id: "verify", role: "verifier", prompt: "交叉验证", after: ["research", "risks"]},
+      ], concurrency: 4 };
+      const run: import("../types").SwarmRun = spec.startsWith("retry ")
+        ? previous.find(item => item.id === spec.slice(6))!
+        : { id: crypto.randomUUID(), manual: true, planned: !input.tasks, status: "running", createdAt: Date.now(), updatedAt: Date.now(),
+          concurrency: Math.min(plan.concurrency, plan.tasks.length),
+          tasks: plan.tasks.map((t: Partial<import("../types").SwarmTask> & { id: string; prompt: string }) => ({
+            id: t.id, part: t.part || t.prompt.slice(0, 80), after: t.after ?? [], status: "queued", attempts: 0,
+            provider: t.provider ?? input.provider, model: t.model ?? input.model, role: t.role ?? "worker", agentId: crypto.randomUUID(),
+          })) };
+      this.swarms.set(threadId, [run, ...previous.filter(item => item.id !== run.id)]);
+      for (const task of run.tasks.filter(task => task.status !== "completed")) {
+        task.status = "running"; task.attempts++; delete task.error;
+        await delay(400);
+        task.status = "completed"; task.output = task.part + " · 完成";
+      }
+      run.status = "completed"; run.updatedAt = Date.now();
+      yield { type: "upsert-item", item: {id: run.id, type: "message", role: "assistant", time: "",
+        content: run.tasks.map(t => t.output).join("\n\n") } };
+      yield { type: "done", summary: "Swarm" };
+      return;
+    }
     const workflow = workflowCommand(prompt);
     if (workflow) { yield* this.workflowTurn(threadId, workflow.target, workflow.task); return; }
     if (workflowNeeds(prompt) !== null) { yield* this.createWorkflowTurn(prompt); return; }
@@ -788,9 +793,16 @@ export class MockCleoClient implements CleoClient {
    * advances; what reaches the result becomes the reply. `retry` resumes the conversation's last run. */
   private async *workflowTurn(threadId: string, target: string, task: string): AsyncGenerator<StreamEvent> {
     let runId = this.workflowRuns.get(threadId) ?? "";
-    if (target === "retry") {
+    if (target === "@review") {
+      if (!this.workflows.review(runId, task)) { yield { type: "error", message: tr("workflows.review_unavailable") }; return; }
+    } else if (target === "@fork") {
+      const { runId: source, nodeId, instructions, checks } = JSON.parse(task);
+      runId = await this.workflows.fork(source, nodeId, instructions, checks);
+      this.workflowRuns.set(threadId, runId);
+    } else if (target === "retry") {
       if (!runId || !(await this.workflows.resume(runId))) { yield { type: "error", message: "没有可以重试的运行。" }; return; }
     } else {
+      if (this.workflows.run(runId)?.status === "waiting") { yield { type: "error", message: tr("workflows.review_required") }; return; }
       const definition = this.workflows.definition(target);
       if (!definition) { yield { type: "error", message: "工作流不存在。" }; return; }
       if (!task) { yield { type: "error", message: "需要一个任务。" }; return; }
@@ -919,15 +931,6 @@ export class MockCleoClient implements CleoClient {
     return clone(this.modelSettings);
   }
 
-  async getBackgroundMemoryState(): Promise<BackgroundMemoryState> {
-    return { ...this.backgroundMemorySettings, dreamEnabled: this.modelSettings.dreamEnabled !== false,
-      running: false, status: "idle", lastError: null, pendingCount: snapshot.memoryOverview.dream_agent.pending_count, lastRunAt: null };
-  }
-
-  async saveBackgroundMemorySettings(settings: BackgroundMemorySettings): Promise<BackgroundMemoryState> {
-    this.backgroundMemorySettings = { ...settings };
-    return this.getBackgroundMemoryState();
-  }
 
   async getConfigStatus(): Promise<ConfigStatus | null> {
     return { version: 1, error: null, restartRequired: false };
@@ -943,6 +946,7 @@ export class MockCleoClient implements CleoClient {
       ],
       defaultNonProductivityProfile: this.modelSettings.activeAgent,
       defaultProductivityProvider: "codex",
+      defaultRoutingMode: this.routingSettings.defaultMode,
     };
   }
 
@@ -1023,16 +1027,9 @@ export class MockCleoClient implements CleoClient {
     const saved = { name: profile.name, displayName: profile.displayName || existing?.displayName, models: profile.models || existing?.models, provider: profile.provider, model: profile.model, baseUrl: profile.baseUrl || null, maxTokens: profile.maxTokens, hasApiKey: !profile.backend || profile.backend === "api", backend: profile.backend || "api", executable: profile.executable };
     this.modelSettings.profiles = [...this.modelSettings.profiles.filter((item) => item.name !== profile.name), saved];
     if (profile.activateAgent) this.modelSettings.activeAgent = profile.name;
-    if (profile.activateDreamAgent) { this.modelSettings.activeDreamAgent = profile.name; this.modelSettings.activeDreamModel = profile.model; this.modelSettings.dreamEnabled = true; }
     return this.getModelSettings();
   }
 
-  async saveDreamSettings(selection: string, model?: string): Promise<ModelSettings> {
-    this.modelSettings.activeDreamAgent = ["mode:follow", "mode:disabled"].includes(selection) ? "" : selection;
-    this.modelSettings.dreamEnabled = selection !== "mode:disabled";
-    this.modelSettings.activeDreamModel = this.modelSettings.activeDreamAgent ? model || this.modelSettings.profiles.find(p => p.name === selection)?.model : "";
-    return this.getModelSettings();
-  }
   async checkModelConnection(connection: Partial<ModelConnectionInput> & { profileId?: string }): Promise<ModelConnectionProbe> {
     await delay(350);
     const stored = this.modelSettings.profiles.find(p => p.name === connection.profileId);
@@ -1050,7 +1047,6 @@ export class MockCleoClient implements CleoClient {
   async selectChatModel(profileId: string, model: string): Promise<ModelSettings> {
     const profile = this.modelSettings.profiles.find(p => p.name === profileId);
     if (!profile || ![profile.model, ...(profile.models || [])].includes(model)) throw new Error("模型不属于所选连接。");
-    if (this.modelSettings.activeDreamAgent === profileId && !this.modelSettings.activeDreamModel) this.modelSettings.activeDreamModel = profile.model;
     profile.models = [...new Set([profile.model, ...(profile.models || [])])];
     profile.model = model;
     this.modelSettings.activeAgent = profileId;
@@ -1063,7 +1059,7 @@ export class MockCleoClient implements CleoClient {
     return this.getModelSettings();
   }
   async removeModelConnection(profileId: string): Promise<ModelSettings> {
-    if ([this.modelSettings.activeAgent, this.modelSettings.activeDreamAgent].includes(profileId)) throw new Error("这个连接正在被使用。切换所用模型后，才可移除。");
+    if ([this.modelSettings.activeAgent].includes(profileId)) throw new Error("这个连接正在被使用。切换所用模型后，才可移除。");
     this.modelSettings.profiles = this.modelSettings.profiles.filter(p => p.name !== profileId);
     return this.getModelSettings();
   }
@@ -1091,77 +1087,6 @@ export class MockCleoClient implements CleoClient {
     };
   }
 
-  async getMemoryReviewDetails(source: MemoryReviewSource): Promise<MemoryReviewDetails> {
-    await delay(240);
-    if (this.reviewingMemorySourceIds.has(source.id)) {
-      throw new Error("待确认的记忆来源不存在或已被处理");
-    }
-    return {
-      id: source.id,
-      source_version: source.source_version,
-      event_count: 3,
-      events: [
-        {
-          id: "mock-user",
-          type: "human",
-          content: "记住这个项目使用 local-first 的运行方式。",
-          created_at: source.updated_at,
-          metadata: {},
-        },
-        {
-          id: "mock-assistant",
-          type: "ai",
-          content: "已确认，配置、会话和记忆都保存在本地目录。",
-          created_at: source.updated_at,
-          metadata: {},
-        },
-        {
-          id: "mock-tool",
-          type: "tool_event",
-          content: null,
-          created_at: source.updated_at,
-          metadata: { name: "read_file", status: "success", result_omitted: true },
-        },
-      ],
-      omitted_events: [
-        {
-          id: "mock-session-created",
-          seq: 1,
-          type: "session_created",
-          actor: "system",
-          created_at: source.updated_at,
-        },
-      ],
-    };
-  }
-
-  async reviewMemorySource(
-    source: MemoryReviewSource,
-    _action: MemoryReviewAction,
-  ): Promise<WorkspaceSnapshot> {
-    if (this.reviewingMemorySourceIds.has(source.id)) {
-      throw new Error("这个记忆来源已被处理，请刷新后重试");
-    }
-    this.reviewingMemorySourceIds.add(source.id);
-    try {
-      await delay(520);
-      snapshot.memoryOverview.review_sources = snapshot.memoryOverview.review_sources.filter(
-        (candidate) => candidate.id !== source.id,
-      );
-      snapshot.memoryOverview.summary.pending_sources = snapshot.memoryOverview.review_sources.length;
-      snapshot.memoryOverview.dream_agent.pending_count = snapshot.memoryOverview.review_sources.filter(
-        (candidate) => candidate.status === "pending",
-      ).length;
-      snapshot.memoryOverview.dream_agent.failed_count = snapshot.memoryOverview.review_sources.filter(
-        (candidate) => candidate.status === "failed",
-      ).length;
-      snapshot.memoryOverview.dream_agent.status = snapshot.memoryOverview.dream_agent.failed_count ? "attention" : "idle";
-      snapshot.memoryOverview.dream_agent.last_processed_at = new Date().toISOString();
-      return clone(snapshot);
-    } finally {
-      this.reviewingMemorySourceIds.delete(source.id);
-    }
-  }
 
   async undoChanges(threadId: string): Promise<UndoChangesResult> {
     await delay(220);
@@ -1256,7 +1181,7 @@ const mockRepositoryFiles = [
   "README.md", "package.json", "tsconfig.json", "vite.config.ts", "index.html",
   "src/App.tsx", "src/main.tsx", "src/types.ts", "src/useCleoWorkspace.ts",
   "src/components/Conversation.tsx", "src/components/Inspector.tsx", "src/components/ThreadSidebar.tsx",
-  "src/components/ReviewActions.tsx", "src/components/Overlays.tsx", "src/components/MemoryView.tsx",
+  "src/components/ReviewActions.tsx", "src/components/Overlays.tsx", "src/components/LessonLibrary.tsx",
   "src/services/ipcCleoClient.ts", "src/services/mockCleoClient.ts", "src/styles/tokens.css", "src/styles/theme.css",
   "electron/main.mjs", "electron/preload.cjs", "electron/source-control.mjs", "tests/uiux-regressions.smoke.mjs",
   "docs/adr/0008-single-sidebar-flat-ui-and-review-loop.md",

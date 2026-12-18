@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from cleo.agents import Agent, DreamAgent
+from cleo.agents import Agent
 from cleo.integrations.codex import CodexAdapter
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,7 +62,6 @@ from cleo.sessions.policy import has_user_interaction
 
 def test_primary_runtime_boundaries_are_async() -> None:
     assert inspect.isasyncgenfunction(Agent.stream_text)
-    assert inspect.iscoroutinefunction(DreamAgent.invoke)
     assert inspect.iscoroutinefunction(CodexAdapter.start)
     assert inspect.iscoroutinefunction(CodexAdapter.reply)
 
@@ -74,10 +73,10 @@ def test_importing_the_backend_does_not_load_configuration(tmp_path) -> None:
     script = """
 import importlib
 for name in (
-    "cleo.desktop.server", "cleo.desktop.service", "cleo.agents", "cleo.agents.dream",
+    "cleo.desktop.server", "cleo.desktop.service", "cleo.agents",
     "cleo.agents.tools.codex_tools", "cleo.integrations.harnesses.factory",
     "cleo.mcp.agent_server", "cleo.mcp.codex_server", "cleo.mcp.memory_server",
-    "cleo.memory.worker", "cleo.bootstrap.container",
+    "cleo.bootstrap.container",
 ):
     importlib.import_module(name)
 import cleo.config.settings as module

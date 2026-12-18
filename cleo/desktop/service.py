@@ -10,22 +10,16 @@ import secrets
 import sqlite3
 import sys
 from collections.abc import Awaitable, Callable
-from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 from cleo.desktop.agent_system import AgentSystem, CallableRuntime, SingleAgentSystem, TurnInput
-from cleo.desktop.background_memory import BackgroundMemory
 from cleo.desktop.chat_runtime import ChatRuntime
 from cleo.desktop.configuration import (
-    background_memory_settings,
     create_model_connection,
-    read_background_memory_settings,
     read_model_settings,
     remove_model_connection,
     rename_model_connection,
-    save_background_memory_settings,
-    save_dream_settings,
     save_model_profile,
     select_chat_model,
 )
@@ -49,7 +43,6 @@ from cleo.desktop.projection import (
     path_name,
     project_id,
     project_name_from_id,
-    relative_time,
     stream_event_item,
     timeline_from_events,
 )
@@ -81,18 +74,8 @@ from cleo.integrations.git import (
     undo_git_checkpoint,
 )
 from cleo.memory.compaction import load_events
-from cleo.memory.consolidation import finish_write, invalidate_rewound_pending, project_lock
-from cleo.memory.dream_source import read_dream_source, register_dream_source, validate_dream_state
-from cleo.memory.overview import build_memory_overview
-from cleo.memory.paths import MEMORY_SPACES, memory_state_path, project_directory, session_directory
-from cleo.memory.state import (
-    get_session_source,
-    list_session_sources,
-    mark_consolidation_failed,
-    mark_consolidation_pending,
-    mark_consolidation_skipped,
-    mark_consolidation_started,
-)
+from cleo.memory.consolidation import finish_write, project_lock
+from cleo.memory.paths import project_directory
 from cleo.runtime.usage import ContextWindowUsage
 from cleo.sessions.rewind import REWIND_EVENT, active_events
 
@@ -167,6 +150,7 @@ PRODUCTIVITY_COMMANDS = (
     "/help",
     "/computeruse",
     WorkflowAuthor.COMMAND,
+    "/swarm",
     "/new",
     "/cwd",
     "/project",
@@ -196,13 +180,6 @@ PRODUCTIVITY_COMMANDS = (
 GENERAL_PROJECT = "general"
 
 
-def _create_default_dream_agent():
-    """Import and construct DreamAgent outside the desktop event-loop thread."""
-    from cleo.agents.dream import DreamAgent
-
-    return DreamAgent()
-
-
 class DesktopService:
     """Application-facing facade over SessionStore, Agent, and AgentAdapter."""
 
@@ -216,7 +193,6 @@ class DesktopService:
         store: Any | None = None,
         runtime: Any | None = None,
         agent_factory: Callable[..., Any] | None = None,
-        dream_agent_factory: Callable[[], Any] | None = None,
         adapter: Any | None = None,
         config: Any | None = None,
     ) -> None:
@@ -234,7 +210,6 @@ class DesktopService:
         self.store = store
         self.runtime = runtime
         self._agent_factory = agent_factory
-        self._dream_agent_factory = dream_agent_factory
         self._adapter_instance = adapter
         self._workflow_runs = WorkflowRuns(self)
         # Account usage per harness: (time read, windows). A reading is reused for a minute.
@@ -270,15 +245,6 @@ class DesktopService:
         self._harnesses_warmed = False
         self._last_query_backfilled = False
         self._runs = RunSupervisor()
-        self._memory_operations = 0
-        self._manual_memory_tasks: set[asyncio.Task] = set()
-        self._memory_closed = False
-        self._background_memory = BackgroundMemory(
-            settings=self._background_memory_settings,
-            sources=self._background_memory_sources,
-            review=self._review_background_memory_source,
-            busy=lambda: self._runs.any_running() or bool(self._memory_operations),
-        )
         self._project_paths: dict[str, str] = {}
         self._config = config
         if config is not None:
@@ -326,19 +292,18 @@ class DesktopService:
             records.append(manifest)
             previews[manifest["id"]] = page
         manifests = records
-        self._debug("load projects, threads and overview")
+        self._debug("load projects and threads")
         selected = next((m["id"] for m in manifests if m["id"] == self.runtime.current_thread_id),
                         manifests[0]["id"] if manifests else None)
         # Each part waits on files and Git processes of its own: they are read side by side
         # (#162). Only the open conversation reads its Git diff and undo record.
-        projects, threads, memory = await asyncio.gather(
+        projects, threads = await asyncio.gather(
             self._projects(manifests),
             asyncio.gather(*(
                 self._thread(m) if m["id"] == selected
                 else self._thread(m, include_history=False, preview=previews[m["id"]])
                 for m in manifests
             )),
-            self.load_memory(),
         )
         threads = list(threads)
         self._debug("load result")
@@ -356,7 +321,6 @@ class DesktopService:
         return workspace_view(
             projects=projects,
             threads=threads,
-            memory=memory,
             runtime=self._runtime_profile(active_manifest),
             active=active_manifest,
             backend=backend_view(
@@ -369,37 +333,6 @@ class DesktopService:
                 config_status=self._config.status() if self._config is not None else None,
             ),
         )
-
-    async def load_memory(self) -> dict[str, Any]:
-        """Refresh memory without reloading or activating any conversation."""
-        def read():
-            overview = build_memory_overview(memory_root=self.settings.MEMORY_DIR)
-            for source in overview["review_sources"]:
-                try:
-                    manifest = self.store.load_manifest(source["session_id"])
-                except (FileNotFoundError, OSError, ValueError):
-                    continue
-                if (
-                    manifest["space"] == source["space"]
-                    and manifest["project"] == source["project"]
-                    and manifest.get("title")
-                ):
-                    source["title"] = manifest.get("title")
-            return overview
-
-        overview = await asyncio.to_thread(read)
-        timings, timing_error = await self._timing_summaries(kind="dream")
-        for timing in timings:
-            try:
-                timing["title"] = self.store.load_manifest(timing["sessionId"]).get("title")
-            except (FileNotFoundError, OSError, ValueError):
-                pass
-        overview["timings"] = timings
-        overview["timingError"] = timing_error
-        return {
-            "memoryOverview": overview,
-            "memories": [self._memory_entry(entry) for entry in overview["entries"]],
-        }
 
     async def load_thread(self, *, thread_id: str, activate: bool = True) -> dict[str, Any]:
         """Reload one persisted thread and make it the active resume target."""
@@ -528,8 +461,7 @@ class DesktopService:
                                        item_id, field, offset)
 
     async def delete_thread(self, *, thread_id: str) -> dict[str, Any]:
-        async with self._memory_operation():
-            return await self._delete_thread(thread_id=thread_id)
+        return await self._delete_thread(thread_id=thread_id)
 
     async def _delete_thread(self, *, thread_id: str) -> dict[str, Any]:
         """Delete one local thread after releasing any resident provider session."""
@@ -594,8 +526,7 @@ class DesktopService:
         manifest = self.store.load_manifest(thread_id)
         if self._runs.is_running(thread_id) or self._runs.is_switching(thread_id):
             raise ValueError(tr("service.a_running_thread_cannot_move_to_another_project"))
-        async with self._memory_operation():
-            await self._move_thread(manifest, project_id_value, require_known=True)
+        await self._move_thread(manifest, project_id_value, require_known=True)
         return await self.load_workspace()
 
     async def _move_thread(
@@ -727,8 +658,7 @@ class DesktopService:
         return {**await self.load_workspace(), "selectedProjectId": project_id(memory_space, name)}
 
     async def remove_project(self, *, project_id_value: str) -> dict[str, Any]:
-        async with self._memory_operation():
-            return await self._remove_project(project_id_value=project_id_value)
+        return await self._remove_project(project_id_value=project_id_value)
 
     async def _remove_project(self, *, project_id_value: str) -> dict[str, Any]:
         """Remove a project from navigation without deleting local data."""
@@ -838,300 +768,6 @@ class DesktopService:
         if first_restored_id is not None:
             self._activate(self.store.load_manifest(first_restored_id))
         return await self.load_workspace()
-
-    async def review_memory_source(
-        self,
-        *,
-        space: str,
-        project: str,
-        session_id: str,
-        action: str,
-    ) -> dict[str, Any]:
-        if self._memory_closed:
-            raise ValueError("Memory consolidation is stopped for shutdown")
-        task = asyncio.current_task()
-        self._manual_memory_tasks.add(task)
-        try:
-            async with self._memory_operation():
-                return await self._review_memory_source(
-                    space=space, project=project, session_id=session_id, action=action,
-                )
-        finally:
-            self._manual_memory_tasks.discard(task)
-
-    @asynccontextmanager
-    async def _memory_operation(self):
-        """Yield only after background publication stops, and prevent another batch."""
-        self._memory_operations += 1
-        try:
-            await self._background_memory.cancel()
-            yield
-        finally:
-            self._memory_operations -= 1
-
-    async def _review_memory_source(
-        self, *, space: str, project: str, session_id: str, action: str,
-    ) -> dict[str, Any]:
-        """Resolve one source in the desktop memory review queue."""
-        if action not in {"consolidate", "skip"}:
-            raise ValueError(tr("service.unsupported_memory_action_value", p0=action))
-        if action == "consolidate" and not self._background_memory_settings()["dreamEnabled"]:
-            raise ValueError("Memory consolidation is disabled in settings")
-        validate_dream_state(self.settings.MEMORY_DIR, space)
-        state_path = memory_state_path(self.settings.MEMORY_DIR, space)
-        source = get_session_source(space, project, session_id, path=state_path)
-        if source is None:
-            raise ValueError(tr("service.the_memory_source_awaiting_confirmation_does_not"))
-        if source.get("status") not in {"pending", "failed"}:
-            raise ValueError(tr("service.this_memory_source_was_already_processed_refresh"))
-
-        if action == "skip":
-            reason = tr("service.the_user_ignored_this_source_in_the_desktop_conf")
-            mark_consolidation_skipped(
-                space,
-                project,
-                session_id,
-                str(source["source_hash"]),
-                reason=reason,
-                review_result={"provider": "manual", "decision": "skip", "reason": reason},
-                path=state_path,
-            )
-        else:
-            mark_consolidation_started(
-                space,
-                project,
-                session_id,
-                str(source["source_hash"]),
-                phase="initializing",
-                path=state_path,
-            )
-            try:
-                factory = self._dream_agent_factory or _create_default_dream_agent
-                dream_agent = await asyncio.to_thread(factory)
-                if not self._background_memory_settings()["dreamEnabled"]:
-                    raise asyncio.CancelledError
-                await dream_agent.invoke(
-                    space=space, project=project, session_id=session_id, force=True,
-                )
-            except asyncio.CancelledError:
-                current = get_session_source(space, project, session_id, path=state_path)
-                if current and current["source_hash"] == source["source_hash"]:
-                    initializing = (current["status"] == "running"
-                                    and current.get("processing_phase") == "initializing")
-                    cancelled = (current["status"] == "failed" and str(
-                        current.get("last_error") or "",
-                    ).startswith("Consolidation cancelled;"))
-                    if initializing or cancelled:
-                        mark_consolidation_pending(
-                            space, project, session_id, source["source_hash"], path=state_path,
-                        )
-                raise
-            except Exception as exc:
-                current = get_session_source(space, project, session_id, path=state_path)
-                if current is None or current.get("status") != "failed":
-                    mark_consolidation_failed(
-                        space,
-                        project,
-                        session_id,
-                        str(source["source_hash"]),
-                        str(exc),
-                        path=state_path,
-                    )
-                raise
-
-        return await self.load_workspace()
-
-    async def get_background_memory_state(self) -> dict[str, Any]:
-        return self._background_memory.state()
-
-    async def get_memory_sources(self) -> dict[str, Any]:
-        from cleo.memory.source_settings import read_source_settings
-        from cleo.memory.sources import MemorySources
-        path = Path(self.settings.PROFILE_DIR).with_name("memory-sources.json")
-        return {"settings": read_source_settings(path),
-                **await asyncio.to_thread(
-                    MemorySources(self.settings.MEMORY_DIR, path).list_memory_sources)}
-
-    async def save_memory_sources(self, *, settings: dict[str, Any]) -> dict[str, Any]:
-        from cleo.memory.source_settings import save_source_settings
-        path = Path(self.settings.PROFILE_DIR).with_name("memory-sources.json")
-        save_source_settings(path, settings)
-        return await self.get_memory_sources()
-
-    async def _cancel_manual_memory(self) -> None:
-        tasks = [task for task in self._manual_memory_tasks
-                 if task is not asyncio.current_task() and not task.done()]
-        for task in tasks:
-            if not task.cancelling():
-                task.cancel()
-        if tasks:
-            await asyncio.shield(asyncio.gather(*tasks, return_exceptions=True))
-
-    def _background_memory_settings(self) -> dict[str, Any]:
-        if self._config is not None:
-            return background_memory_settings(self._config.snapshot.settings.active_profiles)
-        return read_background_memory_settings(self.settings.PROFILE_DIR)
-
-    async def save_background_memory_settings(
-        self, *, enabled: bool, intervalMinutes: int | None = None,
-        pendingThreshold: int | None = None,
-    ) -> dict[str, Any]:
-        self._reloaded(save_background_memory_settings(
-            self.settings.PROFILE_DIR, enabled, intervalMinutes, pendingThreshold,
-        ))
-        if not enabled:
-            await self._background_memory.cancel()
-        self._background_memory.reset_schedule()
-        return self._background_memory.state()
-
-    async def run_background_memory_review(self) -> dict[str, Any]:
-        self._background_memory.start_if_due()
-        return self._background_memory.state()
-
-    async def cancel_background_memory_review(self) -> dict[str, Any]:
-        await self._background_memory.cancel()
-        return self._background_memory.state()
-
-    def _background_memory_sources(self) -> list[dict[str, Any]]:
-        sources = []
-        for space in MEMORY_SPACES:
-            for source in list_session_sources(
-                space, path=memory_state_path(self.settings.MEMORY_DIR, space),
-            ):
-                if not BackgroundMemory.retryable(source):
-                    continue
-                try:
-                    manifest = self.store.load_manifest(source["session_id"])
-                except (OSError, ValueError):
-                    continue
-                if (manifest.get("owner_type") == "user"
-                        and (manifest["space"], manifest["project"]) == (space, source["project"])
-                        and not self._is_removed_project(manifest)):
-                    sources.append(source)
-        return sorted(sources, key=lambda source: source.get("last_updated_at") or "")
-
-    async def _review_background_memory_source(
-        self, source: dict[str, Any],
-    ) -> dict[str, Any] | None:
-        space, project, session_id = source["space"], source["project"], source["session_id"]
-        state_path = memory_state_path(self.settings.MEMORY_DIR, space)
-        before = get_session_source(space, project, session_id, path=state_path)
-        failures_before = int((before or {}).get("failure_count") or 0)
-        try:
-            manifest = self.store.load_manifest(session_id)
-            if manifest.get("owner_type") != "user" or self._is_removed_project(manifest):
-                return
-            factory = self._dream_agent_factory or _create_default_dream_agent
-            agent = await asyncio.to_thread(factory)
-            # A foreground turn may have started while the model was being constructed.
-            settings = self._background_memory_settings()
-            if (self._runs.any_running() or self._memory_operations
-                    or not settings["enabled"] or not settings["dreamEnabled"]):
-                raise asyncio.CancelledError
-            return await agent.invoke(
-                space=space, project=project, session_id=session_id, force=False,
-            )
-        except asyncio.CancelledError:
-            current = get_session_source(space, project, session_id, path=state_path)
-            # A task cancelled while waiting for the project lock does not own a
-            # live worker's running state. DreamAgent records its own cancellation.
-            cancelled = str((current or {}).get("last_error") or "").startswith(
-                "Consolidation cancelled;",
-            )
-            if (current and current["source_hash"] == source["source_hash"]
-                    and current["status"] == "failed" and cancelled):
-                mark_consolidation_pending(
-                    space, project, session_id, source["source_hash"], path=state_path,
-                )
-            raise
-        except Exception as error:
-            current = get_session_source(space, project, session_id, path=state_path)
-            # DreamAgent records a failure once it owns the source. A failure before that
-            # (model construction, pre-run checks) still spends one automatic attempt, even
-            # when the source was already failed by an earlier attempt.
-            recorded = (current is not None
-                        and int(current.get("failure_count") or 0) != failures_before)
-            if current and current["source_hash"] == source["source_hash"] and not recorded:
-                mark_consolidation_failed(
-                    space, project, session_id, source["source_hash"], str(error),
-                    path=state_path,
-                )
-            raise
-
-    async def get_memory_review_details(
-        self,
-        *,
-        space: str,
-        project: str,
-        session_id: str,
-    ) -> dict[str, Any]:
-        """Purpose: Preview the same current evidence snapshot used by DreamAgent.
-        Input: Source identity. Output: Redacted records with bounded tool excerpts and original
-        source references, without cache/state writes.
-        """
-        source = get_session_source(
-            space,
-            project,
-            session_id,
-            path=memory_state_path(self.settings.MEMORY_DIR, space),
-        )
-        if source is None or source.get("status") not in {"pending", "failed"}:
-            raise ValueError(tr("service.the_memory_source_does_not_exist_or_was_already"))
-        from cleo.memory.dream_projection import project_events
-
-        _, raw_events, _ = await asyncio.to_thread(
-            read_dream_source, self.store, space, project, session_id,
-        )
-        records = await asyncio.to_thread(project_events, raw_events)
-        events = []
-        represented_event_ids: set[str] = set()
-        for record in records:
-            if record.kind.startswith("session_"):
-                continue
-            represented_event_ids.update(record.event_ids)
-            kind = {"user_message": "human", "assistant_message": "ai"}.get(
-                record.kind, record.kind,
-            )
-            message = record.body.get("message") or {}
-            message_data = message.get("data") or message
-            content = (
-                record.body.get("content", message_data.get("content"))
-                if kind in {"human", "ai"} else record.body
-            )
-            events.append(
-                {
-                    "id": record.event_ids[0],
-                    "type": kind,
-                    "content": content,
-                    "created_at": record.created_at,
-                    "metadata": {
-                        "from_seq": record.seq, "to_seq": record.end_seq,
-                        "method": record.method,
-                        "source_path": str(session_directory(
-                            self.settings.MEMORY_DIR, space, project, session_id,
-                        ) / "events.jsonl"),
-                        "event_ids": record.event_ids,
-                    },
-                }
-            )
-        omitted_events = [
-            {
-                "id": str(event.get("id") or ""),
-                "seq": int(event.get("seq", 0)),
-                "type": str(event.get("type") or "unknown"),
-                "actor": str(event.get("actor") or "unknown"),
-                "created_at": event.get("created_at"),
-            }
-            for event in raw_events
-            if str(event.get("id") or "") not in represented_event_ids
-        ]
-        return {
-            "id": f"{space}:{project}:{session_id}",
-            "source_version": int(source.get("source_version", 0)),
-            "event_count": len(raw_events),
-            "events": events,
-            "omitted_events": omitted_events,
-        }
 
     async def create_thread(
         self,
@@ -1251,9 +887,8 @@ class DesktopService:
                 },
             )
         if memory_space == "productivity":
-            if permissions and self._routing_permission_setting(manifest) == "inherit":
+            if permissions:
                 await self._update_runtime(thread_id=manifest["id"], update=permissions)
-            await self._apply_routing_permissions(self.store.load_manifest(manifest["id"]))
             manifest = self.store.load_manifest(manifest["id"])
         self._activate(manifest)
         return await self._thread(manifest)
@@ -1423,16 +1058,24 @@ class DesktopService:
             if not await hook.prepare(request):
                 return
         prompt, display_prompt = request.prompt, request.display_prompt
+        # Reading selected examples may yield while another turn starts.
+        if self._runs.unfinished(thread_id) is not None:
+            raise RuntimeError(tr("service.the_current_run_has_not_ended_wait_for_the_stop"))
         active_run_id = self._runs.start(thread_id, asyncio.current_task(), run_id)
         # Only an id the caller chose can be sent again; one made up here names no operation.
         (self._handoff_state("named").add if run_id else self._handoff_state("named").discard)(
             thread_id)
         steering = None
         try:
-            await self._background_memory.cancel()
             if manifest["space"] == "productivity" and prompt.split(maxsplit=1)[0] == "/workflow":
                 await self._note_query(thread_id, emit)
                 await self._workflow_runs.turn(manifest, prompt, emit)
+                return
+            if manifest["space"] == "productivity" and prompt.split(maxsplit=1)[0] == "/swarm":
+                from cleo.desktop.swarm_runs import swarm_turn
+
+                await self._note_query(thread_id, emit)
+                await swarm_turn(self, manifest, prompt, emit, active_run_id)
                 return
             # Commands such as /rename only change the conversation; a skill or a workflow to
             # write was expanded into a message by the hooks above.
@@ -1457,10 +1100,14 @@ class DesktopService:
                     manifest = self.store.load_manifest(thread_id)
                 if had_pending_permissions:
                     await emit({"type": "runtime", "runtime": self._runtime_profile(manifest)})
-            await self._apply_routing_permissions(manifest, run_id=active_run_id)
+            from cleo.routing.selection import user_selection
+
+            productivity = getattr(self.settings, "productivity", None)
+            self.store.update_manifest(
+                thread_id, routing_permission_run_id=active_run_id,
+                swarm_selection=user_selection(task_prompt, productivity),
+            )
             manifest = self.store.load_manifest(thread_id)
-            if self._routing_permission_setting(manifest) != "inherit":
-                await emit({"type": "runtime", "runtime": self._runtime_profile(manifest)})
             await self._claim_workspace(manifest)
             terminal = None
 
@@ -1531,6 +1178,9 @@ class DesktopService:
                     break
                 prompt, steer_ids = next_message
                 task_prompt = prompt
+                manifest = self.store.update_manifest(
+                    thread_id, swarm_selection=user_selection(task_prompt, productivity),
+                )
                 display_prompt = None
                 attachments = []
                 client_timing = None
@@ -1565,7 +1215,7 @@ class DesktopService:
                         ) == active_run_id:
                             self.store.update_manifest(
                                 thread_id, routing_permission_run_id=None,
-                                routing_permission_preset=None,
+                                swarm_selection=None,
                             )
                         self._runs.finish(thread_id)
                         if manifest["space"] == "productivity":
@@ -1576,7 +1226,7 @@ class DesktopService:
         return [
             ComputerUseHook(self._computer_command),
             WorkflowAuthor(lambda: [item["id"] for item in
-                                    self._workflow_library().view()["harnesses"]]),
+                                    self._workflow_library().view()["harnesses"]], self.store),
             SkillExpander(self._local_skills),
         ]
 
@@ -1654,13 +1304,11 @@ class DesktopService:
         Input: Thread and the edited message's timeline ID. Output: Refreshed thread. The raw
         log keeps the removed turns behind a rewind marker; file changes are not reverted.
         """
-        # Drain before taking the project lock: the worker needs that lock to exit.
-        async with self._memory_operation():
-            manifest = self.store.load_manifest(thread_id)
-            async with project_lock(project_directory(
-                self.settings.MEMORY_DIR, manifest["space"], manifest["project"],
-            )):
-                return await self._rewind_thread(thread_id=thread_id, item_id=item_id)
+        manifest = self.store.load_manifest(thread_id)
+        async with project_lock(project_directory(
+            self.settings.MEMORY_DIR, manifest["space"], manifest["project"],
+        )):
+            return await self._rewind_thread(thread_id=thread_id, item_id=item_id)
 
     async def _rewind_thread(self, *, thread_id: str, item_id: str) -> dict[str, Any]:
         if self._runs.unfinished(thread_id) is not None:
@@ -1698,12 +1346,6 @@ class DesktopService:
             space=space, project=project, session_id=thread_id,
             event_type=REWIND_EVENT, actor="user", data={"turn_id": item_id},
         )
-        events = self.store.read_events(thread_id)
-        invalidate_rewound_pending(
-            session_directory(self.settings.MEMORY_DIR, space, project, thread_id) / "dream.json",
-            events,
-        )
-        register_dream_source(self.store, space, project, thread_id, events)
 
     def _workspace_root(self, manifest: dict[str, Any]) -> str:
         cwd = manifest.get("cwd") or str(self.settings.active_directory_profile.root_path)
@@ -1784,13 +1426,6 @@ class DesktopService:
             await questions(session_id)
         if Capability.USER_APPROVALS in capabilities_of(implementation):
             await implementation.enable_user_approvals(session_id)
-        preset = self._routing_permission_setting(manifest)
-        if preset != "inherit":
-            if approval is not None or access is not None:
-                raise ValueError("子任务路由使用统一权限，请在设置 → 子任务路由中修改。")
-            from cleo.routing.permissions import native_permissions
-
-            options.update(native_permissions(implementation.provider_type, preset))
         if approval is not None:
             options["approval_mode"] = approval
         if access is not None:
@@ -1874,15 +1509,12 @@ class DesktopService:
         )
 
     async def _apply_pending_permissions(self, manifest: dict[str, Any]) -> None:
-        """Purpose: Apply queued per-harness permissions unless a unified choice supersedes them.
+        """Purpose: Apply queued per-harness permissions before the next turn.
 
         Input: Reserved session manifest. Output: Native update and guarded queue cleanup.
         """
         pending = manifest.get("pending_runtime_permissions")
         if not pending:
-            return
-        if self._routing_permission_setting(manifest) != "inherit":
-            # Keep the queue until the replacement native permissions succeed.
             return
         # Changes made after this run was reserved belong to the following run.
         latest = self.store.load_manifest(manifest["id"])
@@ -1906,9 +1538,6 @@ class DesktopService:
         command: bool = False,
     ) -> dict[str, Any]:
         manifest = self.store.load_manifest(thread_id)
-        if ("access" in update or "approval" in update) \
-                and self._routing_permission_setting(manifest) != "inherit":
-            raise ValueError("子任务路由使用统一权限，请在设置 → 子任务路由中修改。")
         if "routingMode" in update:
             if len(update) != 1:
                 raise ValueError("请单独修改执行模式。")
@@ -2030,10 +1659,6 @@ class DesktopService:
         """Purpose: Manually update benchmark metadata. Output: cache status and policy."""
         return await self._routing_controls().refresh_benchmarks()
 
-    async def submit_routing_feedback(self, update: dict) -> dict[str, Any]:
-        """Purpose: Persist explicit user attribution. Output: refreshed routing view."""
-        return await self._routing_controls().submit_feedback(update)
-
     async def save_benchmark_connection(self, update: dict) -> dict[str, Any]:
         """Purpose: Save backend-only benchmark credentials. Input: edits. Output: safe metadata."""
         return await self._routing_controls().save_benchmark_connection(update)
@@ -2097,6 +1722,50 @@ class DesktopService:
             "defaultProductivityProvider": self.settings.productivity.default_provider,
             "defaultRoutingMode": self._routing_mode(None),
         }
+
+    async def get_workflow_examples(self, *, project_id_value: str) -> list[dict[str, Any]]:
+        from cleo.desktop.workflow_examples import list_examples
+
+        name = project_name_from_id(project_id_value)
+        if (project_id("productivity", name) != project_id_value
+                or self.runtime.is_project_removed("productivity", name)):
+            raise ValueError(tr("workflows.examples_invalid"))
+        return await asyncio.to_thread(list_examples, self.store, name)
+
+    async def list_swarms(self, *, thread_id: str) -> list[dict[str, Any]]:
+        from cleo.routing.swarm import list_swarms
+
+        manifest = self.store.load_manifest(thread_id)
+        return await asyncio.to_thread(
+            list_swarms, self.store.memory_root / ".routing", manifest["id"])
+
+    async def workflow_from_swarm(self, *, thread_id: str, swarm_id: str) -> dict[str, Any]:
+        from cleo.desktop.swarm_export import swarm_draft
+
+        manifest = self.store.load_manifest(thread_id)
+        return await asyncio.to_thread(
+            swarm_draft, self.store.memory_root / ".routing", manifest["id"], swarm_id)
+
+    async def get_workflow_lessons(self) -> list[dict[str, Any]]:
+        from cleo.workflows.lessons import list_lessons
+
+        return await asyncio.to_thread(list_lessons, self.settings.DATA_DIR)
+
+    async def save_workflow_lesson(self, *, run_id: str, node_id: str, text: str) -> dict[str, Any]:
+        from cleo.workflows.lessons import save_lesson
+
+        run = self._workflow_runs.completed(run_id)
+        return await asyncio.to_thread(save_lesson, self.settings.DATA_DIR, run, node_id, text)
+
+    async def forget_workflow_lesson(self, *, lesson_id: str) -> None:
+        from cleo.workflows.lessons import forget_lesson
+
+        await asyncio.to_thread(forget_lesson, self.settings.DATA_DIR, lesson_id)
+
+    async def plan_workflow_fork(self, *, run_id: str, node_id: str) -> dict[str, list[str]]:
+        from cleo.workflows.fork import plan_fork
+
+        return plan_fork(self._workflow_runs.completed(run_id), node_id)
 
     def _workflow_library(self) -> WorkflowLibrary:
         return WorkflowLibrary(self.settings.DATA_DIR / "workflows", self.settings.productivity)
@@ -2263,16 +1932,6 @@ class DesktopService:
                 raise ValueError(tr("service.wait_for_the_current_task_to_finish_before_chang"))
         return self._reloaded(save_model_profile(self.settings.PROFILE_DIR, profile))
 
-    async def save_dream_settings(
-        self, *, selection: str, model: str | None = None,
-    ) -> dict[str, Any]:
-        if selection != "mode:disabled" and self._runs.any_running():
-            raise ValueError(tr("service.wait_for_the_current_task_to_finish_before_chang_2"))
-        result = self._reloaded(save_dream_settings(self.settings.PROFILE_DIR, selection, model))
-        await self._background_memory.cancel()
-        await self._cancel_manual_memory()
-        return result
-
     def _require_idle_configuration(self) -> None:
         if self._runs.any_running():
             raise ValueError(tr("service.wait_for_the_current_task_to_finish_before_chang"))
@@ -2386,8 +2045,7 @@ class DesktopService:
         }
 
     async def reset_workspace(self) -> dict[str, Any]:
-        async with self._memory_operation():
-            return await self._reset_workspace()
+        return await self._reset_workspace()
 
     async def _reset_workspace(self) -> dict[str, Any]:
         from cleo.integrations.workspace import reset_workspace_to_main
@@ -2447,13 +2105,6 @@ class DesktopService:
         next turn (see ``ChatRuntime.stream``); harness providers are swapped for new sessions while
         live sessions keep theirs.
         """
-        if (not new.active_profiles.background_memory_enabled
-                or not new.active_profiles.dream_enabled):
-            self._background_memory.request_cancel()
-        if not new.active_profiles.dream_enabled:
-            for task in self._manual_memory_tasks:
-                if not task.done() and not task.cancelling():
-                    task.cancel()
         adapter = self._adapter_instance
         if adapter is None or not hasattr(adapter, "provider_settings"):
             return
@@ -2466,13 +2117,10 @@ class DesktopService:
         }))
 
     async def shutdown(self) -> None:
-        self._memory_closed = True
         self._closed_for_release = True
         for timer in self._release_timers.values():
             timer.cancel()
         self._release_timers.clear()
-        await self._background_memory.cancel(close=True)
-        await self._cancel_manual_memory()
         from cleo.computer.host import controller
         from cleo.integrations.computer import close_connections
         await close_connections()
@@ -3129,10 +2777,8 @@ class DesktopService:
         # Undo is offered in the open conversation; a sidebar row does not run Git for it (#162).
         can_undo = await asyncio.to_thread(self._can_undo, manifest) if include_history else False
         thread_id = manifest["id"]
-        # A subtask delegated by subtask routing, and a workflow node's session, runs inside the
-        # run of the conversation that started it, not in the desktop's run registry: it is
-        # running while its own session says so and some ancestor's run is live (routing nests a
-        # few levels deep). The run stays the ancestor's: such a session has no run id of its own.
+        # Workflow nodes and Swarm descendants share the initiating desktop run.
+        # Each session also has its own status, so finished siblings remain idle.
         running = self._runs.is_running(thread_id) or bool(
             (manifest.get("routing_task_id") or manifest.get("workflow_session"))
             and manifest.get("status") == "running"
@@ -3167,19 +2813,14 @@ class DesktopService:
         )
         return result
 
-    def _ancestor_run_live(self, manifest: dict[str, Any], depth: int = 8) -> bool:
-        """Purpose: Whether any conversation above a delegated subtask has a live desktop run.
-
-        Input: the subtask's manifest. Output: True when a parent, grandparent, ... (bounded) is
-        running in the desktop's run registry; missing or unreadable manifests end the walk.
-        """
+    def _ancestor_run_live(self, manifest: dict[str, Any]) -> bool:
+        """Follow session ownership until a live desktop run, a missing parent or a cycle."""
         parent_id = manifest.get("parent_session_id")
         seen: set[str] = set()
-        while parent_id and depth > 0 and parent_id not in seen:
+        while parent_id and parent_id not in seen:
             if self._runs.is_running(parent_id):
                 return True
             seen.add(parent_id)
-            depth -= 1
             try:
                 parent_id = self.store.load_manifest(parent_id).get("parent_session_id")
             except (OSError, ValueError, KeyError):
@@ -3283,7 +2924,6 @@ class DesktopService:
         model = str(options.get("model") or default_model or "default")
         capabilities = self._session_capabilities(manifest)
         permissions = default_permissions(defaults, provider_type)
-        permission_preset = self._routing_permission_setting(manifest)
         return {
             "provider": provider,
             "routingMode": self._routing_mode(manifest),
@@ -3306,8 +2946,6 @@ class DesktopService:
             "settingsRevision": manifest.get("runtime_settings_revision", 0),
             "steerMode": self._steer_mode(manifest),
             "permissionOptions": self._permission_options(manifest, provider_type),
-            **({"routingPermissionPreset": permission_preset}
-               if permission_preset != "inherit" else {}),
             "pendingPermissions": self._pending_permissions_profile(manifest),
         }
 
@@ -3325,43 +2963,6 @@ class DesktopService:
         except (OSError, ValueError, sqlite3.Error):
             return None
 
-    def _routing_permission_setting(self, manifest):
-        """Purpose: Describe the user-selected route-wide execution preset.
-
-        Input: Session manifest. Output: Current configured preset, or legacy inheritance.
-        """
-        from cleo.routing.models import RoutingSettings, execution_mode, load_policy
-
-        config_path = getattr(self.settings, "PROFILE_DIR", None)
-        policy = (load_policy(Path(config_path).with_name("routing.json"))
-                  if config_path else RoutingSettings())
-        return policy.permission_preset if execution_mode(policy, manifest) == "auto" else "inherit"
-
-    async def _apply_routing_permissions(self, manifest, *, run_id=None):
-        """Purpose: Snapshot user authorization before any main or worker execution.
-
-        Input: Idle/reserved session and optional run ID. Output: Native options and turn preset.
-        """
-        from cleo.routing.permissions import native_permissions
-
-        preset = self._routing_permission_setting(manifest)
-        if self._routing_mode(manifest) != "auto":
-            return
-        if preset != "inherit" and manifest["space"] == "productivity":
-            await self._ensure_productivity_session(manifest)
-            await self._adapter().update_session_options(
-                manifest["id"], **native_permissions(self._session_provider_type(manifest), preset),
-            )
-            pending = manifest.get("pending_runtime_permissions")
-            if pending and self.store.load_manifest(manifest["id"]).get(
-                "pending_runtime_permissions",
-            ) == pending:
-                self._runtime_revision(manifest["id"], pending_runtime_permissions=None)
-        if run_id is not None:
-            self.store.update_manifest(
-                manifest["id"], routing_permission_run_id=run_id, routing_permission_preset=preset,
-            )
-
     def _routing_mode(self, manifest):
         """Purpose: Describe session execution selection. Output: host-owned manual/auto mode."""
         from cleo.routing.models import RoutingSettings, execution_mode, load_policy
@@ -3372,15 +2973,8 @@ class DesktopService:
         return execution_mode(policy, manifest)
 
     def _validate_routing_mode(self, mode):
-        """Purpose: Reject unsupported or disabled automatic execution. Input: requested mode."""
-        from cleo.routing.models import load_policy
-
         if mode not in {"manual", "auto"}:
-            raise ValueError("执行模式必须为指定 harness 或子任务路由。")
-        if mode == "auto" and not load_policy(
-            Path(self.settings.PROFILE_DIR).with_name("routing.json"),
-        ).enabled:
-            raise ValueError("请先在设置中配置并开启子任务路由。")
+            raise ValueError("Swarm 执行模式必须为 manual 或 auto。")
 
     @staticmethod
     def _capabilities(provider_type: str | None) -> frozenset[Capability]:
@@ -3838,7 +3432,6 @@ class DesktopService:
                 }),
                 session_store=self.store,
                 computer_config_path=Path(self.settings.PROFILE_DIR).with_name("computer-use.json"),
-                source_config_path=Path(self.settings.PROFILE_DIR).with_name("memory-sources.json"),
             )
         return self._adapter_instance
 
@@ -3916,19 +3509,6 @@ class DesktopService:
             }
         )
         await emit({"type": "done", "summary": title})
-
-    @staticmethod
-    def _memory_entry(entry: dict[str, Any]) -> dict[str, Any]:
-        scope = "preference" if entry["category"] == "preference" else "project"
-        source = f"{entry['space']}/{entry['project']}"
-        return {
-            "id": entry["id"],
-            "scope": scope,
-            "title": entry["title"],
-            "content": entry["content"],
-            "source": source,
-            "updatedAt": relative_time(entry["updated_at"]),
-        }
 
     @staticmethod
     async def _chat_attachment(item: dict[str, Any]) -> dict[str, str]:

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 import test from "node:test";
-import { awaitCleanup, CLEANUP_LOCK, findInstalledRuntime, INSTALL_STAGES, installProgress, installRuntime, lockDelta, parseRuntimeRegistry,
+import { awaitCleanup, prepareUserRuntime, CLEANUP_LOCK, findInstalledRuntime, INSTALL_STAGES, installProgress, installRuntime, lockDelta, parseRuntimeRegistry,
   pipProgress, readRuntimePlan, readRuntimeRegistry, reusableRuntimes, RUNTIME_REGISTRY, runtimeLayers,
   watchCancellation } from "../electron/online-runtime.mjs";
 import { desktopPlatform } from "../electron/platform.mjs";
@@ -19,7 +19,7 @@ const electron = join(dirname(fileURLToPath(import.meta.url)), "../electron");
 // prepare-online-package.py ships these modules beside the installer entry point.
 const PACKAGED = ["online-runtime.mjs", "release-downloads.mjs", "platform.mjs", "run-command.mjs",
   "i18n.mjs", "locales.json", "recovery-locales.json",
-  "computer/startup.mjs", "computer/schemes.mjs"];
+  "computer/startup.mjs", "computer/schemes.mjs", "demo-frame.mjs"];
 
 async function readyRuntime(directory, key) {
   const python = join(directory, "python", process.platform === "win32" ? "python.exe" : "bin/python3");
@@ -91,7 +91,7 @@ test("a corrupt runtime archive is rejected and its staging files are cleaned", 
   t.mock.method(globalThis, "fetch", async () => new Response("corrupt"));
   const cache = join(root, "cache");
   await assert.rejects(installRuntime({ resources, root: cache }), /SHA-256/);
-  assert.deepEqual(await readdir(cache), ["downloads"]);
+  assert.deepEqual(await readdir(cache), []);
   assert.equal((await readFile(join(resources, "runtime/cleo.whl"), "utf8")), "fixture");
 });
 
@@ -523,4 +523,23 @@ test("a ready target is not handed out when the installer cannot mark itself for
   } finally { await chmod(online, 0o755); }
   assert.ok(!events.some(event => event.stage === "runtime-ready" || event.stage === "done"));
   assert.equal(await installRuntime({ resources, root: online }), join(online, plan.key));
+});
+
+test("macOS first open provisions only the launching profile and subsequent offline starts skip installation", { skip: process.platform === "win32" }, async t => {
+  const { resources, root } = await layeredFixture(t);
+  const plan = readRuntimePlan(resources);
+  const dataHome = join(root, "profile");
+  const online = join(dataHome, "runtimes/online");
+  const controlRoot = join(dataHome, "evolution");
+  await scriptedRuntime(online, hash("earlier install"), { layers: runtimeLayers(plan), requirements: LOCK });
+  const show = t.mock.fn(() => () => {});
+  const options = { resources, dataHome, controlRoot, onMissing: show };
+  const runtime = await prepareUserRuntime(options);
+  assert.equal(runtime, join(online, plan.key));
+  assert.equal(JSON.parse(await readFile(join(runtime, "ready.json"))).managedUpdateRoot, controlRoot);
+  assert.equal(await prepareUserRuntime(options), runtime);
+  assert.equal(show.mock.callCount(), 1);
+  assert.equal(findInstalledRuntime(resources, dataHome), runtime);
+  assert.deepEqual(await readdir(join(online, "pending")), []);
+  assert.ok(!(await readdir(online)).some(name => name.startsWith(".install-") || ["pip-cache", "npm-cache", "downloads"].includes(name)));
 });

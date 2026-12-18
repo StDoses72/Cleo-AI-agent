@@ -20,7 +20,7 @@ export function ConnectionDetails({ profile, settings, busy, activeProfileId, st
   const anchor = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const generation = useRef(0);
-  const used = settings.activeAgent === profile.name || settings.activeDreamAgent === profile.name || activeProfileId === profile.name;
+  const used = settings.activeAgent === profile.name || activeProfileId === profile.name;
   // Hovering an unused connection has nothing to say; its popover opens only for the confirmation.
   const popoverShown = popover === "pinned" || (popover === "hint" && used);
   useEffect(() => {

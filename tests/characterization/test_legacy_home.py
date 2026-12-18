@@ -212,8 +212,3 @@ def test_continuing_a_legacy_task_resumes_its_native_session(
                         if event["type"] != "timing"],
         "manifest": files["manifest.json"],
     }, legacy_replacements)
-
-
-def test_legacy_memory_review_state(legacy_backend: Backend, legacy_replacements: dict) -> None:
-    memory = legacy_backend.call("load_memory")
-    assert_golden("legacy/memory", memory, legacy_replacements)

@@ -99,7 +99,7 @@ try {
           await verifyScroll(".diff-viewer pre", ".changes-panel", [".inspector-header", ".change-history-picker", ".changed-files", ".diff-viewer header"]);
         } else {
           // Details is one scrolling page; the tab header must stay put while the output scrolls.
-          await verifyScroll(".terminal-output", ".details-panel", [".inspector-header"]);
+          await verifyScroll('[role="tabpanel"] [role="region"]', '[role="tabpanel"] > *', [".inspector-header"]);
         }
         results.push({ name, status: "passed" });
       } catch (error) {

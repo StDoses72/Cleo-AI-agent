@@ -3,7 +3,7 @@
     "catalog": {
       "defaultNonProductivityProfile": "connection_<hex:1>",
       "defaultProductivityProvider": "scripted",
-      "defaultRoutingMode": "manual",
+      "defaultRoutingMode": "auto",
       "nonProductivityProfiles": [
         {
           "active": true,
@@ -359,7 +359,7 @@
       ],
       "profileId": "connection_<hex:1>",
       "provider": "openai",
-      "routingMode": "manual",
+      "routingMode": "auto",
       "steerMode": "boundary",
       "supportsQuestions": false
     }
@@ -376,8 +376,6 @@
       "agent": "connection_<hex:1>",
       "directory": "default",
       "dream_agent": null,
-      "dream_enabled": false,
-      "dream_model": null,
       "shell": "default",
       "tools": "default"
     },
@@ -455,9 +453,6 @@
   },
   "created": {
     "activeAgent": "fake_chat",
-    "activeDreamAgent": "",
-    "activeDreamModel": "",
-    "dreamEnabled": true,
     "profiles": [
       {
         "backend": "api",
@@ -490,43 +485,6 @@
       }
     ]
   },
-  "dream": {
-    "activeAgent": "connection_<hex:1>",
-    "activeDreamAgent": "",
-    "activeDreamModel": "",
-    "dreamEnabled": false,
-    "profiles": [
-      {
-        "backend": "api",
-        "baseUrl": "<LLM_URL>",
-        "displayName": "Renamed",
-        "executable": "",
-        "hasApiKey": true,
-        "maxTokens": 100000,
-        "model": "fake-chat-mini",
-        "models": [
-          "fake-chat-mini",
-          "fake-chat"
-        ],
-        "name": "connection_<hex:1>",
-        "provider": "openai"
-      },
-      {
-        "backend": "api",
-        "baseUrl": "<LLM_URL>",
-        "displayName": "fake_chat",
-        "executable": "",
-        "hasApiKey": true,
-        "maxTokens": 64000,
-        "model": "fake-chat",
-        "models": [
-          "fake-chat"
-        ],
-        "name": "fake_chat",
-        "provider": "openai"
-      }
-    ]
-  },
   "errors": {
     "duplicate": "这个连接名称已被使用。",
     "in_use": "这个连接正在被使用。切换所用模型后，才可移除。",
@@ -535,9 +493,6 @@
   },
   "removed_original": {
     "activeAgent": "connection_<hex:1>",
-    "activeDreamAgent": "",
-    "activeDreamModel": "",
-    "dreamEnabled": false,
     "profiles": [
       {
         "backend": "api",
@@ -558,9 +513,6 @@
   },
   "renamed": {
     "activeAgent": "fake_chat",
-    "activeDreamAgent": "",
-    "activeDreamModel": "",
-    "dreamEnabled": true,
     "profiles": [
       {
         "backend": "api",
@@ -595,9 +547,6 @@
   },
   "selected": {
     "activeAgent": "connection_<hex:1>",
-    "activeDreamAgent": "",
-    "activeDreamModel": "",
-    "dreamEnabled": true,
     "profiles": [
       {
         "backend": "api",

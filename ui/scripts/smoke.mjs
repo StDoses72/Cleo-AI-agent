@@ -69,30 +69,30 @@ try {
 
   await window.getByTestId("thread-list").waitFor();
 
-  // One list holds tasks and chats; leaving for memory and coming back through it keeps every selection and draft.
+  // One list holds tasks and chats; leaving for workflows and coming back through it keeps every selection and draft.
   await window.getByRole("button", { name: /^统一 managed 与 native sessions/ }).click();
-  await window.getByRole("button", { name: "记忆", exact: true }).click();
-  await window.getByTestId("memory-view").waitFor();
-  assert(await window.locator(".thread-row.active").count() === 0, "The memory view still highlights a conversation");
+  await window.getByTestId("open-workflows").click();
+  await window.getByTestId("workflow-view").waitFor();
+  assert(await window.locator(".thread-row.active").count() === 0, "The workflows view still highlights a conversation");
   await window.getByRole("button", { name: /^统一 managed 与 native sessions/ }).click();
   assert((await window.locator(".thread-row.active").innerText()).includes("统一 managed"),
-    "Returning from memory lost the selected productivity thread");
+    "Returning from workflows lost the selected productivity thread");
   await window.getByRole("button", { name: /^Cleo 的产品语气/ }).click();
   assert((await window.locator(".thread-row.active").innerText()).includes("Cleo 的产品语气"),
     "A chat could not be opened from the shared list");
   await window.getByRole("button", { name: "在 Orbit Notes 中新建任务" }).click();
   await window.getByTestId("composer-input").fill("Keep this workspace draft");
-  await window.getByRole("button", { name: "记忆", exact: true }).click();
+  await window.getByTestId("open-workflows").click();
   await window.getByTestId("new-thread").click();
   assert((await window.locator('[data-testid="project-target"] .project-target-name').innerText()).includes("Orbit Notes"),
-    "Returning from memory lost the selected empty workspace");
+    "Returning from workflows lost the selected empty workspace");
   assert(await window.getByTestId("composer-input").inputValue() === "Keep this workspace draft",
     "Returning to an empty workspace lost its draft");
   assert(await window.locator(".thread-row.active").count() === 0,
     "Returning to an empty workspace selected an unrelated thread");
   await window.getByRole("button", { name: "在 Cleo AI agent 中新建任务" }).click();
   await window.getByTestId("composer-input").fill("Unsent new task");
-  await window.getByRole("button", { name: "记忆", exact: true }).click();
+  await window.getByTestId("open-workflows").click();
   await window.getByTestId("new-thread").click();
   assert(await window.locator(".thread-row.active").count() === 0,
     "Returning to a new task selected an existing thread");
@@ -107,26 +107,6 @@ try {
   await window.getByText("gpt-5.6-sol", { exact: true }).click();
   await window.getByTestId("runtime-selector").getByText("gpt-5.6-sol", { exact: true }).waitFor();
 
-  await window.getByRole("button", { name: "记忆", exact: true }).click();
-  await window.getByTestId("memory-view").waitFor();
-  await window.getByTestId("memory-nav-projects").click();
-  await window.getByRole("tab", { name: /项目记忆/, selected: true }).waitFor();
-  await window.getByRole("button", { name: /Cleo-AI-agent/ }).click();
-  await window.getByText("修改后列出变更文件", { exact: true }).click();
-  await window.getByText("最近变更", { exact: true }).waitFor();
-  await window.getByText("01234567", { exact: true }).waitFor();
-  assert(await window.getByText("置信度", { exact: true }).count() === 0,
-    "Project preferences still show synthetic confidence scores");
-  await window.getByTestId("memory-nav-pending").click();
-  await window.getByRole("tab", { name: /整理队列/, selected: true }).waitFor();
-  const reviewRowsBefore = await window.getByTestId("memory-review-list").locator("article").count();
-  const firstReviewRow = window.getByTestId("memory-review-list").locator("article").first();
-  await firstReviewRow.locator(".memory-review-toggle").click();
-  await firstReviewRow.getByText("对话内容", { exact: true }).waitFor();
-  assert(await window.getByTestId("memory-review-confirm").count() === 0, "Manual consolidation remains visible");
-  assert(await window.getByRole("button", { name: "本次忽略", exact: true }).count() === 0, "Manual skip remains visible");
-  assert(await window.getByTestId("memory-review-list").locator("article").count() === reviewRowsBefore, "Reading changed the consolidation queue");
-  await window.screenshot({ path: join(outputDir, "02-memory.png") });
 
   await window.getByTestId("new-thread").click();
   await window.getByTestId("conversation").waitFor();
@@ -283,8 +263,7 @@ try {
   await window.getByTestId("approval-prompt").waitFor({ state: "detached" });
   await window.screenshot({ path: join(outputDir, "04c-approval-denied.png") });
 
-  await window.getByRole("button", { name: "更多", exact: true }).click();
-  await window.getByRole("button", { name: "查看运行记录", exact: true }).click();
+  await window.getByRole("tab", { name: "概况", exact: true }).click();
   await window.getByRole("tab", { name: "概况", exact: true, selected: true }).waitFor();
   await window.getByTestId("inspector").getByText("运行参数", { exact: true }).waitFor();
   await window.getByText("上次运行已完成").waitFor();
@@ -299,10 +278,6 @@ try {
   await checkSettingsLayout(window);
   await window.getByRole("button", { name: /浅色/ }).click();
   await window.screenshot({ path: join(outputDir, "06-settings-light.png") });
-  await window.getByRole("button", { name: "记忆整理", exact: true }).click();
-  await window.getByRole("checkbox", { name: "后台记忆整理", exact: true }).waitFor();
-  assert(!await window.getByLabel("来源标识", { exact: true }).isVisible(), "Optional sources should start collapsed");
-  await window.screenshot({ path: join(outputDir, "06b-settings-memory.png") });
   await window.getByRole("button", { name: "模型连接", exact: true }).click();
   await window.getByRole("button", { name: "切换模型", exact: true }).waitFor();
   await window.locator(".settings-heading").getByRole("button", { name: "新增连接", exact: true }).click();

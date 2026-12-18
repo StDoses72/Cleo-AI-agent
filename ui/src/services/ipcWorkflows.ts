@@ -24,6 +24,30 @@ export class IpcWorkflowClient implements WorkflowClient {
 
   constructor(private readonly request: Request) {}
 
+  fromSwarm(threadId: string, swarmId: string): Promise<WorkflowDefinition> {
+    return this.request("workflow_from_swarm", { thread_id: threadId, swarm_id: swarmId });
+  }
+
+  examples(projectId: string): ReturnType<WorkflowClient["examples"]> {
+    return this.request("get_workflow_examples", { project_id_value: projectId });
+  }
+
+  lessons(): ReturnType<WorkflowClient["lessons"]> {
+    return this.request("get_workflow_lessons");
+  }
+
+  remember(runId: string, nodeId: string, text: string): ReturnType<WorkflowClient["remember"]> {
+    return this.request("save_workflow_lesson", { run_id: runId, node_id: nodeId, text });
+  }
+
+  forget(id: string): Promise<void> {
+    return this.request("forget_workflow_lesson", { lesson_id: id });
+  }
+
+  planFork(runId: string, nodeId: string): ReturnType<WorkflowClient["planFork"]> {
+    return this.request("plan_workflow_fork", { run_id: runId, node_id: nodeId });
+  }
+
   /** A harness's models, or why they could not be read (signed out, not installed). */
   private modelsOf(harness: string) {
     const cached = this.models.get(harness);

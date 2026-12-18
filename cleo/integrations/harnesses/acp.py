@@ -31,6 +31,7 @@ from cleo.harnesses.control import HarnessModel, SessionOptions
 from cleo.harnesses.models import AgentEvent, EventCallback, emit_event
 from cleo.harnesses.provider import ProviderSession, ProviderTurn
 from cleo.integrations.harnesses.memory import MemoryMcp
+from cleo.routing.scope import can_delegate, current_swarm_role
 
 
 class SessionResumeUnsupported(ValueError):
@@ -317,6 +318,7 @@ class _AcpRuntime:
     active: bool = False
     # Identifies this session's computer MCP server to the desktop broker.
     computer_client: str = ""
+    swarm_role: str = field(default_factory=current_swarm_role.get)
 
 
 class AcpProvider:
@@ -327,6 +329,7 @@ class AcpProvider:
     """
 
     provider_type = "acp"
+    native_history = "acp"
     capabilities = PROVIDER_CAPABILITIES["acp"]
 
     def __init__(
@@ -619,6 +622,21 @@ class AcpProvider:
         )
         return ProviderSession(id=native_session_id, native_id=native_session_id)
 
+    def replayed_messages(self, session_id: str) -> list[tuple[str, str]]:
+        """Read messages a provider voluntarily replayed during session/load."""
+        host = self._sessions[session_id].host
+        chunks = []
+        roles = {"user_message_chunk": "user", "agent_message_chunk": "assistant"}
+        for event in host.events:
+            role = roles.get(event.data.get("provider_event_type"))
+            if not role or not event.text:
+                continue
+            if chunks and chunks[-1][0] == role:
+                chunks[-1] = (role, chunks[-1][1] + event.text)
+            else:
+                chunks.append((role, event.text))
+        return chunks
+
     def computer_session(self, client_key: str) -> str | None:
         """Purpose: Find the session whose computer MCP server uses a key. Output: session id."""
         for session_id, runtime in self._sessions.items():
@@ -628,7 +646,7 @@ class AcpProvider:
 
     def delegation_parent_key(self, session_id: str) -> str | None:
         """Purpose: Bind child tools to their host. Input: session ID. Output: launch key."""
-        if self._memory_mcp is None or not self._memory_mcp.routing_enabled:
+        if self._memory_mcp is None or not can_delegate(self._sessions[session_id].swarm_role):
             return None
         return self._sessions[session_id].computer_client
 

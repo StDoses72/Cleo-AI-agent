@@ -53,15 +53,15 @@ Electron main ── JSONL over stdio ── cleo.desktop.server
 - `cleo/desktop/agent_system.py`：会话绑定的是 agent system 而不是单个 agent。当前只有 `SingleAgentSystem`：聊天会话走 `desktop/chat_runtime.py` 的内置 LangGraph agent，开发任务走所选 harness。
 - `cleo/workflows/` 与 `cleo/desktop/workflows.py`、`workflow_runs.py`：自定义工作流。`workflows/engine.py` 是确定性的编排器，按运行开始时的定义快照沿边推进，不认识 harness；`WorkflowLibrary` 保存并校验定义，`WorkflowRuns` 在启动对话的一轮内执行运行，每个节点是经 `AgentAdapter` 创建的一段子会话（见[多 agent 协作](#多-agent-协作)）。
 - `cleo/desktop/projection.py`、`presenters.py`、`timeline.py`：把持久化状态投影成 renderer 契约；时间线索引是可重建的 SQLite 投影。
-- `cleo/agents/cleo.py`：前台 Cleo Agent；`cleo/agents/dream.py`：后台记忆整理 Agent。两者可调用的工具集中在 `cleo/agents/tools/`。
+- `cleo/agents/cleo.py` 组装前台 Agent 和工具。
 - `cleo/harnesses/`：provider-neutral harness API、能力声明、控制面、审批与提问、session adapter。
 - `cleo/integrations/harnesses/`：Codex、Claude、ACP 和 Antigravity SDK provider 实现及 composition factory；`cleo/integrations/` 其余模块负责原生目录解析与迁移、订阅 runtime、模型目录、Git 与工作区。
 - `cleo/sessions/`：`store.py` 组合 manifest（`manifests.py`）、append-only 事件日志（`event_log.py`）、全局索引（`index.py`）、增量 compact（`compact.py`）与回退（`rewind.py`）。
-- `cleo/memory/`：compact projection、Markdown 项目偏好及其内嵌 Git、证据、跨来源读取、路径与 consolidation state。
+- `cleo/memory/sources.py` 负责原生记忆和会话查询。
 - `cleo/runtime/`：`state.py` 保存界面导航状态；`usage.py`、`context_capacity.py` 负责上下文读数；`task_*.py` 负责任务用量台账；`timing.py` 负责回复计时。
-- `cleo/routing/`：受约束的子任务路由，不改变协调会话的模型（见[子任务路由](benchmark-routing.md)）。`python -m cleo.routing` 是面向维护者的 benchmark 与候选检查命令，不是产品入口。
+- `cleo/routing/` 负责[蜂群协作](swarm.md)、智能体身份和本地模型参考。维护者可以用 `python -m cleo.routing` 查看候选模型与评测。
 - `cleo/computer/` 与 `cleo/integrations/computer.py`：内置浏览器和本机电脑控制（见[电脑使用](computer-use.md)）。
-- `cleo/mcp/`：stdio MCP 入口：`codex_server`、`memory_server`、`agent_server` 与 `computer_server`。前两个同时安装为命令 `cleo-codex-mcp` 和 `cleo-memory-mcp`；后两个由 Cleo 为 harness 启动。`memory_server` 除记忆读取外，还按启动范围提供子任务委派工具和工作流回执工具。
+- `cleo/mcp/` 包含四个 stdio 入口，分别为 `codex_server`、`memory_server`、`agent_server` 和 `computer_server`。前两个同时安装为命令 `cleo-codex-mcp` 和 `cleo-memory-mcp`。宿主启动 `memory_server` 时为蜂群工具和工作流回执分别指定作用范围。
 
 依赖方向保持为 `desktop → agents / harnesses / sessions / runtime / integrations`。session persistence 可以依赖 memory projection，但 session、memory 和 integrations 不反向依赖桌面入口；provider SDK 类型不泄漏到 `SessionStore` 或 renderer。
 
@@ -122,81 +122,25 @@ space + project + session_id
 
 当前 space 为：
 
-- `non_productivity`：Cleo 主聊天、个人上下文、长期偏好和一般计划。
-- `productivity`：Codex、Claude、ACP 等 harness 的工程任务与执行记录。
+- `non_productivity` 用于已有的 Cleo 对话。
+- `productivity` 用于 Harness 开发任务。
 
-同名 project 在两个 space 中仍然是不同的数据边界。SQLite 查询、compact 校验、DreamAgent 工具和 evidence 都必须携带 space，避免 productivity 内容自动进入个人记忆。跨空间读取只通过显式的检索工具发生（见[双向记忆读取](MEMORY_READING.md)）。
+Cleo 使用项目和空间管理任务。原生项目路径通过 `cwd` 匹配。
 
-聊天中的 project 是可选的逻辑记忆边界，可表示一个长期话题、计划或工作流，并不要求存在代码目录；不关联项目的对话记在 `general` 下。开发任务把规范化 `cwd` 当成用户可见的项目身份；内部 session 的 `project` 字段仍用于 Cleo 侧记录分区，默认取工作目录名；harness 的真实代码边界始终由 `cwd`/仓库决定。
+## 会话存储
 
-Cleo thread 的标题由首条 `user_message` 确定，也可作为纯 metadata 手动修改。活跃且尚未 consolidation 的 thread 可以迁移 project：session 目录、manifest、event 绑定、SQLite registry、compact、memory state 与 conversation chunks 会一起转移。一旦 source 已被 DreamAgent consolidation，迁移会被拒绝，以免旧 project 的长期记忆无法可靠回收。桌面端通过 `move_thread` RPC 和对话菜单的「加入项目…」暴露这一能力，`/project move <name>` 对聊天和开发任务同样可用：运行中、跨空间和带 harness 交接快照的任务会被拒绝并说明原因；开发任务迁移后 `cwd` 指向目标项目目录，驻留的 harness 会话关闭并在下一轮以新目录恢复，上一轮的 Git 撤销点被丢弃（[ADR 0002](adr/0002-move-conversation-into-project.md)）。
-
-## Session 存储
-
-```text
-memory/
-├── MEMORY_POLICY.md
-├── sessions.sqlite3
-├── non_productivity/
-│   ├── memory.sqlite3
-│   ├── memory_state.json
-│   └── projects/<project>/
-│       ├── MEMORY.md
-│       └── sessions/<session_id>/
-│           ├── manifest.json
-│           ├── events.jsonl
-│           └── compact.json
-└── productivity/
-    ├── memory.sqlite3
-    ├── memory_state.json
-    └── projects/<project>/
-        ├── MEMORY.md
-        └── sessions/<session_id>/
-            ├── manifest.json
-            ├── events.jsonl
-            └── compact.json
-```
-
-### Manifest
-
-`manifest.json` 是可变的当前状态投影，记录 title、provider、native session ID、owner、status、cwd、event sequence、source hash 和更新时间。更新使用临时文件加原子替换。
-
-### Event Log
-
-`events.jsonl` 是权威记录，只追加不覆盖。每行包含全局 event ID、严格递增 seq、space/project/session 绑定、actor、type、时间和 payload。
-
-流式 token 只发送给实时调用者；完成后的语义消息才持久化。工具调用、权限、文件变化、计划、状态和错误以独立规范事件保存。大型输出应使用 `data/session_artifacts/`，event 只保存引用。
-
-编辑一条较早的用户消息时，日志不删改原记录，而是追加一条 `rewind` 事件，`data.turn_id` 指向被编辑的回合。时间线、聊天历史恢复、harness 交接上下文和记忆压缩都会跳过从该回合到 `rewind` 之前的全部事件；seq 与 source hash 仍覆盖完整日志。
-
-### Compact Projection
-
-`compact.json` 是可重建派生层：
-
-- 从 `events.jsonl` 读取 semantic events。
-- 合并 tool call/result。
-- 脱敏 secret 与大型参数。
-- 省略低价值读取结果和超长终端内容。
-- 保存 `source_content_hash`、event range 和 `source_event_ids`。
-
-文件使用 v3 的不可变批次加可替换的尾部元数据，每轮只追加新增记录（见[开发指南](DEVELOPMENT.md#增量-compact-缓存)）。加载 compact 时校验范围、事件序号和文件版本；同版本复用有上限的验证记录，首次、变更或损坏时再读取完整事件并核对 hash。
-
-### SQLite 与时间线索引
-
-`memory/sessions.sqlite3` 是所有 session 的全局 metadata registry，可由 manifest 重建。每个 space 自己的 `memory.sqlite3` 保存 atomic memory、event evidence、consolidation 记录与 lexical conversation chunks。会话目录中的 `.desktop-timeline-v1.sqlite3` 是桌面时间线的可重建索引。SQLite 不是原始对话事实源。
-
-加载工作区的开销不随历史规模增长：索引只增量读取追加事件，投影版本只在旧索引出错时提升（[ADR 0010](adr/0010-startup-cost-independent-of-history.md)）。
-
-人格存储已退出运行路径。旧 `persona.sqlite3` 与 `PERSONA.md` 原样保留，不读取、注入、更新或自动转成项目偏好；旧 `persona_path` 配置在校验时忽略。
+开发任务的 manifest 和 SQLite 索引保存导航信息。运行日志记录状态和消息引用。桌面端使用进程内时间线，按需从原生文件恢复对话。移动任务不会复制原生消息。旧版数据仍可留在原处。详见[原生记忆与历史](MEMORY_READING.md)。
 
 ## 多 agent 协作
 
-多个 agent 的协作分成两层（[ADR 0007](adr/0007-orchestration-layer-and-in-node-delegation.md)）：
+Cleo 支持两种协作方式。两者都通过 `AgentAdapter` 创建子会话，并记录 `parent_session_id`。
 
-- **编排层：工作流**。用户定义的图由 `workflows/engine.py` 执行。编排器是代码，不是 agent：节点里的 agent 看不到流程图，评审结论和清单通过 MCP 回执工具（`submit_workflow_verdict`、`submit_workflow_items`）交回并由后端校验。运行、节点的开始与结束都作为会话事件落盘，因此中断后能从停下的节点继续（[ADR 0021](adr/0021-workflow-execution-semantics.md)）。
-- **节点内委派层：子任务路由**。一段会话里的模型通过 `delegate_subtask` / `route_subtask` 把子任务交给其他已连接的 harness；`RoutingService` 经同一个 `AgentAdapter` 创建子会话，协调会话的模型不变。
+- 在[蜂群](swarm.md)里，协调者或规划者通过 `run_swarm` 提交任务依赖图。桌面端的目标模式还会加入独立验证步骤。每个子会话有自己的 `swarm_agent_id` 和 `swarm_role`。只有根会话和运行中的规划者能发起蜂群。宿主接受新任务图或转交审批前，会沿规划者的父会话链核对各级任务是否仍在运行。执行者与验证者看不到蜂群工具。
+- 在[工作流](workflows.md)里，`workflows/engine.py` 按保存的图执行。节点看不到蜂群工具，评审结论和清单分别通过 `submit_workflow_verdict`、`submit_workflow_items` 交回后端校验。会话事件记录各节点的开始与结束，用于中断后继续执行（[ADR 0021](adr/0021-workflow-execution-semantics.md)）。
 
-两层产生的都是带 `parent_session_id` 的子会话，目前每段会话各自持有运行时。**规划**：[ADR 0026](adr/0026-root-task-harness-lifecycle.md) 已决定让派生会话归属启动它们的顶层任务，并由各 harness 适配器在任务内复用兼容的运行时；这部分尚未实现。用户指南见[工作流](workflows.md)与[子任务路由](benchmark-routing.md)。
+用户为团队指定的 harness 和模型会传给下级规划者及其子任务。未指定时，`swarm_reference` 把已配置的模型、近期目录检查和本地缓存的 [Artificial Analysis 评测](benchmark-routing.md)交给智能体参考。读取参考不发起外部请求。调度器把各次蜂群的依赖图和任务状态保存在 `.routing/swarms/` 下，已完成的图可将任务指令和依赖导出为工作流草稿。
+
+[ADR 0007](adr/0007-orchestration-layer-and-in-node-delegation.md) 记录了早期的委派设计。当前每段会话各自持有运行时。[ADR 0026](adr/0026-root-task-harness-lifecycle.md) 规划了同一根任务内兼容运行时的复用方式。
 
 ## 桌面回合流转
 
@@ -294,24 +238,6 @@ provider factory 读取独立的 `config/harnesses.json`，注册启用的 Codex
 
 `AgentAdapter` 的通用数据面仍只负责 create/resume/prompt/cancel/close；Codex 特有的历史、模型与 thread 生命周期属于可选控制面，不强迫 Claude/ACP 伪造同名能力。已完成内容只留在 SessionStore；provider 连接关闭后不会常驻内存。
 
-## DreamAgent 流转
-
-```text
-原始 events.jsonl → 带来源引用和省略标记的有界投影
-  → 当前项目偏好 + 用户证据 → old/new 候选编辑
-  → 按项跳过证据不足的冲突，保留其他有效编辑
-  → 基于最新正文重新核对 → MEMORY.md 原子发布及 Git 提交
-  → 发布可靠完成后推进 committed_seq 并清理 pending
-```
-
-两个空间都只抽取有用户证据的项目偏好。事实、代码和任务结果通过历史检索回查。项目 `MEMORY.md` 是唯一保存偏好正文的地方，变更由内嵌 Git 记录（见 [Markdown 记忆与迁移](MEMORY_MARKDOWN_GIT.md)）。
-
-DreamAgent 使用 `active_profiles.dream_agent` 独立选择 `profiles.agents` 中的模型配置。旧配置未设置该字段时回退到前台 `active_profiles.agent`。
-
-后台整理在桌面进程内按批次顺序执行（`desktop/background_memory.py`），由时间间隔或待整理来源数量触发，可取消；默认关闭，关闭时仍可手动整理。失败的来源按有界退避自动重试，也可从队列手动重试（[ADR 0001](adr/0001-retry-failed-memory-sources.md)）。自动 consolidation 不会修改 `AGENTS.md`，也不会创建或更新 skill。整理开关独立于只读记忆查询与托盘驻留；关闭后停止新模型调用，取消与重启通过现有 pending/checkpoint 恢复。
-
-用户确认整理后，DreamAgent 直接处理 validated compact；手动忽略则只记录 `processed_hash` 和 skipped 状态。`consolidated_hash` 只表示 source 已完成项目记忆协议，因此被手动忽略的 thread 仍可按未 consolidation 的规则迁移 project。
-
 ## Runtime State
 
 `data/runtime.json` 只保存界面状态：
@@ -335,16 +261,12 @@ DreamAgent 使用 `active_profiles.dream_agent` 独立选择 `profiles.agents` �
 
 在 `DesktopService` 上实现同名方法，并在 `desktop/rpc.py` 的方法表中登记调用方；renderer 可调用的方法还要进入 `ui/electron/main.mjs` 的允许列表。对外协议必须明确流式事件、取消、错误、shutdown 和 secret DTO 的边界。
 
-### 新增记忆投影
-
-投影只能从 validated compact 或权威 event log 构建，必须绑定 space/project/session 与 source hash。投影失败不得回写或修改原始 event log。
-
 ## 当前部署边界
 
 - 桌面发布包面向 Windows x64、macOS Apple Silicon / Intel 和 Linux x64；Linux ARM64 与 Windows ARM64 没有原生包。
 - 应用按本地单用户模型设计，没有多租户身份、远程同步或服务端授权层。
 - `events.jsonl` 只有单 session append writer 的假设；外部工具不应并发直接修改运行文件。
 - provider 能力存在差异，UI 必须根据 capability 降级，而不是假设所有 harness 等同于 Codex。
-- 自动记忆是可审计的辅助信息，不替代原始会话或用户确认。
+- 查询到的历史文本只供参考。
 
 部署与安全默认值见[配置与安全边界](CONFIGURATION.md)，开发验证见[开发与发布](DEVELOPMENT.md)。

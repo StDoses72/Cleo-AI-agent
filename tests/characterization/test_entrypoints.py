@@ -90,7 +90,7 @@ def test_agent_tool_server_catalogs(cleo_home: CleoHome, replacements: dict) -> 
                              "--scope", json.dumps({"space": "non_productivity",
                                                     "project": "general"})],
                             _isolated_env(cleo_home), str(REPO_ROOT))
-        for mode in ("chat", "dream", "dream_extract")
+        for mode in ("chat", "tool_free")
     }
     assert_golden("entrypoints/agent_tool_servers", catalogs, replacements)
 
@@ -107,8 +107,5 @@ def test_backend_process_entrypoints(cleo_home: CleoHome, replacements: dict) ->
     assert_golden("entrypoints/processes", {
         # ui/electron/dependencies.mjs and setup-manager.mjs import-probe the backend.
         "server_import_probe": run("-c", "from cleo.desktop.server import main")["exit"],
-        # The desktop backend starts this worker on shutdown (integrations/background.py).
-        "dream_worker_bad_args": run("-m", "cleo.memory.worker")["exit"],
-        "dream_worker_bad_json": run("-m", "cleo.memory.worker", "not-json")["exit"],
         "cli_module_removed": run("-c", "import cleo.cli")["exit"],
     }, replacements)

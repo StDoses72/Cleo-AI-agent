@@ -40,7 +40,7 @@ export function ConnectionWizard({ existing, settings, busy, onApply, onDone, ac
   const provider = type === "api" ? api : account;
   const runtime = catalog.find(p => p.backend === providerId);
   const input: ModelConnectionInput = { displayName: name.trim(), backend: type === "api" ? "api" : providerId || "", provider: existing?.provider || (type === "api" ? api?.provider || "openai" : providerId || ""), apiKey: type === "api" ? key.trim() : "", baseUrl: type === "api" ? baseUrl.trim() : "", executable: type === "account" ? executable.trim() : "", models: chosen };
-  const protectedModels = existing ? [...new Set([existing.model, ...(settings.activeDreamAgent === existing.name && settings.activeDreamModel ? [settings.activeDreamModel] : [])])] : [];
+  const protectedModels = existing ? [existing.model] : [];
   const locked = busy || working || login?.status === "pending";
   const probeState = useRef({ step, working });
   probeState.current = { step, working };
@@ -118,7 +118,7 @@ export function ConnectionWizard({ existing, settings, busy, onApply, onDone, ac
   };
   const startLogin = async () => {
     const request = ++operation.current; setWorking(true); setError("");
-    const loginInput: ModelProfileInput = { name: "", provider: input.provider, model: "default", backend: input.backend, executable: input.executable, apiKey: "", baseUrl: "", maxTokens: 100000, activateAgent: false, activateDreamAgent: false };
+    const loginInput: ModelProfileInput = { name: "", provider: input.provider, model: "default", backend: input.backend, executable: input.executable, apiKey: "", baseUrl: "", maxTokens: 100000, activateAgent: false };
     try {
       const attempt = await cleoClient.startSubscriptionLogin(loginInput);
       if (!mounted.current || request !== operation.current) {
@@ -148,7 +148,7 @@ export function ConnectionWizard({ existing, settings, busy, onApply, onDone, ac
         name: existing.name, displayName: name.trim(), provider: input.provider, backend: input.backend,
         model: existing.model, models: [...new Set([...chosen, ...protectedModels])],
         apiKey: input.apiKey, baseUrl: input.baseUrl, executable: input.executable,
-        maxTokens: existing.maxTokens, activateAgent: false, activateDreamAgent: false,
+        maxTokens: existing.maxTokens, activateAgent: false,
       }));
       else await onApply(() => cleoClient.createModelConnection(input));
       if (mounted.current) { setKey(""); onDone(); }

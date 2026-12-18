@@ -4,7 +4,7 @@
     "messages": [
       {
         "includes_agents_md": true,
-        "includes_memory_policy": true,
+        "includes_memory_policy": false,
         "role": "system"
       },
       {
@@ -30,27 +30,21 @@
       "codex_reply",
       "computer_call",
       "computer_tools",
-      "delegate_subtask",
       "delete",
       "edit_file",
-      "flag_subtask_feedback",
       "glob",
       "grep",
       "label_current_task",
-      "list_execution_candidates",
       "list_memory_sources",
-      "list_threads",
       "ls",
-      "memory_history",
       "read_file",
       "read_memory_source",
-      "read_project_memory",
-      "read_thread",
-      "route_subtask",
+      "retry_swarm",
       "run_shell_command",
+      "run_swarm",
       "search_conversation_history",
-      "search_long_term_memory",
-      "subtask_status",
+      "swarm_reference",
+      "swarm_status",
       "task",
       "write_file"
     ]

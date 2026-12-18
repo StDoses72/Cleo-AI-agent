@@ -2,7 +2,7 @@
 
 ``/workflow <id> <task>`` starts a saved workflow; ``/workflow retry`` takes the conversation's
 last run up again from the nodes that did not finish. The run holds the conversation's run slot
-until it ends or is stopped. Each node's work is a session of its own under the conversation; a
+until it ends, waits for a review, or is stopped. Each agent has its own child session. A
 node inside a loop goes on in that session round after round unless it is set to start a new one
 each round. Every change of the run is written to the conversation's events, so the timeline
 shows the same run after a reload, in another window, or after the app comes back.
@@ -24,10 +24,19 @@ from cleo.desktop.projection import _message, stream_event_item
 from cleo.desktop.workflows import WORKFLOW_TOOL_PROVIDERS
 from cleo.harnesses.capabilities import Capability
 from cleo.i18n import tr
-from cleo.routing.approvals import watch_worker_approvals
-from cleo.routing.permissions import NATIVE_PRESETS
+from cleo.routing.permissions import NATIVE_PRESETS, READ_ONLY
+from cleo.routing.scope import swarm_role
 from cleo.workflows.authoring import node_request, read_node, read_workflow
-from cleo.workflows.engine import Handoff, NodeFailed, NodeTask, execute, leave, new_run
+from cleo.workflows.engine import (
+    Handoff,
+    NodeFailed,
+    NodeTask,
+    decide_review,
+    execute,
+    leave,
+    new_run,
+)
+from cleo.workflows.fork import fork_run
 from cleo.workflows.handoff import node_prompt
 from cleo.workflows.models import Definition, Harness, Node
 from cleo.workflows.receipts import collect, submission_scope
@@ -38,12 +47,10 @@ RUN_ID = re.compile(r"[0-9a-f]{16}")
 # The live events of a node session that its own timeline shows. Its approvals are the
 # conversation's to answer and travel apart; the rest (changes, usage) the run card sums up.
 NODE_EVENTS = {"turn-started", "upsert-item"}
-# What holds a node to reading, per harness type; a type that is not here cannot be held.
-READ_ONLY = {
-    "codex_sdk": {"sandbox": "read-only", "approval_mode": "deny_all"},
-    "claude_sdk": {"approval_mode": "plan"},
-    "antigravity_sdk": {"approval_mode": "deny_all"},
-}
+
+
+def _check_result(text: str, check: str) -> bool:
+    return check[1:] not in text if check.startswith("!") else check in text
 
 
 def node_options(kind: str, node: Node, *, effort: str | None, speed: str | None) -> dict[str, str]:
@@ -169,6 +176,57 @@ class WorkflowRuns:
         self._approvals.pop((thread_id, approval_id), None)
         self._service._runs.drop_approval(thread_id, approval_id)
 
+    def completed(self, run_id: str) -> dict[str, Any]:
+        run = self.load(run_id) if isinstance(run_id, str) else None
+        if not run or run.get("status") != "completed" or run["id"] != run_id:
+            raise ValueError(tr("workflows.fork_unavailable"))
+        parent = self._service.store.load_manifest(run["threadId"])
+        if parent["project"] != run["projectId"] or parent["space"] != "productivity":
+            raise ValueError(tr("workflows.fork_unavailable"))
+        return run
+
+    def _fork(self, thread_id: str, task: str) -> dict[str, Any]:
+        data = json.loads(task)
+        if not isinstance(data, dict):
+            raise ValueError(tr("workflows.fork_unavailable"))
+        original = self.completed(data.get("runId"))
+        if original["threadId"] != thread_id:
+            raise ValueError(tr("workflows.fork_unavailable"))
+        run = fork_run(original, data.get("nodeId"), data.get("instructions"))
+        run["threadId"] = thread_id
+        if original.get("lessons"):
+            run["lessons"] = original["lessons"]
+        checks = data.get("checks", [])
+        if not isinstance(checks, list) or any(
+            not isinstance(check, str) or not check.removeprefix("!").strip() for check in checks
+        ):
+            raise ValueError(tr("workflows.invalid_checks"))
+        # Score the full baseline before truncation. Keep the rubric private until the
+        # candidate completes, even across a pending review, retry or desktop restart.
+        run["progress"]["checks"] = [
+            {"text": check, "before": _check_result(original["result"], check)}
+            for check in dict.fromkeys(checks)
+        ]
+        return run
+
+    def _review(self, manifest: dict[str, Any], run: dict[str, Any] | None, task: str) -> str:
+        """Apply a decision only to the pending review on this conversation's saved run."""
+        parts = task.split(maxsplit=3)
+        if (len(parts) < 3 or run is None or run["id"] != parts[0]
+                or run["threadId"] != manifest["id"] or run["id"] in self._live):
+            raise ValueError(tr("workflows.review_unavailable"))
+        _, review_id, decision = parts[:3]
+        note = parts[3] if len(parts) == 4 else ""
+        if decision == "approve" and run["projectId"] != manifest["project"]:
+            raise ValueError(tr("workflows.review_project_changed"))
+        try:
+            decide_review(run, review_id, decision, note)
+        except ValueError as error:
+            raise ValueError(tr("workflows.review_unavailable")) from error
+        label = tr("workflows.approved_by_user" if decision == "approve"
+                   else "workflows.rejected_by_user")
+        return f"{label}\n{note}" if note else label
+
     async def turn(self, manifest: dict[str, Any], prompt: str, emit: Emit) -> None:
         """Purpose: One ``/workflow`` turn, from the command to the run's end.
 
@@ -177,14 +235,28 @@ class WorkflowRuns:
         """
         service = self._service
         self.sweep()
-        target, _, task = prompt.partition(" ")[2].strip().partition(" ")
-        task = task.strip()
-        if target == "retry":
-            run = self.load(str(manifest.get("workflow_run_id") or ""))
-            if run is None or run["status"] not in {"failed", "paused"} or run["id"] in self._live:
+        parts = prompt.split(maxsplit=2)
+        target = parts[1] if len(parts) > 1 else ""
+        task = parts[2].strip() if len(parts) > 2 else ""
+        run = self.load(str(manifest.get("workflow_run_id") or ""))
+        if target == "@review":
+            shown = self._review(manifest, run, task)
+        elif target == "@fork":
+            if run and run["status"] == "waiting":
+                raise ValueError(tr("workflows.review_required"))
+            run = self._fork(manifest["id"], task)
+            role = next(node["role"] for node in run["definition"]["nodes"]
+                        if node["id"] == run["fork"]["nodeId"])
+            shown = tr("workflows.fork_run", p0=role)
+        elif target == "retry":
+            if (run is None or run["status"] not in {"failed", "paused"} or run["id"] in self._live
+                    or run["threadId"] != manifest["id"]
+                    or run["projectId"] != manifest["project"]):
                 raise ValueError(tr("workflows.nothing_to_take_up"))
             shown = tr("workflows.continue" if run["status"] == "paused" else "workflows.retry")
         else:
+            if run and run["status"] == "waiting":
+                raise ValueError(tr("workflows.review_required"))
             library = service._workflow_library()
             definition = library.definition(target)
             if definition is None:
@@ -213,8 +285,15 @@ class WorkflowRuns:
             run = new_run(definition, task, workflow_id=definition.id,
                           project_id=str(manifest["project"]))
             run["threadId"] = manifest["id"]
+            from cleo.workflows.lessons import matching_lessons
+
+            lessons = await asyncio.to_thread(matching_lessons, service.settings.DATA_DIR, run)
+            if lessons:
+                run["lessons"] = lessons
             shown = task
-        if any(node["access"] == "write" for node in run["definition"]["nodes"]):
+        if run["status"] != "rejected" and not run.get("fork") and any(
+            node["access"] == "write" for node in run["definition"]["nodes"]
+        ):
             await service._claim_workspace(manifest)
         turn_id = f"turn-{secrets.token_hex(12)}"
         run.setdefault("turnId", turn_id)
@@ -223,19 +302,25 @@ class WorkflowRuns:
         service.store.append_events(
             space=str(manifest["space"]), project=str(manifest["project"]),
             session_id=str(manifest["id"]),
-            events=[{"id": turn_id, "type": "user_message", "actor": "agent", "content": prompt,
-                     "data": {"display_prompt": shown}},
+            events=[{"id": turn_id, "type": "user_message", "actor": "agent",
+                     "content": shown if target in {"@review", "@fork"} else prompt,
+                     "data": {"display_prompt": shown, "workflow_local": True}},
                     {"type": "session_running", "actor": "system"}],
             manifest_updates={"status": "running", "workflow_run_id": run["id"]})
         await emit({"type": "turn-started",
                     "item": {**_message(turn_id, "user", shown, None), "turnId": turn_id}})
 
         async def changed(current: dict[str, Any]) -> None:
+            if current.get("fork") and current["status"] == "completed":
+                current["fork"]["checks"] = [
+                    {**check, "after": _check_result(current["result"], check["text"])}
+                    for check in current["progress"].pop("checks", [])
+                ]
             self._record(manifest, current)
             await emit({"type": "upsert-item", "item": run_item(current)})
 
         async def runner(node_task: NodeTask) -> Handoff:
-            with submission_scope(node_task) as receipt:
+            with submission_scope(node_task) as receipt, swarm_role("workflow"):
                 reply = await self._run_node(manifest, emit, run, node_task)
                 return collect(receipt, reply)
 
@@ -243,15 +328,25 @@ class WorkflowRuns:
         self._marker(run["id"]).parent.mkdir(parents=True, exist_ok=True)
         self._marker(run["id"]).touch()
         try:
-            await execute(run, runner, changed)
+            if run["status"] == "rejected":
+                await changed(run)
+            else:
+                await execute(run, runner, changed)
         finally:
             self._live.discard(run["id"])
             self._marker(run["id"]).unlink(missing_ok=True)
+        if run["status"] in {"waiting", "rejected"}:
+            # A review is durable. Release the turn without inventing a reply or a failure.
+            service.store.set_status(manifest["id"], "completed")
+            label = "waiting_review" if run["status"] == "waiting" else "rejected_by_user"
+            await emit({"type": "done", "summary": tr(f"workflows.{label}")})
+            return
         if run["status"] == "completed":
             written = service.store.append_event(
                 space=str(manifest["space"]), project=str(manifest["project"]),
                 session_id=str(manifest["id"]), event_type="assistant_message",
-                actor=str(manifest["provider"]), content=run.get("result") or "")
+                actor=str(manifest["provider"]), content=run.get("result") or "",
+                data={"workflow_local": True})
             await emit({"type": "upsert-item", "item": {
                 **_message(written["id"], "assistant", run.get("result") or "",
                            written.get("created_at")), "turnId": turn_id}})
@@ -304,20 +399,21 @@ class WorkflowRuns:
         request = node_request(intent, Definition.model_validate(definition), node_id)
         adapter = service._adapter()
         provider = service.settings.productivity.default_provider
-        session = await adapter.create_session(
-            provider, project_path=str(service.settings.active_directory_profile.root_path),
-            model=None, project="general")
-        try:
-            kind = adapter.session_provider_type(session.id)
-            if kind not in READ_ONLY:
-                raise ValueError(tr("workflows.cannot_hold_to_reading", p0="draft"))
-            await adapter.update_session_options(session.id, **READ_ONLY[kind])
-            result = await adapter.prompt(session.id, request)
-        finally:
+        with swarm_role("workflow"):
+            session = await adapter.create_session(
+                provider, project_path=str(service.settings.active_directory_profile.root_path),
+                model=None, project="general")
             try:
-                await asyncio.shield(adapter.close(session.id))
+                kind = adapter.session_provider_type(session.id)
+                if kind not in READ_ONLY:
+                    raise ValueError(tr("workflows.cannot_hold_to_reading", p0="draft"))
+                await adapter.update_session_options(session.id, **READ_ONLY[kind])
+                result = await adapter.prompt(session.id, request)
             finally:
-                service.store.delete_session(session.id)
+                try:
+                    await asyncio.shield(adapter.close(session.id))
+                finally:
+                    service.store.delete_session(session.id)
         if result.status != "completed":
             raise ValueError(result.error or result.status)
         return read_node(result.response or "")
@@ -353,8 +449,9 @@ class WorkflowRuns:
             cwd = str(manifest.get("cwd") or ".")
             if node.access == "write" and node.workspace == "worktree":
                 cwd, record["branch"] = await asyncio.to_thread(add_worktree, cwd, record["id"])
+            # A session opened ahead for a draft lacks this attempt's tools and policy.
             session = await adapter.create_session(provider, project_path=cwd, model=model,
-                                                   project=manifest["project"])
+                                                   project=manifest["project"], use_prepared=False)
         result = None
         try:
             mark = {"runId": run["id"], "nodeId": node.id, "sessionId": record["id"]}
@@ -385,10 +482,6 @@ class WorkflowRuns:
                 await adapter.enable_user_approvals(session.id)
             if options:
                 await adapter.update_session_options(session.id, **options)
-            if node.delegation != "default":
-                stored = service.store.load_manifest(session.id).get("runtime_options") or {}
-                service.store.update_manifest(session.id, runtime_options={
-                    **stored, "routing_mode": "auto" if node.delegation == "on" else "manual"})
             state: dict[str, Any] = {"run_id": record["id"]}
 
             async def forward_approval(event: dict[str, Any]) -> None:
@@ -421,9 +514,11 @@ class WorkflowRuns:
                         await forward_approval(projected)
 
             service._productivity_sessions[session.id] = session
-            async with watch_worker_approvals(service.store, session.id, forward_approval):
-                result = await adapter.prompt(
-                    session.id, node_prompt(task, continued=continued), on_event=on_event)
+            lessons = [note["text"] for note in run.get("lessons", [])
+                       if note["nodeId"] == node.id]
+            result = await adapter.prompt(
+                session.id, node_prompt(task, continued=continued, lessons=lessons),
+                on_event=on_event)
         except asyncio.CancelledError:
             try:
                 await asyncio.shield(adapter.cancel(session.id))

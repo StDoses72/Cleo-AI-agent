@@ -3,7 +3,7 @@
 from cleo.desktop.presenters import usage_from_events
 from cleo.harnesses.events import capture_context_usage
 from cleo.harnesses.models import AgentEvent
-from cleo.routing.models import TaskAssessment
+from cleo.runtime.task_scopes import task_abstract
 from cleo.runtime.usage import ContextWindowUsage
 
 
@@ -62,6 +62,5 @@ def test_missing_latest_context_never_reuses_lifetime_or_stale_occupancy():
 
 
 def test_responsibility_label_is_validated_and_redacted():
-    task = TaskAssessment(task_type="analysis", complexity="low", acceptance_criteria=["done"],
-                          part="连通性测试 api_key=secret-fixture")
-    assert "secret-fixture" not in task.part
+    label = task_abstract("连通性测试 api_key=secret-fixture")
+    assert "secret-fixture" not in label

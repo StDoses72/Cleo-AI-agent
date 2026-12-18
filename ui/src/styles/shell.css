@@ -90,8 +90,7 @@ html[data-platform="darwin"] .titlebar {
 
 /* ---------- Work panes: flat, divided by hairlines ---------- */
 .conversation-shell,
-.inspector,
-.memory-view {
+.inspector {
   border: 0;
   border-radius: 0;
   background: var(--canvas);

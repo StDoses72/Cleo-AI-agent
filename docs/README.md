@@ -11,12 +11,12 @@
 3. [配置与安全边界](CONFIGURATION.md)：理解 `cleo.json`、`harnesses.json`、本地数据路径和权限边界。
 4. [订阅登录与 DreamAgent](SUBSCRIPTION_CHAT.md)：用官方 CLI 登录的订阅连接。
 5. [工作流](workflows.md)：在画布上或用 `/create-workflow` 编排步骤，用 `/workflow` 运行，以及评审循环、重试与继续。
-6. [子任务路由](benchmark-routing.md)：连接候选、Artificial Analysis 数据、评估器、受约束委派与任务用量；执行权限见[子任务路由的统一权限](routing-permissions.md)。
+6. 用[蜂群协作](swarm.md)拆分任务、查看子蜂群、核验结果。了解[模型选择与 AA 评测](benchmark-routing.md)和[角色与权限](routing-permissions.md)。
 7. [电脑使用](computer-use.md)：AI 按任务选择的三种目标——按会话隔离的内置浏览器、经 Cleo 扩展在后台操作的你的浏览器、本机电脑控制；本机桌面的前后实测见[电脑操作对比](benchmark-computer-use.md)。
 8. [本地 skills](local-skills.md)：在开发会话中发现和调用本机技能。
 9. [程序版本与恢复](program-versions.md)：更新、切换版本、启动失败回退与恢复入口。
 10. [运行时与数据维护指南](Cleo_Runtime_State_Maintenance_Guide.docx)：备份、迁移、恢复和排查本地状态。
-11. 各版本的变化见 `release-notes-v*.md`，最新为 [v0.16.1](release-notes-v0.16.1.md)。
+11. 各版本的变化见 `release-notes-v*.md`，最新为 [v0.17.0](release-notes-v0.17.0.md)。
 
 ## 我想理解系统
 

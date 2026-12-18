@@ -9,6 +9,7 @@ import "./timeline.css";
 import type { WorkflowDefinition } from "../workflow-types";
 import { WorkflowProposalCard } from "./workflows/WorkflowProposal";
 import { WorkflowRunCard } from "./workflows/WorkflowRun";
+import { SubtaskList } from "./SubtaskList";
 import {
   createContext,
   useContext,
@@ -23,13 +24,15 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type ComponentProps,
 } from "react";
-import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import { normalizeMath } from "../markdown-math";
+import { DEMO_LANGUAGE, InlineDemo, fenceClosed } from "./InlineDemo";
 import {
   ArrowDown,
   ArrowUp,
@@ -166,7 +169,6 @@ interface ConversationProps {
   onPickAttachments: () => Promise<void>;
   onPrepareAttachments: (files: File[]) => Promise<void>;
   onRemoveAttachment: (path: string) => void;
-  onShowRun: () => void;
   onShowContext: () => void;
   /** Open the details panel on the Changes tab. */
   onShowChanges?: () => void;
@@ -196,7 +198,7 @@ interface ConversationProps {
   /** Saved workflows the composer can start with `/workflow`. */
   workflows?: { id: string; name: string }[];
   /** Show the conversation's workflow run in the details panel. */
-  onShowWorkflow?: () => void;
+  onShowWorkflow?: (runId: string) => void;
   /** Open a workflow an agent wrote on the canvas, where it is kept or not. */
   onOpenWorkflow?: (definition: WorkflowDefinition) => void;
   approvalRequest: ApprovalRequest | null;
@@ -265,7 +267,6 @@ export function Conversation({
   onPickAttachments,
   onPrepareAttachments,
   onRemoveAttachment,
-  onShowRun,
   onShowContext,
   onShowChanges,
   onShowChangeFile,
@@ -667,6 +668,13 @@ export function Conversation({
   }, [thread?.id, thread?.items.length, thread?.history?.before, thread?.history?.after, history?.busy, history?.error, bottomInset]);
 
   const editableTurns = useMemo(() => new Set(thread?.editableTurnIds ?? []), [thread?.editableTurnIds]);
+  // A development task that is nobody's subtask can hold a swarm. Its tasks are read only once the
+  // conversation has asked for one or already has the subtasks of one.
+  const swarmed = useMemo(() => Boolean(thread && space === "productivity" && !thread.parentId && !thread.routingTaskId && !thread.workflowSession
+    && (subtasks.some(item => item.routingTaskId)
+      || thread.items.some(item => item.type === "message" && item.role === "user" && /^\/swarm\s/.test(item.content)))),
+  [thread, space, subtasks]);
+  const swarm = swarmed && thread ? { threadId: thread.id, running, onCommand: onThreadCommand, onKeep: onOpenWorkflow } : undefined;
   // A turn's duration sits under its last message. The user message carries it until the reply
   // arrives and may still hold it afterwards; it is shown once, where it ends up.
   const timingOwners = useMemo(() => {
@@ -700,8 +708,8 @@ export function Conversation({
       onEditMessage={onEditMessage} onRevealPath={onRevealPath}
       onShowWorkflow={onShowWorkflow} savedWorkflows={workflows} onOpenWorkflow={onOpenWorkflow}
       // Only the latest run can be resumed, and not while the conversation is busy.
-      onRetryWorkflow={!running && row.type === "workflow" && row.id === timelineItems.findLast(item => item.type === "workflow")?.id
-        ? () => onThreadCommand("/workflow retry") : undefined}
+      onWorkflowCommand={!running && row.type === "workflow" && row.id === timelineItems.findLast(item => item.type === "workflow")?.id
+        ? onThreadCommand : undefined}
       steeringBusy={steeringBusy} onRetrySteer={onRetrySteer} onRestoreSteer={onRestoreSteer} />; }
     return <>{content}{item?.more && Object.keys(item.more).filter(field => field === "output" || field === "command").map(field =>
       <button className="history-content-link" key={field} onClick={() => void readContent(item!, field)}>
@@ -722,7 +730,6 @@ export function Conversation({
         onToggleSidebar={onToggleSidebar}
         onToggleInspector={onToggleInspector}
         onOpenCommand={onOpenCommand}
-        onShowRun={onShowRun}
         onUndo={onUndo}
         onRevealPath={onRevealPath}
         onThreadCommand={onThreadCommand}
@@ -746,7 +753,7 @@ export function Conversation({
             <VirtualTimeline rows={rows} viewport={viewportRef} follow={stickToBottomRef} bottomInset={bottomInset} threadId={thread.id} render={renderRow} onScroll={trackScrollPosition}
               hidden={unloaded} items={thread.items.length} gaps={gaps} pin={pin}
               footer={<>{showActivity && <div className="turn-activity" role="status"><LoaderCircle className="spin" size={14} /><span>{tr("conversation.working")}</span></div>}
-                <SubtaskList subtasks={subtasks} onOpen={onOpenThread} />
+                <SubtaskList key={thread.id} subtasks={subtasks} onOpen={onOpenThread} swarm={swarm} />
                 {/* Who is doing the work shows while the run is live too, next to its subtasks. */}
                 <CollaborationLine usage={thread.taskUsage} listed={subtasks} onOpen={onShowContext} />
                 {/* The one way from the conversation into review. With the Changes tab open beside
@@ -830,7 +837,8 @@ export function Conversation({
         fileListKey={project?.path ?? ""}
         onSteerDraft={onSteerDraft}
         usage={thread?.usage}
-        commands={commands}
+        commands={thread?.parentId || thread?.routingTaskId || thread?.workflowSession
+          ? commands.filter(command => command !== "/swarm") : commands}
         skills={skills ?? thread?.skills ?? []}
         workflows={space === "productivity" ? workflows : []}
         approvalRequest={approvalRequest}
@@ -857,7 +865,6 @@ function ConversationHeader({
   onToggleSidebar,
   onToggleInspector,
   onOpenCommand,
-  onShowRun,
   onUndo,
   onRevealPath,
   onThreadCommand,
@@ -883,7 +890,6 @@ function ConversationHeader({
   | "onToggleSidebar"
   | "onToggleInspector"
   | "onOpenCommand"
-  | "onShowRun"
   | "onUndo"
   | "onRevealPath"
   | "onThreadCommand"
@@ -970,7 +976,6 @@ function ConversationHeader({
             <div className="thread-actions-menu surface-popover">
               {space === "productivity" && thread?.canUndo ? <button type="button" disabled={running || undoing}
                 onClick={() => { setThreadMenuOpen(false); onUndo(); }}>{tr("inspector.undo_latest_turn")}</button> : null}
-              <button type="button" onClick={() => { setThreadMenuOpen(false); onShowRun(); }}>{tr("conversation.view_run_history")}</button>
               <button type="button" onClick={() => {
                 setThreadMenuOpen(false);
                 setRenameOpen(true);
@@ -1144,13 +1149,13 @@ function TimelineEntry({
   onEditMessage,
   onRevealPath,
   onShowWorkflow,
-  onRetryWorkflow,
+  onWorkflowCommand,
   savedWorkflows = [],
   onOpenWorkflow,
 }: {
   item: Exclude<TimelineBlock, WorkGroupBlock>;
-  onShowWorkflow?: () => void;
-  onRetryWorkflow?: () => void;
+  onShowWorkflow?: (runId: string) => void;
+  onWorkflowCommand?: (command: string) => void;
   savedWorkflows?: readonly { id: string; name: string }[];
   onOpenWorkflow?: (definition: WorkflowDefinition) => void;
   /** False when a later message of the turn shows the same duration. */
@@ -1167,7 +1172,10 @@ function TimelineEntry({
   activeTurnId?: string | null;
 }) {
   if (item.type === "plan") return <PlanEntry item={item} />;
-  if (item.type === "workflow") return <WorkflowRunCard run={item.run} onOpen={onShowWorkflow} onRetry={onRetryWorkflow} />;
+  if (item.type === "workflow") return <WorkflowRunCard run={item.run} onOpen={onShowWorkflow ? () => onShowWorkflow(item.run.id) : undefined}
+    onRetry={onWorkflowCommand && (() => onWorkflowCommand("/workflow retry"))}
+    onReview={onWorkflowCommand && ((id, decision, note) =>
+      onWorkflowCommand(`/workflow @review ${item.run.id} ${id} ${decision} ${note}`.trim()))} />;
   if (item.type === "workflow-proposal") return <WorkflowProposalCard definition={item.definition}
     saved={savedWorkflows.some((saved) => saved.id === item.definition.id)} onOpen={onOpenWorkflow ? () => onOpenWorkflow(item.definition) : undefined} />;
   if (item.type === "question") return <section className="question-history" data-testid="question-history">
@@ -1316,7 +1324,8 @@ function MessageText({ item, threadId, projectPath, onOpenPath, onEdit, onReveal
   };
 
   return <div className="message-text" ref={article}>
-    {draft === null ? <div className="message-copy"><MarkdownContent content={text} projectPath={projectPath} onOpenPath={onOpenPath} /></div>
+    {draft === null ? <div className="message-copy"><MarkdownContent content={text} projectPath={projectPath} onOpenPath={onOpenPath}
+      demos={item.role !== "assistant" ? undefined : loading ? "pending" : "ready"} /></div>
       : <div className="message-edit"><textarea aria-label={tr("conversation.edit_message")} autoFocus value={draft} disabled={busy}
           onChange={event => setDraft(event.target.value)}
           onKeyDown={event => {
@@ -1331,7 +1340,6 @@ function MessageText({ item, threadId, projectPath, onOpenPath, onEdit, onReveal
       </div>}
     {item.role === "user" && item.attachments?.length ? <AttachmentChips attachments={item.attachments}
       className="message-attachments" testId="message-attachments" onReveal={onRevealPath ?? (path => void cleoClient.revealPath(path))} /> : null}
-    {item.role === "user" && item.memoryContext?.count ? <MemoryContextNote context={item.memoryContext} /> : null}
     {draft === null && <div className="message-actions">
       <button type="button" aria-label={tr("conversation.copy")} title={copied ? tr("conversation.copied") : tr("conversation.copy")} onClick={() => void copy()}>
         {copied ? <Check size={14} /> : <Copy size={14} />}
@@ -1348,27 +1356,49 @@ function MessageText({ item, threadId, projectPath, onOpenPath, onEdit, onReveal
 /** What right-clicking a message link does; given once for the whole conversation. */
 const LinkMenu = createContext<ConversationProps["onLinkMenu"]>(undefined);
 
+/** The markdown a reply's `cleo-demo` blocks are cut from, and whether the reply is complete
+ * (a preview still waiting for its full text is not); null where demos stay code (#177). */
+const DemoBlocks = createContext<{ source: string; ready: boolean } | null>(null);
+
+/** A code block, or in a reply, a `cleo-demo` block run in place. Defined once so a mounted demo
+ * keeps its frame while the reply around it streams. */
+function MarkdownPre({ node, ...props }: ComponentProps<"pre"> & ExtraProps) {
+  const demos = useContext(DemoBlocks);
+  const code = node?.children[0];
+  const classes = code?.type === "element" && code.tagName === "code" ? code.properties.className : undefined;
+  if (!demos || !Array.isArray(classes) || !classes.includes(`language-${DEMO_LANGUAGE}`) || code?.type !== "element") return <pre {...props} />;
+  const html = code.children.map(child => child.type === "text" ? child.value : "").join("");
+  const complete = demos.ready && fenceClosed(demos.source, node?.position?.start.offset, node?.position?.end.offset);
+  return <InlineDemo html={html} complete={complete} />;
+}
+
 function MarkdownContent({
   content,
   projectPath,
   onOpenPath,
+  demos,
 }: {
   content: string;
   projectPath: string | null;
   onOpenPath: ConversationProps["onOpenPath"];
+  /** Set for assistant replies only: "pending" while the full text of a preview is loading. */
+  demos?: "pending" | "ready";
 }) {
+  const markdown = normalizeMath(content);
   const onLinkMenu = useContext(LinkMenu);
   const linkMenu = (href: string) => onLinkMenu ? (event: MouseEvent) => {
     event.preventDefault();
     onLinkMenu(href, projectPath || "");
   } : undefined;
   return (
+    <DemoBlocks.Provider value={demos ? { source: markdown, ready: demos === "ready" } : null}>
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkMath]}
       rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: "ignore", errorColor: "#c96b63" }]]}
       skipHtml
       urlTransform={markdownUrlTransform}
       components={{
+        pre: MarkdownPre,
         img: ({ node: _node, ...props }) => <img {...props} loading="lazy" decoding="async" className="timeline-image" />,
         a: ({ node: _node, href, children, ...props }) => {
           if (!href) return <span>{children}</span>;
@@ -1416,8 +1446,9 @@ function MarkdownContent({
         },
       }}
     >
-      {normalizeMath(content)}
+      {markdown}
     </ReactMarkdown>
+    </DemoBlocks.Provider>
   );
 }
 
@@ -1696,27 +1727,6 @@ function ChangesCard({ thread, undoing, compact = false, onReview, onReviewFile,
  * the main session, subtasks the router delegated, and the evaluator that judged them. Built from
  * the task usage ledger the backend records per task; hidden when one model did everything.
  */
-/** Purpose: Which saved preferences this message's turn was given, as Cleo recorded them before the
- * run: a quiet line under the message that unfolds to the entries. */
-function MemoryContextNote({ context }: { context: NonNullable<Extract<TimelineItem, { type: "message" }>["memoryContext"]> }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="memory-context-note" data-testid="memory-context">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        <Brain size={12} />
-        <span>{tr("conversation.memory_context_value", { p0: context.count })}</span>
-        <ChevronRight size={12} className={open ? "rotated" : ""} />
-      </button>
-      {open ? (
-        <ul>
-          {context.entries.map((entry) => <li key={entry.id || entry.content}>{entry.content}</li>)}
-          {context.count > context.entries.length ? <li className="more">{tr("conversation.memory_context_more", { p0: context.count - context.entries.length })}</li> : null}
-        </ul>
-      ) : null}
-    </div>
-  );
-}
-
 /** The ledger records the task-boundary classifier as an evaluator in every mode; it judges where a
  * task starts, not the work, so it is not shown as a reviewer. */
 const BOUNDARY_PART = "任务边界判断";
@@ -1758,34 +1768,6 @@ function CollaborationLine({ usage, listed = [], onOpen }: {
         </small>
       ))}
     </button>
-  );
-}
-
-/** Purpose: The subtasks that subtask routing delegated from this conversation, each with its state
- * and model; a row opens that subtask's own conversation. */
-function SubtaskList({ subtasks, onOpen }: { subtasks: Thread[]; onOpen?: (threadId: string) => void }) {
-  if (!subtasks.length) return null;
-  const stateOf = (thread: Thread) => thread.waitingFor === "approval" ? tr("threadsidebar.awaiting_approval")
-    : thread.waitingFor === "question" ? tr("conversation.waiting_for_an_answer")
-      : thread.status === "running" ? tr("conversation.running")
-        : thread.status === "attention" ? tr("threadsidebar.needs_attention")
-          : thread.status === "completed" ? tr("conversation.subtask_completed") : tr("conversation.subtask_not_started");
-  return (
-    <section className="subtask-list" data-testid="subtask-list" aria-label={tr("conversation.subtasks")}>
-      <header><GitFork size={13} /><span>{tr("conversation.subtasks")}</span><small>{subtasks.length}</small></header>
-      {subtasks.map((subtask) => (
-        <button type="button" className="subtask-row" key={subtask.id} data-status={subtask.waitingFor ? "attention" : subtask.status}
-          onClick={() => onOpen?.(subtask.id)} title={subtask.summary}>
-          {subtask.status === "running" && !subtask.waitingFor ? <LoaderCircle className="spin" size={13} />
-            : subtask.status === "attention" || subtask.waitingFor ? <CircleAlert size={13} />
-              : subtask.status === "completed" ? <CircleCheck size={13} /> : <Circle size={13} />}
-          <strong>{subtask.title}</strong>
-          <small>{[subtask.runtime?.provider, subtask.runtime?.model].filter(Boolean).join(" · ")}</small>
-          <em>{stateOf(subtask)}</em>
-          <ChevronRight size={13} />
-        </button>
-      ))}
-    </section>
   );
 }
 

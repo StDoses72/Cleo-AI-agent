@@ -89,18 +89,10 @@ def _settings_payload(*, dream_agent: str | None) -> dict:
     }
 
 
-def test_dream_agent_profile_can_be_selected_independently() -> None:
+def test_legacy_dream_setting_is_ignored() -> None:
     settings = SettingsModel.model_validate(_settings_payload(dream_agent="dream"))
 
     assert settings.active_agent_profile.model == "foreground-model"
-    assert settings.active_dream_agent_profile.model == "dream-model"
-    assert settings.active_dream_agent_profile.temperature == 0.2
-
-
-def test_dream_agent_profile_falls_back_to_foreground_for_legacy_config() -> None:
-    settings = SettingsModel.model_validate(_settings_payload(dream_agent=None))
-
-    assert settings.active_dream_agent_profile is settings.active_agent_profile
 
 
 def test_load_settings_ignores_removed_memory_gate_configuration(tmp_path: Path) -> None:
@@ -120,9 +112,9 @@ def test_load_settings_ignores_removed_memory_gate_configuration(tmp_path: Path)
     assert not hasattr(settings, "memory_gate")
 
 
-def test_missing_dream_agent_profile_is_rejected() -> None:
-    with pytest.raises(ValidationError, match="dream_agent:missing"):
-        SettingsModel.model_validate(_settings_payload(dream_agent="missing"))
+def test_missing_dream_agent_profile_is_ignored() -> None:
+    settings = SettingsModel.model_validate(_settings_payload(dream_agent="missing"))
+    assert "dream_agent" not in settings.active_profiles.model_dump()
 
 
 def test_browser_tools_have_safe_defaults() -> None:
@@ -154,7 +146,6 @@ def test_settings_proxy_resolves_the_installed_configuration(monkeypatch) -> Non
 
     assert settings_module.current_settings() is model
     assert settings_module.settings.active_profiles is model.active_profiles
-    assert settings_module.settings.active_dream_agent_profile.model == "dream-model"
 
 
 def test_settings_proxy_loads_from_disk_on_first_use(tmp_path: Path, monkeypatch) -> None:

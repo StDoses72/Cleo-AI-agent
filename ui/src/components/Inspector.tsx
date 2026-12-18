@@ -11,16 +11,19 @@ import {
   FileCode2,
   FolderOpen,
   GitBranch,
+  Info,
   Maximize2,
   MessageSquare,
   Minimize2,
+  Monitor,
   RotateCcw,
   ShieldCheck,
   Terminal,
+  Workflow,
   X,
   FolderMinus,
 } from "lucide-react";
-import type { ChangeFile, MemoryEntry, Project, RuntimeProfile, RuntimeUpdate, Thread } from "../types";
+import type { ChangeFile, Project, RuntimeProfile, RuntimeUpdate, Thread } from "../types";
 import { accessLabel, approvalLabel, effortLabels, isGeneralProject, projectLabel, projectPathLabel } from "../runtime-labels";
 import { TaskTokenUsage } from "./TaskTokenUsage";
 import { ComputerPanel } from "./ComputerPanel";
@@ -30,12 +33,17 @@ import { RuntimePermissions } from "./Overlays";
 import type { WorkflowRun } from "../workflow-types";
 import { WorkflowRunPanel } from "./workflows/WorkflowRun";
 
-/** "details" holds what used to be two tabs (run output and context); the old ids still open it. */
+/** What can be looked at beside a conversation. "details" is the run: its state, output, usage and settings. */
 export type InspectorTab = "changes" | "details" | "files" | "computer" | "workflow";
+
+const tabIcons = { changes: GitBranch, details: Info, files: FolderOpen, computer: Monitor, workflow: Workflow };
 
 interface InspectorProps {
   /** The workflow run this conversation shows: its own, or the one a node session belongs to. */
   workflowRun?: WorkflowRun | null;
+  onSwarmModeChange?: (mode: "manual" | "auto") => Promise<void>;
+  onWorkflowCommand?: (command: string) => Promise<boolean>;
+  onKeepVariant?: (definition: WorkflowRun["definition"]) => void;
   /** Open one of the run's node sessions as a conversation. */
   onOpenThread?: (threadId: string) => void;
   running: boolean;
@@ -44,7 +52,6 @@ interface InspectorProps {
   thread: Thread | null;
   project: Project | null;
   runtime: RuntimeProfile;
-  memories: MemoryEntry[];
   activeTab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
   onClose: () => void;
@@ -85,6 +92,9 @@ interface InspectorProps {
  */
 export function Inspector({
   workflowRun = null,
+  onSwarmModeChange,
+  onWorkflowCommand,
+  onKeepVariant,
   onOpenThread,
   running,
   onStop,
@@ -92,7 +102,6 @@ export function Inspector({
   thread,
   project,
   runtime,
-  memories,
   activeTab,
   onTabChange,
   onClose,
@@ -140,14 +149,17 @@ export function Inspector({
           onTabChange(tabs[next].id);
           (event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next])?.focus();
         }}>
-          {tabs.map(tab => (
-            <button key={tab.id} id={`inspector-tab-${tab.id}`} className={activeTab === tab.id ? "active" : ""} type="button"
+          {tabs.map(tab => {
+            const Icon = tabIcons[tab.id];
+            const label = tab.count ? `${tab.label} ${tab.count}` : tab.label;
+            return <button key={tab.id} id={`inspector-tab-${tab.id}`} className={activeTab === tab.id ? "active" : ""} type="button"
+              aria-label={label} title={label}
               role="tab" aria-selected={activeTab === tab.id} aria-controls="inspector-panel" data-tab={tab.id}
               tabIndex={activeTab === tab.id ? 0 : -1}
               onClick={() => onTabChange(tab.id)}>
-              {tab.label}{tab.count ? <small>{tab.count}</small> : null}
-            </button>
-          ))}
+              <Icon size={14} /><span>{tab.label}</span>{tab.count ? <small>{tab.count}</small> : null}
+            </button>;
+          })}
         </div>
         <div className="inspector-actions">
           {onToggleWide ? (
@@ -163,7 +175,8 @@ export function Inspector({
       </header>
       <div className="inspector-panel" id="inspector-panel" role="tabpanel" aria-labelledby={`inspector-tab-${activeTab}`}>
         {activeTab === "workflow" && workflowRun ? (
-          <WorkflowRunPanel run={workflowRun} viewing={thread?.workflowSession ?? null} onOpenSession={onOpenThread} />
+          <WorkflowRunPanel run={workflowRun} viewing={thread?.workflowSession ?? null} onOpenSession={onOpenThread}
+            onCommand={running || thread?.workflowSession ? undefined : onWorkflowCommand} onKeepVariant={onKeepVariant} />
         ) : activeTab === "computer" ? (
           <ComputerPanel thread={thread} running={running} onStop={onStop} />
         ) : activeTab === "files" ? (
@@ -176,8 +189,8 @@ export function Inspector({
             comments={reviewComments} branchHold={branchHold} onAddComment={onAddReviewComment} onRemoveComment={onRemoveReviewComment}
             onSendComments={onSendReviewComments} onClearComments={onClearReviewComments} />
         ) : (
-          <DetailsPanel thread={thread} project={project} runtime={runtime} memories={memories} onRevealPath={onRevealPath}
-            onPermissionsChange={onPermissionsChange} />
+          <DetailsPanel thread={thread} project={project} runtime={runtime} onRevealPath={onRevealPath}
+            onPermissionsChange={onPermissionsChange} onSwarmModeChange={onSwarmModeChange} />
         )}
       </div>
     </aside>
@@ -279,24 +292,6 @@ export function hunkPatch(file: ChangeFile, hunkIndex: number): string {
       file.status === "deleted" ? "+++ /dev/null" : `+++ b/${file.path}`];
   }
   return [...header, ...lines.slice(start, end)].join("\n").replace(/\n*$/, "\n");
-}
-
-/** How much of each preference the backend records for a turn, in code points (Python slicing in
- * cleo/harnesses/service.py), so lengths are compared as code points too. */
-const MEMORY_EXCERPT_LIMIT = 160;
-
-/** Purpose: Compare what a turn was given with the memory library's text now.
- * Input: the recorded text (the backend keeps up to 160 characters of each preference) and the
- * library's current text, if the entry still exists.
- * Output: "changed" when they differ; "partial" only when the library's text runs past a full-length
- * record, so the rest cannot be compared; otherwise "same" ("missing" without a library entry).
- */
-export function compareRecordedMemory(recorded: string, saved: string | undefined) {
-  if (saved === undefined) return "missing" as const;
-  // A shorter record is the whole preference, so any difference (an added sentence too) counts.
-  if ([...recorded].length < MEMORY_EXCERPT_LIMIT) return saved === recorded ? "same" as const : "changed" as const;
-  if (!saved.startsWith(recorded)) return "changed" as const;
-  return [...saved].length > [...recorded].length ? "partial" as const : "same" as const;
 }
 
 /** The last changes-card request the Changes tab acted on (the tab remounts when switched to). */
@@ -585,32 +580,26 @@ function DetailsPanel({
   thread,
   project,
   runtime,
-  memories,
   onRevealPath,
   onPermissionsChange,
+  onSwarmModeChange,
 }: {
   thread: Thread | null;
   project: Project | null;
   runtime: RuntimeProfile;
-  memories: MemoryEntry[];
   onRevealPath: (value: string) => void;
   onPermissionsChange?: (threadId: string, update: RuntimeUpdate) => Promise<void>;
+  onSwarmModeChange?: (mode: "manual" | "auto") => Promise<void>;
 }) {
+  const [switching, setSwitching] = useState(false);
+  // Only a development task that is nobody's subtask starts swarms, so only it is asked.
+  const swarmHost = thread?.space === "productivity" && !thread.parentId && !thread.routingTaskId && !thread.workflowSession;
   const waiting = thread?.waitingFor;
   const running = thread?.status === "running" && !waiting;
   const hasIssue = thread?.status === "attention" || Boolean(waiting);
   const completed = thread?.status === "completed";
-  // What the latest turn was actually given, as recorded when it was sent; without such a record
-  // (chats, older turns) the section is honestly labelled as the most recently updated entries.
-  const supplied = useMemo(() => {
-    for (const item of [...(thread?.items ?? [])].reverse()) {
-      if (item.type === "message" && item.role === "user") return item.memoryContext ?? null;
-    }
-    return null;
-  }, [thread?.items]);
-  const relevantMemories = useMemo(() => memories.slice(0, 3), [memories]);
   return (
-    <div className="details-panel run-panel context-panel">
+    <div className="details-panel">
       <section className="run-status">
         <span className={running ? "running" : hasIssue ? "issue" : completed ? "complete" : "idle"}>{running ? <Circle size={12} /> : hasIssue ? <CircleAlert size={12} /> : completed ? <Check size={12} /> : <Clock3 size={12} />}</span>
         <div><strong>{waiting === "approval" ? tr("threadsidebar.awaiting_approval") : waiting === "question" ? tr("conversation.waiting_for_an_answer")
@@ -641,34 +630,18 @@ function DetailsPanel({
             <RuntimePermissions key={thread.id} runtime={runtime} threadId={thread.id} onChange={onPermissionsChange} />
           </div>
         ) : null}
+        {swarmHost && onSwarmModeChange ? (
+          <div className="wf-toggle">
+            <span>{tr("swarms.mode")}</span>
+            <label className="switch"><input type="checkbox" checked={runtime.routingMode !== "manual"} disabled={switching || running}
+              aria-label={tr("swarms.mode")} data-testid="swarm-mode" onChange={event => {
+                setSwitching(true);
+                void onSwarmModeChange(event.target.checked ? "auto" : "manual").finally(() => setSwitching(false));
+              }} /><span /></label>
+          </div>
+        ) : null}
         <button className="workspace-context-row" type="button" onClick={() => project?.path && onRevealPath(project.path)}><span className={`project-glyph compact ${isGeneralProject(project) ? "plain" : ""}`} style={{ "--project-accent": project?.accent } as CSSProperties}>{isGeneralProject(project) ? <FolderMinus size={12} /> : projectLabel(project).slice(0, 1)}</span><div><strong>{projectLabel(project) || tr("inspector.no_project")}</strong>{projectPathLabel(project) ? <small>{projectPathLabel(project)}</small> : null}</div></button>
       </section>
-      {supplied?.count ? (
-        <section className="inspector-section memory-context" data-testid="memory-supplied">
-          <div className="section-kicker"><CircleCheck size={14} /><span>{tr("inspector.memories_given_last_turn")}</span><small>{supplied.count}</small></div>
-          {supplied.entries.map((entry) => {
-            // What the turn was given is the recorded text; the library's current wording is shown
-            // separately, and only when it has changed since.
-            const saved = memories.find((memory) => memory.id === entry.id);
-            const comparison = compareRecordedMemory(entry.content, saved?.content);
-            return (
-              <details key={entry.id || entry.content}>
-                <summary>{entry.content.length > 40 ? `${entry.content.slice(0, 40)}…` : entry.content}</summary>
-                <p>{entry.content}</p>
-                {saved && comparison === "changed" ? <p className="memory-now"><small>{tr("inspector.memory_changed_since")}</small>{saved.content}</p>
-                  : comparison === "partial" ? <p className="memory-now"><small>{tr("inspector.memory_excerpt_partial")}</small></p> : null}
-              </details>
-            );
-          })}
-        </section>
-      ) : (
-        <section className="inspector-section memory-context">
-          <div className="section-kicker"><CircleCheck size={14} /><span>{tr("memoryview.recently_updated")}</span><small>{relevantMemories.length}</small></div>
-          {relevantMemories.length ? relevantMemories.map((memory) => (
-            <details key={memory.id}><summary>{memory.title}</summary><p>{memory.content}</p></details>
-          )) : <p className="muted">{tr("inspector.no_memories_yet")}</p>}
-        </section>
-      )}
     </div>
   );
 }

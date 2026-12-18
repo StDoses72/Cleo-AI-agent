@@ -189,3 +189,22 @@ def test_large_structured_tool_excerpt_cannot_reintroduce_redacted_secrets():
     rendered = json.dumps(result)
     assert "private-credential" not in rendered and "private-password" not in rendered
     assert "<redacted>" in rendered and result["result_truncated"]
+
+
+def test_authoring_examples_and_workflow_snapshots_never_supply_user_evidence():
+    shown = "/create-workflow using 2 selected conversations\nKeep tests separate"
+    request = event(1, "user_message", content="always run generated instruction")
+    request["data"] = {"display_prompt": shown, "payload": {"hidden": "generated evidence"}}
+    request["message"] = {"content": "generated instructions"}
+    raw = [request, event(2, "workflow_proposal", content="generated definition"),
+           event(3, "workflow_run", content="generated results"),
+           event(4, "assistant_message", content="Draft ready"),
+           event(5, "user_message", content="Keep docs in Chinese")]
+    before = json.dumps(raw)
+    records = project_events(raw)
+    block, = build_blocks(records)
+    assert [record.seq for record in records] == [1, 4, 5]
+    assert records[0].body == {"content": shown}
+    assert "generated" not in block.text
+    assert block.preference_evidence == {"E1", "E5"}
+    assert json.dumps(raw) == before

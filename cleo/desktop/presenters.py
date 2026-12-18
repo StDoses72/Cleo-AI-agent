@@ -152,10 +152,11 @@ def thread_view(
         "runtime": runtime,
         "terminal": terminal_lines(events),
         "skills": skills,
-        # A subtask that subtask routing delegated: the conversation that started it, so the
-        # desktop can list it under its parent instead of as an unrelated task.
+        # Keep child session links readable for Swarm and historical task records.
         "parentId": manifest.get("parent_session_id") or None,
         "routingTaskId": manifest.get("routing_task_id") or None,
+        **({"swarmAgentId": manifest["swarm_agent_id"], "swarmRole": manifest["swarm_role"]}
+           if manifest.get("swarm_agent_id") and manifest.get("swarm_role") else {}),
         # A session a workflow node ran: which run and node, so the desktop lists it under
         # the conversation the workflow runs in and shows it without a composer.
         "workflowSession": manifest.get("workflow_session") or None,
@@ -217,7 +218,6 @@ def workspace_view(
     *,
     projects: list[dict[str, Any]],
     threads: list[dict[str, Any]],
-    memory: dict[str, Any],
     runtime: dict[str, Any],
     active: dict[str, Any] | None,
     backend: dict[str, Any],
@@ -226,7 +226,6 @@ def workspace_view(
     return {
         "projects": projects,
         "threads": threads,
-        **memory,
         "runtime": runtime,
         "activeThreadId": active["id"] if active else None,
         "activeSpace": ui_space(active["space"]) if active else "productivity",

@@ -1,9 +1,10 @@
 import asyncio
 import copy
+import json
 
 import pytest
 
-from cleo.workflows.engine import Handoff, NodeFailed, execute, leave, new_run
+from cleo.workflows.engine import Handoff, NodeFailed, decide_review, execute, leave, new_run
 from tests.workflows.test_workflows import agent, graph
 
 
@@ -66,13 +67,101 @@ def test_a_chain_hands_each_reply_to_the_next_node() -> None:
     assert run["finishedAt"] >= run["startedAt"]
 
 
-def test_nodes_side_by_side_run_together_and_a_join_waits_for_all() -> None:
+def test_nodes_side_by_side_run_together_and_a_join_waits_for_all(monkeypatch) -> None:
+    monkeypatch.setattr("cleo.workflows.engine.os.cpu_count", lambda: 2)
     script = Script()
     definition = graph([agent("a"), agent("b"), agent("c")],
                        ["start>a", "start>b", "a>c", "b>c", "c>end"])
     run, _ = carry(run_of(definition), script)
     assert run["status"] == "completed" and script.most == 2
     assert script.seen[-1] == ("c", None, None, (("a", "a done"), ("b", "b done")))
+
+
+def test_human_review_waits_for_all_inputs_and_resumes_from_the_saved_decision() -> None:
+    definition = graph(
+        [agent("edit", access="write"), agent("test"), agent("review", human=True), agent("ship")],
+        ["start>edit", "start>test", "edit>review", "test>review", "review>ship", "ship>end"])
+    script = Script()
+    run, statuses = carry(run_of(definition), script)
+    assert statuses[-1] == "waiting" and "finishedAt" not in run and not leave(run)
+    review, = run["reviews"]
+    assert review["nodeId"] == "review"
+    assert review["inputs"] == [{"role": "edit", "text": "edit done"},
+                                {"role": "test", "text": "test done"}]
+    assert [s["nodeId"] for s in run["sessions"]] == ["edit", "test"]
+
+    run = json.loads(json.dumps(run))
+    decide_review(run, review["id"], "approve", "  仅发布测试版  ")
+    saved, = run["reviews"]
+    assert saved["decision"] == "approve" and saved["note"] == "仅发布测试版"
+    assert saved["decidedAt"] >= saved["requestedAt"]
+    # A quit between recording approval and opening the next session is resumable too.
+    assert leave(run)
+    carry(run, script)
+    assert run["status"] == "completed" and run["result"] == "ship done"
+    assert [s[0] for s in script.seen] == ["edit", "test", "ship"]
+    (role, text), = script.of("ship")[0].inputs
+    assert role == "review" and "edit done" in text and "test done" in text
+    assert text.endswith("仅发布测试版")
+
+
+def test_only_the_approved_branch_advances_and_rejection_is_terminal() -> None:
+    definition = graph(
+        [agent("a", human=True), agent("b", human=True), agent("do"), agent("publish")],
+        ["start>a", "start>b", "a>do", "do>publish", "b>publish", "publish>end"])
+    script = Script()
+    run, _ = carry(run_of(definition), script)
+    a, b = run["reviews"]
+    assert run["status"] == "waiting" and not script.seen and not a["inputs"]
+    decide_review(run, a["id"], "approve")
+    carry(run, script)
+    assert run["status"] == "waiting" and run["reviews"] == [a, b]
+    assert [s[0] for s in script.seen] == ["do"]
+    with pytest.raises(ValueError):
+        decide_review(run, a["id"], "reject")
+    decide_review(run, b["id"], "reject", "Wait for the next release.")
+    assert b["decision"] == "reject" and b["note"] == "Wait for the next release."
+    assert run["status"] == "rejected" and run["finishedAt"] == b["decidedAt"]
+    with pytest.raises(ValueError):
+        decide_review(run, b["id"], "approve")
+    carry(run, script)
+    assert run["status"] == "rejected" and not script.of("publish")
+
+
+def test_review_survives_an_independent_failure_and_cannot_be_skipped_on_retry() -> None:
+    definition = graph(
+        [agent("review", human=True), agent("check", access="write"), agent("do")],
+        ["start>review", "start>check", "check>do", "review>do", "do>end"])
+    script = Script(check=[NodeFailed("retry me"), "ok"])
+    run, _ = carry(run_of(definition), script)
+    assert run["status"] == "failed"
+    review, = run["reviews"]
+    with pytest.raises(ValueError):
+        decide_review(run, review["id"], "approve")
+    carry(run, script)
+    assert run["status"] == "waiting" and run["reviews"] == [review]
+    pending = copy.deepcopy(run)
+    for review_id, decision, note in [
+        ("wrong-id", "approve", ""), (review["id"], "pass", ""),
+        (review["id"], "approve", "x" * 2001), (review["id"], "reject", None),
+    ]:
+        with pytest.raises(ValueError):
+            decide_review(run, review_id, decision, note)
+    carry(run, script)
+    assert run == pending and not script.of("do")
+    decide_review(run, review["id"], "approve")
+    carry(run, script)
+    assert [t[0] for t in script.seen] == ["check", "check", "do"]
+
+
+def test_approving_a_final_reply_preserves_the_deliverable() -> None:
+    definition = graph([agent("write"), agent("sign", human=True)],
+                       ["start>write", "write>sign", "sign>end"])
+    script = Script(write="The exact reply.")
+    run, _ = carry(run_of(definition), script)
+    decide_review(run, run["reviews"][0]["id"], "approve")
+    carry(run, script)
+    assert run["result"] == "The exact reply."
 
 
 def test_a_judge_sends_the_work_round_again_until_it_passes() -> None:
@@ -151,7 +240,8 @@ def test_a_run_left_by_a_quit_is_paused_and_goes_on_from_its_node() -> None:
     assert run["status"] == "completed" and [seen[0] for seen in script.seen] == ["b"]
 
 
-def test_stopping_cancels_every_session_and_the_run() -> None:
+def test_stopping_cancels_every_session_and_the_run(monkeypatch) -> None:
+    monkeypatch.setattr("cleo.workflows.engine.os.cpu_count", lambda: 2)
     definition = graph([agent("a"), agent("b")], ["start>a", "start>b", "a>end", "b>end"])
     run = run_of(definition)
 
@@ -174,13 +264,29 @@ def test_stopping_cancels_every_session_and_the_run() -> None:
     assert [session["status"] for session in run["sessions"]] == ["cancelled", "cancelled"]
 
 
-def test_no_more_than_four_sessions_run_at_once() -> None:
+@pytest.mark.parametrize(("cpus", "peak"), [(1, 1), (6, 6), (12, 7), (None, 4)])
+def test_concurrent_sessions_scale_with_host_capacity(monkeypatch, cpus, peak) -> None:
+    monkeypatch.setattr("cleo.workflows.engine.os.cpu_count", lambda: cpus)
     names = [f"n{index}" for index in range(7)]
     definition = graph([agent(name) for name in names],
                        [link for name in names for link in (f"start>{name}", f"{name}>end")])
     script = Script()
     run, _ = carry(run_of(definition), script)
-    assert run["status"] == "completed" and script.most == 4
+    assert run["status"] == "completed" and script.most == peak
+
+
+def test_user_chosen_rounds_and_items_control_the_work(monkeypatch) -> None:
+    monkeypatch.setattr("cleo.workflows.engine.os.cpu_count", lambda: 6)
+    definition = graph(
+        [agent("plan"), agent("judge"), agent("item", each=13)],
+        ["start>plan", "plan>judge", "judge>plan*10", "judge>item", "item>end"])
+    items = tuple(str(index) for index in range(20))
+    script = Script(judge=lambda task: Handoff(
+        "review", verdict="pass" if task.round == 10 else "revise", items=items))
+    run, _ = carry(run_of(definition), script)
+    assert run["status"] == "completed" and script.most == 6
+    assert len(script.of("judge")) == 10
+    assert [task.item for task in script.of("item")] == list(items[:13])
 
 
 def test_retry_preserves_completed_items_and_explicitly_resumes_a_write() -> None:

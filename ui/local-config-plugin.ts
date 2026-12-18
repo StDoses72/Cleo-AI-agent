@@ -7,7 +7,7 @@ import type { Plugin } from "vite";
 
 const methods = new Set([
   "get_model_settings", "get_routing_settings", "save_routing_settings", "refresh_routing_benchmarks",
-  "save_benchmark_connection", "submit_routing_feedback",
+  "save_benchmark_connection",
   "get_task_usage_preview",
 ]);
 

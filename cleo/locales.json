@@ -1,4 +1,48 @@
 {
+  "swarms.planner": {
+    "zh-CN": "任务规划",
+    "en": "Plan the work"
+  },
+  "swarms.worker": {
+    "zh-CN": "执行任务",
+    "en": "Carry out the task"
+  },
+  "swarms.verifier": {
+    "zh-CN": "独立核验与交付",
+    "en": "Verify and deliver"
+  },
+  "swarms.parent_required": {
+    "zh-CN": "请在主对话中启动 Swarm。",
+    "en": "Start Swarm in the parent conversation."
+  },
+  "swarms.invalid": {
+    "zh-CN": "请填写团队目标或任务列表。",
+    "en": "Describe a goal or supply a task list."
+  },
+  "swarms.batch": {
+    "zh-CN": "/swarm · {p0} 个任务",
+    "en": "/swarm · {p0} tasks"
+  },
+  "swarms.retry": {
+    "zh-CN": "/swarm · 重试未完成的任务",
+    "en": "/swarm · Retry unfinished tasks"
+  },
+  "swarms.failed": {
+    "zh-CN": "{p0} 未完成。可以在 Swarm 看板重试，成功的任务将保留。",
+    "en": "{p0} did not finish. Retry from Swarm to keep the completed work."
+  },
+  "workflows.fork_run": {
+    "zh-CN": "分叉重跑 · {p0}",
+    "en": "Fork from {p0}"
+  },
+  "workflows.fork_unavailable": {
+    "zh-CN": "请从原项目、原对话内已完成的运行中选择步骤。",
+    "en": "Choose a completed run in its original project and conversation."
+  },
+  "workflows.invalid_checks": {
+    "zh-CN": "每行填写一条检查项，排除项用 ! 开头。",
+    "en": "Enter one check per line. Start an exclusion with !."
+  },
   "chat_runtime.model_response_including_tools_and_waiting": {
     "zh-CN": "模型响应（含工具与等待）",
     "en": "Model response (including tools and waiting)"
@@ -1515,6 +1559,22 @@
     "zh-CN": "订阅 Chat 暂不支持附件，请使用 API 模型或将文本粘贴到消息中。",
     "en": "Subscription chats do not support attachments yet. Use an API model or paste text into the message."
   },
+  "preferences.unavailable": {
+    "zh-CN": "这条偏好已变更、重复或不可用。请刷新后再试。",
+    "en": "This preference has changed, is duplicated or is unavailable. Refresh and try again."
+  },
+  "preferences.invalid": {
+    "zh-CN": "请输入一行纯文本，最多 2,000 个字符。",
+    "en": "Enter one line of plain text, up to 2,000 characters."
+  },
+  "preferences.duplicate": {
+    "zh-CN": "这个项目中已有相同的偏好。",
+    "en": "This project already has that preference."
+  },
+  "preferences.budget": {
+    "zh-CN": "修改后项目记忆将超过 6,000 个字符。请缩短这条偏好。",
+    "en": "The project memory would exceed 6,000 characters. Shorten this preference."
+  },
   "profiles.this_development_task_s_model_cannot_be_used_for": {
     "zh-CN": "无法跟随此开发会话的模型，请在设置 → DreamAgent 中选择独立模型。",
     "en": "This development task's model cannot be used for memory consolidation. Choose a separate model in Settings → Models → Memory consolidation."
@@ -1546,6 +1606,30 @@
   "host.start_search_did_not_open": {
     "zh-CN": "开始菜单搜索没有打开，没有输入应用名称。请截图确认后改用点击开始按钮或任务栏图标。",
     "en": "Start search did not open, so the application name was not typed. Take a screenshot, then click the Start button or a taskbar icon instead."
+  },
+  "workflows.approved_by_user": {
+    "zh-CN": "审核通过",
+    "en": "Approved"
+  },
+  "workflows.rejected_by_user": {
+    "zh-CN": "审核拒绝",
+    "en": "Rejected"
+  },
+  "workflows.waiting_review": {
+    "zh-CN": "等待人工审核",
+    "en": "Waiting for review"
+  },
+  "workflows.review_unavailable": {
+    "zh-CN": "审核请求无效或已处理。请重新打开对话查看当前状态。",
+    "en": "Invalid or expired review. Reopen the conversation to check its status."
+  },
+  "workflows.review_project_changed": {
+    "zh-CN": "对话已移到其他项目。请先移回原项目再通过审核，或拒绝本次审核。",
+    "en": "This conversation moved to another project. Move it back to approve, or reject this review."
+  },
+  "workflows.review_required": {
+    "zh-CN": "请先处理这段对话里待审核的工作流。",
+    "en": "Resolve the pending workflow review in this conversation first."
   },
   "workflows.continue": {
     "zh-CN": "继续",
@@ -1586,6 +1670,26 @@
   "workflows.proposal_unreadable": {
     "zh-CN": "没能读出交回的工作流",
     "en": "The workflow handed back could not be read"
+  },
+  "swarms.draft_name": {
+    "zh-CN": "从 Swarm 生成的工作流",
+    "en": "Workflow from Swarm"
+  },
+  "swarms.draft_unavailable": {
+    "zh-CN": "请选择当前对话中已完成的 Swarm。",
+    "en": "Select a completed swarm from this conversation."
+  },
+  "workflows.from_examples": {
+    "zh-CN": "/create-workflow 参考 {p0} 段任务对话",
+    "en": "/create-workflow using {p0} selected conversations"
+  },
+  "workflows.examples_invalid": {
+    "zh-CN": "请在同一项目中选择 1 到 5 段不同的任务对话，补充说明最多 2,000 个字符。",
+    "en": "Choose 1 to 5 distinct task conversations in one project. Additional instructions can be up to 2,000 characters."
+  },
+  "workflows.examples_unavailable": {
+    "zh-CN": "所选对话已变更、无法读取或没有可用的用户消息。请重新选择。",
+    "en": "A selected conversation changed, is unavailable or has no usable user messages. Select the examples again."
   },
   "workflows.intent_required": {
     "zh-CN": "需要一句描述。",

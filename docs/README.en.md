@@ -11,11 +11,11 @@ Guides for installing, configuring, and using Cleo Desktop. Guides marked (Chine
 3. [Configuration](CONFIGURATION.en.md): model profiles, development harnesses, tools, and local data.
 4. [Subscription sign-in and DreamAgent (Chinese)](SUBSCRIPTION_CHAT.md): model connections signed in through an official CLI.
 5. [Workflows](workflows.en.md): build a workflow on the canvas or with `/create-workflow`, run it with `/workflow`, and handle review loops, retries, and resuming.
-6. [Subtask routing (Chinese)](benchmark-routing.md): connected candidates, Artificial Analysis data, evaluator selection, constrained delegation, and task usage.
+6. Use [Swarm](swarm.en.md) to split work, inspect nested teams and verify results. See [model guidance and AA](benchmark-routing.md) and [roles and permissions](routing-permissions.md) (Chinese).
 7. [Computer use (Chinese)](computer-use.md): the three targets the agent chooses from per task: the per-conversation built-in browser, your own browser through the Cleo extension, and local computer control.
 8. [Local skills](local-skills.en.md): discover and invoke skills in development sessions.
 9. [Program versions and recovery](program-versions.en.md): update, switch versions, roll back a failed start, and reach the recovery entry.
-10. [Release notes for v0.16.1](release-notes-v0.16.1.md); earlier versions are in `release-notes-v*.md`.
+10. [Release notes for v0.17.0](release-notes-v0.17.0.md); earlier versions are in `release-notes-v*.md`.
 
 ## Understand and develop the project
 

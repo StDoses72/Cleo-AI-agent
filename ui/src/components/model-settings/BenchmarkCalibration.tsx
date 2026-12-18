@@ -1,3 +1,4 @@
+import { t as tr } from "../../../electron/i18n.mjs";
 import { useState } from "react";
 import type { BenchmarkRecord, RoutingCandidate } from "../../routing-types";
 
@@ -16,17 +17,25 @@ export function BenchmarkCalibration({ candidate, records, disabled, onChange }:
   const record = records.find(item => item.id === candidate.benchmarkRecordId)
     ?? (candidate.referenceRecords?.length === 1 ? candidate.referenceRecords[0] : undefined);
   return <div className="benchmark-calibration">
-    <button type="button" className="ms-link" disabled={disabled || !records.length} onClick={() => setOpen(!open)}>{candidate.benchmarkRecordId ? "修改评测校准" : "校准模型版本"}</button>
-    {record && <p>AA 综合 {record.scores.artificial_analysis_intelligence_index ?? "未知"} · 编码 {record.scores.artificial_analysis_coding_index ?? "未知"} · 输出 {record.output_tokens_per_second ?? "未知"} token/s<br />参考 API 价格：输入 ${record.input_usd_per_million ?? "未知"} / 输出 ${record.output_usd_per_million ?? "未知"} 每百万 token</p>}
-    {candidate.referenceGrade === "family" && <p>系列参考</p>}
-    {candidate.referenceRecords && candidate.referenceRecords.length > 1 && <p>多个候选变体</p>}
+    <button type="button" className="ms-link" disabled={disabled || !records.length} onClick={() => setOpen(!open)}>
+      {tr(candidate.benchmarkRecordId ? "benchmark.edit" : "benchmark.match")}
+    </button>
+    {record && <p>{tr("benchmark.indices", { p0: record.scores.artificial_analysis_intelligence_index ?? "—",
+      p1: record.scores.artificial_analysis_coding_index ?? "—", p2: record.output_tokens_per_second ?? "—" })}<br />
+      {tr("benchmark.prices", { p0: record.input_usd_per_million ?? "—", p1: record.output_usd_per_million ?? "—" })}</p>}
+    {candidate.referenceGrade === "family" && <p>{tr("benchmark.family")}</p>}
+    {candidate.referenceRecords && candidate.referenceRecords.length > 1 && <p>{tr("benchmark.variants")}</p>}
     {open && <div className="benchmark-calibration-fields">
-      <label>实际模型版本<input aria-label={`${candidate.id} 实际模型版本`} value={version} disabled={disabled} onChange={event => { setVersion(event.target.value); setConfirmed(false); }} placeholder="实际版本" /></label>
-      <input aria-label={`${candidate.id} 搜索 benchmark`} value={search} onChange={event => setSearch(event.target.value)} placeholder="搜索榜单模型" />
-      <label>相同推理档位的评测<select aria-label={`${candidate.id} Benchmark 记录`} value={recordId} disabled={disabled} onChange={event => { setRecordId(event.target.value); setConfirmed(false); }}><option value="">未匹配</option>{compatible.map(item => <option key={item.id} value={item.id}>{item.name} · 指数 v{item.version}</option>)}</select></label>
-      <label className="routing-show-all"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} disabled={disabled} />我已确认实际版本与该评测相符，推理档位一致</label>
-      <div><button className="settings-action" disabled={disabled || !recordId || !version.trim() || !confirmed} onClick={() => { onChange({ modelVersion: version.trim(), benchmarkRecordId: recordId }); setOpen(false); }}>应用到草稿</button>
-        <button className="settings-action" disabled={disabled} onClick={() => { onChange({ modelVersion: null, benchmarkRecordId: null }); setOpen(false); }}>清除匹配</button></div>
+      <label>{tr("benchmark.version")}<input value={version} disabled={disabled}
+        onChange={event => { setVersion(event.target.value); setConfirmed(false); }} /></label>
+      <input aria-label={tr("benchmark.search")} value={search} onChange={event => setSearch(event.target.value)} placeholder={tr("benchmark.search")} />
+      <label>{tr("benchmark.record")}<select value={recordId} disabled={disabled} onChange={event => { setRecordId(event.target.value); setConfirmed(false); }}>
+        <option value="">{tr("benchmark.unmatched")}</option>
+        {compatible.map(item => <option key={item.id} value={item.id}>{item.name} · {tr("benchmark.index", { p0: item.version ?? "—" })}</option>)}
+      </select></label>
+      <label className="routing-show-all"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} disabled={disabled} />{tr("benchmark.confirm")}</label>
+      <div><button className="settings-action" disabled={disabled || !recordId || !version.trim() || !confirmed} onClick={() => { onChange({ modelVersion: version.trim(), benchmarkRecordId: recordId }); setOpen(false); }}>{tr("benchmark.apply")}</button>
+        <button className="settings-action" disabled={disabled} onClick={() => { onChange({ modelVersion: null, benchmarkRecordId: null }); setOpen(false); }}>{tr("benchmark.clear")}</button></div>
     </div>}
   </div>;
 }

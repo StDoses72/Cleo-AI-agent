@@ -37,3 +37,23 @@ export async function createRestartWindow() {
     finish() { finished = true; window.destroy(); },
   };
 }
+
+/** Report only stage changes, not every downloaded block. */
+export function runtimeProgress(view) {
+  let previous;
+  return stage => {
+    if (stage === previous) return;
+    previous = stage;
+    const label = {
+      "python-download": tr("overlays.downloading_python_value", { p0: "" }),
+      "node-download": tr("overlays.downloading_node_js_value", { p0: "" }),
+      "runtime-reuse": tr("overlays.reusing_unchanged_runtime_parts"),
+      "python-packages": tr("overlays.installing_python_packages_value", { p0: "" }),
+      "cleo-package": tr("overlays.installing_cleo"),
+      "browser-components": tr("overlays.installing_browser_components"),
+      "backend-validation": tr("overlays.validating_the_backend"),
+      done: tr("overlays.runtime_ready"),
+    }[stage] || tr("overlays.checking_the_runtime");
+    void view.progress(tr("overlays.preparing_installation"), label).catch(() => {});
+  };
+}

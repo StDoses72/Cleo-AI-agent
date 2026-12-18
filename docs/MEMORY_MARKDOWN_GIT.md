@@ -1,6 +1,8 @@
-# Markdown 偏好与内嵌 Git
+# Markdown 偏好与内嵌 Git（历史设计）
 
-项目 `MEMORY.md` 现在直接保存当前偏好。DreamAgent 逐块提出明确的 old/new 编辑，在候选文本中顺序合并，全部块完成后发布一次，不再向事实 SQLite 或 persona 写入提取条目。原始会话和现有历史索引继续保留。
+> 本文仅用于理解旧版本保留的文件。Cleo 已停用 DreamAgent 和项目偏好写入。当前行为见[跨 Harness 读取原生记忆和历史](MEMORY_READING.md)。
+
+旧版项目 `MEMORY.md` 直接保存当前偏好。DreamAgent 逐块提出明确的 old/new 编辑，在候选文本中顺序合并，全部块完成后发布一次，不再向事实 SQLite 或 persona 写入提取条目。原始会话和现有历史索引继续保留。
 
 ## 内容与读取
 

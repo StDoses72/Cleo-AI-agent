@@ -8,18 +8,26 @@ import pytest
 from cleo.harnesses.availability import ModelAvailability, provider_scope, unsupported_reason
 from cleo.harnesses.control import HarnessModel
 from cleo.harnesses.provider import ProviderTurn
-from cleo.routing.catalog import candidate_id
-from cleo.routing.models import CandidatePolicy
+from cleo.routing.catalog import CandidateCatalog, candidate_id
+from cleo.routing.swarm_reference import candidate_pairs, swarm_reference
 
 
-def test_account_unsupported_model_is_not_replayed_after_metadata_refresh(
-    service_factory, assessment,
-):
+def _catalog(service):
+    return CandidateCatalog(
+        service.adapter, service.productivity, service.policy, service.state_path / "catalog.json",
+    )
+
+
+async def _entries(service, *, refresh=False):
+    cwd = service.store.load_manifest(service.parent_session_id)["cwd"]
+    return await _catalog(service).list(cwd, refresh=refresh)
+
+
+def test_account_unsupported_model_is_not_replayed_after_metadata_refresh(service_factory):
     async def scenario():
         service, providers = service_factory(policy={"automatic_upgrade": True})
         identifier = candidate_id("economy", "gpt-6.1-sol", "high")
-        service.policy.fallback_candidate = identifier
-        service.policy.candidates[identifier] = CandidatePolicy(tier="strong")
+        service.productivity.providers["economy"].model = "gpt-6.1-sol"
         providers[0].list_models = AsyncMock(return_value=(
             HarnessModel("gpt-6.1-sol", "Fixture", "Fixture", True, "high", ("high",),
                          available=True, availability_source="fixture_account_catalog"),
@@ -31,16 +39,17 @@ def test_account_unsupported_model_is_not_replayed_after_metadata_refresh(
                 'with a ChatGPT account."}}'
             ),
         ))
-        request = {"candidate_id": identifier}
-        first = await service.delegate("offline fixture", assessment, request)
+        request = {"provider": "economy", "model": "gpt-6.1-sol", "effort": "high"}
+        first = await service.run_worker("offline fixture", **request)
         assert first["failure_category"] == "model_unsupported"
-        assert first["attempts"] == 1 and not providers[1].prompts
-        refreshed = await service.catalog.list(str(service._project(".")), refresh=True)
+        assert providers[0].prompt.await_count == 1 and not providers[1].prompts
+        refreshed = await _entries(service, refresh=True)
         rejected = next(item for item in refreshed if item.id == identifier)
         assert rejected.available is False and rejected.enabled is False
         assert rejected.status_reason == "model_unsupported"
-        second = await service.delegate("offline fixture", assessment, request)
-        assert second["status"] == "rejected"
+        assert ("economy", "gpt-6.1-sol") not in candidate_pairs(swarm_reference(service))
+        second = await service.run_worker("offline fixture", **request)
+        assert second["status"] == "failed" and second["failure_category"] == "model_unsupported"
         assert providers[0].prompt.await_count == 1
 
     asyncio.run(scenario())
@@ -52,7 +61,7 @@ def test_catalog_only_names_are_not_enabled_even_by_old_blanket_policy(service_f
         providers[0].list_models = AsyncMock(return_value=(
             HarnessModel("fixture-model", "Fixture", "Bundled name", True, "high", ("high",)),
         ))
-        entries = await service.catalog.list(str(service._project(".")))
+        entries = await _entries(service)
         selected = next(item for item in entries if item.provider == "economy")
         assert selected.available is None and not selected.enabled
         assert selected.status_reason == "account_support_unknown"
@@ -67,17 +76,18 @@ def test_evidence_survives_restart_but_is_scoped_to_account_and_effort(service_f
         provider = providers[0]
         provider.availability_identity = "first-account"
         scope = provider_scope(provider)
-        service.catalog.availability.record(scope, "fixture-model", "*", available=False,
-                                            reason="model_unsupported")
-        entries = await service.catalog.list(str(service._project(".")), refresh=True)
+        _catalog(service).availability.record(
+            scope, "fixture-model", "*", available=False, reason="model_unsupported",
+        )
+        entries = await _entries(service, refresh=True)
         assert not next(item for item in entries if item.provider == "economy").enabled
         provider.availability_identity = "second-account"
-        entries = await service.catalog.list(str(service._project(".")))
+        entries = await _entries(service)
         assert next(item for item in entries if item.provider == "economy").enabled
         provider.availability_identity = "first-account"
         restarted, _ = service_factory()
         restarted.adapter.provider_control("economy").availability_identity = "first-account"
-        entries = await restarted.catalog.list(str(restarted._project(".")), refresh=True)
+        entries = await _entries(restarted, refresh=True)
         assert not next(item for item in entries if item.provider == "economy").enabled
 
     asyncio.run(scenario())
@@ -120,7 +130,7 @@ def test_main_harness_failure_is_shared_with_routing_and_not_replayed(service_fa
             await service.adapter.prompt(child.id, "offline")
         with pytest.raises(ValueError, match="model_unsupported"):
             await service.adapter.prompt(child.id, "offline")
-        entries = await service.catalog.list(str(service._project(".")), refresh=True)
+        entries = await _entries(service, refresh=True)
         assert not next(item for item in entries if item.provider == "economy").enabled
         assert provider.prompt.await_count == 1
         await service.adapter.close(child.id)

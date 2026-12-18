@@ -3,7 +3,9 @@ import test from "node:test";
 import { createHash, randomUUID } from "node:crypto";
 import * as nativeFs from "node:fs/promises";
 import { copyFile, mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
-import { spawn } from "node:child_process";
+import { promisify } from "node:util";
+import { authorizationScript, cleanupCommand, cleanupResults, MAC_SYSTEM_ROOT, systemTarget } from "../electron/macos-reclaim.mjs";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { basename, dirname, join, posix, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -581,6 +583,7 @@ test("package caches follow the size policy and an active installation suspends 
 
 test("release archives keep the newest, protected and in-progress downloads and reclaim superseded ones", async t => {
   const f = await fixture(t);
+  const unknown = await f.addArchive("unrecognized");
   const old = await f.addArchive("0.5.6");
   const current = await f.addArchive("0.7.0");
   const pending = await f.addArchive("0.8.1");
@@ -590,6 +593,7 @@ test("release archives keep the newest, protected and in-progress downloads and 
   const options = { currentVersion: "0.7.0", protectedVersions: ["0.8.1"] };
   let result = await f.inventory(options);
   const find = path => result.entries.find(e => e.path === path);
+  assert.equal(find(unknown).action, "keep");
   assert.equal(find(old).action, "reclaim");
   assert.equal(find(current).action, "keep");
   assert.equal(find(pending).action, "keep");
@@ -1926,4 +1930,208 @@ test("caches really over the limit: one root's failed deletion stays listed, cou
   const rescan = await f.inventory(limited);
   assert.deepEqual(result.inventory.entries.map(e => e.id).sort(), rescan.entries.map(e => e.id).sort());
   assert.equal(result.inventory.totalBytes, rescan.totalBytes);
+});
+
+/** Reproduce the Mac that installed a newer PKG over its first launcher, then updated
+ * in-app. All system filesystem operations (including any attempted deletion) stay in tmp. */
+async function legacyMac(t) {
+  const f = await fixture(t);
+  const system = join(f.root, "system", "runtimes", "online");
+  const pathOf = path => path === dirname(MAC_SYSTEM_ROOT) ? dirname(system) : path === MAC_SYSTEM_ROOT || path.startsWith(MAC_SYSTEM_ROOT + "/")
+    ? system + path.slice(MAC_SYSTEM_ROOT.length) : path;
+  const fs = { ...nativeFs };
+  for (const method of ["lstat", "readFile", "readdir", "realpath", "stat", "rm", "writeFile", "unlink"]) {
+    fs[method] = async (path, ...args) => {
+      const file = pathOf(path);
+      const result = await nativeFs[method](file, ...args);
+      if (file !== path) {
+        if (method === "realpath") return path;
+        if (method === "lstat") result.uid = 0;
+      }
+      return result;
+    };
+  }
+  const opts = await healthyOnlineRuntime(f);
+  const launcher = join(f.root, "Applications", target.bundle);
+  const location = join(launcher, target.resources);
+  const executable = join(launcher, target.executable);
+  const { builds } = await f.store.read();
+  const version = "0.10.2";
+  const release = { app: "Cleo", build_kind: "official", platform: target.id, version, evolution_protocol: 3 };
+  await mkdir(location, { recursive: true });
+  await mkdir(dirname(executable), { recursive: true });
+  await writeFile(executable, "launcher");
+  await writeFile(join(location, "release.json"), JSON.stringify(release));
+  await writeFile(join(location, "runtime-plan.json"), JSON.stringify({ schema: 1, version, platform: target.id }));
+  const key = await planKey(location);
+  const baseline = hex(64);
+  await f.store.update({ active: builds[0].id, baseline: builds[0].id, installedReleases: { [executable]: "0.9.0" },
+    retiredBaselineRuntime: { key: baseline, launchers: [executable] } });
+  await readyAt(join(system, key), key, { version });
+  await readyAt(join(system, baseline), baseline, { version: "0.9.0" });
+  await readyAt(join(f.online, key), key, { version, managedUpdateRoot: f.store.root });
+  await mkdir(join(system, "pending"));
+  await writeFile(join(system, "pending", "pkg.json"), JSON.stringify({
+    schema: 1, location, key, version, createdAt: "2020-01-01T00:00:00Z",
+  }));
+  await mkdir(join(system, "pip-cache"));
+  await writeFile(join(system, "pip-cache", "wheel"), "cache");
+  const options = { ...opts, fs, onlineRoots: [MAC_SYSTEM_ROOT], installedExecutables: [executable], cacheLimit: 0,
+    autoRequestAdmin: true, reclaimMacSystem: async () => { throw new Error("unexpected admin request"); } };
+  return { f, options, system, key, baseline, location, release };
+}
+
+const macOnly = { skip: process.platform !== "darwin" };
+
+test("one healthy startup reclaims the launcher duplicates, original baseline, caches and installed archive", macOnly, async t => {
+  const { f, options, system, key, baseline } = await legacyMac(t);
+  const archive = await f.addArchive(options.currentVersion);
+  const next = await f.addArchive("0.12.0");
+  let calls = 0;
+  options.reclaimMacSystem = async (targets, recheck) => {
+    calls++;
+    assert.deepEqual(targets.map(item => item.name).sort(), [key, baseline, "pip-cache"].sort());
+    assert.equal(await recheck(), true);
+    for (const item of targets) await rm(join(system, item.name), { recursive: true });
+    return targets.map(item => item.name);
+  };
+  const result = await reclaimStorage(options);
+  assert.equal(result.adminError, undefined);
+  assert.equal(calls, 1);
+  assert.deepEqual(result.inventory.entries.filter(e => e.kind === "online-runtime").map(e => e.path), [options.currentBaseResources]);
+  assert.equal(await exists(archive), false);
+  assert.equal(await exists(next), true);
+  assert.equal(await exists(join(f.online, key)), false);
+  assert.equal(await exists(join(f.dataHome, "memory/notes.md")), true);
+  await reclaimStorage(options);
+  assert.equal(calls, 1);
+});
+
+test("cancelled Mac authorization stays quiet across launches and manual retry covers only seen instances", macOnly, async t => {
+  const { f, options, system } = await legacyMac(t);
+  let prompts = 0;
+  options.reclaimMacSystem = async () => { prompts++; return ["cancelled"]; };
+  const result = await reclaimStorage(options);
+  assert.match(result.adminError, /取消/);
+  assert.equal(await exists(join(system, "pip-cache")), true);
+  assert.deepEqual((await f.store.read()).storageCleanupPending, []);
+  const restart = { ...options, store: new ProgramStore(f.store.root, f.dataHome) };
+  await reclaimStorage(restart);
+  assert.equal(prompts, 1);
+  const copies = result.inventory.entries.filter(entry => entry.requiresAdmin);
+  assert.equal(copies.length, 3);
+  await reclaimStorage(restart, { manual: true, copies: [] });
+  assert.equal(prompts, 1);
+  await reclaimStorage(restart, { manual: true, copies });
+  assert.equal(prompts, 2);
+});
+
+test("new references received during Mac authorization block removal under the lock", macOnly, async t => {
+  const { f, options, system, key } = await legacyMac(t);
+  let checked;
+  options.reclaimMacSystem = async (_, recheck) => {
+    await writeFile(join(system, "pending", "another.json"), JSON.stringify({
+      schema: 1, location: join(f.root, "independent"), key, createdAt: new Date().toISOString(),
+    }));
+    checked = await recheck();
+    return [];
+  };
+  await reclaimStorage(options);
+  assert.equal(checked, false);
+  assert.equal(await exists(join(system, key)), true);
+});
+
+test("independent owners, a newer installer and unfinished switches retain the launcher's runtime", macOnly, async t => {
+  const { f, options, key, location, release } = await legacyMac(t);
+  const candidate = async opts => (await storageInventory(opts)).entries.find(e => e.path === join(f.online, key));
+  assert.equal((await candidate({ ...options, pruneOnlineRuntimes: false })).action, "keep");
+  await writeFile(join(location, "release.json"), JSON.stringify({ ...release, version: "0.11.0" }));
+  assert.equal((await candidate(options)).action, "keep");
+  await writeFile(join(location, "release.json"), JSON.stringify(release));
+  const other = await f.addBuild("local", "0.10.2");
+  await copyFile(join(location, "runtime-plan.json"), join(other.resources, "runtime-plan.json"));
+  assert.equal((await candidate(options)).action, "keep");
+});
+
+test("administrator cleanup accepts only fixed cache names and retired root-owned runtime instances", () => {
+  const name = "a".repeat(64);
+  const entry = { kind: "online-runtime", path: MAC_SYSTEM_ROOT + "/" + name, action: "reclaim", ownership: "retired", instance: "42:1234" };
+  const stat = { ino: 42, birthtimeMs: 1234, dev: 5, uid: 0, mode: 0o755, isDirectory: () => true };
+  const target = systemTarget(entry, stat);
+  assert.deepEqual(target, { name, stamp: "5:42:1" });
+  for (const patch of [{ action: "keep" }, { ownership: "unknown" }, { ownership: "in-use" }, { instance: "12:1234" },
+    { path: "/tmp/" + name }, { path: MAC_SYSTEM_ROOT + "/../" + name }, { path: MAC_SYSTEM_ROOT + "/pending" }]) {
+    assert.equal(systemTarget({ ...entry, ...patch }, stat), null);
+  }
+  for (const patch of [{ uid: 501 }, { mode: 0o777 }, { isDirectory: () => false }]) {
+    assert.equal(systemTarget(entry, { ...stat, ...patch }), null);
+  }
+  for (const patch of [{ name: ".." }, { name: "downloads;echo test" }, { stamp: "1:2:3\nexit" }]) {
+    assert.throws(() => cleanupCommand([{ ...target, ...patch }], randomUUID(), "/private/tmp/cleo-reclaim-123456"));
+  }
+});
+
+test("Mac helper checks the directory, install lock, live files and marker in a disposable tree without elevation", macOnly, async t => {
+  const gate = await mkdtemp("/private/tmp/cleo-reclaim-");
+  t.after(() => rm(gate, { recursive: true, force: true }));
+  const root = join(gate, "online");
+  await mkdir(root);
+  await writeFile(join(gate, "approved"), "");
+  const keys = ["a", "b", "c"].map(letter => letter.repeat(64));
+  const targets = [];
+  for (const name of [...keys, "downloads", "pip-cache", "npm-cache"]) {
+    const path = join(root, name);
+    await mkdir(path);
+    await writeFile(join(path, "ready.json"), JSON.stringify({ key: name === keys[1] ? keys[0] : name }));
+    const info = await nativeFs.lstat(path);
+    targets.push({ name, stamp: [info.dev, info.ino, Math.floor(info.birthtimeMs / 1000)].join(":") });
+  }
+  const handle = await nativeFs.open(join(root, keys[2], "ready.json"), "r");
+  t.after(() => handle.close());
+  await nativeFs.rename(join(root, "pip-cache"), join(root, "original"));
+  await mkdir(join(root, "pip-cache"));
+  await rm(join(root, "npm-cache"), { recursive: true });
+  await symlink(join(root, "original"), join(root, "npm-cache"));
+  const command = cleanupCommand(targets, randomUUID(), gate)
+    .replace(MAC_SYSTEM_ROOT, root)
+    .replace(/for dir in .*; do/, 'for dir in "$root"; do')
+    .replaceAll(" = 0 ]", " = " + process.getuid() + " ]");
+  const script = authorizationScript.replace(" with prompt (item 2 of argv) with administrator privileges", "");
+  assert.ok(!command.includes("/Library/") && !script.includes("administrator privileges"));
+  const run = () => promisify(execFile)("/usr/bin/osascript", ["-e", script, command], { timeout: 10000 });
+  await mkdir(join(root, ".install-test"));
+  await assert.rejects(run());
+  assert.equal(await exists(join(root, ".cleanup.lock")), false);
+  await nativeFs.rmdir(join(root, ".install-test"));
+  const { stdout } = await run();
+  assert.deepEqual(cleanupResults(stdout), [keys[0], "downloads"]);
+  assert.deepEqual((await nativeFs.readdir(root)).sort(), [keys[1], keys[2], "pip-cache", "npm-cache", "original"].sort());
+});
+
+test("a PKG that publishes the current plan in place frees its previous system receipt", macOnly, async t => {
+  const { options, location, key } = await legacyMac(t);
+  await copyFile(join(options.currentResources, "runtime-plan.json"), join(location, "runtime-plan.json"));
+  const inventory = await storageInventory(options);
+  const old = inventory.entries.find(entry => entry.path === join(MAC_SYSTEM_ROOT, key));
+  assert.equal(old.requiresAdmin, true);
+  assert.equal(old.policy, "automatic");
+  assert.equal(old.action, "reclaim");
+});
+
+test("Mac admin prompts are deferred while busy and do not repeat on a failed or partial batch", macOnly, async t => {
+  const { f, options, system } = await legacyMac(t);
+  let prompts = 0;
+  options.reclaimMacSystem = async () => {
+    prompts++;
+    await rm(join(system, "pip-cache"), { recursive: true });
+    return ["pip-cache"];
+  };
+  await reclaimStorage({ ...options, tasksBusy: () => true });
+  assert.equal(prompts, 0);
+  const result = await reclaimStorage(options);
+  assert.match(result.adminError, /部分系统文件/);
+  assert.equal(result.removed.length, 1);
+  assert.equal(Object.keys((await f.store.read()).storageAdminAttempts).length, 2);
+  await reclaimStorage(options);
+  assert.equal(prompts, 1);
 });

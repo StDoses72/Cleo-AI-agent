@@ -29,7 +29,7 @@ Help me turn my product idea into requirements and acceptance criteria.
 
 A new chat is standalone by default (the backend records it under `general`). To keep topics and memory apart, pick a project from the composer's project selector or add one there; a chat project does not need a code directory. The sidebar lists threads under their project, with standalone ones below.
 
-For development, a new task is standalone by default and runs in Cleo's own directory. To work inside a code directory, pick the project from the composer's project selector or add a folder there. The model control reads "harness · model": its menu lists the current harness's models, and its heading leads back to the harness list. A harness that fails its check stays listed, marked as not connected. Reasoning effort is a control of its own beside it; its menu also holds speed (Standard, plus the tiers the current model offers) and reset. Session permissions can be chosen before the task is created. Subtask routing is switched in Settings only, and a new task follows that setting. Authentication belongs to the selected harness.
+For development, a new task is standalone by default and runs in Cleo's own directory. To work inside a code directory, pick the project from the composer's project selector or add a folder there. The model control reads "harness · model": its menu lists the current harness's models, and its heading leads back to the harness list. A harness that fails its check stays listed, marked as not connected. Reasoning effort is a control of its own beside it; its menu also holds speed (Standard, plus the tiers the current model offers) and reset. Session permissions can be chosen before the task is created. Set the default for **Allow automatic swarms** in **Settings → Swarm**. You can override it for one conversation. Authentication belongs to the selected harness.
 
 Harnesses you can pick:
 
@@ -46,7 +46,7 @@ The ring beside the send button shows context usage; click it for the figures an
 ## Next steps in the app
 
 - **Workflows**: split a task into steps run by different agents. See [workflows](workflows.en.md).
-- **Subtask routing**: turn it on under **Settings → Subtask routing** to let the current model delegate subtasks to the other harnesses you have connected. See [subtask routing](benchmark-routing.md) (Chinese).
+- Try `/swarm Check the diff for regressions and missing tests` even with automatic swarms off. The tasks are listed under the answer as subtasks, and a row opens that task's conversation. See [Swarm](swarm.en.md) for naming a harness and model in the command.
 - **Computer use**: type `/computeruse` followed by what you need in a task, and the agent operates the built-in browser, your own browser, or the local Windows desktop. Connect the browser extension under **Settings → Computer use**. See [computer use](computer-use.md) (Chinese).
 - **Local skills**: type `/` in a Claude or Codex task. See [local skills](local-skills.en.md).
 

@@ -14,6 +14,7 @@ from cleo.desktop.workflow_runs import node_options
 from cleo.harnesses.capabilities import Capability
 from cleo.sessions.store import SessionStore
 from cleo.workflows.engine import NodeFailed
+from cleo.workflows.handoff import NODE_CONTEXT
 from cleo.workflows.models import Node
 from cleo.workflows.receipts import VERDICT_TOOL, _submit, current_receipt
 from tests.workflows.test_workflows import agent, graph
@@ -28,6 +29,7 @@ class Harnesses:
         self.store = store
         self.replies = replies
         self.options: dict[str, dict] = {}
+        self.use_prepared: list[bool] = []
         self.prompts: dict[str, str] = {}
         # Every message a session was given, in order.
         self.said: dict[str, list[str]] = {}
@@ -37,7 +39,8 @@ class Harnesses:
         self.restorable = True
         self.count = 0
 
-    async def create_session(self, provider, *, project_path, model, project):
+    async def create_session(self, provider, *, project_path, model, project, use_prepared=True):
+        self.use_prepared.append(use_prepared)
         self.count += 1
         session_id = f"node-{self.count}"
         self.store.create_session(session_id=session_id, space="productivity", project=project,
@@ -151,6 +154,7 @@ def test_a_workflow_runs_in_the_conversation_with_a_session_per_node(desk) -> No
     assert desk.harnesses.options["node-2"] == {"model": "gpt", "sandbox": "workspace-write",
                                                 "approval_mode": "user", "effort": "low"}
     assert desk.harnesses.asked == ["node-2"] and desk.harnesses.closed == ["node-1", "node-2"]
+    assert desk.harnesses.use_prepared == [False, False]
     assert "From plan:\nplan done" in desk.harnesses.prompts["node-2"]
 
     talk = desk.store.load_manifest("talk")
@@ -170,6 +174,10 @@ def test_a_failed_run_is_taken_up_again_in_the_same_card(desk) -> None:
     assert [session["status"] for session in run["sessions"]] == ["done"] + ["failed"] * 4
     assert seen[-1]["type"] == "error" and desk.store.load_manifest("talk")["status"] == "failed"
 
+    # The saved outputs and lesson snapshot must stay in the project they came from.
+    moved = {**desk.store.load_manifest("talk"), "project": "elsewhere"}
+    with pytest.raises(ValueError):
+        asyncio.run(desk.service._workflow_runs.turn(moved, "/workflow retry", AsyncMock()))
     desk.harnesses.replies["b"] = "b at last"
     seen = turn(desk, "/workflow retry")
     assert seen[0]["item"]["content"] == "从失败处重试"
@@ -204,7 +212,8 @@ def test_a_node_in_a_loop_goes_on_in_one_session_round_after_round(desk) -> None
         run["sessions"][2]["id"], "the conversation points at the round it is in"
     # The second round is one more message: the round and what it produced.
     first, second = desk.harnesses.said["node-1"]
-    assert first.startswith("plan instructions\n\nTask:\nplan the export\n\nThis is round 1 of 3.")
+    assert first.startswith(NODE_CONTEXT)
+    assert "plan instructions\n\nTask:\nplan the export\n\nThis is round 1 of 3." in first
     assert second == ("This is round 2 of 3. Address what the review below asks for."
                       "\n\nFrom judge:\nfix it")
     assert desk.harnesses.said["node-2"][1] == "\n\n".join([
@@ -223,7 +232,8 @@ def test_a_session_that_cannot_be_restored_or_is_not_kept_starts_anew_with_its_l
     assert card(desk)["status"] == "completed" and desk.harnesses.count == 4
     assert children(desk) == ["judge", "judge · 第 2 轮", "plan", "plan · 第 2 轮"]
     again = desk.harnesses.said["node-3"][0]
-    assert again.startswith("plan instructions\n\nTask:\nplan the export\n\nThis is round 2 of 3.")
+    assert again.startswith(NODE_CONTEXT)
+    assert "plan instructions\n\nTask:\nplan the export\n\nThis is round 2 of 3." in again
     assert "What you handed back last round:\nplan done\n\nFrom judge:\nfix it" in again
 
     # A node set to a new session each round never asks for the old one.
@@ -257,37 +267,31 @@ def test_writable_workflow_shares_the_workspace_with_ordinary_turns(desk, tmp_pa
                                             "/workflow wf edit", emit))
 
 
-def test_delegated_node_approval_round_trips_through_the_conversation(desk):
-    from cleo.routing.approvals import worker_approval
-    from cleo.routing.catalog import atomic_json
+def test_workflow_launch_and_resume_keep_receipts_without_swarm_tools(desk, monkeypatch):
+    from cleo.integrations.harnesses.memory import MemoryMcp
+    from cleo.routing.scope import current_swarm_role
 
-    save(desk, graph([agent("edit", access="write", delegation="on")], ["start>edit", "edit>end"]))
-    desk.harnesses.resolve_approval = AsyncMock()
+    memory = MemoryMcp(desk.store.memory_root)
+    key = "a" * 32
+    launches = []
 
-    async def prompt(node_id, text, on_event=None):
-        task_id = "task_" + "a" * 32
-        desk.store.create_session(session_id="worker", space="productivity", project="general",
-                                  provider="codex", owner_type="user")
-        desk.store.update_manifest("worker", parent_session_id=node_id, routing_task_id=task_id)
-        atomic_json(desk.store.memory_root / ".routing" / "tasks" / f"{task_id}.json", {
-            "parent_session_id": node_id, "status": "running",
-            "attempts": [{"session_id": "worker", "status": "running"}]})
-        request = {"id": "edit-file", "availableDecisions": ["accept", "cancel"]}
-        await worker_approval(desk.store, desk.harnesses, node_id, "worker", task_id, request)
-        return SimpleNamespace(status="completed", response="done", error=None)
+    def observe(method):
+        async def wrapped(*args, **kwargs):
+            launches.append((current_swarm_role.get(), memory._tool_args(key)))
+            return await method(*args, **kwargs)
+        return wrapped
 
-    async def emit(event):
-        if event["type"] == "approval-request":
-            request = event["request"]
-            assert request["threadId"] == "talk"
-            await desk.service.resolve_approval(thread_id="talk", approval_id=request["id"],
-                                                decision="accept")
-
-    desk.harnesses.prompt = prompt
-    parent = desk.store.load_manifest("talk")
-    workflow_turn = desk.service._workflow_runs.turn(parent, "/workflow wf edit", emit)
-    asyncio.run(asyncio.wait_for(workflow_turn, timeout=5))
-    desk.harnesses.resolve_approval.assert_awaited_once_with("worker", "edit-file", "accept")
+    for name in ("create_session", "restore_session", "update_session_options", "prompt"):
+        monkeypatch.setattr(desk.harnesses, name, observe(getattr(desk.harnesses, name)))
+    save(desk, graph([agent("plan", access="write"), agent("judge")], LOOP))
+    desk.harnesses.replies["judge"] = list(VERDICTS)
+    turn(desk, "/workflow wf check the export")
+    assert card(desk)["status"] == "completed"
+    assert desk.harnesses.restored == ["node-1", "node-2"]
+    assert launches and all(role == "workflow" for role, _ in launches)
+    assert all("--swarm-parent-key" not in args for _, args in launches)
+    assert any("--workflow-receipt" in args for _, args in launches)
+    assert memory._tool_args(key)[-2:] == ["--swarm-parent-key", key]
 
 
 def test_a_run_the_app_quit_under_is_paused_and_continued(desk) -> None:
@@ -428,11 +432,12 @@ def test_missing_model_or_unsupported_inherited_handoff_stops_before_the_first_n
     assert desk.harnesses.count == 0
 
 
-def test_what_each_node_says_reaches_its_own_session_while_it_runs(desk) -> None:
+def test_what_each_node_says_reaches_its_own_session_while_it_runs(desk, monkeypatch) -> None:
     """Two nodes side by side: each one's turn, streamed reply and tool reach the conversation's
     stream addressed to its own session, as they happen; an approval stays the conversation's."""
     from cleo.harnesses.models import AgentEvent
 
+    monkeypatch.setattr("cleo.workflows.engine.os.cpu_count", lambda: 2)
     save(desk, graph([agent("a", access="write", permission="ask"), agent("b")],
                      ["start>a", "start>b", "a>end", "b>end"]))
     both = asyncio.Event()
@@ -477,7 +482,7 @@ def test_what_each_node_says_reaches_its_own_session_while_it_runs(desk) -> None
     sessions = {session["nodeId"]: session["threadId"] for session in card(desk)["sessions"]}
     assert sessions == {"a": "node-1", "b": "node-2"}
     live = [event for event in seen if event["type"] == "node-event"]
-    for node, thread in sessions.items():
+    for thread in sessions.values():
         mine = [event["event"] for event in live if event["threadId"] == thread]
         assert mine[0]["type"] == "turn-started"
         assert mine[0]["item"]["turnId"] == f"turn-{thread}"
@@ -499,3 +504,97 @@ def test_what_each_node_says_reaches_its_own_session_while_it_runs(desk) -> None
     asked = [event for event in seen if event["type"] == "approval-request"]
     assert [event["request"]["threadId"] for event in asked] == ["talk"]
     assert not any(event["event"]["type"].startswith("approval") for event in live)
+
+
+def test_review_is_bound_to_one_pending_decision_in_the_original_conversation(desk):
+    save(desk, graph([agent("plan"), agent("check", human=True), agent("ship", access="write")],
+                     ["start>plan", "plan>check", "check>ship", "ship>end"]))
+    seen = turn(desk, "/workflow wf check first")
+    run = card(desk)
+    assert run["status"] == "waiting" and seen[-1]["type"] == "done"
+    assert desk.harnesses.count == 1
+    review, = run["reviews"]
+    assert review["inputs"] == [{"role": "plan", "text": "plan done"}]
+    approve = f"/workflow @review {run['id']} {review['id']} approve"
+    before = desk.store.read_events("talk")
+    for invalid in ("/workflow retry", "/workflow wf replace", "/workflow @review",
+                    approve.replace(run["id"], "wrong"), approve.replace(review["id"], "stale"),
+                    approve.replace("approve", "maybe"), approve + " " + "x" * 2001):
+        with pytest.raises(ValueError):
+            turn(desk, invalid)
+    runs = desk.service._workflow_runs
+    parent = desk.store.load_manifest("talk")
+    for changed in ({"id": "different"}, {"project": "moved"}):
+        with pytest.raises(ValueError):
+            asyncio.run(runs.turn({**parent, **changed}, approve, AsyncMock()))
+    assert desk.store.read_events("talk") == before
+    assert desk.harnesses.count == 1
+
+    desk.service._claim_workspace = AsyncMock()
+    turn(desk, approve.replace("approve", "reject") + " too early")
+    desk.service._claim_workspace.assert_not_awaited()
+    denied = card(desk)
+    assert denied["status"] == "rejected"
+    assert denied["reviews"][0]["note"] == "too early"
+    assert denied["reviews"][0]["decision"] == "reject"
+    assert denied["reviews"][0]["decidedAt"] >= review["requestedAt"]
+    assert not runs._marker(run["id"]).exists()
+    for replay in (approve, "/workflow retry"):
+        with pytest.raises(ValueError):
+            turn(desk, replay)
+    assert desk.harnesses.count == 1
+
+
+def test_step_experiment_keeps_baseline_hides_checks_and_reuses_written_work(desk):
+    save(desk, graph([agent("prepare", access="write"), agent("answer")],
+                     ["start>prepare", "prepare>answer", "answer>end"]))
+    desk.harnesses.replies["answer"] = ["x" * 7000 + "legacy", "fixed"]
+    turn(desk, "/workflow wf compare")
+    source = card(desk)
+    assert asyncio.run(desk.service.plan_workflow_fork(run_id=source["id"], node_id="answer")) == {
+        "rerun": ["answer"], "reused": ["prepare"], "writes": []}
+    desk.service._claim_workspace = AsyncMock()
+    params = {"runId": source["id"], "nodeId": "answer", "instructions": "new strategy",
+              "checks": ["legacy", "!legacy", "fixed", "hidden case"]}
+    events = turn(desk, "/workflow @fork " + json.dumps(params))
+    assert events[-1]["type"] == "done"
+    desk.service._claim_workspace.assert_not_awaited()
+    assert len(desk.harnesses.prompts) == 3
+    assert "new strategy" in desk.harnesses.prompts["node-3"]
+    assert "prepare done" in desk.harnesses.prompts["node-3"]
+    assert "hidden case" not in desk.harnesses.prompts["node-3"]
+    assert "hidden case" not in events[0]["item"]["content"]
+    updates = [e["item"]["run"] for e in events if "run" in e.get("item", {})]
+    assert all("checks" not in item["fork"] for item in updates[:-1])
+    fork = updates[-1]["fork"]
+    assert fork["truncated"] and fork["reused"] == ["prepare"]
+    assert [(item["before"], item["after"]) for item in fork["checks"]] == [
+        (True, False), (False, True), (False, True), (False, False)]
+    assert desk.service._workflow_runs.load(source["id"])["result"] == source["result"]
+    assert updates[-1]["id"] != source["id"]
+    assert len([i for i in timeline_from_events(desk.store.read_events("talk"))
+                if i["type"] == "workflow"]) == 2
+    with pytest.raises(ValueError):
+        turn(desk, "/workflow @fork " + json.dumps({**params, "nodeId": "prepare"}))
+    with pytest.raises(ValueError):
+        turn(desk, "/workflow @fork " + json.dumps({**params, "checks": ["!"]}))
+
+
+def test_saved_lesson_only_reaches_its_step_and_fork_holds_original_context(desk):
+    save(desk, graph([agent("one"), agent("two")], ["start>one", "one>two", "two>end"]))
+    turn(desk, "/workflow wf first try")
+    source = card(desk)
+    lesson = asyncio.run(desk.service.save_workflow_lesson(
+        run_id=source["id"], node_id="one", text="verify pagination"))
+    assert asyncio.run(desk.service.get_workflow_lessons()) == [lesson]
+    turn(desk, "/workflow wf try again")
+    assert "verify pagination" in desk.harnesses.prompts["node-3"]
+    assert "verify pagination" not in desk.harnesses.prompts["node-4"]
+    run_id = desk.store.load_manifest("talk")["workflow_run_id"]
+    asyncio.run(desk.service.forget_workflow_lesson(lesson_id=lesson["id"]))
+    assert not asyncio.run(desk.service.get_workflow_lessons())
+    turn(desk, "/workflow @fork " + json.dumps(
+        {"runId": run_id, "nodeId": "one", "instructions": "New approach"}))
+    assert "verify pagination" in desk.harnesses.prompts["node-5"]
+    turn(desk, "/workflow wf try after deletion")
+    assert "verify pagination" not in desk.harnesses.prompts["node-7"]

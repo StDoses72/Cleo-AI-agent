@@ -1,5 +1,5 @@
-export type WorkspaceSpace = "chat" | "productivity" | "memory";
-export type ThreadSpace = Exclude<WorkspaceSpace, "memory">;
+export type WorkspaceSpace = "chat" | "productivity";
+export type ThreadSpace = WorkspaceSpace;
 export type ThreadStatus = "idle" | "running" | "completed" | "attention";
 
 export type UpdatePhase =
@@ -48,6 +48,7 @@ export interface StorageEntry {
   action: "keep" | "reclaim";
   /** Automatic entries go on every healthy startup; manual ones only when the user asks. */
   policy?: "automatic" | "manual";
+  requiresAdmin?: boolean;
   reason: string;
   version?: string | null;
   snapshots?: number;
@@ -80,6 +81,7 @@ export interface StorageInventory {
 }
 
 export interface StorageReclaimResult {
+  adminError?: string;
   removed: string[];
   failed: { id: string; error: string }[];
   freedBytes: number;
@@ -170,8 +172,6 @@ export type TimelineItem = {
       steer?: SteerReceipt;
       /** Files the user sent with this message; the agent received them separately. */
       attachments?: Attachment[];
-      /** The saved preferences this turn was given (recorded by the backend before the turn ran). */
-      memoryContext?: { count: number; entries: { id: string; content: string }[] };
     }
   | {
       id: string;
@@ -337,6 +337,20 @@ export interface TaskUsage {
   history?: TaskUsage[];
 }
 
+export interface SwarmTask {
+  id: string; part: string; after: string[];
+  /** Older boards predate role and agent identity. */
+  role?: "planner" | "worker" | "verifier"; agentId?: string; model?: string;
+  status: "queued" | "running" | "completed" | "failed" | "blocked" | "cancelled";
+  threadId?: string; attempts: number; error?: string; provider?: string; output?: string;
+}
+
+export interface SwarmRun {
+  planned?: boolean;
+  id: string; status: string; manual: boolean; createdAt: number; updatedAt: number;
+  concurrency: number; tasks: SwarmTask[];
+}
+
 export interface Thread {
   canUndo?: boolean;
   /** User turns the current native session can rewind; editing one resends from there. */
@@ -348,9 +362,11 @@ export interface Thread {
   pendingApprovals?: ApprovalRequest[];
   waitingFor?: "approval" | "question";
   skills?: LocalSkill[];
-  /** For a subtask that subtask routing delegated: the conversation that started it. */
+  /** For a delegated task, the conversation that started it. */
   parentId?: string | null;
   routingTaskId?: string | null;
+  swarmAgentId?: string;
+  swarmRole?: "planner" | "worker" | "verifier";
   /** For the session of a workflow node: which run, node and session it is. Its parent is the
    * conversation the workflow runs in, and it is listed under that conversation. */
   workflowSession?: { runId: string; nodeId: string; sessionId: string } | null;
@@ -447,20 +463,10 @@ export interface ServiceTierOption {
   description: string;
 }
 
-export interface MemoryEntry {
-  id: string;
-  scope: "project" | "preference";
-  title: string;
-  content: string;
-  source: string;
-  updatedAt: string;
-}
-
 export interface HarnessPermissions { approval: string; access?: string }
 
 export interface RuntimeProfile {
   routingMode?: "manual" | "auto";
-  routingPermissionPreset?: "inherit" | "ask" | "review" | "full";
   steerMode?: "native" | "boundary";
   settingsRevision?: number;
   permissionOptions?: {
@@ -564,41 +570,8 @@ export interface ModelProfileSummary {
 }
 
 export interface ModelSettings {
-  activeDreamModel?: string;
-  dreamEnabled?: boolean;
   profiles: ModelProfileSummary[];
   activeAgent: string;
-  activeDreamAgent: string;
-}
-
-export interface BackgroundMemorySettings {
-  enabled: boolean;
-  intervalMinutes: number;
-  pendingThreshold: number;
-}
-
-export interface MemorySourceSettings {
-  sync_enabled: boolean;
-  disabled_sources: string[];
-  sources: { id: string; kind: "codex" | "claude" | "markdown"; root: string; project_path: string | null }[];
-}
-
-export interface MemorySourcesState {
-  settings: MemorySourceSettings;
-  sources: { id: string; kind: string; root: string; enabled: boolean; installed: boolean;
-    detected: boolean; configured: boolean; readable_memory: boolean; status: string;
-    error?: string; native_auto_update?: { generation: string; note?: string };
-    native_migration?: { report_path: string; status: string; status_counts: Record<string, number>;
-      originals_retained: boolean; resume_verification: string } | null }[];
-}
-
-export interface BackgroundMemoryState extends BackgroundMemorySettings {
-  dreamEnabled: boolean;
-  running: boolean;
-  status: "idle" | "running" | "failed" | "cancelled";
-  lastError: string | null;
-  pendingCount: number;
-  lastRunAt: string | null;
 }
 
 export interface AgentInstructions {
@@ -619,7 +592,6 @@ export interface ModelProfileInput {
   baseUrl: string;
   maxTokens: number;
   activateAgent: boolean;
-  activateDreamAgent: boolean;
 }
 
 export interface SubscriptionRuntime {
@@ -654,106 +626,10 @@ export interface ModelConnectionProbe {
 
 export type ApplyModelSettings = (operation: () => Promise<ModelSettings>) => Promise<ModelSettings>;
 
-export interface MemoryOverviewEntry {
-  history?: Array<{ commit: string; created_at: string; summary: string }>;
-  id: string;
-  scope: "project";
-  space: "non_productivity" | "productivity" | null;
-  project: string | null;
-  category: string;
-  title: string;
-  content: string;
-  confidence: number;
-  importance: number;
-  tags: string[];
-  evidence: MemoryEvidence[];
-  evidence_count: number;
-  updated_at: string;
-}
-
-export interface MemoryEvidence {
-  space: "non_productivity" | "productivity";
-  project: string;
-  session_id: string;
-  event_id: string;
-  observed_at: string;
-}
-
-export interface MemoryProjectSummary {
-  space: "non_productivity" | "productivity";
-  project: string;
-  memory_count: number;
-  updated_at: string;
-}
-
-export interface MemoryReviewSource {
-  title?: string;
-  id: string;
-  space: "non_productivity" | "productivity";
-  project: string;
-  session_id: string;
-  status: "pending" | "failed";
-  source_version: number;
-  last_event_seq: number;
-  failure_count: number;
-  last_error: string | null;
-  updated_at: string;
-}
-
-export interface MemoryReviewEvent {
-  id: string;
-  type: string;
-  content: unknown;
-  created_at: string | null;
-  metadata: Record<string, unknown>;
-}
-
-export interface MemoryReviewDetails {
-  id: string;
-  source_version: number;
-  event_count: number;
-  events: MemoryReviewEvent[];
-  omitted_events: Array<{
-    id: string;
-    seq: number;
-    type: string;
-    actor: string;
-    created_at: string | null;
-  }>;
-}
-
-export type MemoryViewMode = "all" | "projects" | "pending";
-export type MemoryReviewAction = "consolidate" | "skip";
-
-export interface MemoryOverview {
-  timings?: TimingSummary[];
-  timingError?: string | null;
-  schema_version: 1;
-  issues?: Array<{ space: string; project: string; error: string; questions?: string[] }>;
-  summary: {
-    active_memories: number;
-    project_memories: number;
-    project_scopes: number;
-    pending_sources: number;
-  };
-  dream_agent: {
-    status: "idle" | "running" | "attention";
-    last_processed_at: string | null;
-    pending_count: number;
-    running_count: number;
-    failed_count: number;
-  };
-  project_summaries: MemoryProjectSummary[];
-  review_sources: MemoryReviewSource[];
-  entries: MemoryOverviewEntry[];
-}
-
 export interface WorkspaceSnapshot {
   selectedProjectId?: string;
   projects: Project[];
   threads: Thread[];
-  memories: MemoryEntry[];
-  memoryOverview: MemoryOverview;
   runtime: RuntimeProfile;
   activeThreadId?: string | null;
   activeSpace?: ThreadSpace;
@@ -823,7 +699,7 @@ export interface CleoClient {
   /** Let go of idle harness sessions only one process may write (Codex), for other clients. */
   releaseIdleSessions(): Promise<{ released: string[] }>;
   loadWorkspace(): Promise<WorkspaceSnapshot>;
-  loadMemory(): Promise<Pick<WorkspaceSnapshot, "memories" | "memoryOverview">>;
+  listSwarms(threadId: string): Promise<SwarmRun[]>;
   loadThread(threadId: string, activate?: boolean): Promise<Thread>;
   /** What the conversation's task has consumed. Read apart from the thread: it sums the whole event log. */
   loadTaskUsage(threadId: string): Promise<TaskUsage>;
@@ -860,7 +736,6 @@ export interface CleoClient {
   getModelSettings(): Promise<ModelSettings>;
   getRoutingSettings(refresh?: boolean): Promise<import("./routing-types").RoutingSettings>;
   saveRoutingSettings(update: import("./routing-types").RoutingSettingsUpdate): Promise<import("./routing-types").RoutingSettings>;
-  submitRoutingFeedback(update: import("./routing-types").RoutingFeedback): Promise<import("./routing-types").RoutingSettings>;
   refreshRoutingBenchmarks(): Promise<import("./routing-types").RoutingSettings>;
   saveBenchmarkConnection(update: import("./routing-types").BenchmarkConnectionUpdate): Promise<import("./routing-types").RoutingSettings>;
   getRuntimeCatalog(): Promise<RuntimeCatalog>;
@@ -871,11 +746,6 @@ export interface CleoClient {
   getHarnessSync(): Promise<HarnessSyncStatus[]>;
   syncHarnessItems(harness: string, direction: "import" | "export", items: string[], settings?: boolean): Promise<HarnessSyncResult>;
   saveModelProfile(profile: ModelProfileInput): Promise<ModelSettings>;
-  saveDreamSettings(selection: string, model?: string): Promise<ModelSettings>;
-  getBackgroundMemoryState(): Promise<BackgroundMemoryState>;
-  getMemorySources(): Promise<MemorySourcesState>;
-  saveMemorySources(settings: MemorySourceSettings): Promise<MemorySourcesState>;
-  saveBackgroundMemorySettings(settings: BackgroundMemorySettings): Promise<BackgroundMemoryState>;
   checkModelConnection(connection: Partial<ModelConnectionInput> & { profileId?: string }): Promise<ModelConnectionProbe>;
   createModelConnection(connection: ModelConnectionInput): Promise<ModelSettings>;
   selectChatModel(profileId: string, model: string): Promise<ModelSettings>;
@@ -887,11 +757,6 @@ export interface CleoClient {
   readSubscriptionLogin(loginId: string): Promise<SubscriptionLogin>;
   cancelSubscriptionLogin(loginId: string): Promise<SubscriptionLogin>;
   saveAgentInstructions(content: string): Promise<AgentInstructions>;
-  getMemoryReviewDetails(source: MemoryReviewSource): Promise<MemoryReviewDetails>;
-  reviewMemorySource(
-    source: MemoryReviewSource,
-    action: MemoryReviewAction,
-  ): Promise<WorkspaceSnapshot>;
   undoChanges(threadId: string): Promise<UndoChangesResult>;
   /** Git actions on a task's folder (status, revert a file, commit, push, pull request, worktree). */
   sourceControl<T = unknown>(op: SourceControlOp, params: Record<string, unknown>): Promise<T>;

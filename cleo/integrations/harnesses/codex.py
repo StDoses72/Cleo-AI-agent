@@ -16,7 +16,6 @@ from openai_codex import (
     CodexConfig,
     Input,
     Sandbox,
-    TextInput,
 )
 from openai_codex.api import (
     ReasoningEffort,
@@ -44,6 +43,7 @@ from cleo.harnesses.control import (
     SessionOptions,
     SteerRejected,
 )
+from cleo.harnesses.guidance import codex_developer_instructions
 from cleo.harnesses.models import AgentEvent, EventCallback, emit_event
 from cleo.harnesses.provider import (
     NativeSessionBusyError,
@@ -59,6 +59,7 @@ from cleo.integrations.codex_home import isolated_codex_config
 from cleo.integrations.harnesses.codex_approvals import CodexApprovalBroker
 from cleo.integrations.harnesses.codex_models import max_context_override
 from cleo.integrations.harnesses.memory import MemoryMcp
+from cleo.routing.scope import can_delegate, current_swarm_role, swarm_role
 from cleo.runtime.usage import RateLimitWindowUsage
 
 CODEX_APPROVAL_MODES = {"deny_all", "auto_review", "user"}
@@ -131,6 +132,7 @@ class _CodexRuntime:
     next_client_message_id: str | None = None
     # The app-server process, kept from the first close attempt until it has exited.
     app_server: Any = None
+    swarm_role: str = field(default_factory=current_swarm_role.get)
 
 
 class CodexProvider:
@@ -143,6 +145,7 @@ class CodexProvider:
 
     name = "codex"
     provider_type = "codex_sdk"
+    native_history = "codex"
     capabilities = PROVIDER_CAPABILITIES["codex_sdk"]
 
     def __init__(
@@ -215,6 +218,8 @@ class CodexProvider:
                            if options.approval_mode else None),
             cwd=project_path, model=options.model,
             sandbox=Sandbox(options.sandbox) if options.sandbox else None,
+            # The user's own developer instructions, then Cleo's guidance (ADR 0028).
+            developer_instructions=codex_developer_instructions(),
             **({"config": config} if config else {}),
         )
 
@@ -564,11 +569,17 @@ class CodexProvider:
             return
         if runtime.active_turn is not None:
             raise ValueError(tr("codex.wait_for_the_current_run_to_finish_before_changi"))
+        def replacement(broker, mode):
+            # A transport change (including rollback) retains this session's host binding.
+            with swarm_role(runtime.swarm_role):
+                return self._client_with_approvals(
+                    broker, context=runtime.context_binding, legacy=runtime.legacy_home,
+                    approval_mode=mode,
+                    computer_client=getattr(runtime.client, "_cleo_computer_client", None),
+                )
+
         broker = CodexApprovalBroker(self.name)
-        client = self._client_with_approvals(
-            broker, context=runtime.context_binding, legacy=runtime.legacy_home,
-            approval_mode=options.approval_mode,
-        )
+        client = replacement(broker, options.approval_mode)
         await client.__aenter__()
         async def connect(target, selected):
             """Purpose: Resume native history or replace a never-run thread; return its handle."""
@@ -588,10 +599,7 @@ class CodexProvider:
             thread = await connect(client, options)
         except BaseException:
             await client.close()
-            previous = self._client_with_approvals(
-                runtime.approvals, context=runtime.context_binding, legacy=runtime.legacy_home,
-                approval_mode=runtime.options.approval_mode,
-            )
+            previous = replacement(runtime.approvals, runtime.options.approval_mode)
             await previous.__aenter__()
             try:
                 runtime.thread = await connect(previous, runtime.options)
@@ -1022,11 +1030,13 @@ class CodexProvider:
         source = self._sessions[session_id]
         options = source.options
         approvals = CodexApprovalBroker(self.name)
-        client = self._client_with_approvals(
-            approvals, **({"context": source.context_binding} if source.context_binding else {}),
-            **({"legacy": True} if source.legacy_home else {}),
-            approval_mode=options.approval_mode,
-        )
+        with swarm_role(source.swarm_role):
+            client = self._client_with_approvals(
+                approvals,
+                **({"context": source.context_binding} if source.context_binding else {}),
+                **({"legacy": True} if source.legacy_home else {}),
+                approval_mode=options.approval_mode,
+            )
         await client.__aenter__()
         try:
             thread = await self._open_thread(
@@ -1044,6 +1054,7 @@ class CodexProvider:
             context_binding=source.context_binding,
             legacy_home=source.legacy_home,
             has_started_turn=True,
+            swarm_role=source.swarm_role,
         )
         return ProviderSession(id=thread.id, native_id=thread.id)
 
@@ -1215,11 +1226,6 @@ class CodexProvider:
     ) -> AsyncTurnHandle:
         runtime.has_started_turn = True
         options = runtime.options
-        guidance = self._memory_mcp.sync_instructions if self._memory_mcp else ""
-        if guidance:
-            prompt = (guidance + "\n\n" + prompt if isinstance(prompt, str)
-                      else [TextInput(guidance), *(prompt if isinstance(prompt, list)
-                                                   else [prompt])])
         service_tier = await self._effective_service_tier(runtime)
         # The high-level SDK call cannot carry ``clientUserMessageId``; a tagged message is sent
         # through the request below, which builds the same parameters.
@@ -1272,7 +1278,7 @@ class CodexProvider:
 
     def delegation_parent_key(self, session_id: str) -> str | None:
         """Purpose: Bind child tools to their host. Input: session ID. Output: launch key."""
-        if self._memory_mcp is None or not self._memory_mcp.routing_enabled:
+        if self._memory_mcp is None or not can_delegate(self._sessions[session_id].swarm_role):
             return None
         return getattr(self._sessions[session_id].client, "_cleo_computer_client", None)
 
@@ -1292,7 +1298,7 @@ class CodexProvider:
 
     def _client_with_approvals(
         self, approvals: CodexApprovalBroker, *, context=None, legacy: bool = False,
-        approval_mode: str | None = None,
+        approval_mode: str | None = None, computer_client: str | None = None,
     ) -> AsyncCodex:
         memory = (
             self._memory_mcp.for_context(context)
@@ -1300,7 +1306,7 @@ class CodexProvider:
             else self._memory_mcp
         )
         # A per-client key lets the desktop broker attribute computer tool calls to this session.
-        computer_client = secrets.token_hex(16)
+        computer_client = computer_client or secrets.token_hex(16)
         config = (memory.codex_config(approval_mode=approval_mode or self._approval_mode,
                                       computer_client=computer_client)
                   if memory else None)
@@ -1331,6 +1337,7 @@ class CodexProvider:
             "model": options.model,
             "sandbox": ("danger-full-access"
                         if options.sandbox == "full-access" else options.sandbox),
+            "developerInstructions": codex_developer_instructions(),
         }
         if config:
             params["config"] = config

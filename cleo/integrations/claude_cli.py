@@ -142,11 +142,7 @@ class ClaudeCliProvider:
             config.write_text(
                 json.dumps({"mcpServers": self.mcp.claude_servers()}), encoding="utf-8"
             )
-            guidance = self.mcp.sync_instructions
-            instructions.write_text(
-                self.mcp.instructions + ("\n\n" + guidance if guidance else ""),
-                encoding="utf-8",
-            )
+            instructions.write_text(self.mcp.instructions, encoding="utf-8")
             args = [
                 "-p",
                 "--output-format",

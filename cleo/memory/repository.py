@@ -87,7 +87,9 @@ class MemoryRepository:
 
     def _git(self, *args: str, input: str | None = None, check: bool = True) -> str:
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        # A project name can contain glob characters. Every operation names one exact file.
+        env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+                   GIT_LITERAL_PATHSPECS="1")
         result = subprocess.run(
             [
                 "git",

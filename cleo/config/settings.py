@@ -600,19 +600,21 @@ class ActiveProfiles(BaseModel):
     SettingsModel.validate_active_profiles 校验存在性,各
     active_*_profile property 据此查 ProfileRegistry):
         agent: 前台 Cleo 使用的 agent profile 名。
-        dream_agent: DreamAgent 独立使用的 agent profile 名,缺省回退 agent。
         directory / shell / tools: 其余 profile 名,默认 "default"。
     """
 
     model_config = ConfigDict(extra="forbid")
 
+    @model_validator(mode="before")
+    @classmethod
+    def ignore_retired_memory_settings(cls, value):
+        if not isinstance(value, dict):
+            return value
+        retired = {"dream_agent", "dream_model", "dream_enabled", "background_memory_enabled",
+                   "background_memory_interval_minutes", "background_memory_pending_threshold"}
+        return {key: item for key, item in value.items() if key not in retired}
+
     agent: str
-    dream_agent: str | None = None
-    dream_model: str | None = Field(default=None, min_length=1)
-    dream_enabled: bool = True
-    background_memory_enabled: bool = False
-    background_memory_interval_minutes: int = Field(default=30, ge=1, le=1440)
-    background_memory_pending_threshold: int = Field(default=5, ge=1, le=1000)
     directory: str = "default"
     shell: str = "default"
     tools: str = "default"
@@ -673,11 +675,6 @@ class SettingsModel(BaseModel):
         missing: list[str] = []
         if self.active_profiles.agent not in self.profiles.agents:
             missing.append(f"agent:{self.active_profiles.agent}")
-        if (
-            self.active_profiles.dream_agent is not None
-            and self.active_profiles.dream_agent not in self.profiles.agents
-        ):
-            missing.append(f"dream_agent:{self.active_profiles.dream_agent}")
         if self.active_profiles.directory not in self.profiles.directories:
             missing.append(f"directory:{self.active_profiles.directory}")
         if self.active_profiles.shell not in self.profiles.shell:
@@ -686,12 +683,6 @@ class SettingsModel(BaseModel):
             missing.append(f"tools:{self.active_profiles.tools}")
         if missing:
             raise ValueError(f"Active profile(s) not found: {', '.join(missing)}")
-        if self.active_profiles.dream_model is not None:
-            if self.active_profiles.dream_agent is None:
-                raise ValueError("dream_model requires an explicit dream_agent profile")
-            profile = self.profiles.agents[self.active_profiles.dream_agent]
-            if self.active_profiles.dream_model not in profile.available_models:
-                raise ValueError("dream_model must belong to the selected connection")
         return self
 
     @property
@@ -701,17 +692,6 @@ class SettingsModel(BaseModel):
         来源: active_profiles.agent 索引 profiles.agents; 消费方: cleo/agents/cleo.py:80。
         """
         return self.profiles.agents[self.active_profiles.agent]
-
-    @property
-    def active_dream_agent_profile(self) -> AgentProfile:
-        """DreamAgent 激活的 AgentProfile(dream_agent 缺省回退 agent)。
-
-        消费方: cleo/agents/dream.py:62。
-        """
-        profile_name = self.active_profiles.dream_agent or self.active_profiles.agent
-        profile = self.profiles.agents[profile_name]
-        model = self.active_profiles.dream_model
-        return profile.model_copy(update={"model": model}) if model else profile
 
     @property
     def active_directory_profile(self) -> DirectoryProfile:
@@ -869,7 +849,6 @@ def _default_config() -> dict[str, Any]:
     return {
         "active_profiles": {
             "agent": "moonshot_openai_compatible",
-            "dream_agent": None,
             "directory": "default",
             "shell": "default",
             "tools": "default",

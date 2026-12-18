@@ -42,31 +42,39 @@ class CandidateCatalog:
         """Purpose: Invalidate stale configuration. Input: settings. Output: opaque digest."""
         return hashlib.sha256(self.productivity.model_dump_json().encode()).hexdigest()
 
+    def cached(self, project_path: str) -> list[Candidate] | None:
+        """Reuse only fresh, local checks for this workspace, configuration and account."""
+        try:
+            cached = json.loads(self.path.read_text(encoding="utf-8"))
+            age = (utcnow() - datetime.fromisoformat(cached["checked_at"])).total_seconds()
+            if (
+                cached.get("availability_version") != 1
+                or cached["project_path"] != project_path
+                or cached["fingerprint"] != self._fingerprint()
+                or not 0 <= age < self.policy.catalog_ttl_seconds
+            ):
+                return None
+            candidates = [Candidate.model_validate(item) for item in cached["candidates"]]
+            scopes = {name: self._scope(name) for name in {c.provider for c in candidates}
+                      if name in self.adapter.providers}
+            for item in candidates:
+                if item.id != candidate_id(item.provider, item.model, item.effort):
+                    return None
+                if item.provider in scopes and item.availability_scope != scopes[item.provider]:
+                    return None
+            return self._apply_policy(candidates)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return None
+
     async def list(self, project_path: str, *, refresh=False) -> list[Candidate]:
         """Purpose: Read cached checks or refresh metadata. Input: cwd/refresh. Output: choices.
 
         Discovery authenticates/lists models where supported; it never prompts a model.
         Unknown status and capabilities remain unknown, rather than inferred from API keys.
         """
+        if not refresh and (cached := self.cached(project_path)) is not None:
+            return cached
         fingerprint = self._fingerprint()
-        if not refresh and self.path.is_file():
-            try:
-                cached = json.loads(self.path.read_text(encoding="utf-8"))
-                age = (utcnow() - datetime.fromisoformat(cached["checked_at"])).total_seconds()
-                if (
-                    cached["fingerprint"] == fingerprint
-                    and cached.get("availability_version") == 1
-                    and cached["project_path"] == project_path
-                    and 0 <= age < self.policy.catalog_ttl_seconds
-                    and all(item.get("availability_scope") == self._scope(item["provider"])
-                            for item in cached["candidates"]
-                            if item["provider"] in self.adapter.providers)
-                ):
-                    return self._apply_policy(
-                        [Candidate.model_validate(item) for item in cached["candidates"]]
-                    )
-            except (ValueError, KeyError, TypeError):
-                pass
         results = await asyncio.gather(
             *(
                 self._discover(name, settings, project_path)

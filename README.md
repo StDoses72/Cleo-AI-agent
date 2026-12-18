@@ -7,7 +7,7 @@
 **Every agent. One workspace.**
 
 Run Codex, Claude Code, Gemini and ACP agents from one desktop app,<br>
-with shared sessions, memory, workflows and subtask routing across them.
+with shared sessions, memory, workflows and Swarm collaboration across them.
 
 [![Release](https://img.shields.io/github/v/release/StDoses72/Cleo-AI-agent?label=release&color=222225)](https://github.com/StDoses72/Cleo-AI-agent/releases/latest)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-222225)](docs/PLATFORMS.en.md)
@@ -24,7 +24,7 @@ with shared sessions, memory, workflows and subtask routing across them.
 
 <p align="center"><sub>Screenshots show Cleo's demo mode with sample data, and follow your GitHub theme.</sub></p>
 
-> Current version: [v0.16.1](https://github.com/StDoses72/Cleo-AI-agent/releases/tag/v0.16.1) · [Download the desktop app](https://stdoses72.github.io/Cleo-AI-agent/)
+> Current version: [v0.17.0](https://github.com/StDoses72/Cleo-AI-agent/releases/tag/v0.17.0) · [Download the desktop app](https://stdoses72.github.io/Cleo-AI-agent/)
 
 ## Why Cleo
 
@@ -54,9 +54,11 @@ General chat runs on any model you configure: an API provider, or a subscription
 
 Choose another harness in a development task and it takes over with the next message, once the running turn has finished. It starts from a brief of the conversation so far: the requests and replies of the last eight turns in full, tool calls with their outcomes, and a list of earlier requests. For anything else it reads the original records through a read-only MCP server. Only messages sent after the latest switch can be edited.
 
-### Subtask routing
+### Swarm
 
-With routing on, the conversation's model stays the coordinator and delegates subtasks to the other harnesses you have connected. Subtasks appear under their task in the sidebar, each with its own conversation, and a ledger shows what every model spent. See [subtask routing](docs/benchmark-routing.md) (Chinese).
+Try `/swarm Review this diff for regressions and missing tests` in a development conversation. Planners can split a task into smaller swarms. Workers complete their own assignments, and a separate verifier checks the result.
+
+Choose a harness and model for the team, or let the planner use your preferences and local Artificial Analysis benchmarks. The tasks are listed under the answer as subtasks: open any agent's conversation, retry unfinished work, or save the plan as an editable workflow. See [Swarm](docs/swarm.en.md).
 
 ### Workflows
 
@@ -80,16 +82,9 @@ Run one from the library or with `/workflow <id> <task>`. It runs inside the con
 
 See the [workflow guide](docs/workflows.en.md).
 
-### Memory you can read
+### Native memory and history
 
-Preferences are kept per project as Markdown, with every change recorded in an embedded Git history. Each turn shows which preferences the agent was given. Work facts are not summarized into memory: agents look them up in the original sessions, across projects, through Cleo's memory MCP server. Background consolidation is off until you turn it on.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/memory-dark-en.png">
-    <img src="docs/assets/readme/memory-light-en.png" alt="A message with its attachments and the two saved preferences the agent was given before the turn" width="640">
-  </picture>
-</p>
+Agents can look up [native memory and conversations](docs/MEMORY_READING.md) from Codex and Claude Code, including work outside Cleo. They see available sources at startup and choose when to read them. Cleo does not extract or sync preferences.
 
 ### Review and ship
 
@@ -104,6 +99,7 @@ The agent picks its target per task: a built-in browser kept separate for each c
 ### And the details
 
 - **Context and usage.** A ring beside the send button measures context the same way for every harness. Its panel lists the Codex or Claude account's usage windows and reset times. The usage window in the sidebar footer sums what tasks consumed over 7, 30 or 90 days from their token ledgers: tokens per day, by model and by task, with reference USD where prices are known.
+- **Demos in replies.** An agent can put a small interactive demo in its reply. It runs in place in a sandbox with no network, no files and no access to Cleo.
 - **Queue and steer.** Messages sent while a turn runs wait in a queue. Steer one into the running turn, or let it send next.
 - **Edit to rewind.** Edit an earlier message to take the conversation back to that point and resend.
 - **Shared Codex sessions.** Cleo releases a Codex session when idle, so the Codex app or CLI can continue the same thread.
@@ -122,7 +118,7 @@ Open the **[Cleo website](https://stdoses72.github.io/Cleo-AI-agent/)**. It offe
 | Windows x64 | [Cleo-windows-x64-setup.exe](https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-windows-x64-setup.exe) |
 | Debian and Ubuntu x64 | [Cleo-linux-x64.deb](https://github.com/StDoses72/Cleo-AI-agent/releases/latest/download/Cleo-linux-x64.deb) |
 
-The installer downloads the program and a tested dependency snapshot, and verifies both before the first launch. macOS packages use development signing and are not notarized by Apple. Download scripts with SHA-256 verification, data locations and signing details are in [platforms and installation](docs/PLATFORMS.en.md).
+The installer downloads and verifies the program. On macOS, stay online the first time you open Cleo so it can download and verify dependencies for your account. Windows and Linux prepare dependencies during installation. macOS packages use development signing and are not notarized by Apple. Download scripts with SHA-256 verification, data locations and signing details are in [platforms and installation](docs/PLATFORMS.en.md).
 
 On first launch:
 
@@ -173,30 +169,30 @@ flowchart TB
   UI["Cleo Desktop<br/>Electron · React"] -- "JSONL over stdio" --> SVC["Desktop service<br/>Python, on your machine"]
   SVC --> CHAT["Chat agent<br/>Deep Agents + the model you configure"]
   SVC --> WF["Workflow orchestrator<br/>one child session per step"]
-  SVC --> RT["Subtask routing<br/>delegated child sessions"]
+  SVC --> RT["Swarm<br/>planners, workers and verifiers"]
   SVC --> AD["Harness adapter"]
   WF --> AD
   RT --> AD
   AD --> H["Codex · Claude · Antigravity SDK · ACP agents"]
   CHAT --> ST[("Session store<br/>events.jsonl + rebuildable indexes")]
-  AD --> ST
-  ST --> DR["DreamAgent<br/>consolidation"]
-  DR --> MEM["Project preferences<br/>Markdown + embedded Git"]
+  AD --> META[("Task metadata and native references")]
+  H --> MCP["Read-only queries"]
+  MCP --> MEM["Native memory and transcripts"]
 ```
 
 Four rules define the system:
 
-1. `events.jsonl` is the session source of truth. Manifests, compact views, SQLite and Markdown are projections that can be rebuilt.
-2. Every session and memory record belongs to `space + project + session_id`.
-3. Provider-native output is translated into canonical Cleo events before storage.
-4. Automatic memory never edits `AGENTS.md`, grants permissions, or creates skills.
+1. Native transcripts supply the message text for development tasks.
+2. Cleo keeps task metadata under `space + project + session_id`.
+3. The desktop builds the timeline from native records and live events.
+4. Retrieved history supplies context and cannot grant permissions.
 
-Harnesses reach Cleo's memory, routing, workflow and computer-use tools through MCP servers that Cleo starts for them. Two are also installed as commands for other clients:
+Harnesses reach Cleo's memory, Swarm, workflow and computer-use tools through MCP servers that Cleo starts for them. Two are also installed as commands for other clients:
 
 | Command | Tools |
 | --- | --- |
 | `cleo-codex-mcp` | `codex` and `codex-reply`: run and continue a Codex turn |
-| `cleo-memory-mcp` | Read-only search over Cleo's sessions and project preferences |
+| `cleo-memory-mcp` | Read-only access to native Codex and Claude Code memory and history |
 
 See the [architecture guide](docs/ARCHITECTURE.en.md) for components and data flow, and the [decision records](docs/adr/README.md) (Chinese) for why each boundary is where it is.
 
@@ -216,7 +212,7 @@ Review [configuration and security boundaries](docs/CONFIGURATION.en.md) before 
 
 ```text
 Cleo-AI-agent/
-├── cleo/        Python backend: agents, desktop service, sessions, memory, harnesses, routing, workflows
+├── cleo/        Python backend: agents, desktop service, sessions, memory, harnesses, Swarm, workflows
 ├── ui/          Electron + React desktop client
 ├── download/    The Cleo website and download scripts (GitHub Pages)
 ├── docs/        Guides, architecture, decision records and release notes
@@ -233,11 +229,11 @@ Cleo-AI-agent/
 | --- | --- |
 | Install and send a first task | [Getting started](docs/GETTING_STARTED.en.md) · [Platforms and installation](docs/PLATFORMS.en.md) |
 | Configure models, harnesses and limits | [Configuration and security](docs/CONFIGURATION.en.md) |
-| Build and run workflows | [Workflows](docs/workflows.en.md) |
+| Coordinate agents and reuse a plan | [Swarm](docs/swarm.en.md) · [Workflows](docs/workflows.en.md) |
 | Use skills, updates and recovery | [Local skills](docs/local-skills.en.md) · [Program versions and recovery](docs/program-versions.en.md) |
 | Understand the system | [Architecture](docs/ARCHITECTURE.en.md) · [Decision records](docs/adr/README.md) (Chinese) |
 | Contribute | [Development and releases](docs/DEVELOPMENT.md) (Chinese) · [Desktop subsystem](ui/README.md) (Chinese) |
-| See what changed | [Release notes for v0.16.1](docs/release-notes-v0.16.1.md) |
+| See what changed | [Release notes for v0.17.0](docs/release-notes-v0.17.0.md) |
 
 The [documentation index](docs/README.en.md) lists everything. The main guides are in Chinese and English; development references and research notes keep their original language.
 

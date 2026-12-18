@@ -195,13 +195,6 @@ class AgentMcp:
     scope: dict[str, str] | None = None
 
     @property
-    def sync_instructions(self) -> str:
-        if self.mode != "chat" or self.profile.backend not in {"codex", "claude_code"}:
-            return ""
-        from cleo.memory.source_settings import sync_instructions
-        return sync_instructions(settings.PROFILE_DIR.with_name("memory-sources.json"))
-
-    @property
     def args(self) -> list[str]:
         """Purpose: Start tools with bundled dependencies, independent of the project.
         Input: Runtime mode, project path, and scope on this instance.
@@ -248,7 +241,8 @@ class AgentMcp:
             ),
         )
 
-    def acp_servers(self) -> list[McpServerStdio]:
+    def acp_servers(self, computer_client: str | None = None) -> list[McpServerStdio]:
+        """Match the ACP launch interface. Subscription tools use their own host scope."""
         from acp.schema import McpServerStdio
 
         return [McpServerStdio(name="cleo-tools", command=sys.executable, args=self.args, env=[])]
@@ -299,7 +293,7 @@ async def subscription_text(profile, temporary: Path, instructions: str, prompt:
     session index.
     """
     # Existing tool-free MCP mode; Codex is read-only and Claude disables native tools.
-    mcp = AgentMcp(profile, temporary, instructions, mode="dream_extract")
+    mcp = AgentMcp(profile, temporary, instructions, mode="tool_free")
     provider = create_runtime(profile, mcp)
     session = None
     parts = []

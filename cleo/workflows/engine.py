@@ -12,20 +12,19 @@ run that failed or was left by a quit goes on from there.
 from __future__ import annotations
 
 import asyncio
-import math
+import os
 import secrets
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from cleo.i18n import tr
 from cleo.workflows.models import END, START, Definition, Edge, Node
 from cleo.workflows.validation import loop_body
 
 # A node that fails is tried again this many times before the run gives up on it.
 RETRIES = 3
-# Node sessions that run at the same time.
-CONCURRENCY = 4
 
 
 class NodeFailed(Exception):
@@ -86,7 +85,7 @@ def round_limit(round_: int, max_rounds: int) -> int:
     Input: The round the loop is in and its round limit. Output: The last round of the batch
     that round belongs to, as ``roundLimit`` in ``workflow-model.ts`` computes it.
     """
-    return math.ceil(max(round_, 1) / max_rounds) * max_rounds
+    return (max(round_ - 1, 0) // max_rounds + 1) * max_rounds
 
 
 def new_run(definition: Definition, task: str, *, workflow_id: str | None,
@@ -120,17 +119,49 @@ def _close(session: dict[str, Any], status: str) -> None:
     session["elapsedMs"] = max(0, now_ms() - session.get("startedAt", now_ms()))
 
 
+def _joined_text(replies: list[tuple[str, str]]) -> str:
+    if len(replies) == 1:
+        return replies[0][1]
+    return "\n\n".join(f"【{role}】\n{text}" for role, text in replies)
+
+
+def decide_review(run: dict[str, Any], review_id: str, decision: str, note: str = "") -> None:
+    """Record a single user decision. An approval is a checkpoint before execution resumes."""
+    review = next((item for item in run.get("reviews", []) if item["id"] == review_id), None)
+    if run["status"] != "waiting" or review is None or "decision" in review:
+        raise ValueError("This review is no longer pending.")
+    if decision not in ("approve", "reject") or not isinstance(note, str) or len(note) > 2000:
+        raise ValueError("Invalid review decision or note.")
+    note = note.strip()
+    review.update(decision=decision, decidedAt=now_ms(), note=note)
+    if decision == "reject":
+        run.update(status="rejected", finishedAt=review["decidedAt"])
+        return
+
+    # Hand on exactly what the reviewer saw, including the original replies at a final gate.
+    text = _joined_text([(item["role"], item["text"]) for item in review["inputs"]])
+    if note or not text:
+        text = "\n\n".join(filter(None, (text, tr("workflows.approved_by_user"), note)))
+    progress = run["progress"]
+    progress["outputs"][review["nodeId"]] = {"text": text}
+    progress["done"].append(review["nodeId"])
+    run["status"] = "running"
+
+
 async def execute(run: dict[str, Any], runner: Runner, changed: Changed) -> dict[str, Any]:
     """Purpose: Carry a run to its end, or on from where it failed or was left.
 
     A node starts once every node before it has finished, and nodes that are ready together
     run together. A judge that does not pass sends the stretch it judges round again. After a
-    failure nothing new starts and what is running finishes. Cancelling this coroutine stops
+    failure nothing new starts and what is running finishes. Human reviews block their own
+    successors and park the run when no more work can start. Cancelling this coroutine stops
     every session and leaves the run cancelled.
 
     Input: The run, how to run one session, and a callback after every change (the caller
-    saves and shows the run there). Output: The same run, ended.
+    saves and shows the run there). Output: The same run, ended or waiting for review.
     """
+    if run["status"] in {"waiting", "rejected"}:
+        return run
     definition = Definition.model_validate(run["definition"])
     nodes = {node.id: node for node in definition.nodes}
     forward = [edge for edge in definition.edges if edge.loop is None]
@@ -138,9 +169,11 @@ async def execute(run: dict[str, Any], runner: Runner, changed: Changed) -> dict
     bodies = {edge.id: loop_body(definition, edge) for edge in loops}
     progress = run["progress"]
     done: set[str] = set(progress["done"])
+    waiting = {item["nodeId"] for item in run.get("reviews", []) if "decision" not in item}
     outputs: dict[str, dict[str, Any]] = progress["outputs"]
     partial = progress.setdefault("partial", {})
-    slots = asyncio.Semaphore(CONCURRENCY)
+    # Independent branches and per-item copies share the machine's available parallelism.
+    slots = asyncio.Semaphore(os.cpu_count() or 4)
 
     async def note() -> None:
         progress["done"] = sorted(done)
@@ -185,11 +218,15 @@ async def execute(run: dict[str, Any], runner: Runner, changed: Changed) -> dict
         # One conversation through the rounds, unless the node asks for a new one each round.
         # A copy per item starts anew, and so does whatever follows a failure, the user's
         # retry included: a session that failed is not trusted to go on.
-        mine = [entry for entry in run["sessions"] if entry["nodeId"] == node.id]
-        earlier = next((entry.get("threadId") for entry in reversed(mine)
-                        if entry["status"] == "done"), None)
-        resume = earlier if (round_ and round_ > 1 and not node.fresh and item is None
-                             and mine and mine[-1]["status"] != "failed") else None
+        resume = None
+        if round_ and round_ > 1 and not node.fresh and item is None:
+            # Do not scan the whole history for every item of a large list.
+            mine = (entry for entry in reversed(run["sessions"]) if entry["nodeId"] == node.id)
+            latest = next(mine, None)
+            if latest and latest["status"] != "failed":
+                earlier = latest if latest["status"] == "done" else next(
+                    (entry for entry in mine if entry["status"] == "done"), None)
+                resume = earlier.get("threadId") if earlier else None
         for attempt in range(RETRIES + 1):
             record: dict[str, Any] = {
                 "id": secrets.token_hex(8), "nodeId": node.id, "role": node.role, "executor": "",
@@ -277,10 +314,19 @@ async def execute(run: dict[str, Any], runner: Runner, changed: Changed) -> dict
         while True:
             if failure is None:
                 for node in definition.nodes:
-                    if node.id in done or node.id in running:
+                    if node.id in done or node.id in running or node.id in waiting:
                         continue
                     before = sources(node.id)
-                    if before and all(finished(source) for source in before):
+                    if not before or not all(finished(source) for source in before):
+                        continue
+                    if node.human:
+                        waiting.add(node.id)
+                        run.setdefault("reviews", []).append({
+                            "id": secrets.token_hex(8), "nodeId": node.id, "requestedAt": now_ms(),
+                            "inputs": [{"role": nodes[source].role, "text": outputs[source]["text"]}
+                                       for source in before if source != START],
+                        })
+                    else:
                         running[node.id] = asyncio.create_task(run_node(node))
             if not running:
                 break
@@ -317,13 +363,15 @@ async def execute(run: dict[str, Any], runner: Runner, changed: Changed) -> dict
     last = sources(END)
     if failure is not None:
         run.update(status="failed", error=failure)
+    elif waiting:
+        run.update(status="waiting")
     elif not last or not all(finished(source) for source in last):
         run.update(status="failed", error="The flow did not reach the result.")
     else:
         texts = [(nodes[source].role, outputs[source]["text"])
                  for source in last if source != START]
-        run.update(status="completed", result=texts[0][1] if len(texts) == 1 else "\n\n".join(
-            f"【{role}】\n{text}" for role, text in texts))
-    run["finishedAt"] = now_ms()
+        run.update(status="completed", result=_joined_text(texts))
+    if run["status"] != "waiting":
+        run["finishedAt"] = now_ms()
     await note()
     return run

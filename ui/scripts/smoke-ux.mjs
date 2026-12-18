@@ -84,7 +84,7 @@ try {
     assert.equal(await page.getByTestId("stop-button").count(), 0);
     assert.equal(await page.getByTestId("runtime-selector").getAttribute("data-effort"), null, "Chat has no reasoning effort");
     await page.getByRole("button", { name: "打开检查器", exact: true }).click();
-    await page.locator(".run-status").getByText("尚未运行", { exact: true }).waitFor();
+    await page.getByTestId("inspector").getByText("尚未运行", { exact: true }).waitFor();
   });
   await check("command-keyboard", async () => {
     await page.keyboard.press("Control+k");
@@ -125,7 +125,7 @@ try {
     assert.equal(await input.inputValue(), "");
     assert.equal(await composerChips.count(), 0);
     await input.fill("只属于对话的草稿");
-    await rail("记忆").click();
+    await page.getByTestId("open-workflows").click();
     await page.getByTestId("new-chat").click();
     assert.equal(await input.inputValue(), "只属于对话的草稿");
     await page.getByRole("button", { name: /^完成独立桌面 UI/ }).click();
@@ -194,7 +194,6 @@ try {
       onStreamEvent: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
       request: async (method, params, streamId) => {
         if (method === "load_workspace") return structuredClone(workspace);
-        if (method === "load_memory") return structuredClone({ memories: workspace.memories, memoryOverview: workspace.memoryOverview });
         if (method === "get_pending_questions") return [];
         if (method === "get_runtime_catalog") return {
           nonProductivityProfiles: [{ id: "test", provider: "openai", model: "test", maxTokens: 100000, active: true }],
@@ -236,11 +235,11 @@ try {
       for (let index = 0; index < 2; index += 1) element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     });
     await page.waitForFunction(() => window.__ux.releaseCreate !== null);
-    await rail("记忆").click();
+    await page.getByTestId("open-workflows").click();
     await page.evaluate(() => window.__ux.releaseCreate());
     await page.waitForFunction(() => window.__ux.sent.length === 1);
     assert.equal(await page.evaluate(() => window.__ux.creates), 1);
-    await page.getByTestId("memory-view").waitFor();
+    await page.getByTestId("workflow-view").waitFor();
   });
   console.log(JSON.stringify(results, null, 2));
   if (results.some((result) => result.status === "failed")) process.exitCode = 1;

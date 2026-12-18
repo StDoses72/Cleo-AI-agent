@@ -13,7 +13,6 @@ from typing import Any
 from cleo.harnesses.events import event_payload
 from cleo.harnesses.models import AgentEvent
 from cleo.i18n import get_language, tr
-from cleo.memory.provenance import MEMORY_CONTEXT_EVENT
 
 _DIFF_HEADER = re.compile(r'^diff --git ("(?:\\.|[^"])*"|a/.+?) ("(?:\\.|[^"])*"|b/.+)$')
 _INCOMPLETE_TOOL_OUTPUT_KEY = "projection.the_task_ended_without_a_completion_event_for_th"
@@ -314,8 +313,6 @@ def timeline_from_events(
             question = {"id": payload["id"], "type": "question", "request": dict(payload)}
             questions[payload["id"]] = question
             items.append(question)
-        elif event_type == "provider_event" and data.get("provider_event_type") == MEMORY_CONTEXT_EVENT:
-            _attach_memory_context(items, payload)
         elif event_type in {"approval_review", "permission_response"} or (
             event_type == "provider_event" and data.get("provider_event_type") in {
                 "item/autoApprovalReview/started", "item/autoApprovalReview/completed",
@@ -826,27 +823,6 @@ def steer_item(receipt: dict[str, Any]) -> dict[str, Any]:
 def _tool_name(source: dict[str, Any]) -> str:
     """Purpose: Tool label; ACP sends a readable ``title`` instead of a tool name (Q4)."""
     return str(source.get("tool") or source.get("name") or source.get("title") or "tool")
-
-
-def _attach_memory_context(items: list[dict[str, Any]], payload: dict[str, Any]) -> None:
-    """Purpose: Put the preferences a turn was given on that turn's user message.
-
-    Input: the timeline built so far and the recorded payload (ids, short excerpts, count).
-    Output: the latest user message gains ``memoryContext``; nothing changes when the message is
-    not on this page.
-    """
-    entries = [
-        {"id": str(entry.get("id") or ""), "content": str(entry.get("content") or "")}
-        for entry in payload.get("entries") or [] if isinstance(entry, dict)
-    ]
-    count = payload.get("count")
-    for item in reversed(items):
-        if item.get("type") == "message" and item.get("role") == "user":
-            item["memoryContext"] = {
-                "count": count if isinstance(count, int) and count >= 0 else len(entries),
-                "entries": entries,
-            }
-            return
 
 
 def _apply_tool_outcome(tool: dict[str, Any], source: dict[str, Any]) -> None:

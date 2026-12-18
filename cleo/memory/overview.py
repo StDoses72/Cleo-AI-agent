@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ def build_memory_overview(
     space: str | None = None,
     project: str | None = None,
     limit: int = 100,
+    source_filter: Callable[[dict[str, Any]], bool] | None = None,
 ) -> dict[str, Any]:
     """Build the desktop memory view without loading the embedding model."""
     spaces = (space,) if space is not None else MEMORY_SPACES
@@ -49,6 +51,8 @@ def build_memory_overview(
         )
         if project is not None:
             selected_sources = [entry for entry in selected_sources if entry["project"] == project]
+        if source_filter is not None:
+            selected_sources = [entry for entry in selected_sources if source_filter(entry)]
         sources.extend(selected_sources)
 
     entries = project_entries

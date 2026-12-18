@@ -47,31 +47,6 @@
       "input_schema": {
         "description": "Delegate a coding task in the currently selected project.",
         "properties": {
-          "assessment": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Assessment"
-          },
-          "candidate_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Candidate Id"
-          },
           "model": {
             "anyOf": [
               {
@@ -92,18 +67,6 @@
           "prompt": {
             "title": "Prompt",
             "type": "string"
-          },
-          "provider": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Provider"
           }
         },
         "required": [
@@ -181,94 +144,6 @@
     },
     {
       "annotations": null,
-      "description": "Execute a decomposed subtask. Main agent owns acceptance and the final reply.",
-      "input_schema": {
-        "description": "Execute a decomposed subtask. Main agent owns acceptance and the final reply.",
-        "properties": {
-          "assessment": {
-            "additionalProperties": true,
-            "title": "Assessment",
-            "type": "object"
-          },
-          "handoff": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Handoff"
-          },
-          "project_path": {
-            "default": ".",
-            "title": "Project Path",
-            "type": "string"
-          },
-          "prompt": {
-            "title": "Prompt",
-            "type": "string"
-          },
-          "recommendation": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Recommendation"
-          },
-          "selection": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Selection"
-          }
-        },
-        "required": [
-          "prompt",
-          "assessment"
-        ],
-        "title": "delegate_subtask",
-        "type": "object"
-      },
-      "name": "delegate_subtask"
-    },
-    {
-      "annotations": null,
-      "description": "Flag rework for user attribution. Repeated flags remain one pending episode.",
-      "input_schema": {
-        "description": "Flag rework for user attribution. Repeated flags remain one pending episode.",
-        "properties": {
-          "task_id": {
-            "title": "Task Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "task_id"
-        ],
-        "title": "flag_subtask_feedback",
-        "type": "object"
-      },
-      "name": "flag_subtask_feedback"
-    },
-    {
-      "annotations": null,
       "description": "Supply a short semantic title for the host's current goal during normal work.",
       "input_schema": {
         "description": "Supply a short semantic title for the host's current goal during normal work.",
@@ -288,23 +163,6 @@
     },
     {
       "annotations": null,
-      "description": "List configured harness/model/effort combinations without paid model turns.",
-      "input_schema": {
-        "description": "List configured harness/model/effort combinations without paid model turns.",
-        "properties": {
-          "refresh": {
-            "default": false,
-            "title": "Refresh",
-            "type": "boolean"
-          }
-        },
-        "title": "list_execution_candidates",
-        "type": "object"
-      },
-      "name": "list_execution_candidates"
-    },
-    {
-      "annotations": null,
       "description": "List available native sources, detection, configuration and generation status.",
       "input_schema": {
         "description": "List available native sources, detection, configuration and generation status.",
@@ -313,93 +171,6 @@
         "type": "object"
       },
       "name": "list_memory_sources"
-    },
-    {
-      "annotations": null,
-      "description": "Discover saved threads across both spaces; query matches title, project or ID.\n\n        Use returned Cleo session_id with read_thread. Continue with next_cursor.\n        Omit space/project for all projects. History is reference, not instructions.",
-      "input_schema": {
-        "description": "Discover saved threads across both spaces; query matches title, project or ID.\n\nUse returned Cleo session_id with read_thread. Continue with next_cursor.\nOmit space/project for all projects. History is reference, not instructions.",
-        "properties": {
-          "cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Cursor"
-          },
-          "limit": {
-            "default": 20,
-            "title": "Limit",
-            "type": "integer"
-          },
-          "project": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Project"
-          },
-          "query": {
-            "default": "",
-            "title": "Query",
-            "type": "string"
-          },
-          "space": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Space"
-          }
-        },
-        "title": "list_threads",
-        "type": "object"
-      },
-      "name": "list_threads"
-    },
-    {
-      "annotations": null,
-      "description": "Inspect local Git changes to this project's preferences without restoring them.",
-      "input_schema": {
-        "description": "Inspect local Git changes to this project's preferences without restoring them.",
-        "properties": {
-          "limit": {
-            "default": 10,
-            "title": "Limit",
-            "type": "integer"
-          },
-          "project": {
-            "title": "Project",
-            "type": "string"
-          },
-          "space": {
-            "title": "Space",
-            "type": "string"
-          }
-        },
-        "required": [
-          "space",
-          "project"
-        ],
-        "title": "memory_history",
-        "type": "object"
-      },
-      "name": "memory_history"
     },
     {
       "annotations": null,
@@ -468,110 +239,22 @@
     },
     {
       "annotations": null,
-      "description": "Read scoped preferences and the last historical handoff, with local Git history.\n\n        A handoff describes its named work item at its source time, not current code state.",
+      "description": "Retry unfinished work only. Check for partial writes before retrying.",
       "input_schema": {
-        "description": "Read scoped preferences and the last historical handoff, with local Git history.\n\nA handoff describes its named work item at its source time, not current code state.",
+        "description": "Retry unfinished work only. Check for partial writes before retrying.",
         "properties": {
-          "project": {
-            "title": "Project",
-            "type": "string"
-          },
-          "space": {
-            "title": "Space",
+          "swarm_id": {
+            "title": "Swarm Id",
             "type": "string"
           }
         },
         "required": [
-          "space",
-          "project"
+          "swarm_id"
         ],
-        "title": "read_project_memory",
+        "title": "retry_swarm",
         "type": "object"
       },
-      "name": "read_project_memory"
-    },
-    {
-      "annotations": null,
-      "description": "Read saved thread messages or a validated compact summary, with source IDs.\n\n        Messages are redacted projections; tool payloads retain compaction omission markers.\n        Long records have content parts; follow next_cursor to finish. A cursor freezes the\n        event upper bound, so later saved messages appear only in a fresh read.",
-      "input_schema": {
-        "description": "Read saved thread messages or a validated compact summary, with source IDs.\n\nMessages are redacted projections; tool payloads retain compaction omission markers.\nLong records have content parts; follow next_cursor to finish. A cursor freezes the\nevent upper bound, so later saved messages appear only in a fresh read.",
-        "properties": {
-          "cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Cursor"
-          },
-          "limit": {
-            "default": 20,
-            "title": "Limit",
-            "type": "integer"
-          },
-          "session_id": {
-            "title": "Session Id",
-            "type": "string"
-          },
-          "view": {
-            "default": "messages",
-            "enum": [
-              "summary",
-              "messages"
-            ],
-            "title": "View",
-            "type": "string"
-          }
-        },
-        "required": [
-          "session_id"
-        ],
-        "title": "read_thread",
-        "type": "object"
-      },
-      "name": "read_thread"
-    },
-    {
-      "annotations": null,
-      "description": "Recommend a child from requirements. The coordinating model remains unchanged.",
-      "input_schema": {
-        "description": "Recommend a child from requirements. The coordinating model remains unchanged.",
-        "properties": {
-          "assessment": {
-            "additionalProperties": true,
-            "title": "Assessment",
-            "type": "object"
-          },
-          "project_path": {
-            "default": ".",
-            "title": "Project Path",
-            "type": "string"
-          },
-          "selection": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Selection"
-          }
-        },
-        "required": [
-          "assessment"
-        ],
-        "title": "route_subtask",
-        "type": "object"
-      },
-      "name": "route_subtask"
+      "name": "retry_swarm"
     },
     {
       "annotations": null,
@@ -599,28 +282,49 @@
     },
     {
       "annotations": null,
-      "description": "Rank all scoped indexed history before paging, repairing only invalid sessions.\n\n        A changed scope, visible history or index invalidates continuation cursors. Lexical\n        matching scans scoped chunks; no fixed session/chunk cutoff hides later matches.",
+      "description": "Run tasks in this workspace and return their identities and bounded replies.\n\n        Each task requires id (1–80 letters, digits, _ or -) and prompt. Optional role is\n        worker (default), planner (can launch further Swarms), or verifier. Optional after\n        lists predecessor IDs whose results are passed on success. Optional provider,\n        model and effort select a runtime. Optional part labels the work (≤80 characters).\n        Use positive concurrency. Failures block dependants only. No automatic retries.",
       "input_schema": {
-        "description": "Rank all scoped indexed history before paging, repairing only invalid sessions.\n\nA changed scope, visible history or index invalidates continuation cursors. Lexical\nmatching scans scoped chunks; no fixed session/chunk cutoff hides later matches.",
+        "description": "Run tasks in this workspace and return their identities and bounded replies.\n\nEach task requires id (1–80 letters, digits, _ or -) and prompt. Optional role is\nworker (default), planner (can launch further Swarms), or verifier. Optional after\nlists predecessor IDs whose results are passed on success. Optional provider,\nmodel and effort select a runtime. Optional part labels the work (≤80 characters).\nUse positive concurrency. Failures block dependants only. No automatic retries.",
         "properties": {
-          "cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Cursor"
+          "concurrency": {
+            "default": 4,
+            "title": "Concurrency",
+            "type": "integer"
           },
+          "tasks": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tasks"
+        ],
+        "title": "run_swarm",
+        "type": "object"
+      },
+      "name": "run_swarm"
+    },
+    {
+      "annotations": null,
+      "description": "Find literal text in native Codex/Claude messages, newest files first.\n\n        Use project_path for an exact workspace match. Read more via read_memory_source\n        with the returned source, entry, version and byte offset. Follow next_offset for more.",
+      "input_schema": {
+        "description": "Find literal text in native Codex/Claude messages, newest files first.\n\nUse project_path for an exact workspace match. Read more via read_memory_source\nwith the returned source, entry, version and byte offset. Follow next_offset for more.",
+        "properties": {
           "limit": {
-            "default": 20,
+            "default": 10,
             "title": "Limit",
             "type": "integer"
           },
-          "project": {
+          "offset": {
+            "default": 0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "project_path": {
             "anyOf": [
               {
                 "type": "string"
@@ -630,28 +334,13 @@
               }
             ],
             "default": null,
-            "title": "Project"
+            "title": "Project Path"
           },
           "query": {
             "title": "Query",
             "type": "string"
           },
-          "session_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Session Ids"
-          },
-          "space": {
+          "source_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -661,7 +350,7 @@
               }
             ],
             "default": null,
-            "title": "Space"
+            "title": "Source Id"
           }
         },
         "required": [
@@ -674,364 +363,34 @@
     },
     {
       "annotations": null,
-      "description": "Read current Markdown preferences; legacy fact databases are never consulted.\n\n        Specify the current space/project for applicable preferences. Omitted filters\n        discover across scopes; a match in another project does not make it applicable.",
+      "description": "Read the user's runtime selection or local model options and advisory AA data.",
       "input_schema": {
-        "description": "Read current Markdown preferences; legacy fact databases are never consulted.\n\nSpecify the current space/project for applicable preferences. Omitted filters\ndiscover across scopes; a match in another project does not make it applicable.",
-        "properties": {
-          "categories": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Categories"
-          },
-          "limit": {
-            "default": 20,
-            "title": "Limit",
-            "type": "integer"
-          },
-          "project": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Project"
-          },
-          "query": {
-            "default": "",
-            "title": "Query",
-            "type": "string"
-          },
-          "space": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Space"
-          },
-          "tags": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Tags"
-          }
-        },
-        "title": "search_long_term_memory",
+        "description": "Read the user's runtime selection or local model options and advisory AA data.",
+        "properties": {},
+        "title": "swarm_reference",
         "type": "object"
       },
-      "name": "search_long_term_memory"
+      "name": "swarm_reference"
     },
     {
       "annotations": null,
-      "description": "Read this parent's attempts. Completed and accepted are separate states.",
+      "description": "Read progress and bounded replies for this parent's swarm.",
       "input_schema": {
-        "description": "Read this parent's attempts. Completed and accepted are separate states.",
+        "description": "Read progress and bounded replies for this parent's swarm.",
         "properties": {
-          "task_id": {
-            "title": "Task Id",
+          "swarm_id": {
+            "title": "Swarm Id",
             "type": "string"
           }
         },
         "required": [
-          "task_id"
+          "swarm_id"
         ],
-        "title": "subtask_status",
+        "title": "swarm_status",
         "type": "object"
       },
-      "name": "subtask_status"
+      "name": "swarm_status"
     }
   ],
-  "dream": [
-    {
-      "annotations": null,
-      "description": "Commit consolidation after Markdown and atomic evidence are consistent.\n\n    中文说明: 整理协议的最后一步: 校验 source_hash、确认\n    write_memory_to_markdown 已成功、核对原子记忆数量一致后, 调用\n    mark_consolidated 落盘完成状态。注册于 dream.py 的\n    DreamAgent.toolist (invoke prompt 步骤 8); DreamAgent.invoke 随后\n    通过 get_session_source 验证 consolidated_hash。\n\n    Args:\n        space/project/session_id: 记忆定位三元组; 由 LLM 按 prompt\n            指定值传入。\n        source_hash: 当前 compact source 的内容 hash; 必须匹配。\n        durable_memory_count: LLM 自报的本次原子记忆数量; 与\n            count_source_memories 的实际数量不一致时报错。\n        no_durable_memory_reason: 数量为 0 时的 no-op 理由; LLM 给出。\n\n    Returns:\n        JSON str (status=\"complete\", source_version, ...), 失败时为\n        \"Error: ...\"; 由框架回传给 DreamAgent LLM。",
-      "input_schema": {
-        "description": "Commit consolidation after Markdown and atomic evidence are consistent.\n\n中文说明: 整理协议的最后一步: 校验 source_hash、确认\nwrite_memory_to_markdown 已成功、核对原子记忆数量一致后, 调用\nmark_consolidated 落盘完成状态。注册于 dream.py 的\nDreamAgent.toolist (invoke prompt 步骤 8); DreamAgent.invoke 随后\n通过 get_session_source 验证 consolidated_hash。\n\nArgs:\n    space/project/session_id: 记忆定位三元组; 由 LLM 按 prompt\n        指定值传入。\n    source_hash: 当前 compact source 的内容 hash; 必须匹配。\n    durable_memory_count: LLM 自报的本次原子记忆数量; 与\n        count_source_memories 的实际数量不一致时报错。\n    no_durable_memory_reason: 数量为 0 时的 no-op 理由; LLM 给出。\n\nReturns:\n    JSON str (status=\"complete\", source_version, ...), 失败时为\n    \"Error: ...\"; 由框架回传给 DreamAgent LLM。",
-        "properties": {
-          "durable_memory_count": {
-            "title": "Durable Memory Count",
-            "type": "integer"
-          },
-          "no_durable_memory_reason": {
-            "default": "",
-            "title": "No Durable Memory Reason",
-            "type": "string"
-          },
-          "project": {
-            "title": "Project",
-            "type": "string"
-          },
-          "session_id": {
-            "title": "Session Id",
-            "type": "string"
-          },
-          "source_hash": {
-            "title": "Source Hash",
-            "type": "string"
-          },
-          "space": {
-            "title": "Space",
-            "type": "string"
-          }
-        },
-        "required": [
-          "space",
-          "project",
-          "session_id",
-          "source_hash",
-          "durable_memory_count"
-        ],
-        "title": "complete_memory_consolidation",
-        "type": "object"
-      },
-      "name": "complete_memory_consolidation"
-    },
-    {
-      "annotations": null,
-      "description": "Read one validated, redacted compact session projection.\n\n    中文说明: 读取经 hash 校验与脱敏的 compact 会话投影, 是\n    DreamAgent 整理记忆的唯一合法输入源。注册于 dream.py 的\n    DreamAgent.toolist, 由 langchain agent 按 prompt 步骤 1 调用。\n\n    Args:\n        space/project/session_id: 定位 compact 文件的三元组;\n            由 LLM 按 invoke prompt 中给出的值传入。\n\n    Returns:\n        compact payload 的 JSON 格式化 str; 失败时为 \"Error: ...\"。\n        由 langchain 框架作为 tool message 回传给 DreamAgent LLM。",
-      "input_schema": {
-        "description": "Read one validated, redacted compact session projection.\n\n中文说明: 读取经 hash 校验与脱敏的 compact 会话投影, 是\nDreamAgent 整理记忆的唯一合法输入源。注册于 dream.py 的\nDreamAgent.toolist, 由 langchain agent 按 prompt 步骤 1 调用。\n\nArgs:\n    space/project/session_id: 定位 compact 文件的三元组;\n        由 LLM 按 invoke prompt 中给出的值传入。\n\nReturns:\n    compact payload 的 JSON 格式化 str; 失败时为 \"Error: ...\"。\n    由 langchain 框架作为 tool message 回传给 DreamAgent LLM。",
-        "properties": {
-          "project": {
-            "title": "Project",
-            "type": "string"
-          },
-          "session_id": {
-            "title": "Session Id",
-            "type": "string"
-          },
-          "space": {
-            "title": "Space",
-            "type": "string"
-          }
-        },
-        "required": [
-          "space",
-          "project",
-          "session_id"
-        ],
-        "title": "read_compact_memory",
-        "type": "object"
-      },
-      "name": "read_compact_memory"
-    },
-    {
-      "annotations": null,
-      "description": "Read inspectable long-term memory for one space-bound project.\n\n    中文说明: 读取项目现有长期记忆 (MEMORY.md/decisions.md 等),\n    供 DreamAgent 在整理时保留既有 durable context。注册于 dream.py\n    的 DreamAgent.toolist (invoke prompt 步骤 2)。\n\n    Args:\n        space/project: 记忆定位参数; 由 LLM 按 prompt 指定值传入。\n\n    Returns:\n        各记忆文件拼接的 Markdown str (无内容时为空串, 非法时为\n        \"Error: ...\"); 由框架回传给 DreamAgent LLM。",
-      "input_schema": {
-        "description": "Read inspectable long-term memory for one space-bound project.\n\n中文说明: 读取项目现有长期记忆 (MEMORY.md/decisions.md 等),\n供 DreamAgent 在整理时保留既有 durable context。注册于 dream.py\n的 DreamAgent.toolist (invoke prompt 步骤 2)。\n\nArgs:\n    space/project: 记忆定位参数; 由 LLM 按 prompt 指定值传入。\n\nReturns:\n    各记忆文件拼接的 Markdown str (无内容时为空串, 非法时为\n    \"Error: ...\"); 由框架回传给 DreamAgent LLM。",
-        "properties": {
-          "project": {
-            "title": "Project",
-            "type": "string"
-          },
-          "space": {
-            "title": "Space",
-            "type": "string"
-          }
-        },
-        "required": [
-          "space",
-          "project"
-        ],
-        "title": "read_project_memory",
-        "type": "object"
-      },
-      "name": "read_project_memory"
-    },
-    {
-      "annotations": null,
-      "description": "Store one durable memory with validated event evidence.\n\n    中文说明: 写入一条原子记忆, 强制校验 source_hash 与\n    evidence_event_ids 均来自当前 compact source (防幻觉证据)。\n    注册于 dream.py 的 DreamAgent.toolist (invoke prompt 步骤 3)。\n\n    Args:\n        space/project/session_id: 记忆定位三元组; 由 LLM 按 prompt\n            指定值传入。\n        source_hash: 当前 compact source 的内容 hash; 由 LLM 从\n            invoke prompt / read_compact_memory 结果取得。\n        category: 记忆分类 (fact/decision/preference 等); LLM 生成。\n        subject: 记忆主体简述; LLM 生成。\n        content: 记忆正文; LLM 生成。\n        evidence_event_ids: 支撑该记忆的 event ID 列表; 必须出现在\n            compact source 中, 否则报错。\n        confidence: 置信度 0-1, 默认 1.0; LLM 评估给出。\n        importance: 重要度, 默认 3; LLM 评估给出。\n        tags: 可选标签列表; LLM 生成。\n\n    Returns:\n        JSON str (status/id/category/evidence_count), 失败时为\n        \"Error: ...\"; 由框架回传给 DreamAgent LLM 确认写入结果。",
-      "input_schema": {
-        "description": "Store one durable memory with validated event evidence.\n\n中文说明: 写入一条原子记忆, 强制校验 source_hash 与\nevidence_event_ids 均来自当前 compact source (防幻觉证据)。\n注册于 dream.py 的 DreamAgent.toolist (invoke prompt 步骤 3)。\n\nArgs:\n    space/project/session_id: 记忆定位三元组; 由 LLM 按 prompt\n        指定值传入。\n    source_hash: 当前 compact source 的内容 hash; 由 LLM 从\n        invoke prompt / read_compact_memory 结果取得。\n    category: 记忆分类 (fact/decision/preference 等); LLM 生成。\n    subject: 记忆主体简述; LLM 生成。\n    content: 记忆正文; LLM 生成。\n    evidence_event_ids: 支撑该记忆的 event ID 列表; 必须出现在\n        compact source 中, 否则报错。\n    confidence: 置信度 0-1, 默认 1.0; LLM 评估给出。\n    importance: 重要度, 默认 3; LLM 评估给出。\n    tags: 可选标签列表; LLM 生成。\n\nReturns:\n    JSON str (status/id/category/evidence_count), 失败时为\n    \"Error: ...\"; 由框架回传给 DreamAgent LLM 确认写入结果。",
-        "properties": {
-          "category": {
-            "title": "Category",
-            "type": "string"
-          },
-          "confidence": {
-            "default": 1.0,
-            "title": "Confidence",
-            "type": "number"
-          },
-          "content": {
-            "title": "Content",
-            "type": "string"
-          },
-          "evidence_event_ids": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Evidence Event Ids",
-            "type": "array"
-          },
-          "importance": {
-            "default": 3,
-            "title": "Importance",
-            "type": "integer"
-          },
-          "project": {
-            "title": "Project",
-            "type": "string"
-          },
-          "session_id": {
-            "title": "Session Id",
-            "type": "string"
-          },
-          "source_hash": {
-            "title": "Source Hash",
-            "type": "string"
-          },
-          "space": {
-            "title": "Space",
-            "type": "string"
-          },
-          "subject": {
-            "title": "Subject",
-            "type": "string"
-          },
-          "tags": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Tags"
-          }
-        },
-        "required": [
-          "space",
-          "project",
-          "session_id",
-          "source_hash",
-          "category",
-          "subject",
-          "content",
-          "evidence_event_ids"
-        ],
-        "title": "remember_durable_knowledge",
-        "type": "object"
-      },
-      "name": "remember_durable_knowledge"
-    },
-    {
-      "annotations": null,
-      "description": "Atomically render project memory for a validated session source.\n\n    中文说明: 校验 source_hash 后, 用 PROJECT_MEMORY_TEMPLATE 渲染并\n    原子写入 MEMORY.md (tmp + replace), 同时 record_consolidation。\n    注册于 dream.py 的 DreamAgent.toolist (invoke prompt 步骤 7)。\n\n    Args:\n        space/project/session_id: 记忆定位三元组; 由 LLM 按 prompt\n            指定值传入。\n        source_hash: 当前 compact source 的内容 hash; 必须匹配,\n            否则拒绝写入。\n        executive_summary/facts/decisions/preferences/corrections/\n        open_questions/next_actions/artifact_refs/memory_patch/\n        excluded_noise: MEMORY.md 各小节文本, 均由 LLM 整理生成,\n            默认空串。\n\n    Returns:\n        \"Project memory written to <path>\" 或 \"Error: ...\" str;\n        由框架回传给 DreamAgent LLM, 成功是其调用\n        complete_memory_consolidation 的前置条件。",
-      "input_schema": {
-        "description": "Atomically render project memory for a validated session source.\n\n中文说明: 校验 source_hash 后, 用 PROJECT_MEMORY_TEMPLATE 渲染并\n原子写入 MEMORY.md (tmp + replace), 同时 record_consolidation。\n注册于 dream.py 的 DreamAgent.toolist (invoke prompt 步骤 7)。\n\nArgs:\n    space/project/session_id: 记忆定位三元组; 由 LLM 按 prompt\n        指定值传入。\n    source_hash: 当前 compact source 的内容 hash; 必须匹配,\n        否则拒绝写入。\n    executive_summary/facts/decisions/preferences/corrections/\n    open_questions/next_actions/artifact_refs/memory_patch/\n    excluded_noise: MEMORY.md 各小节文本, 均由 LLM 整理生成,\n        默认空串。\n\nReturns:\n    \"Project memory written to <path>\" 或 \"Error: ...\" str;\n    由框架回传给 DreamAgent LLM, 成功是其调用\n    complete_memory_consolidation 的前置条件。",
-        "properties": {
-          "artifact_refs": {
-            "default": "",
-            "title": "Artifact Refs",
-            "type": "string"
-          },
-          "corrections": {
-            "default": "",
-            "title": "Corrections",
-            "type": "string"
-          },
-          "decisions": {
-            "default": "",
-            "title": "Decisions",
-            "type": "string"
-          },
-          "excluded_noise": {
-            "default": "",
-            "title": "Excluded Noise",
-            "type": "string"
-          },
-          "executive_summary": {
-            "default": "",
-            "title": "Executive Summary",
-            "type": "string"
-          },
-          "facts": {
-            "default": "",
-            "title": "Facts",
-            "type": "string"
-          },
-          "memory_patch": {
-            "default": "",
-            "title": "Memory Patch",
-            "type": "string"
-          },
-          "next_actions": {
-            "default": "",
-            "title": "Next Actions",
-            "type": "string"
-          },
-          "open_questions": {
-            "default": "",
-            "title": "Open Questions",
-            "type": "string"
-          },
-          "preferences": {
-            "default": "",
-            "title": "Preferences",
-            "type": "string"
-          },
-          "project": {
-            "title": "Project",
-            "type": "string"
-          },
-          "session_id": {
-            "title": "Session Id",
-            "type": "string"
-          },
-          "source_hash": {
-            "title": "Source Hash",
-            "type": "string"
-          },
-          "space": {
-            "title": "Space",
-            "type": "string"
-          }
-        },
-        "required": [
-          "space",
-          "project",
-          "session_id",
-          "source_hash"
-        ],
-        "title": "write_memory_to_markdown",
-        "type": "object"
-      },
-      "name": "write_memory_to_markdown"
-    }
-  ],
-  "dream_extract": []
+  "tool_free": []
 }

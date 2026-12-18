@@ -95,15 +95,15 @@ macOS 脚本会识别 Rosetta，选择原生 Apple Silicon 包。Windows ARM64�
 
 联网安装器先下载并验证主程序，再从官方源下载 Python、Node 和锁定的依赖。Python/Node
 归档使用 SHA-256，Python 依赖使用 `--require-hashes`，npm 使用锁文件的完整性校验。
-下载、安装或运行检查失败时不会标记环境就绪，可以重试；校验通过的下载和相同清单的环境可复用。
+下载、安装或运行检查失败时不会标记环境就绪，可以重试。已验证的环境可以复用，临时下载随安装结束清除。
 macOS 的安装日志和 Linux 的 `apt` 输出会逐行显示当前准备步骤。
 Windows 用户可以在向导中选择程序目录；依赖环境默认保存在 `%LOCALAPPDATA%\Cleo\runtimes\online`。
-macOS PKG 使用 `/Library/Application Support/Cleo/runtimes/online`，Linux DEB 使用
+macOS 使用 `~/Library/Application Support/Cleo/runtimes/online`，Linux DEB 使用
 `/var/lib/cleo/runtimes/online`。应用内更新在用户数据目录下准备环境，兼容已有系统缓存；
 依赖不写入签名后的 `.app`。卸载程序保留用户数据和依赖缓存。
 
 - macOS：M 系列选择 ARM64 PKG，Intel 选择 x64 PKG，双击后按系统安装向导安装到
-  `/Applications`。安装器会拒绝错误芯片的包，并在完成前下载、验证运行环境。PKG 安装需
+  `/Applications`。安装器会拒绝错误芯片的包。每个账户首次打开时联网准备运行环境，已有匹配环境时可以离线启动。PKG 安装需
   管理员授权；系统所有的安装目录可通过新版 PKG 更新。便携包用户将 `Cleo.app` 放入可写的
   `~/Applications` 或 `/Applications`。只读磁盘映像、
   App Translocation 或无写权限的位置会拒绝更新，原程序保持打开；需要先移动应用。

@@ -4,13 +4,15 @@ import type { WorkflowDefinition, WorkflowHarness, WorkflowNodeFields, WorkflowP
 import { layers, loopEdges, type ConnectRefusal, type WorkflowIssue } from "./workflow-model";
 
 /** The one word a node shows for where it runs: its harness, or that it follows the conversation. */
-export function harnessName(node: Pick<WorkflowNodeFields, "harness">, harnesses: readonly WorkflowHarness[]) {
+export function harnessName(node: Pick<WorkflowNodeFields, "harness" | "human">, harnesses: readonly WorkflowHarness[]) {
+  if (node.human) return tr("workflows.human_reviewer");
   if (node.harness === null) return tr("workflows.runtime_inherit_short");
   return harnesses.find((item) => item.id === node.harness)?.label ?? node.harness;
 }
 
 /** "Claude · Claude Opus 5 · High · Fast"; a node without a harness follows the conversation that starts the run. */
-export function runtimeLabel(node: Pick<WorkflowNodeFields, "harness" | "model" | "effort" | "speed">, harnesses: readonly WorkflowHarness[]) {
+export function runtimeLabel(node: Pick<WorkflowNodeFields, "harness" | "model" | "effort" | "speed" | "human">, harnesses: readonly WorkflowHarness[]) {
+  if (node.human) return tr("workflows.human_reviewer");
   if (node.harness === null) return tr("workflows.runtime_inherit");
   const harness = harnesses.find((item) => item.id === node.harness);
   const model = harness?.models.find((item) => item.id === node.model);
@@ -53,6 +55,8 @@ export function issueText(issue: WorkflowIssue) {
     case "loop_rounds": return tr("workflows.issue_loop_rounds", { p0: subject });
     case "loop_leak": return tr("workflows.issue_loop_leak", { p0: subject });
     case "loop_overlap": return tr("workflows.issue_loop_overlap", { p0: subject });
+    case "human_loop": return tr("workflows.issue_human_loop", { p0: subject });
+    case "human_settings": return tr("workflows.issue_human_settings", { p0: subject });
     case "invalid_graph": return tr("workflows.issue_invalid_graph");
     case "read_only_unavailable": return tr("workflows.issue_read_only_unavailable", { p0: subject });
     case "tools_missing": return tr("workflows.issue_tools_missing", { p0: subject });
@@ -78,6 +82,8 @@ export function refusalText(refusal: ConnectRefusal) {
 
 export function runStatusLabel(status: WorkflowRunStatus) {
   return status === "running" ? tr("workflows.status_running")
+    : status === "waiting" ? tr("workflows.waiting_review")
+    : status === "rejected" ? tr("workflows.rejected_by_user")
     : status === "paused" ? tr("workflows.status_paused")
     : status === "completed" ? tr("workflows.status_done")
     : status === "failed" ? tr("workflows.status_failed") : tr("workflows.status_cancelled");

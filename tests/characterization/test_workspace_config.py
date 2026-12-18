@@ -97,7 +97,6 @@ def test_model_connection_lifecycle(backend: Backend, cleo_home: CleoHome,
     selected = backend.call("select_chat_model", profile_id=second, model="fake-chat-mini")
     wrong_model = backend.call_error("select_chat_model", profile_id=second, model="nope")
     in_use = backend.call_error("remove_model_connection", profile_id=second)
-    dream = backend.call("save_dream_settings", selection="mode:disabled")
     config_after = read_json(cleo_home.config_path)
     restarted = _restart(backend)
     try:
@@ -106,10 +105,10 @@ def test_model_connection_lifecycle(backend: Backend, cleo_home: CleoHome,
         removed_original = restarted.call("remove_model_connection", profile_id="fake_chat")
     finally:
         restarted.kill()
-    assert CHAT_API_KEY not in json.dumps([created, renamed, selected, dream])
+    assert CHAT_API_KEY not in json.dumps([created, renamed, selected])
     assert_golden("workspace/model_connections", {
         "check": checked,
-        "created": created, "renamed": renamed, "selected": selected, "dream": dream,
+        "created": created, "renamed": renamed, "selected": selected,
         "errors": {"duplicate": duplicate.message, "no_models": no_models.message,
                    "wrong_model": wrong_model.message, "in_use": in_use.message},
         "config_on_disk": config_after,

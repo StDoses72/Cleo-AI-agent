@@ -122,7 +122,7 @@ def test_schema_errors_do_not_replace_valid_cache(tmp_path, monkeypatch, invalid
     assert result.snapshot == original
 
 
-def test_prepare_refreshes_once_then_uses_cache(tmp_path, monkeypatch):
+def test_explicit_refresh_populates_cache_for_offline_reads(tmp_path, monkeypatch):
     monkeypatch.setenv("ARTIFICIAL_ANALYSIS_API_KEY", "fixture-secret")
     seen = []
 
@@ -133,13 +133,13 @@ def test_prepare_refreshes_once_then_uses_cache(tmp_path, monkeypatch):
     cache = BenchmarkCache(tmp_path / "cache.json", RoutingSettings(),
                            transport=httpx.MockTransport(request))
     async def scenario():
-        assert (await cache.prepare()).snapshot is not None
-        assert (await cache.prepare()).snapshot is not None
+        assert (await cache.refresh()).snapshot is not None
+        assert cache.read().snapshot is not None
         assert len(seen) == 1
     asyncio.run(scenario())
 
 
-def test_prepare_failed_refresh_keeps_stale_snapshot_and_throttles_retry(tmp_path, monkeypatch):
+def test_failed_refresh_keeps_stale_snapshot_and_reads_do_not_retry(tmp_path, monkeypatch):
     monkeypatch.setenv("ARTIFICIAL_ANALYSIS_API_KEY", "fixture-secret")
     seen = []
 
@@ -152,7 +152,7 @@ def test_prepare_failed_refresh_keeps_stale_snapshot_and_throttles_retry(tmp_pat
     snapshot = parse_api(payload(), retrieved_at=utcnow() - timedelta(days=2))
     cache.path.write_text(snapshot.model_dump_json(), encoding="utf-8")
     async def scenario():
-        assert (await cache.prepare()).snapshot == snapshot
-        assert (await cache.prepare()).stale
+        assert (await cache.refresh()).snapshot == snapshot
+        assert cache.read().stale
         assert len(seen) == 1
     asyncio.run(scenario())

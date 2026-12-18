@@ -32,7 +32,6 @@ def main():
     from cleo.routing.models import Candidate, CandidatePolicy, RoutingSettings, utcnow
 
     policy = RoutingSettings(
-        enabled=True, fallback_candidate="codex/fixture-model@high",
         candidates={"codex/fixture-model@high": CandidatePolicy(tier="strong")},
     )
     atomic_json(config / "routing.json", policy.model_dump(mode="json"))

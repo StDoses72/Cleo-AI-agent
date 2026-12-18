@@ -44,14 +44,17 @@ try {
   const view = (await (await rpc("get_routing_settings")).json()).result;
   assert.equal(view.candidates[0].available, true);
   assert.equal(view.benchmark.recordCount, 0);
-  const update = Object.fromEntries(["revision", "enabled", "preference", "fallbackCandidate"].map(key => [key, view[key]]));
-  Object.assign(update, { preference: "cost", candidates: [], defaultMode: "manual",
-    evaluator: { mode: "independent", profile_id: models.result.activeAgent, model: "fixture-primary" } });
+  for (const key of ["enabled", "evaluator", "fallbackCandidate", "strategy", "permissionPreset"]) {
+    assert.equal(key in view, false, `Retired dispatch control: ${key}`);
+  }
+  const update = { revision: view.revision, preference: "cost", defaultMode: "manual", taskTrackingEnabled: true,
+    candidates: [{ id: view.candidates[0].id, enabled: true, tier: "balanced" }] };
   const saved = await rpc("save_routing_settings", { update });
   assert.equal(saved.status, 200);
   const savedView = (await saved.json()).result;
   assert.equal(savedView.preference, "cost");
-  assert.equal(savedView.evaluator.mode, "independent");
+  assert.equal(savedView.taskTrackingEnabled, true);
+  assert.equal(savedView.candidates[0].tier, "balanced");
   assert.equal(savedView.defaultMode, "manual");
   const keySaved = await rpc("save_benchmark_connection", { update: {
     revision: savedView.revision, access: "free", cacheTtlSeconds: 7200, apiKey: "fixture-aa-secret",
@@ -63,6 +66,7 @@ try {
   assert.equal(readFileSync(join(config, "benchmark-credentials.json"), "utf8").includes("fixture-aa-secret"), false);
   assert.equal(JSON.parse(readFileSync(join(config, "routing.json"))).preference, "cost");
   assert.equal((await rpc("save_routing_settings", { update })).status, 400);
+  assert.equal((await rpc("submit_routing_feedback")).status, 403);
   assert.equal((await rpc("stream_turn")).status, 403);
   assert.equal((await rpc("get_model_settings", {}, { "X-Cleo-Preview": "wrong" })).status, 403);
   assert.equal((await rpc("get_model_settings", {}, { Origin: "https://outside.invalid" })).status, 403);
@@ -89,6 +93,12 @@ try {
       assert.equal(await page.getByText(/历史任务/).count(), 0);
       await page.getByRole("button", { name: "重新读取", exact: true }).click();
       await page.getByText("120 token", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "蜂群协作", exact: true }).click();
+      const auto = page.getByRole("checkbox", { name: "允许自动启动蜂群", exact: true });
+      await auto.waitFor({ state: "attached" });
+      assert.equal(await auto.isChecked(), false);
+      assert.equal(await page.getByLabel("优先考虑").inputValue(), "cost");
+      assert.equal(await page.getByRole("button", { name: "更新数据" }).isEnabled(), true);
     } finally { await browser.close(); }
   }
   console.log(JSON.stringify({ status: "passed", fixtureSaveAndReload: true, staleRevisionRejected: true, inferenceBlocked: true, crossOriginBlocked: true, credentialRedaction: true, paidModelTurns: 0 }));

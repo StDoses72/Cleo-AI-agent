@@ -9,14 +9,13 @@ from collections.abc import Iterable
 
 from cleo.workflows.models import (
     END,
-    MAX_ITEMS,
-    MAX_ROUNDS,
     START,
     Definition,
     Edge,
     Harness,
     Issue,
 )
+from cleo.workflows.topology import levels
 
 
 def _successors(definition: Definition) -> dict[str, list[str]]:
@@ -53,21 +52,6 @@ def loop_body(definition: Definition, edge: Edge) -> list[str]:
             if node.id in after and edge.from_ in _reachable(following, node.id)]
 
 
-def _has_cycle(definition: Definition) -> bool:
-    following = _successors(definition)
-    state: dict[str, bool] = {}  # False while being walked, True once left.
-
-    def visit(node: str) -> bool:
-        if node in state:
-            return not state[node]
-        state[node] = False
-        found = any(visit(target) for target in following.get(node, []))
-        state[node] = True
-        return found
-
-    return any(visit(node) for node in [START, *(item.id for item in definition.nodes)])
-
-
 def workflow_issues(definition: Definition, harnesses: Iterable[Harness],
                     inherited: str | None = None) -> list[Issue]:
     """Input: A definition and the harnesses that exist now. Output: Issues in reading order;
@@ -80,9 +64,10 @@ def workflow_issues(definition: Definition, harnesses: Iterable[Harness],
         return issues
     forward = [edge for edge in definition.edges if edge.loop is None]
     ids = {node.id for node in definition.nodes}
+    origins, targets = ids | {START}, ids | {END}
     if (len(ids) != len(definition.nodes) or {START, END} & ids
             or len({edge.id for edge in definition.edges}) != len(definition.edges)
-            or any(edge.from_ not in ids | {START} or edge.to not in ids | {END}
+            or any(edge.from_ not in origins or edge.to not in targets
                    or (edge.loop and (edge.from_ not in ids or edge.to not in ids))
                    for edge in definition.edges)):
         return [Issue(code="invalid_graph")]
@@ -90,11 +75,12 @@ def workflow_issues(definition: Definition, harnesses: Iterable[Harness],
         issues.append(Issue(code="start_unconnected"))
     if not any(edge.to == END for edge in forward):
         issues.append(Issue(code="end_unconnected"))
-    if _has_cycle(definition):
+    if levels(definition)[1]:
         issues.append(Issue(code="cycle"))
     known = {harness.id: harness for harness in harnesses}
     roles = {node.id: node.role.strip() for node in definition.nodes}
     lists = {node.id for node in definition.nodes if node.each is not None}
+    humans = {node.id for node in definition.nodes if node.human}
     for node in definition.nodes:
         subject = roles[node.id]
         # A node without a name is reported once; its other gaps show when it can be named.
@@ -107,32 +93,38 @@ def workflow_issues(definition: Definition, harnesses: Iterable[Harness],
 
         if not node.instructions.strip():
             report("instructions_missing")
-        harness = known.get(node.harness or inherited)
-        if node.harness is not None:
-            if harness is None or node.model not in harness.models:
+        lists_items = any(edge.from_ == node.id and edge.to in lists for edge in forward)
+        if node.human:
+            if (node.harness is not None or node.model is not None or node.effort is not None
+                    or node.speed is not None or node.access != "read" or node.workspace != "shared"
+                    or node.delegation != "default" or node.permission != "review"
+                    or node.each is not None or node.fresh or lists_items):
+                report("human_settings")
+        else:
+            harness = known.get(node.harness or inherited)
+            if node.harness is not None:
+                if harness is None or node.model not in harness.models:
+                    report("runtime_unknown")
+                elif not harness.available:
+                    report("runtime_unavailable")
+            elif inherited is not None and harness is None:
                 report("runtime_unknown")
-            elif not harness.available:
-                report("runtime_unavailable")
-        if node.harness is None and inherited is not None and harness is None:
-            report("runtime_unknown")
-        if harness and node.access == "read" and not harness.read_only:
-            report("read_only_unavailable")
-        # A verdict or a list comes back through a tool; a node that follows the conversation
-        # is checked when it starts.
-        returns = any(edge.from_ == node.id and (edge.loop is not None or edge.to in lists)
-                      for edge in definition.edges)
-        if returns and harness is not None and not harness.tools:
-            report("tools_missing")
+            if harness and node.access == "read" and not harness.read_only:
+                report("read_only_unavailable")
+            # Verdict and list receipts both require the harness to accept Cleo's tools.
+            judges = any(edge.from_ == node.id and edge.loop for edge in definition.edges)
+            if (judges or lists_items) and harness is not None and not harness.tools:
+                report("tools_missing")
         sources = [edge for edge in forward if edge.to == node.id]
         if not sources:
             report("node_no_input")
         if not any(edge.from_ == node.id for edge in forward):
             report("node_no_output")
-        if node.each is not None:
+        if not node.human and node.each is not None:
             # The list comes from one node; the task is not a list, and a join has no single list.
             if len(sources) != 1 or sources[0].from_ == START:
                 report("each_predecessor")
-            if not 2 <= node.each <= MAX_ITEMS:
+            if node.each < 2:
                 report("each_range")
     bodies: list[set[str]] = []
     for edge in definition.edges:
@@ -143,12 +135,14 @@ def workflow_issues(definition: Definition, harnesses: Iterable[Harness],
         def flag(code: str, edge_id: str = edge.id, subject: str = subject) -> None:
             issues.append(Issue(code=code, edge_id=edge_id, subject=subject))
 
-        if not 1 <= edge.loop.max_rounds <= MAX_ROUNDS:
+        if edge.loop.max_rounds < 1:
             flag("loop_rounds")
         inside = set(loop_body(definition, edge))
         if not inside:
             flag("loop_target")
             continue
+        if inside & humans:
+            flag("human_loop")
         # What repeats must be closed: work leaves it only through the judge and enters only
         # at its first node.
         if any((link.from_ in inside and link.from_ != edge.from_ and link.to not in inside)

@@ -1,8 +1,6 @@
 import { getLanguage } from "../../electron/i18n.mjs";
 import { t as tr } from "../../electron/i18n.mjs";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { BackgroundMemorySettingsPanel } from "./model-settings/BackgroundMemorySettingsPanel";
-import { MemorySourcesSettings } from "./MemorySourcesSettings";
 import { UpdateVersionPicker, VersionRecovery } from "./UpdateVersionPicker";
 import { RoutingSettingsPanel } from "./model-settings/RoutingSettingsPanel";
 import { ComputerSettingsPage } from "./ComputerSettings";
@@ -17,7 +15,6 @@ import {
   Brain,
   ChartNoAxesColumn,
   Check,
-  ChevronRight,
   CircleAlert,
   CircleDot,
   Code2,
@@ -37,7 +34,7 @@ import {
   Save,
   Settings2,
   Keyboard,
-  SlidersHorizontal,
+  Network,
   Sparkles,
   Sun,
   Trash2,
@@ -424,6 +421,7 @@ interface SettingsModalProps {
   onRuntimeChange: (update: RuntimeUpdate) => void;
   onLoadModelSettings: () => Promise<ModelSettings>;
   onApplyModelSettings: ApplyModelSettings;
+  onSwarmSettingsSaved: (mode: "manual" | "auto") => void;
   onLoadAgentInstructions: () => Promise<AgentInstructions>;
   onSaveAgentInstructions: (content: string) => Promise<AgentInstructions>;
   onCheckForUpdates: (tag?: string) => Promise<UpdateState | undefined>;
@@ -441,19 +439,18 @@ interface SettingsModalProps {
 }
 
 /* Settings hold application defaults only; per-task model, effort and permissions live in the composer. */
-type SettingsPage = "appearance" | "instructions" | "models" | "models-add" | "models-dream" | "routing" | "import" | "computer" | "updates" | "data";
+type SettingsPage = "appearance" | "instructions" | "models" | "models-add" | "routing" | "import" | "computer" | "updates" | "data";
 const settingsTitles: Record<SettingsPage, string> = {
   get appearance() { return tr("overlays.appearance"); }, get instructions() { return tr("overlays.chat_instructions"); }, get models() { return tr("settings.models_nav"); },
-  get "models-add"() { return tr("overlays.new_connection"); }, get "models-dream"() { return tr("settings.memory_nav"); }, get import() { return tr("settings.import_nav"); }, get updates() { return tr("settings.updates_nav"); }, get data() { return tr("settings.storage_nav"); },
-  get routing() { return tr("routing.subtask_routing"); }, get computer() { return tr("computersettings.nav"); },
+  get "models-add"() { return tr("overlays.new_connection"); }, get import() { return tr("settings.import_nav"); }, get updates() { return tr("settings.updates_nav"); }, get data() { return tr("settings.storage_nav"); },
+  get routing() { return tr("routing.swarm"); }, get computer() { return tr("computersettings.nav"); },
 };
-const settingsGroups: { label: () => string; pages: { id: SettingsPage; icon: typeof Command; also?: SettingsPage[] }[] }[] = [
-  { label: () => tr("settings.group_general"), pages: [{ id: "appearance", icon: Sparkles }, { id: "updates", icon: RefreshCw }] },
+const settingsGroups: { label: () => string; pages: { id: SettingsPage; icon: typeof Command; also?: SettingsPage[]; available?: () => boolean }[] }[] = [
+  { label: () => tr("settings.group_general"), pages: [{ id: "appearance", icon: Sparkles }, { id: "updates", icon: RefreshCw }, { id: "data", icon: Database }] },
   { label: () => tr("settings.group_agent"), pages: [
-    { id: "models", icon: Boxes, also: ["models-add"] }, { id: "routing", icon: SlidersHorizontal },
-    { id: "instructions", icon: FileText }, { id: "import", icon: ArrowDownToLine }, { id: "computer", icon: MonitorSmartphone },
+    { id: "models", icon: Boxes, also: ["models-add"] }, { id: "routing", icon: Network },
+    { id: "instructions", icon: FileText }, { id: "import", icon: ArrowDownToLine }, { id: "computer", icon: MonitorSmartphone, available: () => Boolean(window.cleoDesktop?.computer) },
   ] },
-  { label: () => tr("settings.group_memory"), pages: [{ id: "models-dream", icon: Brain }, { id: "data", icon: Database }] },
 ];
 
 export function SettingsModal({
@@ -480,6 +477,7 @@ export function SettingsModal({
   onRuntimeChange,
   onLoadModelSettings,
   onApplyModelSettings,
+  onSwarmSettingsSaved,
   onLoadAgentInstructions,
   onSaveAgentInstructions,
   onCheckForUpdates,
@@ -511,8 +509,8 @@ export function SettingsModal({
       void onLoadAgentInstructions().catch(() => {});
     }
   }, [open]);
-  const isModels = page === "models" || page === "models-add" || page === "models-dream";
-  const modelPage: ModelsPage = page === "models-add" ? "add" : page === "models-dream" ? "dream" : "current";
+  const isModels = page === "models" || page === "models-add";
+  const modelPage: ModelsPage = page === "models-add" ? "add" : "current";
   return (
     <Modal open={open} className="overlay-backdrop settings-backdrop" label={tr("overlays.settings")} onClose={onClose}>
       <div className="settings-modal" onMouseDown={(event) => event.stopPropagation()}>
@@ -523,7 +521,7 @@ export function SettingsModal({
             {settingsGroups.map(group => (
               <div className="settings-nav-group" key={group.label()}>
                 <span className="settings-nav-label">{group.label()}</span>
-                {group.pages.map(({ id, icon: Icon, also = [] }) => {
+                {group.pages.filter(({ id, available }) => available?.() !== false || page === id).map(({ id, icon: Icon, also = [] }) => {
                   const current = page === id || also.includes(page);
                   return <button key={id} className={current ? "active" : ""} aria-current={current ? "page" : undefined} type="button"
                     onClick={() => setPage(id)}><Icon size={15} />{settingsTitles[id]}</button>;
@@ -536,11 +534,10 @@ export function SettingsModal({
         </aside>
         <section className="settings-content">
           <header className="settings-header">
-            <div className="settings-breadcrumb">{tr("overlays.settings")}<ChevronRight size={12} />{page === "models-add" && <>{settingsTitles.models}<ChevronRight size={12} /></>}<span>{settingsTitles[page]}</span></div>
             <div className="settings-heading"><h2>{settingsTitles[page]}</h2>{page === "models" && <button className="settings-primary" onClick={() => setPage("models-add")}><Plus size={15} />{tr("overlays.new_connection")}</button>}</div>
           </header>
           <div className="settings-scroll" ref={scrollRef}>
-          {page === "routing" && <RoutingSettingsPanel active={open} />}
+          {page === "routing" && <RoutingSettingsPanel active={open} onSaved={onSwarmSettingsSaved} />}
           {page === "computer" && <ComputerSettingsPage />}
           <div hidden={page !== "instructions"} className="settings-instructions-container">
             {agentInstructionsError && <p className="settings-error" role="alert">{agentInstructionsError}
@@ -555,7 +552,7 @@ export function SettingsModal({
             <ModelSettingsPanel page={modelPage} settings={modelSettings} busy={modelSettingsLoading}
               loadError={modelSettingsError} onRetry={() => void onLoadModelSettings().catch(() => {})}
               active={open && isModels} activeProfileId={runtime.profileId} onApply={onApplyModelSettings}
-              onNavigate={next => setPage(next === "current" ? "models" : next === "add" ? "models-add" : "models-dream")} />
+              onNavigate={next => setPage(next === "current" ? "models" : "models-add")} />
           </div>
           {page === "appearance" ? (
             <div className="settings-page">
@@ -576,15 +573,6 @@ export function SettingsModal({
               </SettingsRow> : null}
               <SettingsRow title={tr("overlays.motion_effects")}><label className="switch"><input type="checkbox" aria-label={tr("overlays.motion_effects")} checked={motionEnabled} onChange={(event) => onMotionChange(event.target.checked)} /><span /></label></SettingsRow>
             </div>
-          ) : page === "models-dream" ? (
-            <div className="settings-page settings-memory-page">
-              <BackgroundMemorySettingsPanel active={open} busy={modelSettingsLoading} dreamEnabled={modelSettings?.dreamEnabled}
-                onConfigureDream={() => scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" })} />
-              <details className="settings-advanced">
-                <summary>{tr("memorysources.optional")}</summary>
-                <MemorySourcesSettings active={open} />
-              </details>
-            </div>
           ) : page === "instructions" || page === "import" || page === "routing" || page === "computer" || isModels ? null : page === "updates" ? (
             <UpdateSettingsPage
               active={open}
@@ -603,7 +591,7 @@ export function SettingsModal({
               {/* Maintenance actions are listed, not hidden behind a disclosure: this page exists for them. */}
               <h3 className="settings-subheading">{tr("overlays.maintenance")}</h3>
               <SettingsRow title={tr("overlays.configuration_templates")}><div className="settings-actions"><button type="button" onClick={() => onCopyConfigTemplate("cleo")}>{tr("overlays.copy_cleo_configuration")}</button><button type="button" onClick={() => onCopyConfigTemplate("harnesses")}>{tr("overlays.copy_runtime_configuration")}</button></div></SettingsRow>
-              <SettingsRow title={tr("overlays.reset_workspace")}><button className="settings-action danger" type="button" onClick={() => { if (window.confirm(tr("overlays.reset_the_repository_to_local_main_and_remove_untracked_files_this_action_cannot_be_u"))) onResetWorkspace(); }}>{tr("overlays.reset_workspace")}</button></SettingsRow>
+              <SettingsRow title={tr("overlays.reset_workspace")}><button className="settings-action danger" type="button" onClick={() => { if (window.confirm(tr("overlays.reset_the_repository_to_local_main_and_remove_untracked_files_this_action_cannot_be_u"))) onResetWorkspace(); }}>{tr("overlays.reset")}</button></SettingsRow>
             </div>
           )}
           </div>
@@ -635,8 +623,6 @@ export function RuntimePermissions({ runtime, threadId, onChange }: {
     finally { inFlight.current = false; setSaving(false); }
   };
   if (runtime.permissionOptions?.presets?.length) return null;
-  if (runtime.routingMode === "auto" && runtime.routingPermissionPreset
-      && runtime.routingPermissionPreset !== "inherit") return null;
   return <>
     {(["access", "approval"] as const).map(field => {
       const title = field === "access" ? tr("overlays.file_access") : tr("overlays.approval_policy");
@@ -729,12 +715,13 @@ function StorageSettings({ active, onInventory, onReclaim, onReclaimEntry, block
     if (!confirmed) return;
     setBusy("reclaim"); setError(""); setNotice("");
     try {
-      // The confirmation covers the old data copies listed here, as they are now.
-      const copies = inventory.entries.filter(entry => entry.kind === "backup" && entry.action === "reclaim" && entry.instance)
+      // Confirm only the backup and system directory instances shown here.
+      const copies = inventory.entries.filter(entry => (entry.kind === "backup" || entry.requiresAdmin) && entry.action === "reclaim" && entry.instance)
         .map(entry => ({ id: entry.id, instance: entry.instance! }));
       const result = await current.current.onReclaim(copies);
       setInventory(result.inventory);
       setNotice(cleanupNotice(result));
+      if (result.adminError) setError(result.adminError);
     } catch (cause) { setError(cause instanceof Error ? cause.message : tr("overlays.cleanup_failed_try_again")); }
     finally { setBusy(null); }
   };
@@ -1142,7 +1129,6 @@ export const commandIcons = {
   chat: MessageCircle,
   code: Code2,
   folder: FolderOpen,
-  memory: Brain,
   workflow: Workflow,
   inspector: PanelRight,
   sidebar: PanelLeft,
@@ -1160,5 +1146,4 @@ export const commandIcons = {
 export const spaceLabels: Record<WorkspaceSpace, string> = {
   get chat() { return tr("app.chat"); },
   get productivity() { return tr("app.development"); },
-  get memory() { return tr("app.memory"); },
 };

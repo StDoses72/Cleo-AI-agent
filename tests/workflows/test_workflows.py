@@ -75,10 +75,44 @@ def test_a_node_that_returns_a_verdict_or_a_list_needs_tools() -> None:
     assert found == [("tools_missing", "list")]
 
 
+def test_human_review_needs_no_runtime_and_survives_storage(tmp_path) -> None:
+    definition = graph([agent("inspect", access="write"), agent("review", human=True)],
+                       ["start>inspect", "inspect>review", "review>end"])
+    assert workflow_issues(definition, HARNESSES, inherited="acp") == []
+    store = WorkflowStore(tmp_path)
+    saved = store.save(definition)
+    assert store.get(saved.id) == saved
+    agent_node, human = saved.model_dump()["nodes"]
+    assert "human" not in agent_node and human["human"] is True
+    with pytest.raises(ValidationError):
+        graph([agent("review", human="yes")], ["start>review", "review>end"])
+
+
+@pytest.mark.parametrize("settings", [
+    {"harness": "codex"}, {"model": "fast"}, {"speed": "fast"}, {"effort": "low"},
+    {"access": "write"}, {"workspace": "worktree"}, {"permission": "full"},
+    {"delegation": "on"}, {"each": 2}, {"fresh": True},
+])
+def test_human_review_rejects_agent_settings(settings) -> None:
+    definition = graph([agent("human", human=True, **settings)], ["start>human", "human>end"])
+    assert codes(definition) == ["human_settings"]
+
+
+def test_human_review_sits_outside_loops_and_cannot_supply_a_list() -> None:
+    nodes = [agent("a"), agent("review", human=True), agent("b")]
+    forward = ["start>a", "a>review", "review>b", "b>end"]
+    for back in ["review>a*2", "b>review*2", "b>a*2"]:
+        issue, = workflow_issues(graph(nodes, [*forward, back]), HARNESSES)
+        assert (issue.code, issue.edge_id) == ("human_loop", "e4")
+    issue, = workflow_issues(graph([*nodes[:2], agent("b", each=2)], forward), HARNESSES)
+    assert (issue.code, issue.node_id) == ("human_settings", "review")
+
+
 def test_loops_are_bounded_closed_and_apart() -> None:
     forward = ["start>a", "a>b", "b>c", "c>end"]
     nodes = [agent("a"), agent("b"), agent("c")]
-    assert codes(graph(nodes, [*forward, "b>a*9"])) == ["loop_rounds"]
+    assert codes(graph(nodes, [*forward, "b>a*9"])) == []
+    assert codes(graph(nodes, [*forward, "b>a*0"])) == ["loop_rounds"]
     assert codes(graph(nodes, [*forward, "a>b*2"])) == ["loop_target"]
     aside = [*nodes, agent("d")]
     assert codes(graph(aside, [*forward, "c>a*2", "a>d", "d>end"])) == ["loop_leak"]
@@ -90,6 +124,8 @@ def test_a_node_per_item_takes_its_list_from_one_node() -> None:
     first = graph([agent("item", each=3)], ["start>item", "item>end"])
     assert codes(first) == ["each_predecessor"]
     many = graph([agent("list"), agent("item", each=20)], ["start>list", "list>item", "item>end"])
+    assert codes(many) == []
+    many.nodes[1].each = 1
     assert codes(many) == ["each_range"]
 
 

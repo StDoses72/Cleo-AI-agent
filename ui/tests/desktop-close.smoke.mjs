@@ -85,34 +85,6 @@ try {
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), true);
   assert.equal(await window.evaluate(() => window.traySmokeSentinel), "preserved",
     "Restoring from the tray must preserve the renderer and its current work.");
-  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send("cleo:open-memory"));
-  await window.getByTestId("memory-nav-pending").waitFor();
-  const initial = await window.evaluate(() => window.cleoDesktop.request("get_background_memory_state"));
-  assert.equal(initial.enabled, false, "Automatic memory organization must be opt-in.");
-  await window.getByRole("button", { name: "设置", exact: true }).click();
-  await window.getByRole("button", { name: "记忆整理", exact: true }).click();
-  const settings = window.getByRole("form", { name: "后台记忆整理设置" });
-  const automatic = settings.getByRole("checkbox", { name: "后台记忆整理", exact: true });
-  assert.equal(await automatic.isChecked(), false);
-  await automatic.check();
-  await settings.getByRole("spinbutton", { name: "整理间隔（分钟）" }).fill("12");
-  await settings.getByRole("spinbutton", { name: "待整理会话数" }).fill("3");
-  await settings.getByRole("button", { name: "保存后台设置" }).click();
-  await settings.getByText("后台整理设置已保存", { exact: true }).waitFor();
-  if (process.env.CLEO_TEST_SCREENSHOT) await window.screenshot({ path: process.env.CLEO_TEST_SCREENSHOT });
-  const enabled = await window.evaluate(() => window.cleoDesktop.request("get_background_memory_state"));
-  assert.equal(enabled.enabled, true);
-  assert.equal(enabled.intervalMinutes, 12);
-  assert.equal(enabled.pendingThreshold, 3);
-  await window.getByRole("button", { name: "关闭设置", exact: true }).click();
-  await window.getByRole("button", { name: "设置", exact: true }).click();
-  assert.equal(await automatic.isChecked(), true);
-  assert.equal(await settings.getByRole("spinbutton", { name: "整理间隔（分钟）" }).inputValue(), "12");
-  await automatic.uncheck();
-  await settings.getByRole("button", { name: "保存后台设置" }).click();
-  await settings.getByText("后台整理设置已保存", { exact: true }).waitFor();
-  assert.equal(await window.evaluate(async () =>
-    (await window.cleoDesktop.request("get_background_memory_state")).enabled), false);
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   const exited = new Promise((done) => desktopProcess.once("exit", done));
   await desktop.evaluate(({ app }) => app.quit());

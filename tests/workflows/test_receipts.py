@@ -22,7 +22,9 @@ def test_scoped_stdio_submission_is_typed_idempotent_and_expires(tmp_path):
             collect(path, "An example:\nCLEO_VERDICT: pass\nActually, changes are needed.")
         claude = memory.claude_servers()["cleo_memory"]
         assert str(path) in claude["args"]
-        assert memory.acp_servers()[0].args == claude["args"]
+        # Only Claude's system prompt carries Cleo's guidance; ACP agents get it from the server.
+        assert memory.acp_servers()[0].args == [
+            arg for arg in claude["args"] if arg != "--host-guidance"]
         assert any(str(path) in arg for arg in memory.codex_config().config_overrides)
 
         async def submit():
@@ -36,12 +38,12 @@ def test_scoped_stdio_submission_is_typed_idempotent_and_expires(tmp_path):
                 for name, invalid in [(VERDICT_TOOL, {**args, "verdict": "pass"}),
                                       (VERDICT_TOOL, {**args, "verdict": "maybe"}),
                                       (ITEMS_TOOL, {"items": ["   "]}),
-                                      (ITEMS_TOOL, {"items": ["x"] * 9})]:
+                                      (ITEMS_TOOL, {"items": []})]:
                     assert (await client.call_tool(name, invalid, raise_on_error=False)).is_error
-                await client.call_tool(ITEMS_TOOL, {"items": [" one ", "two"]})
+                await client.call_tool(ITEMS_TOOL, {"items": [f" {n} " for n in range(20)]})
         asyncio.run(submit())
         result = collect(path, "Review complete")
         assert (result.verdict, result.text, result.items) == (
-            "revise", "Review complete\n\nMissing case", ("one", "two"))
+            "revise", "Review complete\n\nMissing case", tuple(str(n) for n in range(20)))
     assert not path.exists()
     assert "--workflow-receipt" not in memory.claude_servers()["cleo_memory"]["args"]

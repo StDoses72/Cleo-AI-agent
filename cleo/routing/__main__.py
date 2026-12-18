@@ -6,8 +6,10 @@ import json
 from pathlib import Path
 
 from cleo.routing.benchmarks import BenchmarkCache
+from cleo.routing.catalog import CandidateCatalog
 from cleo.routing.execution import create_service
 from cleo.routing.models import load_policy
+from cleo.routing.swarm_reference import swarm_reference
 
 
 async def run(args):
@@ -17,7 +19,9 @@ async def run(args):
     settings = current_settings()
     policy = load_policy(Path(settings.PROFILE_DIR).parent / "routing.json")
     state = Path(settings.MEMORY_DIR) / ".routing"
-    cache = BenchmarkCache(state / "benchmarks.json", policy)
+    cache = BenchmarkCache(state / "benchmarks.json", policy,
+                           credential_path=Path(settings.PROFILE_DIR).with_name(
+                               "benchmark-credentials.json"))
     if args.command == "benchmark-status":
         return cache.read().model_dump(mode="json")
     if args.command == "benchmark-refresh":
@@ -29,15 +33,16 @@ async def run(args):
     service = create_service(args.parent)
     try:
         if args.command == "candidates":
-            root = service._project(".")
+            root = service.store.load_manifest(args.parent)["cwd"]
+            catalog = CandidateCatalog(service.adapter, service.productivity, policy,
+                                       state / "catalog.json")
             return {
                 "candidates": [
                     item.model_dump(mode="json")
-                    for item in await service.catalog.list(str(root), refresh=args.refresh)
+                    for item in await catalog.list(str(root), refresh=args.refresh)
                 ]
             }
-        assessment = json.loads(Path(args.assessment).read_text(encoding="utf-8"))
-        return (await service.preview(assessment)).model_dump(mode="json")
+        return swarm_reference(service)
     finally:
         await service.adapter.aclose()
 
@@ -45,13 +50,13 @@ async def run(args):
 def main():
     """Purpose: Provide a local, reviewable management surface. Input: argv. Output: JSON/stdout."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--parent", help="Cleo parent session ID (required for candidates/preview)")
+    parser.add_argument("--parent", help="Parent session for candidates or reference")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("benchmark-status")
     commands.add_parser("benchmark-refresh")
     commands.add_parser("benchmark-import").add_argument("snapshot")
     commands.add_parser("candidates").add_argument("--refresh", action="store_true")
-    commands.add_parser("preview").add_argument("assessment")
+    commands.add_parser("reference")
     args = parser.parse_args()
     try:
         result = asyncio.run(run(args))

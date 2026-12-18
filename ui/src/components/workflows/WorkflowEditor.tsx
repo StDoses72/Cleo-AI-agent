@@ -6,7 +6,7 @@ import type { WorkflowDefinition, WorkflowEdge, WorkflowHarness, WorkflowNode, W
 import { PermissionSelector } from "../PermissionSelector";
 import { WorkflowCanvas, type CanvasFrame, type CanvasSelection, type NodePreset } from "./WorkflowCanvas";
 import { PERMISSIONS, issueText, permissionLabel } from "./workflow-labels";
-import { MAX_ITEMS, MAX_ROUNDS, fieldsOf, inLoop, removeEdge, removeNode, withRuntime, workflowIssues, type WorkflowIssue } from "./workflow-model";
+import { START, fieldsOf, forwardEdges, inLoop, removeEdge, removeNode, withRuntime, workflowIssues, type WorkflowIssue } from "./workflow-model";
 
 interface WorkflowEditorProps {
   definition: WorkflowDefinition;
@@ -41,6 +41,7 @@ function nodePresets(roles: readonly WorkflowRole[]): NodePreset[] {
     preset("reviewer", tr("workflows.preset_reviewer"), tr("workflows.preset_reviewer_text")),
     preset("executor", tr("workflows.preset_executor"), tr("workflows.preset_executor_text"), { access: "write" }),
     preset("acceptance", tr("workflows.preset_acceptance"), tr("workflows.preset_acceptance_text")),
+    preset("human", tr("workflows.preset_human"), tr("workflows.preset_human_text"), { human: true }),
     ...roles.map((role): NodePreset => ({ key: role.id, label: role.fields.role, saved: true, fields: role.fields })),
   ];
 }
@@ -119,7 +120,7 @@ export function WorkflowEditor({ definition, onChange, harnesses, roles, saved, 
     else if (issue.code === "name_missing") document.querySelector<HTMLInputElement>(".wf-name-input")?.focus();
   };
   const nodeCard = node ? (
-    <NodeCard node={node} harnesses={harnesses} busy={drafting.has(node.id)} looped={inLoop(definition, node.id)}
+    <NodeCard node={node} definition={definition} harnesses={harnesses} busy={drafting.has(node.id)}
       issues={issues.filter((issue) => issue.nodeId === node.id)}
       onChange={editNode} onRedraft={(intent) => draftNode(node.id, intent)}
       onKeep={() => void onSaveRole(fieldsOf(node)).catch((reason: unknown) => onNotify(reason instanceof Error ? reason.message : String(reason), "error"))}
@@ -202,13 +203,13 @@ export function WorkflowEditor({ definition, onChange, harnesses, roles, saved, 
           if (!at) return null;
           return (
             <div className="wf-detail edge surface-popover" data-testid="edge-detail" role="dialog" aria-label={edge.loop ? tr("workflows.loop") : tr("workflows.edge")}
-              style={{ left: Math.min(at.left + 14, frame.width - (edge.loop ? 268 : 48)), top: Math.max(8, at.top - 18) }}>
+              style={{ left: Math.min(at.left + 14, frame.width - (edge.loop ? 292 : 48)), top: Math.max(8, at.top - 18) }}>
               {edge.loop ? (
                 <>
                   <label>{tr("workflows.max_rounds")}
-                    <input type="number" min={1} max={MAX_ROUNDS} value={edge.loop.maxRounds || ""} data-testid="loop-rounds"
+                    <input type="number" min={1} value={edge.loop.maxRounds || ""} data-testid="loop-rounds"
                       onChange={(event) => editEdge({ ...edge, loop: { ...edge.loop!, maxRounds: Number(event.target.value) } }, "rounds")} /></label>
-                  <select value={edge.loop.onExhausted} aria-label={tr("workflows.on_exhausted")} title={tr("workflows.on_exhausted")}
+                  <select className="popup" value={edge.loop.onExhausted} aria-label={tr("workflows.on_exhausted")} title={tr("workflows.on_exhausted")}
                     onChange={(event) => editEdge({ ...edge, loop: { ...edge.loop!, onExhausted: event.target.value as "stop" | "continue" } }, "exhausted")}>
                     <option value="stop">{tr("workflows.on_exhausted_stop")}</option>
                     <option value="continue">{tr("workflows.on_exhausted_continue")}</option>
@@ -227,26 +228,24 @@ export function WorkflowEditor({ definition, onChange, harnesses, roles, saved, 
 
 /** Purpose: Everything one node is set to, most used first: its name, what it is responsible for,
  * and where it runs. What is changed less often sits behind one disclosure. */
-function NodeCard({ node, harnesses, busy, looped, issues, onChange, onRedraft, onKeep, onRemove, onClose }: {
+interface NodeCardProps {
   node: WorkflowNode;
+  definition: WorkflowDefinition;
   harnesses: readonly WorkflowHarness[];
   /** Cleo is writing this node's definition. */
   busy: boolean;
-  /** The node is inside a loop, so it runs more than one round. */
-  looped: boolean;
   issues: WorkflowIssue[];
   onChange: (node: WorkflowNode, field: string) => void;
   onRedraft: (intent: string) => void;
   onKeep: () => void;
   onRemove: () => void;
   onClose: () => void;
-}) {
-  const [intent, setIntent] = useState("");
-  const harness = harnesses.find((item) => item.id === node.harness);
-  const model = harness?.models.find((item) => item.id === node.model);
-  const offered = harness ? harness.permissions : PERMISSIONS;
-  const runtime = (change: Partial<Pick<WorkflowNodeFields, "harness" | "model" | "effort" | "speed">>, field: string) =>
-    onChange(withRuntime(node, harnesses, change), field);
+}
+
+function NodeCard(props: NodeCardProps) {
+  const { node, definition, busy, issues, onChange, onKeep, onRemove, onClose } = props;
+  const sources = node.human ? forwardEdges(definition).filter((edge) => edge.to === node.id && edge.from !== START)
+    .map((edge) => definition.nodes.find((source) => source.id === edge.from)?.role || tr("workflows.unnamed_role")) : [];
   return (
     <div className="wf-node-card" aria-busy={busy}>
       <header>
@@ -259,9 +258,29 @@ function NodeCard({ node, harnesses, busy, looped, issues, onChange, onRedraft, 
         <button type="button" className="icon-button" onClick={onClose} aria-label={tr("app.close")} title={tr("app.close")}><X size={15} /></button>
       </header>
       {issues.map((issue) => <p className="wf-card-issue" key={issue.code}><CircleAlert size={13} />{issueText(issue)}</p>)}
-      <textarea className="wf-card-text" rows={6} value={node.instructions} maxLength={2000} placeholder={tr("workflows.instructions_placeholder")}
-        aria-label={tr("workflows.instructions")} data-field="instructions" disabled={busy}
+      <textarea className="wf-card-text" rows={6} value={node.instructions}
+        placeholder={node.human ? tr("workflows.review_instructions") : tr("workflows.instructions_placeholder")}
+        aria-label={node.human ? tr("workflows.review_instructions") : tr("workflows.instructions")} data-field="instructions" disabled={busy}
         onChange={(event) => onChange({ ...node, instructions: event.target.value }, "instructions")} />
+      {node.human ? (
+        <div className="wf-review-sources" data-testid="review-sources">
+          <small>{tr("workflows.review_sources")}</small>
+          <span>{[tr("workflows.diagram_task"), ...sources].join(" · ")}</span>
+        </div>
+      ) : <AgentSettings key={node.id} {...props} />}
+    </div>
+  );
+}
+
+function AgentSettings({ node, definition, harnesses, busy, onChange, onRedraft }: NodeCardProps) {
+  const [intent, setIntent] = useState("");
+  const harness = harnesses.find((item) => item.id === node.harness);
+  const model = harness?.models.find((item) => item.id === node.model);
+  const offered = harness ? harness.permissions : PERMISSIONS;
+  const runtime = (change: Partial<Pick<WorkflowNodeFields, "harness" | "model" | "effort" | "speed">>, field: string) =>
+    onChange(withRuntime(node, harnesses, change), field);
+  return (
+    <>
       <form className="wf-card-ask" onSubmit={(event) => { event.preventDefault(); if (intent.trim() && !busy) { onRedraft(intent.trim()); setIntent(""); } }}>
         {busy ? <LoaderCircle size={14} className="spin" /> : <Sparkles size={14} />}
         <input value={intent} disabled={busy} maxLength={120} placeholder={busy ? tr("workflows.drafting_node") : tr("workflows.redraft_placeholder")}
@@ -269,7 +288,7 @@ function NodeCard({ node, harnesses, busy, looped, issues, onChange, onRedraft, 
       </form>
 
       <div className="wf-card-runtime">
-        <select value={node.harness ?? ""} aria-label={tr("workflows.harness")} title={tr("workflows.harness")} data-field="harness"
+        <select className="popup" value={node.harness ?? ""} aria-label={tr("workflows.harness")} title={tr("workflows.harness")} data-field="harness"
           onChange={(event) => runtime({ harness: event.target.value || null }, "harness")}>
           <option value="">{tr("workflows.runtime_inherit")}</option>
           {node.harness && !harness ? <option value={node.harness}>{node.harness}</option> : null}
@@ -281,21 +300,21 @@ function NodeCard({ node, harnesses, busy, looped, issues, onChange, onRedraft, 
           ))}
         </select>
         {harness ? (
-          <select value={node.model ?? ""} aria-label={tr("workflows.model")} title={tr("workflows.model")} data-field="model"
+          <select className="popup" value={node.model ?? ""} aria-label={tr("workflows.model")} title={tr("workflows.model")} data-field="model"
             disabled={harness.pending} onChange={(event) => runtime({ model: event.target.value }, "model")}>
             {harness.pending ? <option value={node.model ?? ""}>{node.model ?? tr("overlays.loading")}</option> : null}
             {harness.models.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         ) : null}
         {model?.supportedEfforts.length ? (
-          <select value={node.effort ?? ""} aria-label={tr("workflows.effort")} title={tr("workflows.effort")} data-field="effort"
+          <select className="popup" value={node.effort ?? ""} aria-label={tr("workflows.effort")} title={tr("workflows.effort")} data-field="effort"
             onChange={(event) => runtime({ effort: (event.target.value || null) as WorkflowNodeFields["effort"] }, "effort")}>
             <option value="">{tr("workflows.effort_default")}</option>
             {model.supportedEfforts.map((effort) => <option key={effort} value={effort}>{effortLabels[effort]}</option>)}
           </select>
         ) : null}
         {model?.serviceTiers?.length ? (
-          <select value={node.speed ?? ""} aria-label={tr("workflows.speed")} title={tr("workflows.speed")} data-field="speed"
+          <select className="popup" value={node.speed ?? ""} aria-label={tr("workflows.speed")} title={tr("workflows.speed")} data-field="speed"
             onChange={(event) => runtime({ speed: (event.target.value || null) as WorkflowNodeFields["speed"] }, "speed")}>
             <option value="">{tr("workflows.speed_standard")}</option>
             {model.serviceTiers.map((tier) => <option key={tier.id} value={tier.id}>{tier.label}</option>)}
@@ -320,22 +339,20 @@ function NodeCard({ node, harnesses, busy, looped, issues, onChange, onRedraft, 
               onChange={async (update) => onChange({ ...node, permission: update.approval as WorkflowPermission }, "permission")} />
           </div>
         ) : null}
-        <Toggle label={tr("workflows.limit_delegate")} checked={node.delegation === "on"}
-          onChange={(checked) => onChange({ ...node, delegation: checked ? "on" : "off" }, "delegation")} />
         <Toggle label={tr("workflows.copies_each")} checked={node.each !== null}
           onChange={(checked) => onChange({ ...node, each: checked ? node.each ?? 4 : null }, "each")}>
           {node.each !== null ? (
-            <input type="number" min={2} max={MAX_ITEMS} value={node.each || ""} aria-label={tr("workflows.max_items")} title={tr("workflows.max_items")}
+            <input type="number" min={2} value={node.each || ""} aria-label={tr("workflows.max_items")} title={tr("workflows.max_items")}
               data-testid="each-limit" onChange={(event) => onChange({ ...node, each: Number(event.target.value) }, "each-limit")} />
           ) : null}
         </Toggle>
-        {looped && node.each === null ? (
+        {inLoop(definition, node.id) && node.each === null ? (
           // A copy per item starts anew every round as it is.
           <Toggle label={tr("workflows.fresh_rounds")} checked={node.fresh} testId="fresh-rounds"
             onChange={(checked) => onChange({ ...node, fresh: checked }, "fresh")} />
         ) : null}
       </details>
-    </div>
+    </>
   );
 }
 

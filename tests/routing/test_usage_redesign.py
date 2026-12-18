@@ -1,6 +1,5 @@
 """Model-specific capacity, reported costs, semantic labels and safe worker handoffs."""
 import asyncio
-import json
 from types import SimpleNamespace
 
 import pytest
@@ -63,33 +62,7 @@ def test_semantic_label_uses_existing_tool_and_does_not_change_task_or_model(ser
     asyncio.run(scenario())
 
 
-def test_full_delegate_handoff_to_different_worker_and_unknown_acceptance(
-    service_factory, assessment,
-):
-    async def scenario():
-        service, providers = service_factory()
-        first = await service.delegate('implement part one', {**assessment, 'part': '实现'})
-        artifact = service._project('.') / 'result.txt'
-        artifact.write_text('verified fixture artifact', encoding='utf-8')
-        second = await service.delegate('verify part two', {**assessment, 'part': '测试'},
-            {'provider': 'strong'}, handoff={'task_id': first['task_id'],
-                'summary': 'Implementation is ready for verification', 'artifacts': ['result.txt']})
-        assert second['status'] == 'completed' and second['acceptance'] == 'unknown'
-        assert len(providers[0].prompts) == len(providers[1].prompts) == 1
-        assert 'Prior worker handoff' in providers[1].prompts[0][1]
-        record_path = service.state_path / 'tasks' / (second['task_id'] + '.json')
-        record = json.loads(record_path.read_text(encoding='utf-8'))
-        assert record['handoff']['task_id'] == first['task_id']
-        assert 'Implementation is ready' not in json.dumps(record)
-        assert service.store.load_manifest('parent')['runtime_options']['model'] == 'main-model'
-        for bad in ({'task_id': first['task_id'], 'summary': 'bad', 'artifacts': ['../outside']},):
-            with pytest.raises(ValueError):
-                await service.delegate('must not run', assessment, handoff=bad)
-        assert len(providers[0].prompts) == len(providers[1].prompts) == 1
-    asyncio.run(scenario())
-
-
-def test_mcp_handoff_checks_parent_and_current_goal(service_factory, assessment, monkeypatch):
+def test_swarm_handoff_checks_parent_and_current_goal(service_factory, monkeypatch):
     from fastmcp import Client, FastMCP
 
     from cleo.routing import tools
@@ -97,28 +70,27 @@ def test_mcp_handoff_checks_parent_and_current_goal(service_factory, assessment,
 
     async def scenario():
         service, providers = service_factory()
-        key = 'd' * 32
-        atomic_json(parent_binding_path(service.store.memory_root, key), {'session_id': 'parent'})
-        monkeypatch.setattr(tools, 'create_service', lambda *args, **kwargs: service)
-        server = FastMCP('offline-handoff')
-        tools.register_mcp_tools(server, service.store.memory_root, key)
+        key = "d" * 32
+        atomic_json(parent_binding_path(service.store.memory_root, key), {"session_id": "parent"})
+        monkeypatch.setattr(tools, "create_service", lambda *args, **kwargs: service)
+        server = FastMCP("offline-handoff")
+        tools.register_swarm_tools(server, service.store.memory_root, key)
         async with Client(server) as client:
-            first = (await client.call_tool('delegate_subtask', {
-                'prompt': 'first part', 'assessment': assessment})).data
-            second = (await client.call_tool('delegate_subtask', {
-                'prompt': 'second part', 'assessment': {**assessment, 'part': '测试'},
-                'selection': {'provider': 'strong'},
-                'handoff': {'task_id': first['task_id'], 'summary': 'Review previous evidence'},
-            })).data
-            assert second['status'] == 'completed' and second['acceptance'] == 'unknown'
+            response = (await client.call_tool("run_swarm", {"tasks": [
+                {"id": "code", "prompt": "implement", "part": "实现"},
+                {"id": "test", "prompt": "verify", "part": "测试", "role": "verifier",
+                 "provider": "strong", "after": ["code"]},
+            ]})).data
+            assert response["status"] == "completed"
             assert len(providers[0].prompts) == len(providers[1].prompts) == 1
-            service.store.update_manifest('parent', usage_task_id='different_goal')
-            rejected = await client.call_tool('delegate_subtask', {
-                'prompt': 'must not run', 'assessment': assessment,
-                'handoff': {'task_id': first['task_id'], 'summary': 'stale handoff'},
-            })
-            assert rejected.data['status'] == 'rejected'
-            assert len(providers[0].prompts) == len(providers[1].prompts) == 1
+            assert "[code] Agent claims done" in providers[1].prompts[0][1]
+            assert service.store.load_manifest("parent")["runtime_options"]["model"] == "main-model"
+            for path in (service.state_path / "tasks").glob("*.json"):
+                assert "Agent claims done" not in path.read_text()
+            service.store.update_manifest("parent", usage_task_id="different_goal")
+            rejected = await client.call_tool("swarm_status", {"swarm_id": response["id"]})
+            assert rejected.data["status"] == "rejected"
+
     asyncio.run(scenario())
 
 

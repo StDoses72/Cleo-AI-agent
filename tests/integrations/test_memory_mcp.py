@@ -1,11 +1,13 @@
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastmcp import Client
@@ -16,8 +18,8 @@ from cleo.integrations.harnesses.claude import ClaudeProvider
 from cleo.integrations.harnesses.codex import CodexProvider
 from cleo.integrations.harnesses.codex_approvals import CodexApprovalBroker
 from cleo.integrations.harnesses.memory import MemoryMcp
-from cleo.memory.reader import TOOL_NAMES
 from cleo.memory.sources import SOURCE_TOOLS
+from cleo.routing.scope import bind_parent, current_swarm_role, parent_binding_path, swarm_role
 from cleo.sessions.store import SessionStore
 
 
@@ -38,7 +40,8 @@ def test_memory_configuration_import_does_not_load_application_settings(tmp_path
 
 
 @pytest.mark.parametrize("custom_index", [False, True])
-def test_stdio_tools_work_from_unrelated_cwd_without_configuration_writes(tmp_path, custom_index):
+def test_read_only_stdio_from_unrelated_cwd(tmp_path, custom_index, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     root = tmp_path / "cleo memory"
     cwd = tmp_path / "another project"
     cwd.mkdir()
@@ -62,24 +65,28 @@ def test_stdio_tools_work_from_unrelated_cwd_without_configuration_writes(tmp_pa
         actor="user",
         content="shared requirements",
     )
+    native = tmp_path / "codex/sessions/outside.jsonl"
+    native.parent.mkdir(parents=True)
+    native.write_text(json.dumps({"type": "response_item", "payload": {
+        "type": "message", "role": "user", "content": "native requirements",
+    }}) + "\n", encoding="utf-8")
     mcp = MemoryMcp(root, index)
     transport = StdioTransport(
-        command=sys.executable, args=mcp.args, cwd=str(cwd), keep_alive=False
+        command=sys.executable, args=mcp.args, cwd=str(cwd), keep_alive=False,
+        env={"CODEX_HOME": str(tmp_path / "wrong-home")}
     )
 
     async def exercise():
         async with Client(transport) as client:
             tools = await client.list_tools()
-            assert {t.name for t in tools} == set(TOOL_NAMES) | set(SOURCE_TOOLS)
+            assert {t.name for t in tools} == set(SOURCE_TOOLS)
             assert all(t.annotations.readOnlyHint for t in tools)
-            result = await client.call_tool("read_thread", {"session_id": "chat"})
-            assert result.data["results"][0]["content"] == "shared requirements"
             search = await client.call_tool(
-                "search_conversation_history", {"query": "requirements"}
+                "search_conversation_history", {"query": "requirements", "source_id": "codex"}
             )
-            assert search.data["results"][0]["session_id"] == "chat"
-            local_tools = {t.name: t for t in create_memory_tools(root, index)}
-            assert local_tools["read_thread"].invoke({"session_id": "chat"}) == result.data
+            assert [m["excerpt"] for m in search.data["matches"]] == ["native requirements"]
+            local_tools = {t.name for t in create_memory_tools(root)}
+            assert local_tools == set(SOURCE_TOOLS)
 
     asyncio.run(exercise())
     assert transport._connect_task is None
@@ -87,6 +94,19 @@ def test_stdio_tools_work_from_unrelated_cwd_without_configuration_writes(tmp_pa
     assert set(p.name for p in cwd.iterdir()) == {".mcp.json"}
     if custom_index:
         assert not (root / "sessions.sqlite3").exists()
+
+
+def _swarm_key(args):
+    assert args[-2] == "--swarm-parent-key" and re.fullmatch(r"[0-9a-f]{32}", args[-1])
+    return args[-1]
+
+
+def _assert_bound(store, provider, session, args):
+    """The server's configured key must resolve after the host registers a session."""
+    key = _swarm_key(args)
+    bind_parent(store, provider, session.id, "root-" + session.id)
+    bound = parent_binding_path(store.memory_root, key)
+    assert json.loads(bound.read_text()) == {"session_id": "root-" + session.id}
 
 
 def test_codex_override_is_client_local_and_valid_toml(tmp_path, monkeypatch):
@@ -98,7 +118,8 @@ def test_codex_override_is_client_local_and_valid_toml(tmp_path, monkeypatch):
     parsed = tomllib.loads("\n".join(config.config_overrides))
     server = parsed["mcp_servers"]["cleo_memory"]
     assert server["command"] == sys.executable
-    assert server["args"] == memory.args
+    _swarm_key(server["args"])
+    assert server["args"][:-2] == [*memory.args, "--host-guidance"]
     assert server["args"][:2] == ["-I", "-c"]
     assert server["required"] is True
     independent = CodexProvider(None)._client_with_approvals(CodexApprovalBroker("codex"))
@@ -130,7 +151,34 @@ def test_codex_computer_grant_is_scoped_to_owned_tools(tmp_path, settings, grant
     assert path.read_bytes() == before
 
 
-def test_claude_reconnect_keeps_process_local_mcp(tmp_path, monkeypatch):
+def test_concurrent_roles_share_a_provider_without_sharing_swarm_tools(tmp_path):
+    memory = MemoryMcp(tmp_path)
+    key = "a" * 32
+
+    async def launch(role, enabled):
+        with swarm_role(role):
+            await asyncio.sleep(0)
+            scope = ["--swarm-parent-key", key] if enabled else []
+            # Claude and Codex carry Cleo's guidance in their system prompt; an ACP agent does not.
+            guided = [*memory.args, "--host-guidance", *scope]
+            assert memory.claude_servers(key)["cleo_memory"]["args"] == guided
+            assert memory.acp_servers(key)[0].args == [*memory.args, *scope]
+            overrides = memory.codex_config(computer_client=key).config_overrides
+            codex = tomllib.loads("\n".join(overrides))["mcp_servers"]["cleo_memory"]
+            assert codex["args"] == guided
+
+    async def exercise():
+        await asyncio.gather(launch("planner", True), launch("worker", False),
+                             launch("verifier", False), launch("workflow", False))
+        assert current_swarm_role.get() == "root"
+        with pytest.raises(ValueError), swarm_role("unknown"):
+            pytest.fail("Unknown roles cannot launch")
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("role", ["root", "planner", "worker", "verifier", "workflow"])
+def test_claude_reconnect_keeps_process_local_mcp(tmp_path, monkeypatch, role):
     captured = []
 
     class FakeClient:
@@ -151,13 +199,21 @@ def test_claude_reconnect_keeps_process_local_mcp(tmp_path, monkeypatch):
     provider = ClaudeProvider(memory_mcp=memory)
 
     async def exercise():
-        session = await provider.resume_session("native", str(tmp_path))
+        with swarm_role(role):
+            session = await provider.resume_session("native", str(tmp_path))
+        store = SessionStore(tmp_path)
+        key = provider.delegation_parent_key(session.id)
         await provider.update_session_options(session.id, effort="high")
+        assert provider.delegation_parent_key(session.id) == key
+        if role in {"root", "planner"}:
+            _assert_bound(store, provider, session, captured[-1].mcp_servers["cleo_memory"]["args"])
+        else:
+            assert key is None
+        assert all(options.mcp_servers == memory.claude_servers(key) for options in captured)
         await provider.close(session.id)
 
     asyncio.run(exercise())
     assert len(captured) == 2
-    assert all(options.mcp_servers == memory.claude_servers() for options in captured)
     assert all(options.resume == "native" for options in captured)
 
 
@@ -193,24 +249,33 @@ def test_acp_create_and_resume_receive_session_mcp(tmp_path, monkeypatch):
     monkeypatch.setattr(provider, "_connect", connect)
 
     async def exercise():
+        store = SessionStore(tmp_path)
         created = await provider.create_session(str(tmp_path))
+        _assert_bound(store, provider, created, calls[-1]["mcp_servers"][0].args)
         await provider.close(created.id)
         resumed = await provider.resume_session("old", str(tmp_path))
+        _assert_bound(store, provider, resumed, calls[-1]["mcp_servers"][0].args)
         await provider.close(resumed.id)
 
     asyncio.run(exercise())
     assert len(calls) == 2
-    assert all(call["mcp_servers"] == memory.acp_servers() for call in calls)
+    for call in calls:
+        key = _swarm_key(call["mcp_servers"][0].args)
+        assert call["mcp_servers"] == memory.acp_servers(key)
 
 
-def test_codex_create_resume_and_fork_preserve_mcp(tmp_path, monkeypatch):
+@pytest.fixture
+def codex_clients(tmp_path, monkeypatch):
     monkeypatch.setattr("cleo.config.settings.APP_HOME", tmp_path)
     clients = []
 
     class FakeClient:
         def __init__(self, *, config):
             self.config = config
-            self._client = SimpleNamespace(_sync=SimpleNamespace(_approval_handler=None))
+            self._client = SimpleNamespace(
+                _sync=SimpleNamespace(_approval_handler=None),
+                request=AsyncMock(return_value=SimpleNamespace(requirements=None)),
+            )
             self.closed = False
             clients.append(self)
 
@@ -218,7 +283,7 @@ def test_codex_create_resume_and_fork_preserve_mcp(tmp_path, monkeypatch):
             return self
 
         async def thread_start(self, **kwargs):
-            return SimpleNamespace(id="new")
+            return SimpleNamespace(id=f"new-{len(clients)}")
 
         async def thread_resume(self, thread_id, **kwargs):
             return SimpleNamespace(id=thread_id)
@@ -230,15 +295,29 @@ def test_codex_create_resume_and_fork_preserve_mcp(tmp_path, monkeypatch):
             self.closed = True
 
     monkeypatch.setattr("cleo.integrations.harnesses.codex.AsyncCodex", FakeClient)
+    return clients
+
+
+def test_codex_create_resume_and_fork_preserve_mcp(tmp_path, codex_clients):
+    clients = codex_clients
     memory = MemoryMcp(tmp_path)
     provider = CodexProvider(None, memory_mcp=memory)
 
     async def exercise():
+        store = SessionStore(tmp_path)
+
+        def check(session):
+            config = tomllib.loads("\n".join(clients[-1].config.config_overrides))
+            _assert_bound(store, provider, session, config["mcp_servers"]["cleo_memory"]["args"])
+
         created = await provider.create_session(str(tmp_path))
+        check(created)
         forked = await provider.fork_session(created.id)
+        check(forked)
         await provider.close(forked.id)
         await provider.close(created.id)
         resumed = await provider.resume_session(created.id, str(tmp_path))
+        check(resumed)
         await provider.close(resumed.id)
 
     asyncio.run(exercise())
@@ -246,8 +325,79 @@ def test_codex_create_resume_and_fork_preserve_mcp(tmp_path, monkeypatch):
     for client in clients:
         mcp_overrides = tuple(value for value in client.config.config_overrides
                               if value.startswith("mcp_servers."))
-        assert mcp_overrides == memory.codex_config().config_overrides
+        args = tomllib.loads("\n".join(mcp_overrides))["mcp_servers"]["cleo_memory"]["args"]
+        key = _swarm_key(args)
+        assert mcp_overrides == memory.codex_config(computer_client=key).config_overrides
         assert client.config.env["CODEX_HOME"] == str((tmp_path / "native-codex").resolve())
+        assert client.closed
+
+
+def test_prewarmed_root_and_resumed_worker_never_share_codex_tools(tmp_path, codex_clients):
+    from cleo.harnesses import AgentAdapter
+
+    memory = MemoryMcp(tmp_path / "memory")
+    provider = CodexProvider(None, memory_mcp=memory)
+    adapter = AgentAdapter(tmp_path)
+    adapter.register(provider)
+
+    async def exercise():
+        await adapter.prepare_session("codex")
+        with swarm_role("worker"):
+            child = await adapter.create_session("codex")
+        root = await adapter.create_session("codex")
+        assert len(codex_clients) == 2
+        assert provider.delegation_parent_key(root.native_session_id)
+        assert not provider.delegation_parent_key(child.native_session_id)
+        await adapter.close(root.id)
+        await adapter.close(child.id)
+        resumed = await adapter.resume_session("codex", child.native_session_id)
+        forked = await adapter.fork_session(resumed.id)
+        for session in (resumed, forked):
+            assert adapter._store.load_manifest(session.id)["swarm_role"] == "worker"
+            assert provider.delegation_parent_key(session.native_session_id) is None
+            await adapter.close(session.id)
+
+    asyncio.run(exercise())
+    assert len(codex_clients) == 4
+    for index, client in enumerate(codex_clients):
+        config = tomllib.loads("\n".join(client.config.config_overrides))
+        args = config["mcp_servers"]["cleo_memory"]["args"]
+        assert ("--swarm-parent-key" in args) is (index == 0)
+        assert client.closed
+
+
+@pytest.mark.parametrize("role", ["planner", "worker"])
+def test_codex_reconnect_and_rollback_preserve_the_host_scope(tmp_path, codex_clients, role):
+    memory = MemoryMcp(tmp_path, computer_config_path=tmp_path / "computer.json")
+    provider = CodexProvider(None, memory_mcp=memory)
+
+    async def exercise():
+        with swarm_role(role):
+            session = await provider.create_session(str(tmp_path))
+        key = provider.delegation_parent_key(session.id)
+        assert bool(key) == (role == "planner")
+        # A rejected native reconnect must restore the same task's MCP scope.
+        original = provider._open_thread
+        provider._open_thread = AsyncMock(side_effect=[
+            RuntimeError("rejected"), SimpleNamespace(id=session.id),
+        ])
+        with pytest.raises(RuntimeError, match="rejected"):
+            await provider.update_session_options(session.id, approval_mode="auto_review")
+        provider._open_thread = original
+        await provider.update_session_options(session.id, approval_mode="auto_review")
+        assert provider.delegation_parent_key(session.id) == key
+        await provider.close(session.id)
+
+    asyncio.run(exercise())
+    assert len(codex_clients) == 4
+    for client in codex_clients:
+        config = tomllib.loads("\n".join(client.config.config_overrides))
+        args = config["mcp_servers"]["cleo_memory"]["args"]
+        assert client._cleo_computer_client == codex_clients[0]._cleo_computer_client
+        if role == "planner":
+            assert _swarm_key(args) == client._cleo_computer_client
+        else:
+            assert args == [*memory.args, "--host-guidance"]
         assert client.closed
 
 

@@ -16,7 +16,7 @@ const TEXT = {
   },
   en: {
     title: "Cleo · Every agent. One workspace.",
-    description: "Cleo runs Codex, Claude Code and ACP agents in one desktop workspace with shared sessions, memory and subtask routing. For macOS, Windows and Linux.",
+    description: "Cleo runs Codex, Claude Code, Gemini and ACP agents in one desktop workspace with shared sessions, memory, workflows and Swarm. For macOS, Windows and Linux.",
     download: "Download",
     downloadFor: { macos: "Download for macOS", windows: "Download for Windows", linux: "Download for Linux" },
     chip: { "macos-arm64": "Apple silicon", "macos-x64": "Intel", "windows-x64": "x64", "linux-deb": "Debian / Ubuntu · x64" },
