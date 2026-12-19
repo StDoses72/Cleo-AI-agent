@@ -8,6 +8,7 @@ import { handleDialogKeyDown, Modal } from "./Modal";
 import { PermissionSelector } from "./PermissionSelector";
 import { accessLabel, approvalLabel, projectLabel, projectPathLabel } from "../runtime-labels";
 import {
+  Archive,
   ArrowDownToLine,
   ArrowRight,
   Bell,
@@ -44,6 +45,8 @@ import {
   MonitorSmartphone,
 } from "lucide-react";
 import type {
+  ArchivedItem,
+  ArchivedItems,
   AgentInstructions,
   ApplyModelSettings,
   ModelSettings,
@@ -435,18 +438,28 @@ interface SettingsModalProps {
   onRevealPath: (path: string) => void;
   onCopyConfigTemplate: (kind: "cleo" | "harnesses") => void;
   onResetWorkspace: () => void;
+  /** Archived projects and conversations, restored or deleted from settings; absent where none are kept. */
+  archive?: ArchiveActions;
   onClose: () => void;
 }
 
+export interface ArchiveActions {
+  list: () => Promise<ArchivedItems>;
+  restore: (kind: "project" | "thread", item: ArchivedItem) => Promise<unknown>;
+  remove: (kind: "project" | "thread", item: ArchivedItem) => Promise<unknown>;
+}
+
 /* Settings hold application defaults only; per-task model, effort and permissions live in the composer. */
-type SettingsPage = "appearance" | "instructions" | "models" | "models-add" | "routing" | "import" | "computer" | "updates" | "data";
+type SettingsPage = "appearance" | "instructions" | "models" | "models-add" | "routing" | "import" | "computer" | "updates" | "archived" | "data";
 const settingsTitles: Record<SettingsPage, string> = {
   get appearance() { return tr("overlays.appearance"); }, get instructions() { return tr("overlays.chat_instructions"); }, get models() { return tr("settings.models_nav"); },
   get "models-add"() { return tr("overlays.new_connection"); }, get import() { return tr("settings.import_nav"); }, get updates() { return tr("settings.updates_nav"); }, get data() { return tr("settings.storage_nav"); },
+  get archived() { return tr("settings.archived_nav"); },
   get routing() { return tr("routing.swarm"); }, get computer() { return tr("computersettings.nav"); },
 };
 const settingsGroups: { label: () => string; pages: { id: SettingsPage; icon: typeof Command; also?: SettingsPage[]; available?: () => boolean }[] }[] = [
-  { label: () => tr("settings.group_general"), pages: [{ id: "appearance", icon: Sparkles }, { id: "updates", icon: RefreshCw }, { id: "data", icon: Database }] },
+  { label: () => tr("settings.group_general"), pages: [{ id: "appearance", icon: Sparkles }, { id: "updates", icon: RefreshCw },
+    { id: "archived", icon: Archive }, { id: "data", icon: Database }] },
   { label: () => tr("settings.group_agent"), pages: [
     { id: "models", icon: Boxes, also: ["models-add"] }, { id: "routing", icon: Network },
     { id: "instructions", icon: FileText }, { id: "import", icon: ArrowDownToLine }, { id: "computer", icon: MonitorSmartphone, available: () => Boolean(window.cleoDesktop?.computer) },
@@ -490,6 +503,7 @@ export function SettingsModal({
   onRevealPath,
   onCopyConfigTemplate,
   onResetWorkspace,
+  archive,
   onClose,
 }: SettingsModalProps) {
   const [languageSaving, setLanguageSaving] = useState(false);
@@ -521,7 +535,7 @@ export function SettingsModal({
             {settingsGroups.map(group => (
               <div className="settings-nav-group" key={group.label()}>
                 <span className="settings-nav-label">{group.label()}</span>
-                {group.pages.filter(({ id, available }) => available?.() !== false || page === id).map(({ id, icon: Icon, also = [] }) => {
+                {group.pages.filter(({ id, available }) => (id !== "archived" || archive) && (available?.() !== false || page === id)).map(({ id, icon: Icon, also = [] }) => {
                   const current = page === id || also.includes(page);
                   return <button key={id} className={current ? "active" : ""} aria-current={current ? "page" : undefined} type="button"
                     onClick={() => setPage(id)}><Icon size={15} />{settingsTitles[id]}</button>;
@@ -539,6 +553,7 @@ export function SettingsModal({
           <div className="settings-scroll" ref={scrollRef}>
           {page === "routing" && <RoutingSettingsPanel active={open} onSaved={onSwarmSettingsSaved} />}
           {page === "computer" && <ComputerSettingsPage />}
+          {page === "archived" && archive && <ArchivedSettings active={open} actions={archive} />}
           <div hidden={page !== "instructions"} className="settings-instructions-container">
             {agentInstructionsError && <p className="settings-error" role="alert">{agentInstructionsError}
               <button type="button" onClick={() => void onLoadAgentInstructions().catch(() => {})}>{tr("app.retry")}</button></p>}
@@ -573,7 +588,7 @@ export function SettingsModal({
               </SettingsRow> : null}
               <SettingsRow title={tr("overlays.motion_effects")}><label className="switch"><input type="checkbox" aria-label={tr("overlays.motion_effects")} checked={motionEnabled} onChange={(event) => onMotionChange(event.target.checked)} /><span /></label></SettingsRow>
             </div>
-          ) : page === "instructions" || page === "import" || page === "routing" || page === "computer" || isModels ? null : page === "updates" ? (
+          ) : page === "instructions" || page === "import" || page === "routing" || page === "computer" || page === "archived" || isModels ? null : page === "updates" ? (
             <UpdateSettingsPage
               active={open}
               state={updateState}
@@ -598,6 +613,51 @@ export function SettingsModal({
         </section>
       </div>
     </Modal>
+  );
+}
+
+/** Purpose: What was archived, newest first, each with a way back and a way to let it go.
+ * Projects bring their conversations back with them; a conversation, its subtasks. */
+function ArchivedSettings({ active, actions }: { active: boolean; actions: ArchiveActions }) {
+  const [items, setItems] = useState<ArchivedItems | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const load = () => actions.list().then(setItems, (cause: unknown) => setError(cause instanceof Error ? cause.message : tr("app.operation_failed")));
+  // Settings stay mounted while closed: what was archived meanwhile is read on each opening.
+  useEffect(() => { if (active) void load(); }, [active]);
+  const act = async (kind: "project" | "thread", item: ArchivedItem, remove: boolean) => {
+    if (remove && !window.confirm(kind === "project" ? tr("settings.archived_remove_project_confirm", { p0: item.title })
+      : tr("settings.archived_delete_confirm", { p0: item.title }))) return;
+    setBusy(item.id); setError("");
+    try { await (remove ? actions.remove : actions.restore)(kind, item); await load(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : tr("app.operation_failed")); }
+    finally { setBusy(null); }
+  };
+  const when = (value: string) => new Date(value).toLocaleDateString(getLanguage(), { year: "numeric", month: "short", day: "numeric" });
+  const groups = items ? ([["project", tr("settings.archived_projects"), items.projects], ["thread", tr("overlays.conversations"), items.threads]] as const)
+    .filter(([, , list]) => list.length) : [];
+  return (
+    <div className="settings-page archived-settings">
+      {error && <p className="settings-error" role="alert">{error}</p>}
+      {items && !groups.length ? <p className="settings-scope">{tr("settings.archived_empty")}</p> : null}
+      {groups.map(([kind, label, list]) => (
+        <section key={kind} aria-label={label}>
+          <h3 className="settings-subheading">{label}</h3>
+          {list.map(item => (
+            <SettingsRow key={item.id} title={item.title}
+              description={[kind === "thread" ? (item.space === "chat" ? tr("app.chat") : item.project) : "", when(item.archivedAt)].filter(Boolean).join(" · ")}>
+              <div className="settings-actions">
+                <button type="button" disabled={busy !== null} aria-label={tr("settings.archived_restore_value", { p0: item.title })}
+                  onClick={() => void act(kind, item, false)}>{tr("settings.archived_restore")}</button>
+                <button type="button" className="danger" disabled={busy !== null}
+                  aria-label={kind === "project" ? tr("threadsidebar.remove_project_value", { p0: item.title }) : tr("threadsidebar.delete_value", { p0: item.title })}
+                  onClick={() => void act(kind, item, true)}>{kind === "project" ? tr("settings.archived_remove") : tr("settings.archived_delete")}</button>
+              </div>
+            </SettingsRow>
+          ))}
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -1115,11 +1175,17 @@ export function LoadingScreen({ error, onRetry }: { error: string | null; onRetr
   );
 }
 
-export function Toast({ message, tone = "success" }: { message: string; tone?: "success" | "error" }) {
+/** A passing notice; `action` offers one way back, such as undoing what it reports. */
+export function Toast({ message, tone = "success", action }: {
+  message: string;
+  tone?: "success" | "error";
+  action?: { label: string; run: () => void };
+}) {
   return (
     <div className={`toast ${tone}`} role={tone === "error" ? "alert" : "status"}>
       {tone === "error" ? <CircleAlert size={14} /> : <Check size={14} />}
       <span>{message}</span>
+      {action ? <button type="button" className="toast-action" onClick={action.run}>{action.label}</button> : null}
     </div>
   );
 }

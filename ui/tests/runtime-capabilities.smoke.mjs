@@ -67,6 +67,12 @@ try {
   const release = (provider) => page.evaluate((item) => window.capabilityFixture.release(item), provider);
   const settle = () => page.waitForTimeout(600);
   const thread = (title) => page.locator(".thread-row").filter({ hasText: title }).first();
+  // Delegated subtasks are not listed in the sidebar; search opens them directly.
+  const subtask = async (title) => {
+    await page.getByTestId("open-search").click();
+    await page.getByRole("combobox", { name: "搜索命令" }).fill(title);
+    await page.getByRole("option", { name: new RegExp(title) }).click();
+  };
   const fastOnClaude = (states) => states.filter(state => / claude · /.test(state) && /fast|快速/i.test(state.split(" | ")[2]));
   const report = (label, states) => console.log(`${label}\n  ${states.join("\n  ")}`);
 
@@ -92,7 +98,7 @@ try {
   await settle();
   await log();
   await hold("claude");
-  await thread("侧栏与导航重构").click();
+  await subtask("侧栏与导航重构");
   await settle();
   const opening = await log();
   await release("claude");
@@ -156,7 +162,7 @@ try {
   seen.push(...picked);
 
   // 7. A Codex task still has its speed control, and Fast is sent as a speed.
-  await thread("补充回归测试").click();
+  await subtask("补充回归测试");
   await settle();
   await updates();
   assert.notEqual(await chip.locator("span").first().innerText(), "默认");

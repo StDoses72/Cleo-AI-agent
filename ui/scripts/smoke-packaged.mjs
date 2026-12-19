@@ -49,7 +49,12 @@ try {
   const update = await window.evaluate(() => window.cleoDesktop.getUpdateState());
   if (update.phase === "unsupported") throw new Error("Packaged updater is unavailable.");
   await window.evaluate(() => window.cleoDesktop.confirmHealthy());
-  await window.getByTestId("new-task-in-section").click();
+  const newTaskButton = window.getByTestId("new-task-in-section");
+  await newTaskButton.click();
+  // With folders added, the "+" asks where the task goes; the project in use is listed first.
+  if (await newTaskButton.getAttribute("aria-haspopup")) {
+    await window.getByRole("menu", { name: "新任务" }).getByRole("menuitemradio").first().click();
+  }
   await window.evaluate(() => {
     const input = document.querySelector('[data-testid="composer-input"]');
     const transfer = new DataTransfer();

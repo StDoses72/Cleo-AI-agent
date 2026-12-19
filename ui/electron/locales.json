@@ -6107,6 +6107,10 @@
     "zh-CN": "{p0} 的子任务",
     "en": "Subtasks of {p0}"
   },
+  "sidebar.subtasks_running_value": {
+    "zh-CN": "{p0} 个子任务运行中",
+    "en": "{p0} subtasks running"
+  },
   "conversation.work_memory": {
     "zh-CN": "查阅记忆 {p0} 次",
     "en": "{p0} memory lookups"
@@ -6174,14 +6178,6 @@
   "conversation.subtask": {
     "zh-CN": "子任务",
     "en": "Subtask"
-  },
-  "conversation.subtask_completed": {
-    "zh-CN": "已完成",
-    "en": "Done"
-  },
-  "conversation.subtask_not_started": {
-    "zh-CN": "未开始",
-    "en": "Not started"
   },
   "conversation.back_to_parent_task": {
     "zh-CN": "回到发起这个子任务的对话",
@@ -7295,9 +7291,9 @@
     "zh-CN": "验证者",
     "en": "Verifier"
   },
-  "swarms.retry": {
-    "zh-CN": "重试未完成的任务",
-    "en": "Retry unfinished tasks"
+  "swarms.show": {
+    "zh-CN": "查看子任务",
+    "en": "Show subtasks"
   },
   "swarms.retry_warning": {
     "zh-CN": "保留已完成的结果。未完成的任务可能已经修改了文件，重试前可打开子会话查看。",
@@ -8098,5 +8094,69 @@
   "usage.top_tasks": {
     "zh-CN": "用量最多的任务",
     "en": "Top tasks"
+  },
+  "sidebar.archive": {
+    "zh-CN": "归档",
+    "en": "Archive"
+  },
+  "sidebar.delete_ellipsis": {
+    "zh-CN": "删除…",
+    "en": "Delete…"
+  },
+  "sidebar.archive_project": {
+    "zh-CN": "归档项目",
+    "en": "Archive project"
+  },
+  "sidebar.archive_project_value": {
+    "zh-CN": "归档项目 {p0}",
+    "en": "Archive project {p0}"
+  },
+  "sidebar.archive_blocked": {
+    "zh-CN": "运行或等待中，结束后再归档",
+    "en": "Finish or stop it before archiving"
+  },
+  "sidebar.archived_value": {
+    "zh-CN": "已归档“{p0}”",
+    "en": "Archived “{p0}”"
+  },
+  "sidebar.undo": {
+    "zh-CN": "撤销",
+    "en": "Undo"
+  },
+  "settings.archived_nav": {
+    "zh-CN": "已归档",
+    "en": "Archived"
+  },
+  "settings.archived_projects": {
+    "zh-CN": "项目",
+    "en": "Projects"
+  },
+  "settings.archived_empty": {
+    "zh-CN": "没有已归档的项目或对话。",
+    "en": "Nothing archived."
+  },
+  "settings.archived_restore": {
+    "zh-CN": "恢复",
+    "en": "Restore"
+  },
+  "settings.archived_restore_value": {
+    "zh-CN": "恢复 {p0}",
+    "en": "Restore {p0}"
+  },
+  "settings.archived_delete": {
+    "zh-CN": "删除",
+    "en": "Delete"
+  },
+  "settings.archived_remove": {
+    "zh-CN": "移除",
+    "en": "Remove"
+  },
+  "settings.archived_delete_confirm": {
+    "zh-CN": "永久删除“{p0}”及其子任务？此操作无法撤销。",
+    "en": "Permanently delete “{p0}” and its subtasks? This can’t be undone."
+  },
+  "settings.archived_remove_project_confirm": {
+    "zh-CN": "从 Cleo 移除“{p0}”？本地文件会保留。",
+    "en": "Remove “{p0}” from Cleo? Local files are kept."
   }
 }

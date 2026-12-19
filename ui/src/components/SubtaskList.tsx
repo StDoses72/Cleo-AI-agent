@@ -1,15 +1,16 @@
-import { Ban, ChevronRight, Circle, CircleAlert, CircleCheck, GitFork, LoaderCircle, RotateCcw, Workflow } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Ban, ChevronRight, Circle, CircleAlert, CircleCheck, LoaderCircle, RotateCcw, Workflow } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { t as tr } from "../../electron/i18n.mjs";
+import { harnessLabel } from "../runtime-labels";
 import { cleoClient } from "../services/cleoClient";
 import type { SwarmRun, SwarmTask, Thread } from "../types";
 import type { WorkflowDefinition } from "../workflow-types";
+import { modelLabel } from "./model-settings/catalog";
 
-/** What a conversation that can hold a swarm adds to its subtasks: the latest swarm's tasks that
- * have no conversation yet, why a task failed, and what can be done with the swarm as a whole. */
+/** What a conversation that can hold swarms adds to their cards: what can be done with a swarm. */
 export interface SwarmHost {
   threadId: string;
-  /** The conversation is busy: the swarm is read again as it goes, and nothing can be started. */
+  /** The conversation is busy: its swarms are read again as it goes, and nothing can be started. */
   running: boolean;
   /** Send a command to the conversation; absent where one may not be sent. */
   onCommand?: (command: string) => void;
@@ -17,32 +18,45 @@ export interface SwarmHost {
   onKeep?: (definition: WorkflowDefinition) => void;
 }
 
-/** The conversation's latest swarm: read once, and again every moment while work is going. */
-function useLatestSwarm(host: SwarmHost | undefined) {
-  const [run, setRun] = useState<SwarmRun | null>(null);
+/** Purpose: The conversation's swarms, newest first: read once, again every moment while work is
+ * going, and at once when `starts` changes (the conversation shows a new place a swarm starts at).
+ * `null` until the first read is back; a read that fails leaves what was read before. */
+export function useSwarms(host: SwarmHost | undefined, starts = "") {
+  const [read, setRead] = useState<{ threadId: string; runs: SwarmRun[] } | null>(null);
   const threadId = host?.threadId;
   const running = host?.running ?? false;
   useEffect(() => {
     if (!threadId) return;
     let current = true;
     let timer: number | undefined;
-    const read = async () => {
-      try {
-        const [latest] = await cleoClient.listSwarms(threadId);
-        if (!current) return;
-        setRun(latest ?? null);
-        if (running || latest?.status === "running") timer = window.setTimeout(read, 1500);
-      } catch {
-        // The subtasks' own conversations still list; only the swarm's extras are missing.
-      }
+    const load = async () => {
+      // The subtasks' own conversations still list when this fails; only the swarms are missing.
+      const runs = await cleoClient.listSwarms(threadId).catch(() => undefined);
+      if (!current) return;
+      setRead(previous => {
+        const kept = previous?.threadId === threadId ? previous : null;
+        const next = runs ?? kept?.runs ?? [];
+        return kept && JSON.stringify(kept.runs) === JSON.stringify(next) ? kept : { threadId, runs: next };
+      });
+      if (running || runs?.some(run => run.status === "running")) timer = window.setTimeout(load, 1500);
     };
-    void read();
+    void load();
     return () => { current = false; window.clearTimeout(timer); };
-  }, [threadId, running]);
-  return threadId ? run : null;
+  }, [threadId, running, starts]);
+  return read && read.threadId === threadId ? read.runs : null;
 }
 
-const taskIcons = { queued: Circle, running: LoaderCircle, completed: CircleCheck, failed: CircleAlert, blocked: Ban, cancelled: Ban };
+type RowState = SwarmTask["status"] | "attention";
+interface Row {
+  key: string; part: string; state: RowState;
+  /** The state in words: the icon's name, since the row shows no other. */
+  label: string;
+  /** Who does it: role, harness and model. */
+  by: string;
+  threadId?: string; failure?: string; hint?: string;
+}
+
+const icons = { queued: Circle, running: LoaderCircle, completed: CircleCheck, failed: CircleAlert, attention: CircleAlert, blocked: Ban, cancelled: Ban };
 
 function taskState(status: SwarmTask["status"]) {
   switch (status) {
@@ -55,30 +69,75 @@ function taskState(status: SwarmTask["status"]) {
   }
 }
 
-/** Purpose: The work a conversation handed out, under its answer: one flat row a subtask, opening
- * that subtask's own conversation. A swarm is these rows; it has no other place of its own. */
-export function SubtaskList({ subtasks, onOpen, swarm }: {
+const doneBy = (role?: SwarmTask["role"], provider?: string, model?: string | null) => [
+  role ? tr(`swarms.${role}`) : "",
+  provider ? harnessLabel({ provider, model: "" }, "productivity") : "",
+  model ? modelLabel(model) : "",
+].filter(Boolean).join(" · ");
+
+/** What its own conversation says about a subtask: it waits on the user before anything else. */
+function threadState(thread: Thread): Pick<Row, "state" | "label"> | null {
+  if (thread.waitingFor === "approval") return { state: "attention", label: tr("threadsidebar.awaiting_approval") };
+  if (thread.waitingFor === "question") return { state: "attention", label: tr("conversation.waiting_for_an_answer") };
+  return null;
+}
+
+function threadRow(thread: Thread): Row {
+  const state: RowState = thread.status === "running" ? "running" : thread.status === "completed" ? "completed"
+    : thread.status === "attention" ? "attention" : "queued";
+  return {
+    key: thread.id, part: thread.title, threadId: thread.id, hint: thread.summary,
+    by: doneBy(thread.swarmRole, thread.runtime?.provider, thread.runtime?.model),
+    state, label: state === "attention" ? tr("threadsidebar.needs_attention") : taskState(state),
+    ...threadState(thread),
+  };
+}
+
+function taskRow(task: SwarmTask, thread: Thread | undefined): Row {
+  return {
+    key: task.id, part: task.part || thread?.title || task.id, threadId: task.threadId, failure: task.error,
+    hint: thread?.summary || task.output,
+    by: doneBy(task.role ?? thread?.swarmRole, task.provider ?? thread?.runtime?.provider, task.model ?? thread?.runtime?.model),
+    state: task.status, label: taskState(task.status),
+    ...(thread ? threadState(thread) : null),
+  };
+}
+
+/** Purpose: The work a conversation handed out in one swarm, as a card where the swarm was started:
+ * a heading that says how far it is, and under it one row a task, opening that task's conversation.
+ * Without a swarm it lists subtasks that belong to none.
+ * Input: `subtasks` are the conversations of the listed work: a swarm's tasks find theirs by id,
+ * any other comes first as a row of its own. `open` is the reader's choice, when they made one:
+ * otherwise the card is open until all of its work is done.
+ */
+export function SubtaskList({ run, subtasks, onOpen, swarm, open, onToggle }: {
+  run?: SwarmRun;
   subtasks: Thread[];
   onOpen?: (threadId: string) => void;
   swarm?: SwarmHost;
+  open?: boolean;
+  onToggle: (open: boolean) => void;
 }) {
-  const run = useLatestSwarm(swarm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const listId = useId();
 
-  const listed = new Set(subtasks.map((subtask) => subtask.id));
-  const byThread = new Map(run?.tasks.flatMap((task) => task.threadId ? [[task.threadId, task] as const] : []));
-  // A task that waits, was blocked, or whose conversation has not reached this window yet.
-  const pending = run?.tasks.filter((task) => !task.threadId || !listed.has(task.threadId)) ?? [];
-  if (!subtasks.length && !pending.length) return null;
+  const threads = new Map(subtasks.map(thread => [thread.id, thread]));
+  const tasks = (run?.tasks ?? []).map(task => taskRow(task, task.threadId ? threads.get(task.threadId) : undefined));
+  const assigned = new Set(tasks.map(row => row.threadId));
+  const rows = [...subtasks.filter(thread => !assigned.has(thread.id)).map(threadRow), ...tasks];
+  if (!rows.length) return null;
 
-  const stateOf = (thread: Thread) => thread.waitingFor === "approval" ? tr("threadsidebar.awaiting_approval")
-    : thread.waitingFor === "question" ? tr("conversation.waiting_for_an_answer")
-      : thread.status === "running" ? tr("conversation.running")
-        : thread.status === "attention" ? tr("threadsidebar.needs_attention")
-          : thread.status === "completed" ? tr("conversation.subtask_completed") : tr("conversation.subtask_not_started");
+  // A swarm is counted by its tasks; whoever planned it is listed with them, not counted.
+  const counted = run ? tasks : rows;
+  const done = counted.filter(row => row.state === "completed").length;
+  const status = run?.status ?? (rows.some(row => row.state === "running") ? "running" : "");
+  const expanded = open ?? (status === "running" || done < counted.length);
+  const state = status === "running" ? tr("swarms.running") : status === "failed" ? tr("swarms.failed")
+    : status === "cancelled" ? tr("swarms.cancelled") : "";
+
   const keep = async () => {
     if (!swarm?.onKeep || !run || saving || !cleoClient.workflows) return;
     setSaving(true);
@@ -97,7 +156,7 @@ export function SubtaskList({ subtasks, onOpen, swarm }: {
   const action = !idle || !run ? null
     : (run.status === "failed" || run.status === "cancelled") && swarm?.onCommand ? (
       <button type="button" data-testid="swarm-retry" title={tr("swarms.retry_warning")} onClick={() => swarm.onCommand?.(`/swarm retry ${run.id}`)}>
-        <RotateCcw size={12} />{tr("swarms.retry")}
+        <RotateCcw size={12} />{tr("app.retry")}
       </button>
     ) : run.status === "completed" && swarm?.onKeep && cleoClient.workflows ? (
       <button type="button" data-testid="swarm-save" disabled={saving} onClick={() => void keep()}>
@@ -106,40 +165,47 @@ export function SubtaskList({ subtasks, onOpen, swarm }: {
     ) : null;
 
   return (
-    <section className="subtask-list" data-testid="subtask-list" data-swarm={run?.id} aria-label={tr("conversation.subtasks")}>
-      <header><GitFork size={13} /><span>{tr("conversation.subtasks")}</span><small>{subtasks.length + pending.length}</small>{action}</header>
-      {subtasks.map((subtask) => {
-        const failure = byThread.get(subtask.id)?.error;
-        return (
-          <button type="button" className="subtask-row" key={subtask.id} data-status={subtask.waitingFor ? "attention" : subtask.status}
-            onClick={() => onOpen?.(subtask.id)} title={failure || subtask.summary}>
-            {subtask.status === "running" && !subtask.waitingFor ? <LoaderCircle className="spin" size={13} />
-              : subtask.status === "attention" || subtask.waitingFor ? <CircleAlert size={13} />
-                : subtask.status === "completed" ? <CircleCheck size={13} /> : <Circle size={13} />}
-            <strong>{subtask.title}</strong>
-            <small>{[subtask.swarmRole ? tr(`swarms.${subtask.swarmRole}`) : "", subtask.runtime?.provider, subtask.runtime?.model].filter(Boolean).join(" · ")}</small>
-            <em>{stateOf(subtask)}</em>
-            <ChevronRight size={13} />
-            {failure ? <p>{failure}</p> : null}
-          </button>
-        );
-      })}
-      {pending.map((task) => {
-        const Icon = taskIcons[task.status];
-        return (
-          <button type="button" className="subtask-row" key={task.id} data-testid="swarm-task" disabled={!task.threadId || !onOpen}
-            data-status={task.status} title={task.error || task.output}
-            onClick={() => task.threadId && onOpen?.(task.threadId)}>
-            <Icon size={13} className={task.status === "running" ? "spin" : undefined} />
-            <strong>{task.part || task.id}</strong>
-            <small>{[task.role ? tr(`swarms.${task.role}`) : "", task.provider, task.model].filter(Boolean).join(" · ")}</small>
-            <em>{taskState(task.status)}</em>
-            {task.threadId ? <ChevronRight size={13} /> : <span />}
-            {task.error ? <p>{task.error}</p> : null}
-          </button>
-        );
-      })}
+    <section className="subtask-list" data-testid="subtask-list" data-swarm={run?.id} data-status={status || undefined} aria-label={tr("conversation.subtasks")}>
+      <header>
+        <button type="button" className="subtask-toggle" aria-expanded={expanded} aria-controls={listId} onClick={() => onToggle(!expanded)}>
+          <ChevronRight className={`work-group-chevron ${expanded ? "rotated" : ""}`} size={13} aria-hidden="true" />
+          <strong>{tr("conversation.subtasks")}</strong>
+          <small>{done}/{counted.length}</small>
+          {state ? <small data-state={status}>{state}</small> : null}
+        </button>
+        {action ? <div className="changes-card-actions">{action}</div> : null}
+      </header>
+      {expanded ? <div className="subtask-rows" id={listId}>
+        {rows.map((row) => {
+          const Icon = icons[row.state];
+          return (
+            <button type="button" className="subtask-row" key={row.key} data-testid="swarm-task" data-status={row.state}
+              disabled={!row.threadId || !onOpen} title={row.failure || row.hint}
+              onClick={() => row.threadId && onOpen?.(row.threadId)}>
+              <Icon size={13} className={row.state === "running" ? "spin" : undefined} role="img" aria-label={row.label} />
+              <strong>{row.part}</strong>
+              <small>{row.by}</small>
+              {row.threadId ? <ChevronRight size={13} aria-hidden="true" /> : <span />}
+              {row.failure ? <p>{row.failure}</p> : null}
+            </button>
+          );
+        })}
+      </div> : null}
       {error ? <p className="subtask-error" role="alert">{error}</p> : null}
     </section>
+  );
+}
+
+/** Purpose: One line above the composer while a swarm runs: how far it is, and the way to its card. */
+export function SwarmProgress({ run, onShow }: { run: SwarmRun; onShow: () => void }) {
+  const done = run.tasks.filter(task => task.status === "completed").length;
+  return (
+    <div className="swarm-progress">
+      <button type="button" data-testid="swarm-progress" title={tr("swarms.show")} onClick={onShow}>
+        <LoaderCircle className="spin" size={13} aria-hidden="true" />
+        <span>{tr("conversation.subtasks")}</span>
+        <small>{done}/{run.tasks.length}</small>
+      </button>
+    </div>
   );
 }

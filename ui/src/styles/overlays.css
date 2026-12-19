@@ -236,6 +236,8 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 .toast svg { color: var(--success); }
 .toast.error { border-color: color-mix(in srgb, var(--danger) 42%, var(--border-strong)); }
 .toast.error svg { color: var(--danger); }
+.toast-action { margin: -4px -6px -4px 4px; padding: 4px 8px; border-radius: var(--radius-sm); color: var(--accent); font-weight: 600; }
+.toast-action:hover { background: var(--surface-hover); }
 
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(8px); }

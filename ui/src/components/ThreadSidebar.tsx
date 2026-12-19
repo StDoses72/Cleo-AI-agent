@@ -1,9 +1,12 @@
 import { t as tr } from "../../electron/i18n.mjs";
 import { modifierKey } from "../platform";
 import { harnessLabel, isGeneralProject, projectLabel, projectsInSpace } from "../runtime-labels";
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import {
+  Archive,
+  Bot,
   ChartNoAxesColumn,
+  Check,
   CornerDownRight,
   ChevronDown,
   ChevronRight,
@@ -24,6 +27,7 @@ import {
   Workflow,
 } from "lucide-react";
 import type { Project, Thread, ThreadSpace, WorkspaceSpace } from "../types";
+import { useDismiss } from "./useDismiss";
 
 export type SidebarView = WorkspaceSpace | "workflows";
 
@@ -34,16 +38,20 @@ interface ThreadSidebarProps {
   threads: Thread[];
   activeProjectId: string;
   activeThreadId: string | null;
-  /** Start an empty draft in a folder project (the "+" on its header). */
+  /** Start an empty development draft in a project: a folder's "+", or a choice in the development section's "+" menu. */
   onStartThread: (projectId: string) => void;
   onRemoveProject: (project: Project) => void;
   /** Remove a Cleo worktree (folder and project); offered on worktree folders only. */
   onRemoveWorktree?: (project: Project) => void;
   onSelectThread: (threadId: string) => void;
   onDeleteThread: (thread: Thread) => void;
+  /** Archive a conversation with its subtasks, offered in its row's context menu. */
+  onArchiveThread?: (thread: Thread) => void;
+  /** Archive a folder project with its conversations. */
+  onArchiveProject?: (project: Project) => void;
   /** Start an empty draft of the kind on screen (development task, or chat while a chat is open). */
   onCreateThread: () => void;
-  /** Start an empty development task, whatever kind is on screen. */
+  /** Start an empty development task, whatever kind is on screen; the development section's "+" while no folder is added. */
   onCreateDevTask: () => void;
   /** Start an empty chat with Cleo. */
   onCreateChat: () => void;
@@ -87,6 +95,9 @@ function needsYou(thread: Thread) {
   return Boolean(thread.waitingFor) || thread.status === "attention";
 }
 
+/** What a conversation's folded subtasks add to its row: the first that needs the user, and how many run. */
+interface FoldedSubtasks { waiting?: Thread; running: number }
+
 const WORKTREE_MARK = "/.cleo/worktrees/";
 /** The repository a Cleo worktree belongs to, from its path (`<repo>/.cleo/worktrees/<slug>`). */
 function worktreeParentPath(project: Project) {
@@ -111,6 +122,8 @@ export function ThreadSidebar({
   onRemoveWorktree,
   onSelectThread,
   onDeleteThread,
+  onArchiveThread,
+  onArchiveProject,
   onCreateThread,
   onCreateDevTask,
   onCreateChat,
@@ -169,21 +182,69 @@ export function ThreadSidebar({
     return { childrenOf: children, topLevel };
   }, [threads]);
   // A workflow's node sessions stay folded under its conversation until asked for: there can be
-  // many, and the run's graph is the usual way in. Delegated subtasks always show.
+  // many, and the run's graph is the usual way in. Delegated subtasks never show here: the parent
+  // conversation lists them, and its row stands for them (#283).
   const [openWorkflows, setOpenWorkflows] = useState<string[]>([]);
   const disclosureOf = (thread: Thread) => childrenOf.get(thread.id)?.some((child) => child.workflowSession) ? {
     open: openWorkflows.includes(thread.id),
     onToggle: () => setOpenWorkflows((current) => current.includes(thread.id) ? current.filter((id) => id !== thread.id) : [...current, thread.id]),
   } : undefined;
-  // While they are folded, the conversation stands for the node session that is open.
-  const shownActiveId = activeThread?.workflowSession && activeThread.parentId && !openWorkflows.includes(activeThread.parentId)
-    ? activeThread.parentId : activeThreadId;
+  // A hidden session is stood for by the nearest row above it that is listed: a delegated subtask
+  // by its parent, a folded node session by its conversation.
+  const shownActiveId = useMemo(() => {
+    if (!activeThread) return activeThreadId;
+    const byId = new Map(threads.map((thread) => [thread.id, thread]));
+    const chain = [activeThread];
+    for (let at = activeThread; at.parentId && childrenOf.get(at.parentId)?.includes(at) && chain.length <= threads.length;) {
+      at = byId.get(at.parentId)!;
+      chain.unshift(at);
+    }
+    let shown = chain[0];
+    for (const next of chain.slice(1)) {
+      if (!next.workflowSession || !openWorkflows.includes(shown.id)) break;
+      shown = next;
+    }
+    return shown.id;
+  }, [activeThread, activeThreadId, threads, childrenOf, openWorkflows]);
+  // Delegated subtasks, at any depth below a row, report through it.
+  const folded = useMemo(() => {
+    const result = new Map<string, FoldedSubtasks>();
+    const collect = (parent: Thread, into: FoldedSubtasks, seen: Set<string>) => {
+      for (const child of childrenOf.get(parent.id) ?? []) {
+        if (child.workflowSession || seen.has(child.id)) continue;
+        seen.add(child.id);
+        if (!into.waiting && needsYou(child)) into.waiting = child;
+        if (child.status === "running") into.running += 1;
+        collect(child, into, seen);
+      }
+    };
+    for (const thread of threads) {
+      const entry: FoldedSubtasks = { running: 0 };
+      collect(thread, entry, new Set([thread.id]));
+      if (entry.waiting || entry.running) result.set(thread.id, entry);
+    }
+    return result;
+  }, [threads, childrenOf]);
+  const needsYouHere = (thread: Thread) => needsYou(thread) || Boolean(folded.get(thread.id)?.waiting);
+  /** Where a row leads: to the subtask waiting on the user, while the conversation itself is not. */
+  const openTarget = (thread: Thread) => needsYou(thread) ? thread.id : folded.get(thread.id)?.waiting?.id ?? thread.id;
+  /** Work under way, or waiting on the user, cannot be put away until it ends. */
+  const busy = (thread: Thread) => thread.status === "running" || Boolean(thread.waitingFor);
+  const [rowMenu, setRowMenu] = useState<RowMenuState | null>(null);
+  const openRowMenu = (thread: Thread) => (event: MouseEvent<HTMLElement>) => {
+    event.preventDefault();
+    const trigger = event.currentTarget.querySelector<HTMLElement>(".thread-row-select") ?? event.currentTarget;
+    // A menu opened from the keyboard has no pointer position: it opens under the row.
+    const rect = trigger.getBoundingClientRect();
+    const keyboard = event.clientX === 0 && event.clientY === 0;
+    setRowMenu({ thread, trigger, x: keyboard ? rect.left + 12 : event.clientX, y: keyboard ? rect.bottom : event.clientY });
+  };
   const sections = useMemo(() => (["productivity", "chat"] as const).map((space) => {
     const ordered = projectsInSpace(projects, space);
     const folderProjects = ordered.filter((project) => !isGeneralProject(project));
     const folderIds = new Set(folderProjects.map((project) => project.id));
     // Work waiting on the user is listed once, at the top; a running thread stays where it lives.
-    const inSpace = topLevel.filter((thread) => thread.space === space && !needsYou(thread));
+    const inSpace = topLevel.filter((thread) => thread.space === space && !needsYouHere(thread));
     // Folder-less threads, and threads whose folder is no longer listed, are plain rows.
     const loose = inSpace.filter((thread) => !folderIds.has(thread.projectId));
     const group = (project: Project): FolderGroup => ({
@@ -200,12 +261,14 @@ export function ThreadSidebar({
     const nested = new Set([...groups.values()].flatMap((entry) => entry.worktrees.map((child) => child.project.id)));
     const folders = folderProjects.filter((project) => !nested.has(project.id)).map((project) => groups.get(project.id)!);
     return { space, loose, folders, count: inSpace.length };
-  }), [projects, topLevel]);
-  const waitingOnYou = useMemo(() => topLevel.filter(needsYou), [topLevel]);
-  /** The subtasks of one conversation, indented under its row; a subtask's own subtasks nest below it. */
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [projects, topLevel, folded]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const waitingOnYou = useMemo(() => topLevel.filter(needsYouHere), [topLevel, folded]);
+  /** The node sessions of a workflow's conversation, indented under its row once unfolded. */
   const renderChildren = (parent: Thread, visited = new Set<string>()): ReactNode => {
-    if (visited.has(parent.id)) return null;
-    const children = childrenOf.get(parent.id)?.filter((child) => !child.workflowSession || openWorkflows.includes(parent.id));
+    if (visited.has(parent.id) || !openWorkflows.includes(parent.id)) return null;
+    const children = childrenOf.get(parent.id)?.filter((child) => child.workflowSession);
     if (!children?.length) return null;
     visited.add(parent.id);
     return (
@@ -213,7 +276,8 @@ export function ThreadSidebar({
         {children.map((child) => (
           <Fragment key={child.id}>
             <ThreadRow thread={child} child active={threadView && child.id === shownActiveId} disclosure={disclosureOf(child)}
-              unread={unreadThreadIds.includes(child.id)} onClick={() => onSelectThread(child.id)} onDelete={() => onDeleteThread(child)} />
+              subtasks={folded.get(child.id)} unread={unreadThreadIds.includes(child.id)}
+              onClick={() => onSelectThread(openTarget(child))} onDelete={() => onDeleteThread(child)} onMenu={openRowMenu(child)} />
             {renderChildren(child, visited)}
           </Fragment>
         ))}
@@ -226,6 +290,7 @@ export function ThreadSidebar({
     const folderLabel = worktree ? (group.project.branch ?? projectLabel(group.project)) : projectLabel(group.project);
     const open = !collapsed.includes(group.project.id);
     const draftHere = draftSpace === space && draftProject?.id === group.project.id;
+    const projectBusy = threads.some((thread) => thread.projectId === group.project.id && busy(thread));
     return (
       <section className={`folder-group ${worktree ? "worktree-group" : ""}`} key={group.project.id} data-project-id={group.project.id} aria-label={folderLabel}>
         <div className="folder-group-header">
@@ -252,12 +317,19 @@ export function ThreadSidebar({
                 data-testid="remove-worktree">
                 <Trash2 size={13} />
               </button>
-            ) : group.project.removable ? (
+            ) : group.project.removable ? (<>
+              {onArchiveProject ? (
+                <button type="button" aria-label={tr("sidebar.archive_project_value", { p0: folderLabel })}
+                  title={projectBusy ? tr("sidebar.archive_blocked") : tr("sidebar.archive_project")}
+                  disabled={projectBusy} onClick={() => onArchiveProject(group.project)}>
+                  <Archive size={13} />
+                </button>
+              ) : null}
               <button className="folder-group-remove" type="button" aria-label={tr("threadsidebar.remove_project_value", { p0: folderLabel })}
                 title={tr("threadsidebar.remove_project_without_deleting_local_files")} onClick={() => onRemoveProject(group.project)}>
                 <Trash2 size={13} />
               </button>
-            ) : null}
+            </>) : null}
           </div>
         </div>
         {open ? (
@@ -283,10 +355,14 @@ export function ThreadSidebar({
       unreadThreadIds={unreadThreadIds}
       onSelectThread={onSelectThread}
       onDeleteThread={onDeleteThread}
+      onMenu={openRowMenu}
       renderChildren={renderChildren}
       disclosureOf={disclosureOf}
+      folded={folded}
     />
   );
+  const devProjects = projectsInSpace(projects, "productivity");
+  const generalDev = devProjects.find(isGeneralProject);
 
   return (
     <aside className="thread-sidebar" aria-label={tr("sidebar.navigation")}>
@@ -322,9 +398,11 @@ export function ThreadSidebar({
                     context={projectLabel(projectById.get(thread.projectId)) || (thread.space === "chat" ? tr("app.chat") : "")}
                     active={threadView && thread.id === shownActiveId}
                     disclosure={disclosureOf(thread)}
+                    subtasks={folded.get(thread.id)}
                     unread={unreadThreadIds.includes(thread.id)}
-                    onClick={() => onSelectThread(thread.id)}
+                    onClick={() => onSelectThread(openTarget(thread))}
                     onDelete={() => onDeleteThread(thread)}
+                    onMenu={openRowMenu(thread)}
                   />
                   {renderChildren(thread)}
                 </Fragment>
@@ -346,6 +424,11 @@ export function ThreadSidebar({
               action={space === "chat" ? (
                 <button type="button" onClick={onCreateChat} aria-label={tr("conversation.new_chat")} title={tr("conversation.new_chat")}
                   data-testid="new-chat"><Plus size={14} /></button>
+              ) : folders.length ? (
+                <NewTaskMenu
+                  choices={newTaskChoices(folders, generalDev, activeProjectId, noun)}
+                  onChoose={onStartThread}
+                />
               ) : (
                 <button type="button" onClick={onCreateDevTask} aria-label={tr("conversation.new_task")} title={tr("conversation.new_task")}
                   data-testid="new-task-in-section"><Plus size={14} /></button>
@@ -403,7 +486,130 @@ export function ThreadSidebar({
         ) : null}
         {backendMode === "mock" && <span className="sidebar-mode-badge">{tr("threadsidebar.demo_mode")}</span>}
       </footer>
+      {rowMenu ? (
+        <RowMenu
+          menu={rowMenu}
+          // A workflow's node session goes with its conversation; it is not put away alone.
+          onArchive={onArchiveThread && !rowMenu.thread.workflowSession ? () => onArchiveThread(rowMenu.thread) : undefined}
+          archiveBlocked={busy(rowMenu.thread) || folded.has(rowMenu.thread.id)}
+          onDelete={() => onDeleteThread(rowMenu.thread)}
+          onClose={() => setRowMenu(null)}
+        />
+      ) : null}
     </aside>
+  );
+}
+
+interface NewTaskChoice { projectId: string; label: string; current: boolean; worktree?: boolean }
+
+/** The places a new development task can go, as the "+" menu lists them: the project in use first,
+ * then every folder in sidebar order (worktrees under theirs), then standalone. */
+function newTaskChoices(folders: FolderGroup[], general: Project | undefined, activeProjectId: string, noun: string): NewTaskChoice[] {
+  const listed = folders.flatMap((group) => [group, ...group.worktrees.flatMap(function all(child): FolderGroup[] {
+    return [child, ...child.worktrees.flatMap(all)];
+  })]);
+  const choices: NewTaskChoice[] = listed.map(({ project }) => {
+    const worktree = Boolean(worktreeParentPath(project)) && !folders.some((group) => group.project.id === project.id);
+    return {
+      projectId: project.id,
+      label: worktree ? (project.branch ?? projectLabel(project)) : projectLabel(project),
+      current: project.id === activeProjectId,
+      worktree,
+    };
+  });
+  choices.push({
+    projectId: general?.id ?? "productivity:general",
+    label: tr("threadsidebar.standalone_value", { p0: noun }),
+    current: Boolean(general && general.id === activeProjectId),
+  });
+  const current = choices.findIndex((choice) => choice.current);
+  return current > 0 ? [{ ...choices[current], worktree: false }, ...choices.filter((_, index) => index !== current)] : choices;
+}
+
+/** Arrow keys, Home and End move between a menu's items, wrapping at the ends. */
+function moveInMenu(event: KeyboardEvent<HTMLElement>, selector: string) {
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>(selector)];
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  const next = event.key === "ArrowDown" ? at + 1 : event.key === "ArrowUp" ? at - 1
+    : event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : null;
+  if (next === null || !items.length) return;
+  event.preventDefault();
+  items[(next + items.length) % items.length].focus();
+}
+
+interface RowMenuState { thread: Thread; trigger: HTMLElement; x: number; y: number }
+
+/** A conversation row's context menu, opened where it was right-clicked and kept on screen. */
+function RowMenu({ menu, onArchive, archiveBlocked, onDelete, onClose }: {
+  menu: RowMenuState;
+  onArchive?: () => void;
+  archiveBlocked: boolean;
+  onDelete: () => void;
+  onClose: () => void;
+}) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLElement | null>(menu.trigger);
+  trigger.current = menu.trigger;
+  const [at, setAt] = useState({ left: menu.x, top: menu.y });
+  useDismiss(true, onClose, wrap, trigger);
+  useLayoutEffect(() => {
+    const box = wrap.current?.getBoundingClientRect();
+    if (!box) return;
+    setAt({ left: Math.max(4, Math.min(menu.x, window.innerWidth - box.width - 4)),
+      top: Math.max(4, Math.min(menu.y, window.innerHeight - box.height - 4)) });
+    wrap.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
+  }, [menu]);
+  const choose = (run: () => void) => () => { onClose(); menu.trigger.focus(); run(); };
+  const running = menu.thread.status === "running";
+  return (
+    <div ref={wrap} className="sidebar-actions-menu sidebar-choice-menu sidebar-context-menu surface-popover" role="menu"
+      aria-label={menu.thread.title} style={at} onKeyDown={(event) => moveInMenu(event, '[role="menuitem"]:not(:disabled)')}
+      onContextMenu={(event) => event.preventDefault()}>
+      {onArchive ? (
+        <button type="button" role="menuitem" disabled={archiveBlocked} title={archiveBlocked ? tr("sidebar.archive_blocked") : undefined}
+          onClick={choose(onArchive)}>
+          <Archive size={13} /><span>{tr("sidebar.archive")}</span>
+        </button>
+      ) : null}
+      <button type="button" role="menuitem" className="danger" disabled={running}
+        title={running ? tr("threadsidebar.stop_the_run_first") : undefined} onClick={choose(onDelete)}>
+        <Trash2 size={13} /><span>{tr("sidebar.delete_ellipsis")}</span>
+      </button>
+    </div>
+  );
+}
+
+/** The development section's "+" once folders are added: a pop-up menu of where the task goes. */
+function NewTaskMenu({ choices, onChoose }: { choices: NewTaskChoice[]; onChoose: (projectId: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  useDismiss(open, () => setOpen(false), wrap, trigger);
+  useEffect(() => {
+    if (open) list.current?.querySelector<HTMLElement>('[role="menuitemradio"]')?.focus();
+  }, [open]);
+  const move = (event: KeyboardEvent<HTMLDivElement>) => moveInMenu(event, '[role="menuitemradio"]');
+  return (
+    <div className="sidebar-actions-wrap" ref={wrap}>
+      <button ref={trigger} type="button" aria-label={tr("conversation.new_task")} title={tr("conversation.new_task")}
+        aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((current) => !current)} data-testid="new-task-in-section">
+        <Plus size={14} />
+      </button>
+      {open ? (
+        <div className="sidebar-actions-menu sidebar-choice-menu surface-popover" role="menu" aria-label={tr("conversation.new_task")}
+          ref={list} onKeyDown={move}>
+          {choices.map((choice) => (
+            <button key={choice.projectId} type="button" role="menuitemradio" aria-checked={choice.current}
+              className={choice.worktree ? "worktree" : undefined}
+              onClick={() => { setOpen(false); onChoose(choice.projectId); }}>
+              {choice.current ? <Check size={13} /> : <span className="sidebar-choice-check" aria-hidden="true" />}
+              <span>{choice.label}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -457,8 +663,10 @@ function ThreadRows({
   unreadThreadIds,
   onSelectThread,
   onDeleteThread,
+  onMenu,
   renderChildren,
   disclosureOf,
+  folded,
 }: {
   id: string;
   threads: Thread[];
@@ -469,8 +677,10 @@ function ThreadRows({
   unreadThreadIds: string[];
   onSelectThread: (threadId: string) => void;
   onDeleteThread: (thread: Thread) => void;
+  onMenu?: (thread: Thread) => (event: MouseEvent<HTMLElement>) => void;
   renderChildren?: (parent: Thread) => ReactNode;
   disclosureOf?: (thread: Thread) => Disclosure | undefined;
+  folded?: Map<string, FoldedSubtasks>;
 }) {
   // The selected thread is never hidden behind "显示更多": past the limit it is listed on its
   // own, after the short list, rather than unfolding every row.
@@ -485,9 +695,11 @@ function ThreadRows({
             thread={thread}
             active={thread.id === activeThreadId}
             disclosure={disclosureOf?.(thread)}
+            subtasks={folded?.get(thread.id)}
             unread={unreadThreadIds.includes(thread.id)}
             onClick={() => onSelectThread(thread.id)}
             onDelete={() => onDeleteThread(thread)}
+            onMenu={onMenu?.(thread)}
           />
           {renderChildren?.(thread)}
         </Fragment>
@@ -509,32 +721,41 @@ function ThreadRow({
   unread = false,
   onClick,
   onDelete,
+  onMenu,
   disclosure,
+  subtasks,
 }: {
   thread: Thread;
   /** Where the thread lives, shown in the "in progress" list where rows leave their folders.
    * Such rows take two lines, so the title is never squeezed by the project and state. */
   context?: string;
-  /** A delegated subtask, indented under its parent with its harness and model. */
+  /** A workflow node session, indented under its conversation with its harness and model. */
   child?: boolean;
   /** The row has sessions folded under it: a workflow's conversation and its node sessions. */
   disclosure?: Disclosure;
+  /** Delegated subtasks the row stands for: one waiting on the user shows as the row's state. */
+  subtasks?: FoldedSubtasks;
   active: boolean;
   unread?: boolean;
   onClick: () => void;
   onDelete: () => void;
+  /** Open the row's context menu (right-click, or the keyboard's menu key). */
+  onMenu?: (event: MouseEvent<HTMLElement>) => void;
 }) {
   // Chats show no harness: their model name is noise next to a title; tasks show Codex/Claude.
   const harness = thread.space === "chat" ? "" : harnessLabel(thread.runtime, thread.space);
-  const status = thread.waitingFor ? "attention" : thread.status;
+  // The conversation's own wait comes first; otherwise a subtask's, which its row leads to.
+  const state = !needsYou(thread) && subtasks?.waiting ? subtasks.waiting : thread;
+  const status = state.waitingFor ? "attention" : state.status;
   const identity = thread.swarmRole ? [tr(`swarms.${thread.swarmRole}`), thread.swarmAgentId].filter(Boolean).join(" · ") : "";
   const hint = [identity, thread.summary, thread.runtime?.model
     ? `${thread.runtime.provider} · ${thread.runtime.model}` : harness, thread.updatedAt].filter(Boolean).join(" · ");
-  const stateLabel = thread.waitingFor === "approval" ? tr("threadsidebar.awaiting_approval")
-    : thread.waitingFor === "question" ? tr("conversation.waiting_for_an_answer")
-    : thread.status === "running" ? tr("conversation.running")
-    : thread.status === "attention" ? tr("threadsidebar.needs_attention")
+  const stateLabel = state.waitingFor === "approval" ? tr("threadsidebar.awaiting_approval")
+    : state.waitingFor === "question" ? tr("conversation.waiting_for_an_answer")
+    : state.status === "running" ? tr("conversation.running")
+    : state.status === "attention" ? tr("threadsidebar.needs_attention")
     : unread ? tr("threadsidebar.new_reply") : "";
+  const running = subtasks?.running ? tr("sidebar.subtasks_running_value", { p0: subtasks.running }) : "";
   const childModel = child ? [thread.runtime?.provider, thread.runtime?.model].filter(Boolean).join(" · ") : "";
   return (
     <div
@@ -543,6 +764,7 @@ function ThreadRow({
       data-unread={unread || undefined}
       data-swarm-role={thread.swarmRole}
       data-testid={child ? "subtask-row" : undefined}
+      onContextMenu={onMenu}
     >
       {disclosure ? (
         <button type="button" className="thread-disclosure" aria-expanded={disclosure.open} data-testid="node-sessions-toggle"
@@ -550,8 +772,8 @@ function ThreadRow({
           {disclosure.open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
         </button>
       ) : null}
-      <button className="thread-row-select" type="button" onClick={onClick} title={hint}
-        aria-label={stateLabel ? `${thread.title}（${stateLabel}）` : undefined}>
+      <button className="thread-row-select" type="button" onClick={onClick} title={hint} aria-current={active ? "true" : undefined}
+        aria-label={stateLabel || running ? `${thread.title}（${[stateLabel, running].filter(Boolean).join(" · ")}）` : undefined}>
         {/* Status sits before the title so running and waiting rows read at a glance. */}
         <span className="thread-meta" title={stateLabel || undefined}>
           {child && status !== "running" && status !== "attention" ? <CornerDownRight size={12} className="thread-child-mark" />
@@ -559,7 +781,10 @@ function ThreadRow({
             : status === "attention" ? <CircleAlert size={13} />
             : unread ? <span className="thread-unread-dot" /> : null}
         </span>
-        <span className="thread-title-line"><strong>{thread.title}</strong></span>
+        <span className="thread-title-line">
+          <strong>{thread.title}</strong>
+          {subtasks?.running ? <small className="thread-subtasks" title={running}><Bot size={12} />{subtasks.running}</small> : null}
+        </span>
         {/* Work that needs the user says so in words; a run is the dot alone (its label is read aloud). */}
         {context ? (
           <span className="thread-subline">

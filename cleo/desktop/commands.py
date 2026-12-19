@@ -362,7 +362,7 @@ async def _task_compact(context: CommandContext) -> None:
 
 
 async def _task_archive(context: CommandContext) -> None:
-    await context.adapter.archive_session(context.manifest["id"])
+    await context.service._archive.thread(context.manifest["id"], True, command=True)
     await _task_new(context)
 
 

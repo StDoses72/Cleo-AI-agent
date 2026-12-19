@@ -7,6 +7,7 @@ import type {
   ApprovalDecision,
   AgentInstructions,
   CleoClient,
+  ArchivedItems,
   CreateThreadOptions,
   ModelProfileInput,
   ModelSettings,
@@ -138,6 +139,26 @@ export class IpcCleoClient implements CleoClient {
       access: options.access,
       approval: options.approval,
     });
+  }
+
+  listArchived(): Promise<ArchivedItems> {
+    return this.bridge.request("list_archived");
+  }
+
+  archiveThread(threadId: string): Promise<WorkspaceSnapshot> {
+    return this.bridge.request("archive_thread", { thread_id: threadId });
+  }
+
+  unarchiveThread(threadId: string): Promise<WorkspaceSnapshot> {
+    return this.bridge.request("unarchive_thread", { thread_id: threadId });
+  }
+
+  archiveProject(projectId: string): Promise<WorkspaceSnapshot> {
+    return this.bridge.request("archive_project", { project_id_value: projectId });
+  }
+
+  unarchiveProject(projectId: string): Promise<WorkspaceSnapshot> {
+    return this.bridge.request("unarchive_project", { project_id_value: projectId });
   }
 
   async deleteThread(threadId: string): Promise<WorkspaceSnapshot> {

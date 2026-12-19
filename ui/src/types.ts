@@ -633,6 +633,21 @@ export interface ModelConnectionProbe {
 
 export type ApplyModelSettings = (operation: () => Promise<ModelSettings>) => Promise<ModelSettings>;
 
+/** A recoverable project or conversation. Its children are restored with it. */
+export interface ArchivedItem {
+  id: string;
+  space: ThreadSpace;
+  title: string;
+  project: string;
+  projectId: string;
+  archivedAt: string;
+}
+
+export interface ArchivedItems {
+  projects: ArchivedItem[];
+  threads: ArchivedItem[];
+}
+
 export interface WorkspaceSnapshot {
   selectedProjectId?: string;
   projects: Project[];
@@ -717,6 +732,11 @@ export interface CleoClient {
   getPendingQuestions(threadId: string): Promise<QuestionRequest[]>;
   resolveQuestion(threadId: string, questionId: string, answers: Record<string, string[]>): Promise<void>;
   createThread(space: ThreadSpace, projectId: string, options?: CreateThreadOptions): Promise<Thread>;
+  listArchived(): Promise<ArchivedItems>;
+  archiveThread(threadId: string): Promise<WorkspaceSnapshot>;
+  unarchiveThread(threadId: string): Promise<WorkspaceSnapshot>;
+  archiveProject(projectId: string): Promise<WorkspaceSnapshot>;
+  unarchiveProject(projectId: string): Promise<WorkspaceSnapshot>;
   deleteThread(threadId: string): Promise<WorkspaceSnapshot>;
   /** Move an existing thread into another project of the same space, keeping its history. */
   moveThread(threadId: string, projectId: string): Promise<WorkspaceSnapshot>;

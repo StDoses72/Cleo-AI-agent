@@ -306,13 +306,15 @@ try {
     await page.getByRole("button", { name: "模型连接", exact: true }).click();
     await page.getByRole("button", { name: "切换模型", exact: true }).click();
     const nested = page.getByRole("dialog", { name: "选择对话默认模型", exact: true });
+    const loaded = await page.getByTestId("conversation").getAttribute("data-cache-count");
     for (let i = 0; i < 20; i++) {
       await page.keyboard.press(i < 10 ? "Tab" : "Shift+Tab");
       assert.equal(await nested.evaluate(e => e.contains(document.activeElement)), true);
     }
     await page.keyboard.press("Control+n");
-    // The demo task keeps its 8 timeline items: Ctrl+N inside a nested dialog must not start a new task.
-    assert.equal(await page.getByTestId("conversation").getAttribute("data-cache-count"), "8");
+    // The demo task keeps its timeline items: Ctrl+N inside a nested dialog must not start a new task.
+    assert.notEqual(loaded, "0");
+    assert.equal(await page.getByTestId("conversation").getAttribute("data-cache-count"), loaded);
     await page.keyboard.press("Escape");
     await nested.waitFor({ state: "hidden" });
     assert.equal(await page.getByRole("dialog", { name: "设置", exact: true }).count(), 1);
@@ -551,7 +553,7 @@ try {
     await page.getByRole("button", { name: "设置", exact: true }).click();
     await page.getByRole("button", { name: "模型连接", exact: true }).click();
     await page.getByRole("alert").filter({ hasText: "model settings offline" }).waitFor();
-    await page.getByRole("button", { name: "重试", exact: true }).click();
+    await page.getByRole("dialog", { name: "设置", exact: true }).getByRole("button", { name: "重试", exact: true }).click();
     await page.getByText("新对话默认模型", { exact: true }).waitFor();
   });
   await check("thread loading errors stay visible and can be retried", async page => {
@@ -1046,20 +1048,25 @@ try {
       && !document.querySelector('[data-testid="runtime-selector"]')?.hasAttribute("data-pending-switch"));
     assert.equal(await permissions.getAttribute("data-value"), "ask");
   });
-  await check("delegated subtasks nest under their parent and link back", async page => {
+  await check("delegated subtasks open from their parent, which the sidebar keeps highlighted", async page => {
     const sidebar = page.getByTestId("thread-list");
-    assert.equal(await sidebar.getByTestId("subtask-row").count(), 2);
-    await page.getByRole("button", { name: /^完成独立桌面 UI/ }).click();
-    const list = page.getByTestId("subtask-list");
-    await list.waitFor();
-    assert.equal(await list.locator(".subtask-row").count(), 2);
-    await list.locator(".subtask-row").first().click();
+    const parent = sidebar.getByRole("button", { name: /^完成独立桌面 UI/ });
+    assert.equal(await sidebar.getByText("侧栏与导航重构").count(), 0, "Subtasks are listed in their conversation, not the sidebar");
+    await parent.click();
+    // A swarm's card in the conversation lists its tasks; a task's row opens its conversation.
+    const card = page.getByRole("region", { name: "子任务" }).filter({ hasText: "检查 Windows 安装路径" });
+    await card.waitFor();
+    assert.equal(await card.getByRole("button", { name: /^子任务/ }).getAttribute("aria-expanded"), "true");
+    await card.getByRole("button", { name: /核对打包配置/ }).click();
+    await page.locator(".breadcrumb strong").filter({ hasText: "核对打包配置" }).waitFor();
+    assert.equal(await parent.getAttribute("aria-current"), "true", "The parent stands for its open subtask");
     await page.getByTestId("subtask-parent").click();
     await page.locator(".breadcrumb strong").filter({ hasText: "完成独立桌面 UI" }).waitFor();
+    assert.equal(await parent.getAttribute("aria-current"), "true");
     // The task-boundary classifier is not presented as a reviewer of the work.
     const collaboration = await page.getByTestId("collaboration-line").innerText();
-    // The subtasks are listed right above with their harness and model; the line names only who
-    // else took part (the main session and the reviewer), not the same subtasks again.
+    // The subtasks are listed in their swarm's card with their harness and model; the line names
+    // only who else took part (the main session and the reviewer), not the same subtasks again.
     assert.doesNotMatch(collaboration, /侧栏与导航重构/);
     assert.match(collaboration, /主任务/);
     assert.match(collaboration, /评审/);
@@ -1309,6 +1316,10 @@ try {
       ];
     });
     await page.getByRole("button", { name: /^完成独立桌面 UI/ }).click();
+    // The message with the files opens the conversation: it is in view at the top.
+    const view = page.locator(".conversation-viewport");
+    await page.getByTestId("timeline").waitFor();
+    await view.evaluate(element => { element.scrollTop = 0; });
     const history = page.getByTestId("message-attachments").first();
     await history.waitFor();
     assert.equal(await history.locator(".attachment-chip").count(), 2);
@@ -1317,6 +1328,7 @@ try {
     await history.locator(".attachment-chip").first().click();
     assert.deepEqual(await page.evaluate(() => window.revealed), ["C:/Users/demo/Pictures/ui-reference.png"]);
     assert.doesNotMatch(await page.getByTestId("conversation").innerText(), /Attached local files/);
+    await view.evaluate(element => { element.scrollTop = element.scrollHeight; });
     // The composer shows the same chips, with a thumbnail for the image, until the message is sent.
     await page.getByRole("button", { name: "添加附件", exact: true }).click();
     const composer = page.getByTestId("composer-attachments");

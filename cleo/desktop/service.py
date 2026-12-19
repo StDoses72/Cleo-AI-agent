@@ -11,11 +11,13 @@ import secrets
 import sqlite3
 import sys
 from collections.abc import Awaitable, Callable
+from functools import cached_property
 from itertools import count
 from pathlib import Path
 from typing import Any
 
 from cleo.desktop.agent_system import AgentSystem, CallableRuntime, SingleAgentSystem, TurnInput
+from cleo.desktop.archive import Archive
 from cleo.desktop.chat_runtime import ChatRuntime
 from cleo.desktop.configuration import (
     create_model_connection,
@@ -277,6 +279,8 @@ class DesktopService:
         # of the history: listed conversations never rebuild their index or read their whole log.
         previews: dict[str, dict[str, Any]] = {}
         for row in rows:
+            if self._archive.hidden(row):
+                continue
             if len(records) >= 100 and not self._runs.is_running(row["id"]):
                 break
             try:
@@ -339,6 +343,7 @@ class DesktopService:
     async def load_thread(self, *, thread_id: str, activate: bool = True) -> dict[str, Any]:
         """Reload one persisted thread and make it the active resume target."""
         manifest = self.store.load_manifest(thread_id)
+        self._archive.check_open(manifest)
         if activate:
             # Opening a conversation leaves its place in the sidebar (#248).
             self._activate(manifest)
@@ -467,34 +472,53 @@ class DesktopService:
         return await asyncio.to_thread(TimelineIndex(self.store, manifest).content,
                                        item_id, field, offset)
 
+    @cached_property
+    def _archive(self) -> Archive:
+        return Archive(self)
+
+    async def list_archived(self) -> dict[str, Any]:
+        return self._archive.items()
+
+    async def archive_thread(self, *, thread_id: str) -> dict[str, Any]:
+        await self._archive.thread(thread_id, True)
+        return await self.load_workspace()
+
+    async def unarchive_thread(self, *, thread_id: str) -> dict[str, Any]:
+        await self._archive.thread(thread_id, False)
+        return await self.load_workspace()
+
+    async def archive_project(self, *, project_id_value: str) -> dict[str, Any]:
+        await self._archive.project(project_id_value, True)
+        return await self.load_workspace()
+
+    async def unarchive_project(self, *, project_id_value: str) -> dict[str, Any]:
+        await self._archive.project(project_id_value, False)
+        return await self.load_workspace()
+
     async def delete_thread(self, *, thread_id: str) -> dict[str, Any]:
         return await self._delete_thread(thread_id=thread_id)
 
     async def _delete_thread(self, *, thread_id: str) -> dict[str, Any]:
         """Delete one local thread after releasing any resident provider session."""
         manifest = self.store.load_manifest(thread_id)
-        if self._runs.is_running(thread_id) or self._runs.is_switching(thread_id):
+        group = [manifest]
+        if manifest["status"] == "archived":
+            # The settings entry represents the archived task and its owned sessions.
+            group = self._archive.group([thread_id], self.store.list_sessions(status="archived"))
+        if any(self._runs.is_running(item["id"]) or self._runs.is_switching(item["id"])
+               or item["id"] in self._archive.changing for item in group):
             raise ValueError(tr("service.a_thread_that_is_running_or_switching_harnesses"))
 
         was_active = self.runtime.current_thread_id == thread_id
-        if manifest["space"] == "productivity" and thread_id in self._productivity_sessions:
-            await self._adapter().close(thread_id)
-            self._productivity_sessions.pop(thread_id, None)
-        self._chat.forget(thread_id)
-        checkpoint = manifest.get("undo_checkpoint")
-        if isinstance(checkpoint, dict):
-            try:
-                await asyncio.to_thread(discard_git_checkpoint, checkpoint)
-            except (OSError, RuntimeError, ValueError):
-                # A stale private ref must not prevent deletion of the owning thread.
-                pass
-        self.store.delete_session(thread_id)
-        self.runtime.forget_thread(thread_id, str(manifest["space"]))
+        for item in reversed(group):
+            await self._delete_session(item)
 
         if was_active:
             candidates: list[dict[str, Any]] = []
             for row in self.store.list_sessions():
                 try:
+                    if self._archive.hidden(row) or self._is_removed_project(row):
+                        continue
                     candidate = self.store.load_manifest(str(row["id"]))
                     if candidate["space"] == "non_productivity" and not self._has_chat_history(
                         self.store.read_events(str(candidate["id"]))
@@ -522,6 +546,22 @@ class DesktopService:
             if replacement is not None:
                 self._activate(replacement)
         return await self.load_workspace()
+
+    async def _delete_session(self, manifest: dict[str, Any]) -> None:
+        thread_id = manifest["id"]
+        if manifest["space"] == "productivity" and thread_id in self._productivity_sessions:
+            await self._adapter().close(thread_id)
+            self._productivity_sessions.pop(thread_id, None)
+        self._chat.forget(thread_id)
+        checkpoint = manifest.get("undo_checkpoint")
+        if isinstance(checkpoint, dict):
+            try:
+                await asyncio.to_thread(discard_git_checkpoint, checkpoint)
+            except (OSError, RuntimeError, ValueError):
+                # A stale private ref must not prevent deletion of the owning thread.
+                pass
+        self.store.delete_session(thread_id)
+        self.runtime.forget_thread(thread_id, str(manifest["space"]))
 
     async def move_thread(self, *, thread_id: str, project_id_value: str) -> dict[str, Any]:
         """Purpose: Move an existing thread into another project of the same space.
@@ -554,7 +594,9 @@ class DesktopService:
         if target == manifest["project"]:
             return manifest
         target_path = self._target_project_path(memory_space, target)
+        self._archive.check_open(manifest)
         if (self.runtime.is_project_removed(memory_space, target)
+                or self._archive.project_hidden(memory_space, target)
                 or (target_path is None and (require_known or memory_space == "productivity"))
                 or (target_path is not None and not Path(target_path).is_dir())):
             raise ValueError(tr("service.the_target_project_value_is_unavailable", p0=target))
@@ -660,6 +702,9 @@ class DesktopService:
                 p0=name,
                 p1=existing,
             ))
+        if self._archive.project_hidden(memory_space, name):
+            return {**await self.unarchive_project(project_id_value=project_id(memory_space, name)),
+                    "selectedProjectId": project_id(memory_space, name)}
         self.runtime.register_project(memory_space, name, str(path))
         self._project_paths[project_id(memory_space, name)] = str(path)
         return {**await self.load_workspace(), "selectedProjectId": project_id(memory_space, name)}
@@ -693,9 +738,10 @@ class DesktopService:
             for project in await self._projects(manifests)
             if project["space"] == ui_space
         ]
-        if project_id_value not in {project["id"] for project in visible_projects}:
+        archived = self._archive.project_hidden(memory_space, name)
+        if not archived and project_id_value not in {project["id"] for project in visible_projects}:
             raise ValueError(tr("service.project_not_found_value", p0=name))
-        if len(visible_projects) <= 1:
+        if not archived and len(visible_projects) <= 1:
             raise ValueError(tr("service.at_least_one_project_must_remain_open_another_wo"))
         for thread_id in self._runs.running_threads():
             try:
@@ -810,6 +856,8 @@ class DesktopService:
         if permissions and space != "productivity":
             raise ValueError(tr("service.only_development_tasks_can_choose_permissions_in"))
         project = project_name_from_id(project_id_value)
+        if self._archive.project_hidden(memory_space, project):
+            raise ValueError(tr("service.restore_before_opening"))
         selected_path: str | None = None
         if project_path is not None and not (
             memory_space == "productivity" and project == GENERAL_PROJECT
@@ -1049,6 +1097,7 @@ class DesktopService:
         if not prompt:
             raise ValueError("prompt cannot be empty")
         manifest = self.store.load_manifest(thread_id)
+        self._archive.check_open(manifest)
         if manifest.get("workflow_session"):
             raise ValueError(tr("workflows.node_session_read_only"))
         # The reply to this command is read for the workflow it hands back.
@@ -1068,6 +1117,7 @@ class DesktopService:
         # Reading selected examples may yield while another turn starts.
         if self._runs.unfinished(thread_id) is not None:
             raise RuntimeError(tr("service.the_current_run_has_not_ended_wait_for_the_stop"))
+        self._archive.check_open(self.store.load_manifest(thread_id))
         active_run_id = self._runs.start(thread_id, asyncio.current_task(), run_id)
         # Only an id the caller chose can be sent again; one made up here names no operation.
         (self._handoff_state("named").add if run_id else self._handoff_state("named").discard)(
@@ -2664,7 +2714,10 @@ class DesktopService:
     ) -> None:
         from cleo.desktop.commands import PRODUCTIVITY, CommandContext
 
-        session = await self._ensure_productivity_session(manifest)
+        # Archive works by native ID even after idle release or a restart.
+        session = None
+        if command != "/archive":
+            session = await self._ensure_productivity_session(manifest)
         adapter = self._adapter()
         await PRODUCTIVITY.run(CommandContext(
             self, manifest, command, argument, emit, session=session, adapter=adapter,
@@ -2709,6 +2762,9 @@ class DesktopService:
             self._general_workspace(),
         )
 
+        for space, names in self._archive.projects.items():
+            for name in names:
+                candidates.pop(project_id(space, name), None)
         self._project_paths = {
             identifier: path for identifier, (_space, _name, path) in candidates.items()
         }
@@ -3200,6 +3256,7 @@ class DesktopService:
         Concurrent callers, such as a background ``prepare_thread`` and the send it prepared
         for, share one open; a failed open is not kept, so the next caller tries again.
         """
+        self._archive.check_open(manifest)
         if manifest["id"] in self._handoff_state("broken"):
             await self._close_broken(manifest["id"])
         existing = self._productivity_sessions.get(manifest["id"])
@@ -3226,7 +3283,8 @@ class DesktopService:
         let go when the window goes to the back or after it stays idle (#210).
         """
         manifest = self.store.load_manifest(thread_id)
-        if manifest["space"] != "productivity" or self._runs.is_running(thread_id):
+        if (manifest["space"] != "productivity" or self._runs.is_running(thread_id)
+                or self._archive.hidden(manifest) or thread_id in self._archive.changing):
             return {"preparing": False}
         if thread_id in self._productivity_sessions or thread_id in self._session_openings:
             return {"preparing": True}
@@ -3249,6 +3307,8 @@ class DesktopService:
         A read failure reports ``imported: 0`` with its ``error``, and the task stays as it is.
         """
         manifest = self.store.load_manifest(thread_id)
+        if self._archive.hidden(manifest) or thread_id in self._archive.changing:
+            return {"imported": 0}
         if (thread_id in self._handoff_state("detached")
                 and self._runs.unfinished(thread_id) is None):
             # A turn left to the harness is read through the session's own process.
@@ -3530,7 +3590,8 @@ class DesktopService:
         return str(Path(path).resolve())
 
     async def _session_list(self, space: str, emit: Emit) -> None:
-        rows = self.store.list_sessions(space=space)
+        rows = [row for row in self.store.list_sessions(space=space)
+                if not self._archive.hidden(row) and not self._is_removed_project(row)]
         detail = (
             "\n".join(
                 f"{row['id']} · {row.get('title') or 'untitled'} · {row['project']}"

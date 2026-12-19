@@ -40,9 +40,11 @@ def _methods(audience: Audience, *names: str) -> tuple[RpcMethod, ...]:
 DESKTOP_METHODS: tuple[RpcMethod, ...] = (
     # Workspace and projects.
     *_methods("renderer", "load_workspace", "load_usage_report", "add_project",
+              "archive_project", "unarchive_project", "list_archived",
               "remove_project", "restore_chat_backups", "reset_workspace"),
     # Threads.
     *_methods("renderer", "load_thread", "load_task_usage", "create_thread", "delete_thread",
+              "archive_thread", "unarchive_thread",
               "move_thread", "prepare_thread", "prepare_draft", "sync_native_history",
               "release_idle_sessions"),
     # Turns and runs.

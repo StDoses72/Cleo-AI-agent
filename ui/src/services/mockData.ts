@@ -3,6 +3,7 @@ import type {
   ChangeFile,
   Project,
   RuntimeProfile,
+  SwarmRun,
   Thread,
   WorkspaceSnapshot,
 } from "../types";
@@ -220,6 +221,15 @@ export const threads: Thread[] = [
           { label: "启动应用并完成体验验收", status: "running" },
         ],
       },
+      // The agent's own swarm: its card sits under this stretch of work.
+      {
+        id: "tool-desktop-swarm",
+        type: "tool",
+        name: "mcp__cleo__run_swarm",
+        command: "{\"tasks\": [{\"id\": \"sidebar\", \"part\": \"侧栏与导航重构\"}, {\"id\": \"tests\", \"part\": \"补充回归测试\"}], \"concurrency\": 2}",
+        status: "done",
+        output: "{\"id\": \"swarm_5d1c0a7e9b3f4c2a8e6d1f0b7a9c3e51\", \"status\": \"completed\"}",
+      },
       {
         id: "tool-desktop-memory",
         type: "tool",
@@ -263,9 +273,18 @@ export const threads: Thread[] = [
           "第一版桌面工作区已经成形。界面层只依赖 CleoClient 协议，当前实现是可流式返回事件的 mock client。后续接入 Python 后端时，只需要新增 IPC bridge，不会改动消息流、侧栏或检查器组件。你可以先新建一个任务，完整体验发送、执行、工具展开和变更查看。",
         time: "16:47",
       },
+      // The user's swarm: its card sits under the message that asked for it.
+      { id: "user-desktop-swarm", type: "message", role: "user", content: "/swarm 检查安装包在 Windows 和 macOS 上的兼容性", time: "16:52" },
+      {
+        id: "assistant-desktop-swarm",
+        type: "message",
+        role: "assistant",
+        content: "打包配置已核对：两个平台的入口和图标都正确。Windows 安装路径的检查没有启动，交叉验证因此没有运行。",
+        time: "16:55",
+      },
     ],
   },
-  // Two subtasks that subtask routing delegated from "完成独立桌面 UI" (listed under it, not as tasks of their own).
+  // The subtasks of the two swarms in "完成独立桌面 UI" (opened from their cards there, not listed as tasks of their own).
   {
     id: "agent-sidebar-refactor",
     parentId: "desktop-ui",
@@ -300,6 +319,24 @@ export const threads: Thread[] = [
     items: [
       { id: "user-tests-sub", type: "message", role: "user", content: "为新的侧栏和检查器补回归测试。", time: "16:44" },
       { id: "assistant-tests-sub", type: "message", role: "assistant", content: "新增 4 项回归测试，其中 1 项暴露了侧栏行数问题，已交给主任务处理。", time: "16:46" },
+    ],
+  },
+  {
+    id: "agent-packaging-check",
+    parentId: "desktop-ui",
+    routingTaskId: "task_packaging",
+    runtime: { provider: "claude", model: "claude-opus-5-5", effort: null, access: "workspace-write", approval: "user", permissionOptions: permissionPresets.claude },
+    space: "productivity",
+    projectId: "cleo-agent",
+    title: "核对打包配置",
+    summary: "检查两个平台的打包入口与图标",
+    updatedAt: "5 分钟前",
+    status: "completed",
+    changes: [],
+    usage: { used: 5320, limit: 200000, input: 4610, output: 710 },
+    items: [
+      { id: "user-packaging-sub", type: "message", role: "user", content: "核对 Windows 和 macOS 的打包入口与图标配置。", time: "16:52" },
+      { id: "assistant-packaging-sub", type: "message", role: "assistant", content: "两个平台的入口和图标都正确。", time: "16:54" },
     ],
   },
   {
@@ -433,6 +470,36 @@ export const threads: Thread[] = [
     ],
   },
 ];
+
+const mockClock = (hour: number, minute: number) => new Date(2026, 0, 12, hour, minute).getTime();
+
+/** The swarms of "完成独立桌面 UI", newest first as the backend lists them: one the user asked
+ * for that did not finish, and one the agent started that did. */
+export const swarms: Record<string, SwarmRun[]> = {
+  "desktop-ui": [
+    {
+      id: "swarm_8a2f6c1d4e7b4f90a3c5d2e1b6f7a804", manual: true, planned: true, status: "failed", concurrency: 2,
+      createdAt: mockClock(16, 52), updatedAt: mockClock(16, 55),
+      tasks: [
+        { id: "packaging", part: "核对打包配置", after: [], role: "worker", agentId: "agent_packaging", provider: "claude", model: "claude-opus-5-5",
+          status: "completed", threadId: "agent-packaging-check", attempts: 1, output: "两个平台的入口和图标都正确。" },
+        { id: "install-path", part: "检查 Windows 安装路径", after: [], role: "worker", agentId: "agent_install_path", provider: "codex", model: "gpt-5.6-sol",
+          status: "failed", attempts: 1, error: "Codex 登录已过期，任务没有启动。" },
+        { id: "verify", part: "交叉验证", after: ["packaging", "install-path"], role: "verifier", agentId: "agent_verify", status: "blocked", attempts: 0 },
+      ],
+    },
+    {
+      id: "swarm_5d1c0a7e9b3f4c2a8e6d1f0b7a9c3e51", manual: false, status: "completed", concurrency: 2,
+      createdAt: mockClock(16, 40), updatedAt: mockClock(16, 46),
+      tasks: [
+        { id: "sidebar", part: "侧栏与导航重构", after: [], role: "worker", agentId: "agent_sidebar", provider: "claude", model: "claude-opus-5-5",
+          status: "completed", threadId: "agent-sidebar-refactor", attempts: 1, output: "侧栏已合并。" },
+        { id: "tests", part: "补充回归测试", after: [], role: "worker", agentId: "agent_tests", provider: "codex", model: "gpt-5.6-sol",
+          status: "completed", threadId: "agent-regression-tests", attempts: 1, output: "回归测试已补充。" },
+      ],
+    },
+  ],
+};
 
 export const snapshot: WorkspaceSnapshot = {
   backend: {

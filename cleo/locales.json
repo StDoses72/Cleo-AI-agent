@@ -607,6 +607,14 @@
     "zh-CN": "至少需要保留一个项目。请先打开另一个工作目录。",
     "en": "At least one project must remain. Open another working directory first."
   },
+  "service.archive_busy": {
+    "zh-CN": "对话或子任务正在运行、切换执行器或等待审批或回答，请结束后再归档。",
+    "en": "A conversation or subtask is running, switching harnesses or waiting for approval or an answer. Wait for it to finish before archiving."
+  },
+  "service.restore_before_opening": {
+    "zh-CN": "请先从已归档列表恢复项目或对话。",
+    "en": "Restore this project or conversation from the archive first."
+  },
   "service.this_project_has_running_tasks_stop_them_first": {
     "zh-CN": "该项目中有正在运行的任务，请先停止运行。",
     "en": "This project has running tasks. Stop them first."

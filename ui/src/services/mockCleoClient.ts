@@ -3,6 +3,7 @@ import type {
   HarnessSyncStatus,
   HarnessUsage,
   CleoClient,
+  ArchivedItems,
   AgentInstructions,
   Attachment,
   ApprovalDecision,
@@ -32,7 +33,7 @@ import type {
   QuestionRequest,
 } from "../types";
 import { t as tr } from "../../electron/i18n.mjs";
-import { mockThumbnail, permissionPresets, snapshot, uiChanges } from "./mockData";
+import { mockThumbnail, permissionPresets, snapshot, swarms as seededSwarms, uiChanges } from "./mockData";
 import { runtimeWithPendingSwitch } from "../harness-handoff";
 import { MockWorkflowClient } from "./mockWorkflows";
 import { MockGitHubClient } from "./mockGitHub";
@@ -52,7 +53,7 @@ const workflowReply = (result: string) => result.replace(/^· /gm, "- ").replace
 
 export class MockCleoClient implements CleoClient {
   readonly workflows = new MockWorkflowClient((thread, id) => this.swarms.get(thread)?.find(run => run.id === id));
-  private readonly swarms = new Map<string, import("../types").SwarmRun[]>();
+  private readonly swarms = new Map<string, import("../types").SwarmRun[]>(Object.entries(clone(seededSwarms)));
   async listSwarms(threadId: string) { return clone(this.swarms.get(threadId) ?? []); }
   readonly github = new MockGitHubClient();
   readonly usage = new MockUsageClient();
@@ -228,10 +229,100 @@ export class MockCleoClient implements CleoClient {
     }
   }
 
+  private readonly archivedThreads = new Map<string, string>();
+  private readonly archivedProjects = new Map<string, string>();
+  private archiveSequence = 0;
+
+  private visibleWorkspace(): WorkspaceSnapshot {
+    const result = clone(snapshot);
+    result.projects = result.projects.filter(project => !this.archivedProjects.has(project.id));
+    result.threads = result.threads.filter(thread => !this.archivedThreads.has(thread.id)
+      && !this.archivedProjects.has(thread.projectId));
+    if (result.activeThreadId && !result.threads.some(thread => thread.id === result.activeThreadId)) {
+      result.activeThreadId = result.threads[0]?.id ?? null;
+    }
+    return result;
+  }
+
+  async listArchived(): Promise<ArchivedItems> {
+    await this.seeded;
+    const result: ArchivedItems = { projects: [], threads: [] };
+    for (const [id, archivedAt] of this.archivedProjects) {
+      const project = snapshot.projects.find(item => item.id === id);
+      if (project) result.projects.unshift({ id, archivedAt, title: project.name, space: project.space ?? "chat",
+        project: project.name, projectId: id });
+    }
+    for (const [id, archivedAt] of this.archivedThreads) {
+      const thread = snapshot.threads.find(item => item.id === id);
+      if (!thread || this.archivedProjects.has(thread.projectId)) continue;
+      if (thread.parentId && (thread.routingTaskId || thread.workflowSession) && this.archivedThreads.has(thread.parentId)) continue;
+      const project = snapshot.projects.find(item => item.id === thread.projectId);
+      result.threads.unshift({ id, archivedAt, title: thread.title, space: thread.space,
+        project: project?.name ?? thread.projectId, projectId: thread.projectId });
+    }
+    return result;
+  }
+
+  archiveThread(threadId: string) { return this.changeArchive("thread", threadId, true); }
+  unarchiveThread(threadId: string) { return this.changeArchive("thread", threadId, false); }
+  archiveProject(projectId: string) { return this.changeArchive("project", projectId, true); }
+  unarchiveProject(projectId: string) { return this.changeArchive("project", projectId, false); }
+
+  private includeTasks(group: Thread[]): Set<string> {
+    const ids = new Set(group.map(thread => thread.id));
+    for (const parent of group) {
+      for (const child of snapshot.threads) {
+        if (child.parentId !== parent.id || !(child.workflowSession || child.routingTaskId) || ids.has(child.id)) continue;
+        ids.add(child.id);
+        group.push(child);
+      }
+    }
+    return ids;
+  }
+
+  private async changeArchive(kind: "project" | "thread", id: string, archive: boolean): Promise<WorkspaceSnapshot> {
+    await this.seeded;
+    this.syncWorkflowSessions();
+    const project = kind === "project";
+    const group = snapshot.threads.filter(thread => (project ? thread.projectId : thread.id) === id);
+    if (project ? !snapshot.projects.some(item => item.id === id) : !group.length) throw new Error("项目或对话不存在。");
+    if (!project) {
+      const root = group[0];
+      if (this.archivedProjects.has(root.projectId)) throw new Error("请先恢复项目。");
+      if (root.parentId && (root.routingTaskId || root.workflowSession) && this.archivedThreads.has(root.parentId)) {
+        throw new Error("请先恢复父对话。");
+      }
+    }
+    if ((project ? this.archivedProjects : this.archivedThreads).has(id) === archive) return this.visibleWorkspace();
+    const ids = this.includeTasks(group);
+    if (archive && group.some(thread => thread.status === "running" || this.activeRuns.has(thread.id)
+      || thread.waitingFor || thread.pendingApprovals?.length || thread.pendingQuestions?.length
+      || this.workflows.run(this.workflowRuns.get(thread.id) ?? "")?.status === "waiting"
+      || [...this.questions.values()].some(q => q.request.threadId === thread.id)
+      || [...this.approvalResolvers.values()].some(a => a.threadId === thread.id))) {
+      throw new Error("对话或子任务正在运行或等待审批、回答，请结束后再归档。");
+    }
+    // One deterministic timestamp per operation, independent of the host clock.
+    const date = new Date(Date.UTC(2026, 0, 1, 0, 0, ++this.archiveSequence)).toISOString();
+    if (project) {
+      if (archive) this.archivedProjects.set(id, date);
+      else this.archivedProjects.delete(id);
+    }
+    for (const key of ids) {
+      if (!archive) this.archivedThreads.delete(key);
+      else if (!this.archivedThreads.has(key)) this.archivedThreads.set(key, date);
+    }
+    return this.workspace();
+  }
+
   async loadWorkspace(): Promise<WorkspaceSnapshot> {
     await Promise.all([delay(520), this.seeded]);
+    return this.workspace();
+  }
+
+  private async workspace(): Promise<WorkspaceSnapshot> {
     this.syncWorkflowSessions();
-    const result = clone(snapshot);
+    const result = this.visibleWorkspace();
     for (const thread of result.threads) {
       const { items, ...history } = await this.loadTimeline(thread.id);
       if (thread.runtime) thread.runtime.routingMode ??= this.routingSettings.defaultMode;
@@ -247,6 +338,7 @@ export class MockCleoClient implements CleoClient {
 
   async loadThread(threadId: string, activate = true): Promise<Thread> {
     await delay(120);
+    if (this.archivedThreads.has(threadId)) throw new Error("请先恢复对话。");
     // Opened by the user, not read in passing.
     if (activate) this.wake(threadId);
     this.syncWorkflowSessions();
@@ -350,6 +442,7 @@ export class MockCleoClient implements CleoClient {
     options: CreateThreadOptions = {},
   ): Promise<Thread> {
     await delay(180);
+    if (this.archivedProjects.has(projectId)) throw new Error("请先恢复项目。");
     const selectedProfile = options.profileId ?? this.modelSettings.activeAgent;
     const profile = this.modelSettings.profiles.find(item => item.name === selectedProfile);
     if (space === "chat" && !profile) throw new Error("模型连接不存在。");
@@ -396,31 +489,37 @@ export class MockCleoClient implements CleoClient {
   async deleteThread(threadId: string): Promise<WorkspaceSnapshot> {
     await delay(180);
     const index = snapshot.threads.findIndex((thread) => thread.id === threadId);
-    if (index >= 0) snapshot.threads.splice(index, 1);
+    if (index >= 0 && this.archivedThreads.has(threadId)) {
+      const group = this.includeTasks([snapshot.threads[index]]);
+      snapshot.threads = snapshot.threads.filter(thread => !(group.has(thread.id) && this.archivedThreads.has(thread.id)));
+      for (const key of group) this.archivedThreads.delete(key);
+    } else if (index >= 0) snapshot.threads.splice(index, 1);
     // The sessions of a workflow that ran in it go with it.
     snapshot.threads = snapshot.threads.filter((thread) => !(thread.workflowSession && thread.parentId === threadId));
     if (snapshot.activeThreadId === threadId) {
       snapshot.activeThreadId = snapshot.threads[index]?.id ?? snapshot.threads[index - 1]?.id ?? null;
     }
-    return clone(snapshot);
+    return this.visibleWorkspace();
   }
 
   async moveThread(threadId: string, projectId: string): Promise<WorkspaceSnapshot> {
     await delay(220);
     const thread = snapshot.threads.find((candidate) => candidate.id === threadId);
     if (!thread) throw new Error("会话不存在。");
+    if (this.archivedProjects.has(projectId) || this.archivedThreads.has(threadId)) throw new Error("请先恢复项目或对话。");
     if (thread.status === "running") throw new Error("会话正在运行，等待结束后再加入其他项目。");
     const project = snapshot.projects.find((candidate) => candidate.id === projectId
       && (candidate.space ?? "chat") === thread.space);
     if (!project) throw new Error(`目标项目 ${projectId} 不可用。`);
     thread.projectId = project.id;
-    return clone(snapshot);
+    return this.visibleWorkspace();
   }
 
   async addProject(space: ThreadSpace, projectPath: string): Promise<WorkspaceSnapshot> {
     const name = projectPath.split(/[\\/]/).filter(Boolean).at(-1) ?? "workspace";
     const id = snapshot.projects.find((project) => project.path === projectPath)?.id ?? `${space}:${name}`;
     const existing = snapshot.projects.find((project) => project.id === id);
+    if (this.archivedProjects.has(id)) await this.unarchiveProject(id);
     if (existing) {
       existing.path = projectPath;
     } else {
@@ -433,22 +532,27 @@ export class MockCleoClient implements CleoClient {
         removable: true,
       });
     }
-    return { ...clone(snapshot), selectedProjectId: id };
+    return { ...this.visibleWorkspace(), selectedProjectId: id };
   }
 
   async removeProject(projectId: string): Promise<WorkspaceSnapshot> {
+    this.archivedProjects.delete(projectId);
+    for (const thread of snapshot.threads) {
+      if (thread.projectId === projectId) this.archivedThreads.delete(thread.id);
+    }
     const index = snapshot.projects.findIndex((project) => project.id === projectId);
     if (index >= 0) snapshot.projects.splice(index, 1);
     snapshot.threads = snapshot.threads.filter((thread) => thread.projectId !== projectId);
-    return clone(snapshot);
+    return this.visibleWorkspace();
   }
 
   async restoreChatBackups(): Promise<WorkspaceSnapshot> {
     await delay(180);
-    return clone(snapshot);
+    return this.visibleWorkspace();
   }
 
   async *streamTurn(threadId: string, prompt: string, attachments: Attachment[] = [], runId = crypto.randomUUID()): AsyncGenerator<StreamEvent> {
+    if (this.archivedThreads.has(threadId)) throw new Error("请先恢复对话。");
     const version = (this.runVersions.get(threadId) ?? 0) + 1;
     this.runVersions.set(threadId, version);
     this.activeRuns.set(threadId, runId);
@@ -1098,7 +1202,7 @@ export class MockCleoClient implements CleoClient {
     thread.changes = [];
     const project = snapshot.projects.find((candidate) => candidate.id === thread.projectId);
     if (project) project.dirtyFiles = 0;
-    return { restoredFiles, workspace: clone(snapshot) };
+    return { restoredFiles, workspace: this.visibleWorkspace() };
   }
 
   /** Simulates the desktop git bridge on the mock data so every review action can be exercised. */

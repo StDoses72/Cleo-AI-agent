@@ -250,7 +250,7 @@ export function App() {
     void cleoClient.setUiTheme?.(value).catch(() => {});
   };
   const [motionEnabled, setMotionEnabled] = useState(() => localStorage.getItem("cleo-motion") !== "reduced");
-  const [toast, setToast] = useState<{ message: string; tone: "success" | "error" } | null>(null);
+  const [toast, setToast] = useState<{ message: string; tone: "success" | "error"; action?: { label: string; run: () => void } } | null>(null);
   // Review notes per conversation, kept until they are sent to the agent or discarded.
   // Review notes survive a restart on this device (they are the reviewer's drafts, not shared data).
   const [reviewComments, setReviewComments] = useState<Record<string, ReviewComment[]>>(() => {
@@ -297,10 +297,33 @@ export function App() {
     return () => window.removeEventListener("focus", refresh);
   }, [hotReload]);
 
-  const notify = (message: string, tone: "success" | "error" = "success") => {
-    setToast({ message, tone });
+  const notify = (message: string, tone: "success" | "error" = "success", action?: { label: string; run: () => void }) => {
+    setToast({ message, tone, action });
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+    // An offer to undo stays long enough to be taken.
+    toastTimerRef.current = window.setTimeout(() => setToast(null), action ? 6000 : 2600);
+  };
+  // A conversation brought back by "Undo" opens again once the refreshed list holds it.
+  const [reopenThreadId, setReopenThreadId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!reopenThreadId || !workspace.snapshot?.threads.some(thread => thread.id === reopenThreadId)) return;
+    setReopenThreadId(null);
+    openThread(reopenThreadId);
+  }, [reopenThreadId, workspace.snapshot]);
+  const failed = (error: unknown) => notify(error instanceof Error ? error.message : tr("app.operation_failed"), "error");
+  /** Archive a conversation or project: it leaves the sidebar at once, and the notice can bring it back. */
+  const archive = (kind: "project" | "thread", id: string, title: string) => {
+    const wasOpen = kind === "thread" ? workspace.activeThreadId === id : workspace.activeProjectId === id;
+    const done = kind === "thread" ? workspace.archiveThread(id) : workspace.archiveProject(id);
+    void done.then(() => notify(tr("sidebar.archived_value", { p0: title }), "success", {
+      label: tr("sidebar.undo"),
+      run: () => {
+        setToast(null);
+        void (kind === "thread" ? workspace.unarchiveThread(id) : workspace.unarchiveProject(id))
+          .then(() => { if (wasOpen && kind === "thread") setReopenThreadId(id); })
+          .catch(failed);
+      },
+    })).catch(failed);
   };
 
 
@@ -756,6 +779,8 @@ export function App() {
         }}
         onSelectThread={openThread}
         onDeleteThread={thread => { setDeleteError(null); setThreadPendingDeletion(thread); }}
+        onArchiveThread={thread => archive("thread", thread.id, thread.title)}
+        onArchiveProject={project => archive("project", project.id, projectLabel(project))}
         onCreateThread={newTask}
         onCreateDevTask={newDevTask}
         onCreateChat={newChat}
@@ -1003,6 +1028,18 @@ export function App() {
             .then(() => notify(tr("app.workspace_reset_to_main")))
             .catch((error) => notify(error instanceof Error ? error.message : tr("app.reset_failed_try_again"), "error"));
         }}
+        archive={{
+          list: workspace.listArchived,
+          restore: (kind, item) => kind === "project" ? workspace.unarchiveProject(item.id) : workspace.unarchiveThread(item.id),
+          remove: (kind, item) => workspace.deleteArchived(kind, item.id).then(() => {
+            if (kind === "thread") setReviewComments((current) => {
+              if (!(item.id in current)) return current;
+              const rest = { ...current };
+              delete rest[item.id];
+              return rest;
+            });
+          }),
+        }}
         onClose={() => setSettingsOpen(false)}
       />
       {githubClient ? (
@@ -1096,7 +1133,7 @@ export function App() {
         onDownload={() => runUpdateAction("download")}
         onInstall={() => runUpdateAction("install")}
       />
-      {toast ? <Toast message={toast.message} tone={toast.tone} /> : null}
+      {toast ? <Toast message={toast.message} tone={toast.tone} action={toast.action} /> : null}
     </div>
   );
 }

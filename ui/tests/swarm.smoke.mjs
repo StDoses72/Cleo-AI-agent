@@ -6,8 +6,9 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { chromium } from "playwright";
 
-// Offline end-to-end coverage of a swarm where it lives: a word in the composer, its tasks under
-// the answer, and one switch among the run settings. It has no panel of its own.
+// Offline end-to-end coverage of a swarm where it lives: a word in the composer, one card for each
+// swarm where the conversation started it, and one switch among the run settings. It has no panel
+// of its own.
 const ui = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const output = join(ui, "output/swarm");
 const scratch = await mkdtemp(join(tmpdir(), "cleo-swarm-ui-"));
@@ -37,23 +38,30 @@ try {
     window.currentSwarm = () => cleoClient.swarms.get(window.swarmCommands.at(-1).id)[0];
   });
   const commands = () => page.evaluate(() => window.swarmCommands);
-  const list = page.getByTestId("subtask-list");
-  const tasks = list.getByTestId("swarm-task");
+  // One card a swarm. A card is found by the swarm it stands for; what it shows is read by role.
+  const cards = page.getByRole("region", { name: "子任务" });
+  const card = (id) => page.locator(`[data-swarm="${id}"]`);
+  const current = async () => card(await page.evaluate(() => window.currentSwarm().id));
+  const toggle = (shown) => shown.getByRole("button", { name: /^子任务/ });
+  const open = async (shown) => { if (await toggle(shown).getAttribute("aria-expanded") === "false") await toggle(shown).click(); };
+  const progress = page.getByTestId("swarm-progress");
+  const top = async (locator) => (await locator.boundingBox()).y;
   const slash = page.getByTestId("slash-menu").getByRole("option", { name: /\/swarm/ });
   const send = async (text) => {
     await input.fill(text);
     await page.getByTestId("send-button").click();
   };
-  // The list shows the swarm the mock holds, and every task of it has finished.
+  // The card of the swarm the mock holds says every task of it has finished, and nothing runs on.
   const settled = async (sent, count) => {
     await page.waitForFunction(([n, size]) => {
       if (window.swarmCommands.length !== n) return false;
       const run = window.currentSwarm();
-      const shown = document.querySelector('[data-testid="subtask-list"]');
-      const rows = [...shown?.querySelectorAll('[data-testid="swarm-task"]') ?? []];
-      return run?.status === "completed" && shown?.dataset.swarm === run.id
-        && rows.length === size && rows.every(row => row.dataset.status === "completed");
+      const shown = run && document.querySelector(`[data-swarm="${run.id}"]`);
+      return run?.status === "completed" && shown?.dataset.status === "completed"
+        && shown.querySelector("button[aria-expanded]").innerText.includes(`${size}/${size}`)
+        && !document.querySelector('[data-testid="swarm-progress"]');
     }, [sent, count]);
+    return current();
   };
   const reopen = async () => {
     await page.getByTestId("thread-list").getByRole("button", { name: /^修正 Codex 用量显示/ }).click();
@@ -62,42 +70,90 @@ try {
     await page.locator(".breadcrumb strong").filter({ hasText: "完成独立桌面 UI" }).waitFor();
   };
 
-  // One word starts it. Its tasks appear under the answer, beside the subtasks the conversation
-  // already had, and nothing opens beside the conversation.
+  // The conversation already holds two swarms, each where it was started: the agent's, finished
+  // and closed, under the work that called for it; the user's, failed and open with the reason,
+  // between the request and the answer.
   await page.locator(".inspector-actions button").last().click();
   await page.getByTestId("inspector").waitFor({ state: "detached" });
+  await cards.nth(1).waitFor();
+  assert.deepEqual(await cards.evaluateAll(items => items.map(item => item.dataset.status)), ["completed", "failed"]);
+  assert.match(await toggle(cards.first()).innerText(), /2\/2/);
+  assert.equal(await toggle(cards.first()).getAttribute("aria-expanded"), "false");
+  assert.equal(await cards.first().getByTestId("swarm-task").count(), 0);
+  assert.equal(await cards.first().getByRole("button", { name: "保存为工作流" }).count(), 1);
+  assert.match(await toggle(cards.last()).innerText(), /1\/3[\s\S]*失败/);
+  assert.equal(await toggle(cards.last()).getAttribute("aria-expanded"), "true");
+  const failed = cards.last().getByTestId("swarm-task").filter({ has: page.getByRole("img", { name: "失败" }) });
+  // The icon is the state; the row does not say it again.
+  assert.equal((await failed.innerText()).replace(/\s+/g, " "), "检查 Windows 安装路径 执行者 · Codex · GPT-5.6 Sol Codex 登录已过期，任务没有启动。");
+  assert.equal(await cards.last().getByRole("button", { name: "重试" }).count(), 1);
+  assert.ok(await top(page.getByText("/swarm 检查安装包在 Windows 和 macOS 上的兼容性")) < await top(cards.last()));
+  assert.ok(await top(cards.last()) < await top(page.getByText(/^打包配置已核对/)));
+  assert.equal(await progress.count(), 0, "Nothing runs: no progress line");
+  await page.screenshot({ path: join(output, "cards.png") });
+  await open(cards.first());
+  assert.ok(await top(cards.first()) < await top(page.getByText("独立桌面体验版已就绪")), "The agent's swarm sits in its own turn");
+  await toggle(cards.first()).click();
+
+  // One word starts another. While it runs, a line above the input says how far it is and leads
+  // to its card; the card sits under the request, and nothing opens beside the conversation.
   await input.fill("/swa");
   await slash.click();
   assert.equal(await input.inputValue(), "/swarm ");
   await send("/swarm 检查兼容性，交叉验证");
-  await settled(1, 3);
+  await progress.waitFor();
+  assert.match(await progress.innerText(), /子任务\s*\d\/3/);
+  const live = await current();
+  assert.equal(await toggle(live).getAttribute("aria-expanded"), "true", "A running swarm is open");
+  await page.locator(".conversation-viewport").evaluate(view => { view.scrollTop = 0; });
+  await progress.click();
+  await page.waitForFunction((id) => {
+    const view = document.querySelector(".conversation-viewport").getBoundingClientRect();
+    const shown = document.querySelector(`[data-swarm="${id}"]`)?.getBoundingClientRect();
+    return shown && shown.top >= view.top && shown.top < view.bottom;
+  }, await live.getAttribute("data-swarm"));
+  const done = await settled(1, 3);
   assert.equal(await page.getByTestId("inspector").count(), 0, "A swarm opens no panel");
-  assert.equal(await list.locator(".subtask-row").count(), 5, "Earlier subtasks stay listed with the swarm's");
-  assert.match(await tasks.last().innerText(), /交叉验证[\s\S]*验证者[\s\S]*已完成/);
-  assert.ok(await list.evaluate(item => item.scrollWidth <= item.clientWidth + 1), "The list fits the conversation");
+  // The swarm before it keeps its own card and its own state, right above the new request.
+  const earlier = cards.filter({ hasText: "检查 Windows 安装路径" });
+  assert.equal(await earlier.getAttribute("data-status"), "failed");
+  assert.equal(await earlier.getByRole("button", { name: "重试" }).count(), 1);
+  assert.ok(await top(earlier) < await top(done));
+  assert.equal(await toggle(done).getAttribute("aria-expanded"), "false", "A finished swarm closes");
+  await open(done);
+  const tasks = done.getByTestId("swarm-task");
+  assert.equal(await tasks.count(), 3);
+  assert.match(await tasks.last().innerText(), /交叉验证[\s\S]*验证者/);
+  assert.equal(await tasks.last().getByRole("img", { name: "已完成" }).count(), 1);
+  assert.ok(await top(page.getByText("/swarm 检查兼容性，交叉验证", { exact: true })) < await top(done));
+  assert.ok(await done.evaluate(item => item.scrollWidth <= item.clientWidth + 1), "The card fits the conversation");
   await page.screenshot({ path: join(output, "tasks.png") });
 
   // A model for the whole swarm, and an explicit plan, are written as the command's own JSON.
   await send(`/swarm ${JSON.stringify({ goal: "审查权限", provider: "codex", model: "gpt-6.2-sol" })}`);
-  await settled(2, 3);
+  const chosen = await settled(2, 3);
   await page.getByText("/swarm 审查权限", { exact: true }).waitFor();
-  assert.match(await tasks.last().innerText(), /验证者 · codex · gpt-6.2-sol/);
+  await open(chosen);
+  // The harness and the model go by the names the rest of the app shows.
+  assert.match(await chosen.getByTestId("swarm-task").last().innerText(), /验证者 · Codex · GPT-6.2 Sol/);
   const plan = {
     tasks: [{ id: "T1", part: "准备", role: "planner", prompt: "梳理入口", provider: "claude", model: "claude-sonnet-demo" },
       { id: "T3", role: "verifier", prompt: "验证入口", after: ["T1"] }],
     concurrency: 33,
   };
   await send(`/swarm ${JSON.stringify(plan)}`);
-  await settled(3, 2);
+  const planned = await settled(3, 2);
   assert.deepEqual(JSON.parse((await commands())[2].prompt.slice(7)), plan);
-  assert.match(await tasks.first().innerText(), /准备[\s\S]*规划者 · claude · claude-sonnet-demo/);
-  assert.match(await tasks.last().innerText(), /验证者/);
+  await open(planned);
+  const steps = planned.getByTestId("swarm-task");
+  assert.match(await steps.first().innerText(), /准备[\s\S]*规划者 · Claude · claude-sonnet-demo/);
+  assert.match(await steps.last().innerText(), /验证者/);
   const latest = await page.evaluate(() => window.currentSwarm().id);
 
   // A finished swarm can be kept; one that failed says why and can be taken up again, with the
   // unsent draft left alone.
-  assert.equal(await list.getByTestId("swarm-save").count(), 1);
-  assert.equal(await list.getByTestId("swarm-retry").count(), 0);
+  assert.equal(await planned.getByRole("button", { name: "保存为工作流" }).count(), 1);
+  assert.equal(await planned.getByRole("button", { name: "重试" }).count(), 0);
   await page.evaluate(() => {
     const run = window.currentSwarm();
     run.status = "failed";
@@ -105,10 +161,12 @@ try {
     Object.assign(run.tasks[1], { status: "failed", error: "需要重新验证" });
   });
   await reopen();
-  const retry = list.getByTestId("swarm-retry");
+  const retry = planned.getByRole("button", { name: "重试" });
   await retry.waitFor();
-  assert.equal(await list.getByTestId("swarm-save").count(), 0);
-  assert.match(await tasks.last().innerText(), /失败[\s\S]*需要重新验证/);
+  assert.equal(await planned.getByRole("button", { name: "保存为工作流" }).count(), 0);
+  assert.equal(await toggle(planned).getAttribute("aria-expanded"), "true", "A failed swarm is open");
+  assert.match(await steps.last().innerText(), /需要重新验证/);
+  assert.equal(await steps.last().getByRole("img", { name: "失败" }).count(), 1);
   await input.fill("保留这个草稿");
   await page.screenshot({ path: join(output, "recovery.png") });
   // Hold a stale workspace refresh until the worker's conversation is open.
@@ -128,6 +186,9 @@ try {
   assert.deepEqual(await page.evaluate(() => window.currentSwarm().tasks.map(task => task.attempts)), [1, 2]);
   assert.equal(await input.inputValue(), "保留这个草稿");
   await input.fill("");
+  // The retried swarm is the same swarm: its card stays where it was started, above the retry.
+  assert.equal(await page.evaluate(async () => (await (await import("/src/services/cleoClient.ts")).cleoClient.listSwarms("desktop-ui")).length), 5);
+  assert.ok(await top(planned) < await top(page.getByText("/swarm · 重试未完成的任务", { exact: true })));
 
   // A worker may already exist on disk but not in the sidebar's workspace snapshot: its row opens
   // it all the same. Inside it nothing can be started.
@@ -138,7 +199,8 @@ try {
       { ...worker, id: "grandchild", parentId: "new-live-child", routingTaskId: "worker", swarmRole: "worker", title: "新下级任务" });
   });
   assert.equal(await page.getByTestId("thread-list").getByText("新子任务").count(), 0);
-  await tasks.first().click();
+  await open(planned);
+  await steps.first().click();
   await page.locator(".breadcrumb strong").filter({ hasText: "新子任务" }).waitFor();
   await page.evaluate(() => window.releaseWorkspace());
   assert.equal(await page.getByTestId("swarm-save").count() + await page.getByTestId("swarm-retry").count(), 0);
@@ -160,30 +222,33 @@ try {
   await page.screenshot({ path: join(output, "run-settings.png") });
 
   // The kept swarm opens on the canvas as an unsaved workflow.
-  await list.getByTestId("swarm-save").click();
+  await planned.getByRole("button", { name: "保存为工作流" }).click();
   await page.getByTestId("workflow-editor").waitFor();
   assert.equal(await page.getByTestId("workflow-state").innerText(), "未保存");
 
   // A slash command can be the very first turn. The new conversation lists its own swarm, not the
-  // previous conversation's, and a deep tree of subtasks stays readable in the sidebar.
+  // previous conversation's. A deep tree of subtasks adds no rows to the sidebar: the conversation
+  // that started it counts what still runs at any depth.
   await page.evaluate(async () => {
     const { snapshot } = await import("/src/services/mockData.ts");
     const worker = snapshot.threads.find(thread => thread.id === "agent-sidebar-refactor");
     let parentId = "desktop-ui";
     for (let i = 1; i <= 16; i++) {
       const id = "nested-" + i;
-      snapshot.threads.push({ ...worker, id, parentId, routingTaskId: id, title: "第 " + i + " 层" });
+      snapshot.threads.push({ ...worker, id, parentId, routingTaskId: id, title: "第 " + i + " 层", status: i === 16 ? "running" : worker.status });
       parentId = id;
     }
   });
   await page.getByTestId("new-thread").click();
   await send("/swarm 评估导航方案和测试覆盖");
-  await settled(5, 3);
+  const first = await settled(5, 3);
   assert.notEqual((await commands()).at(-1).id, "desktop-ui");
-  assert.equal(await list.locator(".subtask-row").count(), 3);
-  const deepRow = page.getByTestId("subtask-row").filter({ hasText: "第 16 层" });
-  await deepRow.waitFor();
-  assert.ok((await deepRow.boundingBox()).width >= 145, "Deeply nested tasks remain readable");
+  assert.equal(await cards.count(), 1);
+  await open(first);
+  assert.equal(await first.getByTestId("swarm-task").count(), 3);
+  const sidebar = page.getByTestId("thread-list");
+  await sidebar.getByRole("button", { name: /^完成独立桌面 UI（.*1 个子任务运行中/ }).waitFor();
+  assert.equal(await sidebar.getByText(/^第 \d+ 层$/).count(), 0, "Subtasks are listed in their conversation, not the sidebar");
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ status: "passed", swarm: true, goal: true, plan: true, nested: true, modelOverride: true, retry: true, savedDraft: true, paidModelTurns: 0 }));
 } finally {

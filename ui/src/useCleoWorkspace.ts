@@ -2078,6 +2078,48 @@ export function useCleoWorkspace() {
     setActiveThreadId(replacementThread?.id ?? null);
     return refreshed;
   };
+  /** Archived work leaves the snapshot with its subtasks: what was open moves to the nearest
+   * conversation still listed, as deleting does. */
+  const leaveHidden = (refreshed: WorkspaceSnapshot) => {
+    const current = snapshot?.threads.find(thread => thread.id === activeThreadId);
+    const projectGone = !refreshed.projects.some(project => project.id === activeProjectId);
+    const threadGone = Boolean(activeThreadId && !refreshed.threads.some(thread => thread.id === activeThreadId));
+    if (!projectGone && !threadGone) return;
+    const space = current?.space ?? activeSpace;
+    const projectId = projectGone ? refreshed.projects.find(project => project.space === space)?.id ?? "" : activeProjectId;
+    const replacement = refreshed.threads.find(thread => thread.space === space && thread.projectId === projectId && !thread.parentId)
+      ?? refreshed.threads.find(thread => thread.space === space && !thread.parentId);
+    selectionRef.current += 1;
+    setActiveProjectId(replacement?.projectId ?? projectId);
+    setActiveThreadId(replacement?.id ?? null);
+  };
+  const archive = async (operation: () => Promise<WorkspaceSnapshot>) => {
+    const listed = new Set(snapshot?.threads.map(thread => thread.id));
+    const refreshed = await refreshWorkspace(operation);
+    // A conversation read while it was being archived is still put away: only one created meanwhile stays.
+    const kept = new Set(refreshed.threads.map(thread => thread.id));
+    setSnapshot(current => current && { ...current, threads: current.threads.filter(thread => kept.has(thread.id)
+      || !listed.has(thread.id) || runLocks.current.has(thread.id)) });
+    leaveHidden(refreshed);
+    return refreshed;
+  };
+  const archiveThread = async (threadId: string) => {
+    if (runLocks.current.has(threadId)) throw new Error(tr("sidebar.archive_blocked"));
+    return archive(() => cleoClient.archiveThread(threadId));
+  };
+  const archiveProject = (projectId: string) => archive(() => cleoClient.archiveProject(projectId));
+  const unarchiveThread = (threadId: string) => refreshWorkspace(() => cleoClient.unarchiveThread(threadId));
+  const unarchiveProject = (projectId: string) => refreshWorkspace(() => cleoClient.unarchiveProject(projectId));
+  /** Delete an archived conversation, or remove an archived project; neither is in the snapshot. */
+  const deleteArchived = async (kind: "project" | "thread", id: string) => {
+    if (kind === "project") return refreshWorkspace(() => cleoClient.removeProject(id));
+    const refreshed = await refreshWorkspace(() => cleoClient.deleteThread(id));
+    setQueues(current => {
+      const { [id]: _deleted, ...others } = current;
+      return others;
+    });
+    return refreshed;
+  };
   const loadModelSettings = async () => {
     setModelSettingsLoading(true);
     setModelSettingsError(null);
@@ -2230,6 +2272,12 @@ export function useCleoWorkspace() {
     deleteThread,
     moveThread,
     removeProject,
+    archiveThread,
+    archiveProject,
+    unarchiveThread,
+    unarchiveProject,
+    deleteArchived,
+    listArchived: () => cleoClient.listArchived(),
     loadModelSettings,
     applyModelSettings,
     loadAgentInstructions,

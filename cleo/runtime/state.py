@@ -99,6 +99,10 @@ class RuntimeState(BaseModel):
     projects: dict[str, list[str]] = Field(default_factory=_default_projects)
     recent_threads: dict[str, list[str]] = Field(default_factory=_default_recent_threads)
     project_paths: dict[str, dict[str, str]] = Field(default_factory=_default_project_paths)
+    # A timestamp marks an archived project without losing its registered directory.
+    archived_projects: dict[str, dict[str, str]] = Field(
+        default_factory=dict, exclude_if=lambda spaces: not any(spaces.values()),
+    )
     removed_projects: dict[str, list[str]] = Field(default_factory=_default_removed_projects)
 
     @field_validator("ui_language", mode="before")
@@ -224,6 +228,7 @@ class Runtime:
         self.recent_threads = state.recent_threads
         self.project_paths = state.project_paths
         self.removed_projects = state.removed_projects
+        self.archived_projects = state.archived_projects
         self.sync_projects_from_disk()
 
     def ensure_runtime_json(self) -> None:
@@ -360,6 +365,26 @@ class Runtime:
         ]
         self.update_runtime_json()
 
+    def set_project_archive(self, space: str, name: str, archived_at: str | None) -> None:
+        """Archive or restore a registered folder, retaining its path and history."""
+        if space not in MEMORY_SPACES:
+            raise ValueError(f"unsupported memory space: {space}")
+        previous = self.archived_projects
+        project = self.current_project
+        self.archived_projects = {**previous, space: dict(previous.get(space, {}))}
+        if archived_at:
+            self.archived_projects[space][name] = archived_at
+            if self.current_space == space and self.current_project == name:
+                self.current_project = None
+        else:
+            self.archived_projects[space].pop(name, None)
+        try:
+            self.update_runtime_json()
+        except OSError:
+            self.archived_projects = previous
+            self.current_project = project
+            raise
+
     def remove_project(self, space: str, project_name: str) -> None:
         """Hide a project without deleting its directory or saved sessions."""
         if space not in MEMORY_SPACES:
@@ -373,6 +398,7 @@ class Runtime:
             project for project in self.projects[space] if project != name
         ]
         self.project_paths[space].pop(name, None)
+        self.archived_projects.get(space, {}).pop(name, None)
         if name not in self.removed_projects[space]:
             self.removed_projects[space].append(name)
         if self.current_space == space and self.current_project == name:
@@ -433,7 +459,9 @@ class Runtime:
         返回:
             项目名列表, 被 chat.py 的交互提示与项目切换校验消费。
         """
-        return list(self.projects[space or self.current_space])
+        space = space or self.current_space
+        return [name for name in self.projects[space]
+                if name not in self.archived_projects.get(space, {})]
 
     def sync_projects_from_disk(self) -> None:
         """扫描磁盘上各 space 的项目目录, 把未登记的项目并入状态后落盘。
@@ -470,6 +498,7 @@ class Runtime:
             recent_threads=self.recent_threads,
             project_paths=self.project_paths,
             removed_projects=self.removed_projects,
+            archived_projects=self.archived_projects,
         )
         self.current_space = state.current_space
         self.current_project = state.current_project
@@ -478,4 +507,5 @@ class Runtime:
         self.recent_threads = state.recent_threads
         self.project_paths = state.project_paths
         self.removed_projects = state.removed_projects
+        self.archived_projects = state.archived_projects
         self._write_runtime_state(state)

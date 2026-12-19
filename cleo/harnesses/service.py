@@ -48,6 +48,7 @@ from cleo.harnesses.provider import (
 from cleo.i18n import tr, tr_all
 from cleo.routing.scope import bind_parent, current_swarm_role, stored_swarm_role, swarm_role
 from cleo.runtime.usage import RateLimitWindowUsage
+from cleo.sessions.archive import set_archived
 from cleo.sessions.ports import SessionRepository
 
 # Streamed reply text is shown at once and reaches the session log this often at most: an
@@ -305,6 +306,8 @@ class AgentService:
             native_session_id=native_session_id,
             space=self._space,
         )
+        if stored and stored["status"] == "archived":
+            raise ValueError(tr("service.restore_before_opening"))
         stored_handle = (stored or {}).get("id")
         if stored_handle in self._sessions:
             raise ValueError(f"Session {stored_handle} is already active.")
@@ -1474,12 +1477,36 @@ class AgentService:
         self._store.refresh_compact(session_id)
 
     async def archive_session(self, session_id: str) -> None:
-        """归档会话: provider 侧归档、移除本地路由、状态置 archived。"""
-        route = self._route(session_id)
-        method = self._capability(route.provider, "archive_session")
-        await method(route.provider_session_id)
-        self._sessions.pop(session_id, None)
-        self._store.set_status(session_id, "archived")
+        """Archive a live route or a persisted native thread without resuming it."""
+        manifest = self._store.load_manifest(session_id)
+        if manifest["status"] == "archived":
+            return
+        if manifest["status"] == "running":
+            raise ValueError(tr("service.archive_busy"))
+        route = self._sessions.get(session_id)
+        if route is not None:
+            if self.pending_questions(session_id):
+                raise ValueError(tr("service.archive_busy"))
+            archive = getattr(route.provider, "archive_session", None)
+            await (archive or route.provider.close)(route.provider_session_id)
+            self._sessions.pop(session_id, None)
+        else:
+            provider = self._providers.get(manifest["provider"])
+            archive_native = getattr(provider, "archive_native_session", None)
+            if archive_native and manifest.get("native_session_id"):
+                await archive_native(manifest["native_session_id"])
+        set_archived(self._store, session_id, True)
+
+    async def unarchive_session(self, session_id: str) -> None:
+        """Restore by native id even after restart. Open the route only on the next turn."""
+        manifest = self._store.load_manifest(session_id)
+        if manifest["status"] != "archived":
+            return
+        provider = self._providers.get(manifest["provider"])
+        restore = getattr(provider, "unarchive_session", None)
+        if restore and manifest.get("native_session_id"):
+            await restore(manifest["native_session_id"])
+        set_archived(self._store, session_id, False)
 
     def computer_owner(self, client_key: str) -> str | None:
         """Purpose: Find the session whose computer MCP server uses a key. Output: handle."""

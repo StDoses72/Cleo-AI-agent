@@ -1,0 +1,95 @@
+import { translator } from "../electron/i18n.mjs";
+import type { SwarmRun, TimelineItem } from "./types";
+
+/** Where a conversation started a swarm: the user's `/swarm` message, or an agent's `run_swarm` call. */
+interface Launch {
+  item: TimelineItem;
+  /** The clock time (minutes of the day) its turn began at, and the next turn after it. */
+  start?: number;
+  end?: number;
+}
+
+// A retry takes up the swarm that is already there; it starts none.
+const RETRIES = (["zh-CN", "en"] as const).map(language => translator(language)("experiments.retry"));
+const isRetry = (content: string) => RETRIES.includes(content) || /^\/swarm\s+retry\s/.test(content);
+
+const clock = (time: string) => {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(time);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : undefined;
+};
+/** `a` comes before `b` on the clock. Messages show no date, so under half a day counts. */
+const earlier = (a: number, b: number) => {
+  const gap = (b - a + 1440) % 1440;
+  return gap > 0 && gap < 720;
+};
+
+/** Purpose: Find where swarms were started among the loaded items, in timeline order. */
+export function swarmLaunches(items: TimelineItem[]): Launch[] {
+  const launches: Launch[] = [];
+  let start: number | undefined;
+  let turn: Launch[] = [];
+  for (const item of items) {
+    if (item.type === "message" && item.role === "user" && !item.steer) {
+      start = clock(item.time);
+      for (const launch of turn) launch.end = start;
+      turn = [];
+      if (!/^\/swarm\s/.test(item.content) || isRetry(item.content)) continue;
+    } else if (item.type !== "tool" || !/(^|[^a-z])run_swarm$/i.test(item.name)) continue;
+    const launch = { item, start };
+    launches.push(launch);
+    turn.push(launch);
+  }
+  return launches;
+}
+
+/** Purpose: Put each swarm where the conversation started it.
+ * A swarm does not record the turn it came from, so the place is worked out: a `run_swarm` call
+ * whose result names the swarm is that swarm's; the others go to the remaining starting points in
+ * order, oldest to oldest, skipping a pair the clock rules out (a swarm from before the turn began
+ * or after the next one did).
+ * Input: the loaded items, the conversation's swarms, and whether history before the items is not
+ * loaded: then the newest swarms are the ones in view, and pairing runs from the end.
+ * Output: `placed` maps an item id to the swarms started there, oldest first; `loose` are the
+ * swarms with no starting point among the items.
+ */
+export function anchorSwarms(items: TimelineItem[], runs: SwarmRun[], fromEnd = false) {
+  const placed = new Map<string, SwarmRun[]>();
+  const taken = new Set<string>();
+  const put = (launch: Launch, run: SwarmRun) => {
+    placed.set(launch.item.id, [...placed.get(launch.item.id) ?? [], run]);
+    taken.add(run.id);
+  };
+  const oldestFirst = [...runs].sort((a, b) => a.createdAt - b.createdAt);
+  const open: Launch[] = [];
+  for (const launch of swarmLaunches(items)) {
+    const { item } = launch;
+    if (item.type === "tool" && item.output) {
+      const named = oldestFirst.find(run => !taken.has(run.id) && item.output!.includes(run.id));
+      if (named) { put(launch, named); continue; }
+      // A finished call whose whole result names no swarm of this conversation started none.
+      if (item.status !== "running" && !item.more?.output) continue;
+    }
+    open.push(launch);
+  }
+  const rest = oldestFirst.filter(run => !taken.has(run.id));
+  /** Negative: the swarm is older than the launch's turn. Positive: newer. Zero: it may be its swarm. */
+  const side = (run: SwarmRun, launch: Launch) => {
+    const created = new Date(run.createdAt);
+    const at = created.getHours() * 60 + created.getMinutes();
+    if (launch.start !== undefined && earlier(at, launch.start)) return -1;
+    // Made in the minute the next turn began, it is that turn's: a swarm is made as a turn starts.
+    if (launch.end !== undefined && (earlier(launch.end, at) || (at === launch.end && at !== launch.start))) return 1;
+    return 0;
+  };
+  let launch = fromEnd ? open.length - 1 : 0;
+  let run = fromEnd ? rest.length - 1 : 0;
+  const step = fromEnd ? -1 : 1;
+  while (open[launch] && rest[run]) {
+    const where = side(rest[run], open[launch]) * step;
+    if (!where) { put(open[launch], rest[run]); launch += step; run += step; }
+    // The swarm lies behind this launch on the way: its own starting point is not loaded.
+    else if (where < 0) run += step;
+    else launch += step;
+  }
+  return { placed, loose: oldestFirst.filter(item => !taken.has(item.id)) };
+}

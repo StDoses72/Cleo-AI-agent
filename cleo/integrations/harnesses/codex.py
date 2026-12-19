@@ -1130,23 +1130,26 @@ class CodexProvider:
             await runtime.thread.compact()
 
     async def archive_session(self, session_id: str) -> None:
-        """归档 thread 并释放本地运行时(先中断进行中的 turn)。
+        """Archive an idle thread. A failed archive leaves its route usable."""
+        runtime = self._sessions[session_id]
+        async with runtime.lock:
+            if runtime.active_turn is not None:
+                raise ValueError(tr("service.archive_busy"))
+            await runtime.client.thread_archive(runtime.thread.id)
+            self._sessions.pop(session_id)
+        await runtime.client.close()
 
-        由 ``AgentAdapter.archive_session`` 调用, CLI productivity 界面
-        (cleo/cli/productivity.py:493)触发。
-        参数:
-            session_id: 目标 session id; 归档后该 session 从 ``_sessions``
-                移除, 其 client 被关闭。
-        """
-        runtime = self._sessions.pop(session_id)
-        try:
-            runtime.approvals.cancel_all()
-            async with runtime.lock:
-                if runtime.active_turn is not None:
-                    await runtime.active_turn.interrupt()
-                await runtime.client.thread_archive(runtime.thread.id)
-        finally:
-            await runtime.client.close()
+    async def archive_native_session(self, native_id: str) -> None:
+        """Archive after the app or idle release closed the original client."""
+        async with self._client() as client:
+            await client.thread_archive(native_id)
+
+    async def unarchive_session(self, native_id: str) -> None:
+        """Older Codex clients may only support local restoration."""
+        async with self._client() as client:
+            restore = getattr(client, "thread_unarchive", None)
+            if restore:
+                await restore(native_id)
 
     async def cancel(self, session_id: str) -> None:
         """中断 session 中正在运行的 turn。

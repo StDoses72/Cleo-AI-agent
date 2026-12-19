@@ -20,7 +20,12 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.getByTestId("conversation").waitFor();
   // The "+" on the development section always starts a development task (approvals only exist there).
-  await page.getByTestId("new-task-in-section").click();
+  const newTaskButton = page.getByTestId("new-task-in-section");
+  await newTaskButton.click();
+  // With folders added, the "+" asks where the task goes; the project in use is listed first.
+  if (await newTaskButton.getAttribute("aria-haspopup")) {
+    await page.getByRole("menu", { name: "新任务" }).getByRole("menuitemradio").first().click();
+  }
   const input = page.getByTestId("composer-input");
   const prompt = page.getByTestId("approval-prompt");
   const stop = page.getByTestId("stop-button");

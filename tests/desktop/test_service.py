@@ -119,6 +119,7 @@ class FakeRuntime:
             "non_productivity": {},
             "productivity": {},
         }
+        self.archived_projects = {}
         self.removed_projects = {
             "non_productivity": [],
             "productivity": [],
@@ -158,7 +159,14 @@ class FakeRuntime:
             project for project in self.removed_projects[space] if project != name
         ]
 
+    def set_project_archive(self, space: str, name: str, archived_at: str | None) -> None:
+        if archived_at:
+            self.archived_projects.setdefault(space, {})[name] = archived_at
+        else:
+            self.archived_projects.get(space, {}).pop(name, None)
+
     def remove_project(self, space: str, name: str) -> None:
+        self.archived_projects.get(space, {}).pop(name, None)
         self.projects[space] = [project for project in self.projects[space] if project != name]
         self.project_paths[space].pop(name, None)
         if name not in self.removed_projects[space]:
