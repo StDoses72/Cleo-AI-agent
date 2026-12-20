@@ -29,7 +29,6 @@ TASKS = ("task-a", "task-b", "task-c")
 def _conversation(store, session_id: str, space: str, project: str, text: str | None) -> dict:
     manifest = store.create_session(
         session_id=session_id, space=space, project=project, provider="codex", owner_type="user",
-        **({"cwd": None} if space == "non_productivity" else {}),
     )
     if text is not None:
         store.append_events(session_id=session_id, space=space, project=project, events=[
@@ -64,8 +63,8 @@ def _desktop(tmp_path: Path):
     for name in TASKS:
         manifest = _conversation(store, name, "productivity", "p", f"work on {name}")
         indexes[name] = TimelineIndex(store, manifest)
-    chat = _conversation(store, "chat-a", "non_productivity", "general", "hello")
-    indexes["chat-a"] = TimelineIndex(store, chat)
+    task = _conversation(store, "general-task", "productivity", "general", "hello")
+    indexes["general-task"] = TimelineIndex(store, task)
     for index in indexes.values():
         index.page()
         _written_by_another_version(index)
@@ -150,28 +149,11 @@ def test_a_conversation_whose_index_is_missing_is_listed_without_building_it(tmp
         workspace = await service.load_workspace()
 
         assert {thread["id"] for thread in workspace["threads"]} == set(indexes)
-        assert "chat-a" in {thread["id"] for thread in workspace["threads"]}, (
-            "a chat with messages must not be hidden because its index is not built yet")
+        assert "general-task" in {thread["id"] for thread in workspace["threads"]}, (
+            "a task with messages must not be hidden because its index is not built yet")
         for name in others:
             assert _stored_version(indexes[name]) is None
         assert set(read) <= {first["activeThreadId"]}
-
-    asyncio.run(scenario())
-
-
-def test_a_chat_that_was_never_used_stays_hidden(tmp_path) -> None:
-    async def scenario() -> None:
-        service, _indexes, _read = _desktop(tmp_path)
-        store = service.store
-        _conversation(store, "chat-empty", "non_productivity", "general", None)
-        # Its log is small, so listing still indexes it and can tell that nothing was said.
-        empty = TimelineIndex(store, store.load_manifest("chat-empty"))
-        assert not empty.path.exists()
-
-        workspace = await service.load_workspace()
-
-        assert "chat-empty" not in {thread["id"] for thread in workspace["threads"]}
-        assert _stored_version(empty) == PROJECTION_VERSION
 
     asyncio.run(scenario())
 

@@ -19,7 +19,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/task-dark-zh.png">
-  <img src="docs/assets/readme/task-light-zh.png" alt="Cleo 中的一个开发任务：对话、委派给 Claude 和 Codex 的两个子任务，以及旁边带提交、推送和创建 PR 的 diff" width="100%">
+  <img src="docs/assets/readme/task-light-zh.png" alt="Cleo 中的一个开发任务：对话、一张蜂群卡片（Claude 和 Codex 上的两个子任务已完成），以及旁边带提交、推送和创建 PR 的 diff" width="100%">
 </picture>
 
 <p align="center"><sub>截图来自 Cleo 的演示模式，内容为示例数据；明暗随你的 GitHub 主题切换。</sub></p>
@@ -28,9 +28,9 @@
 
 ## 为什么用 Cleo
 
-每个代码 agent 都有自己的历史、权限和项目上下文，通用助手对它们一无所知。Cleo 是架在你已有 agent 之上的一层产品：
+每个代码 agent 都有自己的历史、权限和项目上下文。Cleo 是架在你已有 agent 之上的一层产品：
 
-- **一个工作区**：开发任务和通用对话共用一条侧栏和一个搜索。
+- **一个工作区**：所有 harness 的任务共用一条侧栏和一个搜索。
 - **你的 harness，你的账号**：Cleo 驱动原生的 Codex、Claude 和 Gemini 客户端，沿用它们已有的登录和会话目录。没有 Cleo 账号，也没有托管服务。
 - **agent 之间能协作**：一个任务可以中途换 harness 并保留历史，可以把子任务委派给另一个 harness，也可以按工作流运行，每一步是一个独立的 agent。
 - **本地、可审计**：会话、记忆、配置和工具日志都是你机器上的文件。
@@ -48,8 +48,6 @@
 | **Gemini** | Google AI Pro / Ultra 订阅走 Antigravity CLI，API Key 或 Google Cloud 走 Antigravity SDK。 |
 | **ACP agent** | 内置 OpenCode、Gemini CLI、Copilot 和 Grok 预设。其他支持 Agent Client Protocol 的 agent 在 `harnesses.json` 中添加。 |
 
-通用对话使用你配置的任意模型：API provider，或通过官方 CLI 登录的订阅。
-
 ### 任务中途换 harness
 
 在开发任务里选另一个 harness，等当前回合结束后，它从下一条消息开始接手。接手时拿到一份此前对话的简报：最近 8 轮的请求和回复原文、工具调用及其结果，以及更早请求的目录；其余细节通过只读的 MCP 服务回查原始记录。只有最近一次切换之后发出的消息可以编辑。
@@ -58,7 +56,7 @@
 
 在开发对话里试试 `/swarm 检查这次改动可能引入的回归和漏掉的测试`。规划者可以把复杂的分支再拆成子蜂群，执行者各自完成分工，最后由独立的验证者核对结果。
 
-你可以为整个团队指定 harness 和模型，也可以让规划者参考你的偏好与本地 [Artificial Analysis 评测](docs/benchmark-routing.md)选模型。分工列在回答下方的「子任务」里：打开任意子会话、重试未完成的任务，或把这次分工保存为可编辑的工作流。详见[蜂群协作](docs/swarm.md)。
+你可以为整个团队指定 harness 和模型，也可以让规划者参考你的偏好与本地 [Artificial Analysis 评测](docs/benchmark-routing.md)选模型。每次蜂群是一张卡片，位于发起它的那一轮：打开任意子会话、重试未完成的任务，或把这次分工保存为可编辑的工作流。子任务不占侧栏。详见[蜂群协作](docs/swarm.md)。
 
 ### 工作流
 
@@ -102,6 +100,7 @@ AI 按任务选择目标：按会话隔离的内置浏览器，经 Cleo 扩展�
 - **回复里的演示**：agent 可以在回复里放一个能直接操作的小演示。它在原位运行，处于沙箱中：没有网络、不能读写文件，也碰不到 Cleo。
 - **排队与 Steer**：回合运行期间发送的消息先进入队列。可以 Steer 进当前回合，也可以等它作为下一条发送。
 - **编辑即回退**：编辑之前的消息，对话回到那一刻并重新发送。
+- **归档**：右键对话，或点项目文件夹上的归档按钮。提示条里可以撤销，之后在「设置 → 已归档」恢复或删除。
 - **共享 Codex 会话**：空闲时 Cleo 会释放 Codex 会话，Codex 应用或 CLI 可以接着同一个线程继续。
 - **本机 skills**：在 Claude 或 Codex 任务里输入 `/`，搜索并调用本机的 skill。
 - **可回退的更新**：新版本启动失败时回到上一个版本。更新确认成功后只保留当前版本，历史版本可以重新下载，恢复入口始终可用。
@@ -122,8 +121,8 @@ AI 按任务选择目标：按会话隔离的内置浏览器，经 Cleo 扩展�
 
 首次启动后：
 
-1. 打开「设置 → 模型连接」，新增一个连接：带 Key 的 API provider，或通过 CLI 登录的订阅。
-2. 做开发任务时，在输入框里选择文件夹和 harness。Codex 与 Claude 沿用各自客户端已有的登录。
+1. 点「新任务」，在输入框里选择文件夹和 harness。Codex 与 Claude 沿用各自客户端已有的登录。
+2. 可选：在「设置 → 模型连接」添加 API provider 或订阅。Cleo 自己的调用使用这些连接，例如按任务统计用量。
 
 API Key 只写入本地配置，桌面读取接口不会回传明文。接下来请看[快速开始](docs/GETTING_STARTED.md)。
 
@@ -158,7 +157,7 @@ Copy-Item cleo\config\templates\harnesses.example.json config\harnesses.json
 Set-Location ui; npm install; npm start
 ```
 
-启动前在 `config/cleo.json` 中至少填写一个可用的模型 profile。`npm start` 构建界面并启动 Electron，由它从源码目录启动 Python 后端（`python -m cleo.desktop.server`）。保持虚拟环境处于激活状态，或用 `CLEO_PYTHON` 指向它的解释器。对话 agent 的浏览器工具另需 `npm install -g agent-browser@0.33.1`。
+`npm start` 构建界面并启动 Electron，由它从源码目录启动 Python 后端（`python -m cleo.desktop.server`）。保持虚拟环境处于激活状态，或用 `CLEO_PYTHON` 指向它的解释器。
 
 Cleo 不提供终端 CLI，后端只通过桌面端和 MCP 入口使用。
 
@@ -167,14 +166,13 @@ Cleo 不提供终端 CLI，后端只通过桌面端和 MCP 入口使用。
 ```mermaid
 flowchart TB
   UI["Cleo Desktop<br/>Electron · React"] -- "JSONL over stdio" --> SVC["桌面服务<br/>Python，运行在本机"]
-  SVC --> CHAT["对话 agent<br/>Deep Agents + 你配置的模型"]
   SVC --> WF["工作流编排器<br/>每一步一段子会话"]
   SVC --> RT["蜂群协作<br/>规划者、执行者与验证者"]
   SVC --> AD["Harness 适配器"]
   WF --> AD
   RT --> AD
   AD --> H["Codex · Claude · Antigravity SDK · ACP agent"]
-  CHAT --> ST[("会话存储<br/>events.jsonl + 可重建索引")]
+  SVC --> ST[("会话存储<br/>events.jsonl + 可重建索引")]
   AD --> META[("任务信息与原生记录引用")]
   H --> MCP["按需只读查询"]
   MCP --> MEM["原生记忆和历史"]
@@ -187,7 +185,7 @@ flowchart TB
 3. 桌面端从原生记录和实时事件构建时间线。
 4. 历史内容只供参考，不能授予权限。
 
-Harness 通过 Cleo 为它们启动的 MCP 服务使用记忆、蜂群、工作流和电脑使用工具。其中两个同时安装为命令，供其他客户端使用：
+Cleo 为每个 harness 会话启动一个 MCP 服务 `cleo`。工具按前缀分组，只在适用时挂载：`memory_*`、`swarm_*`、`task_*`、`workflow_*`、`handoff_*`。电脑使用是单独的服务 `cleo_computer`。其中两个入口同时安装为命令，供其他客户端使用：
 
 | 命令 | 工具 |
 | --- | --- |
@@ -202,8 +200,7 @@ local-first 不等于离线：
 
 - 配置、会话、记忆、runtime state 和工具审计保存在本机。
 - prompt、附件和工具上下文会发送给你选择的模型或 harness provider，受该服务的政策约束。
-- 浏览器工具可以访问网络；默认拒绝 localhost、局域网、链路本地和云 metadata 地址。
-- shell 工具与 coding harness 能运行命令、修改文件，范围取决于 `cleo.json`、`harnesses.json` 和 provider 自身的 sandbox/approval 设置。
+- coding harness 能运行命令、修改文件、访问网络，范围取决于 `harnesses.json` 和 provider 自身的 sandbox/approval 设置。
 - `config/cleo.json` 包含 API Key，不要提交或共享。
 
 部署前请阅读[配置与安全边界](docs/CONFIGURATION.md)。
@@ -212,7 +209,7 @@ local-first 不等于离线：
 
 ```text
 Cleo-AI-agent/
-├── cleo/        Python 后端：agent、桌面服务、会话、记忆、harness、蜂群、工作流
+├── cleo/        Python 后端：桌面服务、会话、记忆、harness、蜂群、工作流
 ├── ui/          Electron + React 桌面客户端
 ├── download/    Cleo 官网与下载脚本（GitHub Pages）
 ├── docs/        使用指南、架构、决策记录与发布说明

@@ -42,8 +42,7 @@ def test_project_restart_and_restore_preserve_files_history_and_space(desktop, t
         folder = tmp_path / "app"
         folder.mkdir()
         (folder / "work.txt").write_text("keep")
-        for space in ("productivity", "chat"):
-            await desktop.add_project(space=space, project_path=str(folder))
+        await desktop.add_project(space="productivity", project_path=str(folder))
         add(desktop, "a", project="app", status="failed", error="original failure")
         add(desktop, "b", project="app")
         desktop._activate(desktop.store.load_manifest("a"))
@@ -58,7 +57,8 @@ def test_project_restart_and_restore_preserve_files_history_and_space(desktop, t
                                   adapter=FakeAdapter(desktop.store))
         workspace = await reopened.load_workspace()
         projects = {item["id"] for item in workspace["projects"]}
-        assert "productivity:app" not in projects and "chat:app" in projects
+        assert "productivity:app" not in projects
+        assert all(p.startswith("productivity:") for p in projects)
         assert not ids(workspace)
         archive = await reopened.list_archived()
         assert archive == await desktop.list_archived()
@@ -124,11 +124,13 @@ def test_busy_descendant_blocks_whole_group_before_any_side_effect(desktop, busy
     asyncio.run(scenario())
 
 
-def test_chat_and_legacy_archive_can_be_restored_or_deleted(desktop):
+def test_task_and_legacy_archive_can_be_restored_or_deleted(desktop):
     async def scenario():
-        thread = await desktop.create_thread(space="chat", project_id_value="chat:general")
+        thread = await desktop.create_thread(
+            space="productivity", project_id_value="productivity:general",
+        )
         key = thread["id"]
-        desktop.store.append_event(space="non_productivity", project="general", session_id=key,
+        desktop.store.append_event(space="productivity", project="general", session_id=key,
                                    actor="user", event_type="user_message", content="keep me")
         assert not ids(await desktop.archive_thread(thread_id=key))
         assert ids(await desktop.list_archived()) == {key}
@@ -207,7 +209,7 @@ def test_empty_project_can_be_removed_from_archive_without_touching_folder(tmp_p
         service = _service(tmp_path)
         folder = tmp_path / "empty"
         folder.mkdir()
-        result = await service.add_project(space="chat", project_path=str(folder))
+        result = await service.add_project(space="productivity", project_path=str(folder))
         key = result["selectedProjectId"]
         await service.archive_project(project_id_value=key)
         assert (await service.list_archived())["projects"][0]["id"] == key

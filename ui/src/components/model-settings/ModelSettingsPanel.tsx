@@ -1,72 +1,48 @@
 import { t as tr } from "../../../electron/i18n.mjs";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronRight, MoreHorizontal } from "lucide-react";
-import { cleoClient } from "../../services/cleoClient";
+import { useEffect, useState } from "react";
+import { Check, MoreHorizontal } from "lucide-react";
 import type { ApplyModelSettings, ModelProfileSummary, ModelSettings } from "../../types";
-import { billingLabel, isAccount, modelLabel, profileLabel, profileModels, providerInfo } from "./catalog";
+import { billingLabel, isAccount, profileLabel, profileModels, providerInfo } from "./catalog";
 import { ConnectionDetails, type ConnectionStatus } from "./ConnectionDetails";
 import { ConnectionWizard } from "./ConnectionWizard";
-import { ModelPicker, type ModelChoice } from "./ModelPicker";
 import "./model-settings.css";
 
 export type ModelsPage = "current" | "add";
 
-function Summary({ profile, model, children }: { profile?: ModelProfileSummary; model?: string; children?: ReactNode }) {
-  return <div className="ms-summary"><span className="ms-mark large">{profile ? providerInfo(profile).mark : "·"}</span><div><strong>{model ? modelLabel(model) : tr("modelsettingspanel.select_a_model")}</strong><div className="ms-meta">{profile && <>{profileLabel(profile)}<span>· {billingLabel(profile)}</span></>}</div></div>{children}</div>;
-}
-
-export function ModelSettingsPanel({ page, settings, busy, activeProfileId, onApply, onNavigate, loadError, onRetry, active = true }: {
+export function ModelSettingsPanel({ page, settings, busy, onApply, onNavigate, loadError, onRetry, active = true }: {
   page: ModelsPage; settings: ModelSettings | null; busy: boolean; onApply: ApplyModelSettings;
-  activeProfileId?: string;
   loadError?: string | null;
   onRetry?: () => void;
   active?: boolean;
   onNavigate: (page: ModelsPage) => void;
 }) {
   const [details, setDetails] = useState<string | null>(null);
-  const [picker, setPicker] = useState<{ target: "chat"; connection?: string } | null>(null);
   const [statuses, setStatuses] = useState<Record<string, ConnectionStatus>>({});
   const [reconnect, setReconnect] = useState<ModelProfileSummary | null>(null);
   const [wizardOpen, setWizardOpen] = useState(page === "add");
-  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const changingModel = useRef(false);
-  useEffect(() => { setError(""); if (page === "add") setWizardOpen(true); }, [page]);
+  useEffect(() => { if (page === "add") setWizardOpen(true); }, [page]);
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(""), 3000); return () => clearTimeout(timer); }, [notice]);
   if (!settings) return <div className="model-settings ms-loading" role={loadError ? "alert" : "status"}>
     {loadError || tr("modelsettingspanel.loading_model_configuration")}{loadError && <button className="ms-link" onClick={onRetry} disabled={busy}>{tr("app.retry")}</button>}
   </div>;
-  const chat = settings.profiles.find(p => p.name === settings.activeAgent);
   const detail = settings.profiles.find(p => p.name === details);
-  const changeModel = async (choice: ModelChoice) => {
-    if (changingModel.current || busy) return;
-    setError("");
-    changingModel.current = true;
-    try { await onApply(() => cleoClient.selectChatModel(choice.profileId, choice.model)); setPicker(null); setNotice(tr("modelsettingspanel.default_model_for_new_chats_updated")); }
-    catch (error) { setError(error instanceof Error ? error.message : tr("modelsettingspanel.switch_failed")); }
-    finally { changingModel.current = false; }
-  };
   return <div className="model-settings" data-testid="model-settings">
     {loadError && <p className="ms-error" role="alert">{loadError}
       <button className="ms-link" onClick={onRetry} disabled={busy}>{tr("app.retry")}</button></p>}
     {page === "current" && <>
-      <div className="ms-section-label">{tr("modelsettingspanel.default_model_for_new_chats")}</div>
-      <Summary profile={chat} model={chat?.model}><button className="ms-secondary" disabled={busy} onClick={() => setPicker({ target: "chat" })}>{tr("modelsettingspanel.switch_model")}<ChevronRight /></button></Summary>
       <div className="ms-section-heading"><h3>{tr("modelsettingspanel.added_connections")}<span>{settings.profiles.length}</span></h3></div>
       <div className="ms-connections">{settings.profiles.map(profile => {
         const status = statuses[profile.name];
-        const role = settings.activeAgent === profile.name ? tr("modelsettingspanel.chat_default") : activeProfileId === profile.name ? tr("modelsettingspanel.current_conversation") : "";
         return <div className="ms-connection-row" key={profile.name}>
-          <span className="ms-mark">{providerInfo(profile).mark}</span><div className="ms-connection-body"><strong>{profileLabel(profile)}{role && <span className="ms-role">{role}</span>}</strong><div className="ms-meta">{billingLabel(profile)}<span>· {profileModels(profile).length} {tr("modelsettingspanel.models")}</span></div></div>
+          <span className="ms-mark">{providerInfo(profile).mark}</span><div className="ms-connection-body"><strong>{profileLabel(profile)}</strong><div className="ms-meta">{billingLabel(profile)}<span>· {profileModels(profile).length} {tr("modelsettingspanel.models")}</span></div></div>
           <span className={`ms-connection-status ${status?.state || ""}`}>{status?.state === "connected" ? (isAccount(profile) ? tr("connectiondetails.client_checks_passed") : tr("connectiondetails.verified")) : status?.state === "error" ? tr("connectiondetails.needs_checking") : status?.state === "checking" ? tr("connectiondetails.verifying") : tr("connectiondetails.configured")}</span>
           <button className="ms-icon" aria-label={tr("modelsettingspanel.manage_value", { p0: profileLabel(profile) })} title={tr("modelsettingspanel.manage_connections")} onClick={() => setDetails(profile.name)}><MoreHorizontal /></button>
         </div>;
       })}</div>
     </>}
     {wizardOpen && <div hidden={page !== "add"}><ConnectionWizard key={reconnect?.name || "new"} active={active && page === "add"} existing={reconnect} settings={settings} busy={busy} onApply={onApply} onDone={() => { setNotice(reconnect ? tr("modelsettingspanel.connection_updated") : tr("modelsettingspanel.connection_added")); setReconnect(null); setWizardOpen(false); onNavigate("current"); }} /></div>}
-    {error && !picker && <p className="ms-error" role="alert">{error}</p>}
     {notice && <div className="ms-notice" role="status"><Check />{notice}</div>}
-    {active && picker && <ModelPicker title={tr("modelsettingspanel.choose_the_default_chat_model")} profiles={settings.profiles.filter(p => !picker.connection || p.name === picker.connection)} selected={{ profileId: picker.connection || settings.activeAgent, model: settings.profiles.find(p => p.name === (picker.connection || settings.activeAgent))!.model }} busy={busy} error={error} onSelect={choice => void changeModel(choice)} onClose={() => { setPicker(null); setError(""); }} />}
-    {active && detail && <ConnectionDetails key={detail.name} profile={detail} settings={settings} busy={busy} activeProfileId={activeProfileId} status={statuses[detail.name]} onStatus={status => setStatuses(current => ({ ...current, [detail.name]: status }))} onApply={onApply} onClose={() => setDetails(null)} onReconnect={() => { setReconnect(detail); setDetails(null); onNavigate("add"); }} />}
+    {active && detail && <ConnectionDetails key={detail.name} profile={detail} settings={settings} busy={busy} status={statuses[detail.name]} onStatus={status => setStatuses(current => ({ ...current, [detail.name]: status }))} onApply={onApply} onClose={() => setDetails(null)} onReconnect={() => { setReconnect(detail); setDetails(null); onNavigate("add"); }} />}
   </div>;
 }

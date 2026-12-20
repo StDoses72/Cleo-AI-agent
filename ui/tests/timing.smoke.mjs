@@ -61,7 +61,7 @@ try {
               { id: "3", label: "保存结果", category: "stage", parentId: null, status: value.status, elapsedMs: 1000 }] };
         }
         if (method === "get_pending_questions" || method === "get_local_skills") return [];
-        if (method === "get_runtime_catalog") return { nonProductivityProfiles: [], defaultNonProductivityProfile: "", defaultProductivityProvider: "codex", productivityProviders: [] };
+        if (method === "get_runtime_catalog") return { defaultProductivityProvider: "codex", productivityProviders: [] };
         if (method === "get_productivity_models") return { provider: "codex", source: "sdk", models: [] };
         if (method === "stream_turn") return new Promise(resolve => {
           summary.id = "live-attempt"; summary.turnId = "live-turn";

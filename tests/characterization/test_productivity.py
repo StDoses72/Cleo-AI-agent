@@ -63,8 +63,6 @@ def test_undo_restores_the_latest_turn(
     before = backend.call("load_thread", thread_id=thread["id"])
     undone = backend.call("undo_changes", thread_id=thread["id"])
     again = backend.call_error("undo_changes", thread_id=thread["id"])
-    chat = backend.call("create_thread", space="chat", project_id_value="chat:general")
-    chat_undo = backend.call_error("undo_changes", thread_id=chat["id"])
     assert_golden("productivity/undo", {
         "before_first_turn": no_checkpoint.message,
         "can_undo_after_turn": before["canUndo"],
@@ -72,7 +70,6 @@ def test_undo_restores_the_latest_turn(
         "git_status_after_undo": _git_status(cleo_home),
         "can_undo_after_undo": backend.call("load_thread", thread_id=thread["id"])["canUndo"],
         "second_undo": again.message,
-        "chat_undo": chat_undo.message,
     }, replacements)
 
 
@@ -112,9 +109,6 @@ def test_user_approval_round_trip(
     stream = backend.stream_turn(thread["id"], "needs approval [[permission]]")
     request = stream.wait_for(lambda event: event["type"] == "approval-request")["request"]
     waiting = backend.call("load_thread", thread_id=thread["id"], activate=False)
-    chat = backend.call("create_thread", space="chat", project_id_value="chat:general")
-    wrong_space = backend.call_error("resolve_approval", thread_id=chat["id"],
-                                     approval_id=request["id"], decision="accept")
     resolved = backend.call("resolve_approval", thread_id=thread["id"],
                             approval_id=request["id"], decision="accept")
     stream.result()
@@ -122,7 +116,6 @@ def test_user_approval_round_trip(
         "runtime_after_update": runtime,
         "pending_while_waiting": waiting["pendingApprovals"],
         "status_while_waiting": waiting["status"],
-        "wrong_space": wrong_space.message,
         "resolved": resolved,
         "stream": collapse_stream(stream.events),
         "items": backend.call("load_thread", thread_id=thread["id"])["items"],
@@ -192,13 +185,10 @@ def test_runtime_options_and_validation(
     }.items():
         error = backend.call_error("update_runtime", thread_id=thread["id"], update=update)
         errors[name] = [error.name, error.message]
-    chat = backend.call("create_thread", space="chat", project_id_value="chat:general")
     assert_golden("productivity/runtime_options", {
         "created_runtime": thread["runtime"],
         "after_update": model,
         "errors": errors,
-        "chat_ignores_task_options": backend.call(
-            "update_runtime", thread_id=chat["id"], update={"model": "x"}),
         "manifest_runtime_options": session_files(
             cleo_home, _manifest(thread))["manifest.json"].get("runtime_options"),
     }, replacements)
@@ -209,7 +199,7 @@ def test_slash_commands(backend: Backend, cleo_home: CleoHome, replacements: dic
     backend.run_turn(thread["id"], "first [[write]]")
     outputs = {}
     for command in ("/help", "/cwd", "/project", "/git", "/diff", "/model", "/effort",
-                    "/approval", "/sessions", "/back", "/quit", "/effort low"):
+                    "/approval", "/sessions", "/quit", "/effort low"):
         stream = backend.stream_turn(thread["id"], command)
         reply = stream.finish()
         outputs[command] = {"reply": reply["type"],

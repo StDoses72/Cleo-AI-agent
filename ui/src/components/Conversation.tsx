@@ -11,6 +11,7 @@ import { WorkflowProposalCard } from "./workflows/WorkflowProposal";
 import { WorkflowRunCard } from "./workflows/WorkflowRun";
 import { SubtaskList, SwarmProgress, useSwarms } from "./SubtaskList";
 import { anchorSwarms, swarmLaunches } from "../swarm-anchors";
+import { cleoToolGroup, currentToolName, type CleoToolGroup } from "../cleo-tools.mjs";
 import {
   createContext,
   useContext,
@@ -79,7 +80,6 @@ import type {
   SteerReceipt,
   SwarmRun,
   Thread,
-  ThreadSpace,
   TimelineItem,
   ApprovalDecision,
   ApprovalRequest,
@@ -126,7 +126,6 @@ interface ConversationProps {
   onSelectProject?: (projectId: string) => void;
   onChooseWorkspace?: () => void;
   choosingWorkspace?: boolean;
-  space: ThreadSpace;
   runtime: RuntimeProfile;
   runtimeCatalog: RuntimeCatalog | null;
   productivityModels: Record<string, ProductivityModelCatalog>;
@@ -162,7 +161,6 @@ interface ConversationProps {
   onRetrySteer?: (receipt: SteerReceipt) => void;
   onRestoreSteer?: (receipt: SteerReceipt) => void;
   onUndo: () => void;
-  onSelectNonProductivityProfile: (profileId: string) => void;
   onLoadProductivityModels: (provider: string, refresh?: boolean, background?: boolean) => Promise<ProductivityModelCatalog>;
   onSelectProductivityRuntime: (provider: string, model: string) => void;
   onEffortChange: (effort: NonNullable<RuntimeProfile["effort"]>) => void | Promise<void>;
@@ -210,10 +208,7 @@ interface ConversationProps {
   onResolveApproval: (decision: ApprovalDecision) => void;
 }
 
-const suggestions = {
-  get chat() { return [tr("conversation.help_me_plan_a_relaxed_fun_weekend"), tr("conversation.explain_a_complex_concept_in_simple_terms"), tr("conversation.turn_my_scattered_ideas_into_clear_writing")]; },
-  get productivity() { return [tr("conversation.review_the_current_changes_and_suggest_next_steps"), tr("conversation.do_a_focused_code_review_of_this_repository"), tr("conversation.explain_this_project_s_structure_and_how_it_runs")]; },
-};
+const suggestions = () => [tr("conversation.review_the_current_changes_and_suggest_next_steps"), tr("conversation.do_a_focused_code_review_of_this_repository"), tr("conversation.explain_this_project_s_structure_and_how_it_runs")];
 
 export function Conversation({
   history,
@@ -226,7 +221,6 @@ export function Conversation({
   onSelectProject,
   onChooseWorkspace,
   choosingWorkspace,
-  space,
   runtime,
   runtimeCatalog,
   productivityModels,
@@ -260,7 +254,6 @@ export function Conversation({
   onRetrySteer,
   onRestoreSteer,
   onUndo,
-  onSelectNonProductivityProfile,
   onLoadProductivityModels,
   onSelectProductivityRuntime,
   onEffortChange,
@@ -397,7 +390,7 @@ export function Conversation({
   // has started one or has the subtasks of one, and from then on wherever the reader pages to.
   const swarmedThread = useRef<string | undefined>(undefined);
   const swarmStarts = useMemo(() => swarmLaunches(thread?.items ?? []).map(launch => launch.item.id).join("\n"), [thread?.items]);
-  if (thread && space === "productivity" && !thread.parentId && !thread.routingTaskId && !thread.workflowSession
+  if (thread && !thread.parentId && !thread.routingTaskId && !thread.workflowSession
     && (subtasks.some(item => item.routingTaskId) || swarmStarts
       || thread.items.some(item => item.type === "message" && item.role === "user" && /^\/swarm\s/.test(item.content)))) swarmedThread.current = thread.id;
   const swarm = thread && swarmedThread.current === thread.id
@@ -771,7 +764,6 @@ export function Conversation({
       <div className="conversation-chrome"><ConversationHeader
         thread={thread}
         project={project}
-        space={space}
         running={running}
         undoing={undoing}
         sidebarCollapsed={sidebarCollapsed}
@@ -813,14 +805,14 @@ export function Conversation({
                 <CollaborationLine usage={thread.taskUsage} listed={subtasks} onOpen={onShowContext} />
                 {/* The one way from the conversation into review. With the Changes tab open beside
                     it, that tab has the files and the actions; the card stays as a one-line record. */}
-                {!running && space === "productivity" && thread.changes.length ? <ChangesCard thread={thread} undoing={undoing} compact={changesVisible}
+                {!running && thread.changes.length ? <ChangesCard thread={thread} undoing={undoing} compact={changesVisible}
                   onReview={onShowChanges} onReviewFile={onShowChangeFile} onUndo={thread.canUndo ? onUndo : undefined} /> : null}
                 {thread.currentTiming && (running || !thread.items.some(item => item.timing?.id === thread.currentTiming?.id))
                   && <Timing key={thread.currentTiming.id} summary={thread.currentTiming} />}
                 <div className="turn-space" ref={turnSpaceRef} aria-hidden="true" /></>} />
           </>
         ) : readOnly ? null : (
-          <WelcomeState space={space} onUseSuggestion={onPromptChange} />
+          <WelcomeState onUseSuggestion={onPromptChange} />
         )}
       </div>
 
@@ -848,14 +840,13 @@ export function Conversation({
 
       {/* A conversation that is only read has nothing to write in. */}
       {readOnly ? null : <Composer
-        key={thread?.id ?? `new:${space}:${project?.id}`}
+        key={thread?.id ?? `new:${project?.id}`}
         prompt={prompt}
         onPromptChange={onPromptChange}
         sendBlocked={sendBlocked}
         sendError={sendError}
         harnessSwitchStatus={harnessSwitchStatus}
         pendingHarnessSwitch={pendingHarnessSwitch}
-        space={space}
         drafting={!thread}
         projects={projects}
         activeProjectId={activeProjectId}
@@ -877,7 +868,6 @@ export function Conversation({
         steerReady={thread?.steerReady}
         steeringBusy={steeringBusy}
         onCancel={onCancel}
-        onSelectNonProductivityProfile={onSelectNonProductivityProfile}
         onLoadProductivityModels={onLoadProductivityModels}
         onSelectProductivityRuntime={onSelectProductivityRuntime}
         onEffortChange={onEffortChange}
@@ -895,7 +885,7 @@ export function Conversation({
         commands={thread?.parentId || thread?.routingTaskId || thread?.workflowSession
           ? commands.filter(command => command !== "/swarm") : commands}
         skills={skills ?? thread?.skills ?? []}
-        workflows={space === "productivity" ? workflows : []}
+        workflows={workflows}
         approvalRequest={approvalRequest}
         approvalPending={approvalPending}
         approvalError={approvalError}
@@ -913,7 +903,6 @@ export function Conversation({
 function ConversationHeader({
   thread,
   project,
-  space,
   running,
   undoing,
   sidebarCollapsed,
@@ -938,7 +927,6 @@ function ConversationHeader({
   | "thread"
   | "project"
   | "projects"
-  | "space"
   | "running"
   | "undoing"
   | "sidebarCollapsed"
@@ -962,7 +950,7 @@ function ConversationHeader({
     setRenameOpen(false);
     setMoveOpen(false);
   }, [thread?.id]);
-  const moveTargets = thread ? (projects ?? []).filter((candidate) => (candidate.space ?? "chat") === thread.space
+  const moveTargets = thread ? (projects ?? []).filter((candidate) => (candidate.space ?? "productivity") === thread.space
     && candidate.id !== thread.projectId) : [];
   useEffect(() => {
     if (!threadMenuOpen) return;
@@ -1013,7 +1001,7 @@ function ConversationHeader({
             <ChevronRight size={13} />
             <small className="breadcrumb-subtask">{thread?.workflowSession ? tr("workflows.node") : tr("conversation.subtask")}</small>
           </> : null}
-          <strong>{thread?.title ?? (space === "chat" ? tr("conversation.new_chat") : tr("conversation.new_task"))}</strong>
+          <strong>{thread?.title ?? tr("conversation.new_task")}</strong>
         </div>
       </div>
       <div className="header-actions">
@@ -1030,7 +1018,7 @@ function ConversationHeader({
           </button>
           {threadMenuOpen ? (
             <div className="thread-actions-menu surface-popover">
-              {space === "productivity" && thread?.canUndo ? <button type="button" disabled={running || undoing}
+              {thread?.canUndo ? <button type="button" disabled={running || undoing}
                 onClick={() => { setThreadMenuOpen(false); onUndo(); }}>{tr("inspector.undo_latest_turn")}</button> : null}
               <button type="button" onClick={() => {
                 setThreadMenuOpen(false);
@@ -1040,7 +1028,7 @@ function ConversationHeader({
                 setThreadMenuOpen(false);
                 setMoveOpen(true);
               }}>{tr("conversation.move_to_project")}</button> : null}
-              {thread?.space === "productivity" ? <>
+              {thread ? <>
                 <button type="button" onClick={() => runThreadCommand("/fork")}>{tr("conversation.branch_this_task")}</button>
                 <button type="button" onClick={() => runThreadCommand("/compact")}>{tr("conversation.compact_context")}</button>
                 <button className="danger" type="button" onClick={() => {
@@ -1525,16 +1513,21 @@ function markdownUrlTransform(value: string, key: string): string {
 
 const TOOL_KINDS = ["run", "edit", "read", "memory", "web", "agent", "other"] as const;
 type ToolKind = typeof TOOL_KINDS[number];
+/** Cleo's own tools come in groups that each do one thing. A handoff reads the earlier conversation,
+ * as memory does; a swarm call is not counted as a subtask, since one call starts several or none. */
+const CLEO_KINDS: Partial<Record<CleoToolGroup, ToolKind>> = { memory: "memory", handoff: "memory", computer: "web" };
 
 /** Purpose: Name what a tool call did, so a turn summary can say "ran 2 commands · edited 3" instead
  * of counting opaque tool names. Input: the harness's tool name. Output: one coarse kind. Cleo's own
  * memory tools (searching long-term memory, reading an earlier conversation) are their own kind:
  * they are the turns' real, visible uses of memory. */
 export function toolKind(name: string, command = false): ToolKind {
+  const cleo = cleoToolGroup(name);
+  if (cleo) return CLEO_KINDS[cleo] ?? "other";
   const value = name.toLowerCase();
   // A harness that reports a command without naming its tool (the backend's "tool" placeholder) ran it.
   if (value === "tool" && command) return "run";
-  if (/(cleo_memory|long_term_memory|memory_|_memory|read_thread)/.test(value)) return "memory";
+  if (/(long_term_memory|memory_|_memory|read_thread)/.test(value)) return "memory";
   if (/(edit|write|patch|apply|create_file|str_replace|notebook)/.test(value)) return "edit";
   if (/(^read|view|grep|glob|search|^ls$|list|find|open_file)/.test(value)) return "read";
   if (/(bash|shell|exec|command|terminal|powershell|workspace|^run)/.test(value)) return "run";
@@ -1544,7 +1537,7 @@ export function toolKind(name: string, command = false): ToolKind {
 }
 
 /** A call whose harness did not name its tool arrives as "tool"; its command says what it was. */
-const toolLabel = (tool: ToolTimelineItem) => tool.name === "tool" && tool.command ? "" : tool.name;
+const toolLabel = (tool: ToolTimelineItem) => tool.name === "tool" && tool.command ? "" : currentToolName(tool.name);
 
 const workCount = (kind: ToolKind | "thoughts", count: number) => tr(`conversation.work_${kind}`, { p0: count });
 
@@ -1835,13 +1828,13 @@ function CollaborationLine({ usage, listed = [], onOpen }: {
   );
 }
 
-/** Purpose: Keep the shared composer welcome focused on the current task. Input: space. Output: relevant example requests. */
-function WelcomeState({ space, onUseSuggestion }: { space: ThreadSpace; onUseSuggestion: (prompt: string) => void }) {
-  const prompts = suggestions[space];
+/** Purpose: The empty task's welcome, with example requests to start from. */
+function WelcomeState({ onUseSuggestion }: { onUseSuggestion: (prompt: string) => void }) {
+  const prompts = suggestions();
   return (
     <div className="welcome-state">
       <div className="welcome-mark" aria-hidden="true"><span>C</span></div>
-      <h2>{space === "chat" ? tr("conversation.what_would_you_like_to_talk_about") : tr("conversation.start_a_new_task")}</h2>
+      <h2>{tr("conversation.start_a_new_task")}</h2>
       <div className="suggestion-list">
         {prompts.map((suggestion) => (
           <button type="button" key={suggestion} onClick={() => {
@@ -1872,7 +1865,6 @@ function Composer({
   sendError,
   harnessSwitchStatus,
   pendingHarnessSwitch,
-  space,
   runtime,
   runtimeCatalog,
   productivityModels,
@@ -1888,7 +1880,6 @@ function Composer({
   steerReady,
   steeringBusy,
   onCancel,
-  onSelectNonProductivityProfile,
   onLoadProductivityModels,
   onSelectProductivityRuntime,
   onEffortChange,
@@ -1919,7 +1910,6 @@ function Composer({
   | "harnessSwitchStatus"
   | "pendingHarnessSwitch"
   | "runtime"
-  | "space"
   | "runtimeCatalog"
   | "productivityModels"
   | "runtimeModelsLoading"
@@ -1933,7 +1923,6 @@ function Composer({
   | "onRemoveQueued"
   | "steeringBusy"
   | "onCancel"
-  | "onSelectNonProductivityProfile"
   | "onLoadProductivityModels"
   | "onSelectProductivityRuntime"
   | "onEffortChange"
@@ -1983,13 +1972,10 @@ function Composer({
     : selectedModel?.defaultEffort ?? "";
 
   useEffect(() => {
-    if (
-      space !== "productivity"
-      || effortProviderRequest.current === runtime.provider
-    ) return;
+    if (effortProviderRequest.current === runtime.provider) return;
     effortProviderRequest.current = runtime.provider;
     void onLoadProductivityModels(runtime.provider).catch(() => undefined);
-  }, [onLoadProductivityModels, productivityModels, runtime.provider, space]);
+  }, [onLoadProductivityModels, productivityModels, runtime.provider]);
 
   const submit = () => {
     const content = prompt.trim() || (attachments.length ? tr("conversation.please_analyze_these_attachments") : "");
@@ -2159,7 +2145,7 @@ function Composer({
   return (
     <div className="composer-dock">
       <ApprovalPrompt
-        request={space === "productivity" ? approvalRequest : null}
+        request={approvalRequest}
         pending={approvalPending}
         error={approvalError}
         onResolve={onResolveApproval}
@@ -2283,8 +2269,8 @@ function Composer({
           }}
           onPaste={onPaste}
           rows={1}
-          aria-label={space === "chat" ? tr("conversation.message") : tr("conversation.task_description")}
-          placeholder={running ? tr("conversation.queue_the_next_message") : space === "chat" ? tr("conversation.send_a_message_to_cleo") : tr("conversation.describe_what_you_want_to_accomplish")}
+          aria-label={tr("conversation.task_description")}
+          placeholder={running ? tr("conversation.queue_the_next_message") : tr("conversation.describe_what_you_want_to_accomplish")}
           data-testid="composer-input"
         />
         <div className="composer-footer">
@@ -2292,7 +2278,6 @@ function Composer({
             {drafting && onSelectProject && onChooseWorkspace && projects.length ? (
               <>
                 <ProjectTarget
-                  space={space}
                   projects={projects}
                   activeProjectId={activeProjectId}
                   disabled={running || Boolean(harnessSwitchStatus)}
@@ -2314,7 +2299,7 @@ function Composer({
               <Paperclip size={16} />
             </button>
             <span className="composer-divider" />
-            {space === "productivity" ? <RuntimePicker
+            <RuntimePicker
               runtime={runtime}
               catalog={runtimeCatalog}
               productivityModels={productivityModels}
@@ -2332,13 +2317,12 @@ function Composer({
               serviceTiers={selectedModel?.serviceTiers}
               onServiceTierChange={onServiceTierChange}
               modelsPending={!productivityModels[runtime.provider] && !runtimeModelsError}
-            /> : <ChatModelSelector runtime={runtime} catalog={runtimeCatalog} running={running}
-              onSelectProfile={onSelectNonProductivityProfile} />}
-            {space === "productivity" && <PermissionSelector key={runtime.provider} runtime={runtime}
-              onChange={onPermissionChange} disabled={Boolean(harnessSwitchStatus)} pendingHandoff={Boolean(pendingHarnessSwitch)} />}
+            />
+            <PermissionSelector key={runtime.provider} runtime={runtime}
+              onChange={onPermissionChange} disabled={Boolean(harnessSwitchStatus)} pendingHandoff={Boolean(pendingHarnessSwitch)} />
           </div>
           <div className="composer-send-actions">
-          <ContextMeter usage={usage} provider={space === "productivity" ? runtime.provider : undefined}
+          <ContextMeter usage={usage} provider={runtime.provider}
             onLoadUsage={(provider) => cleoClient.getHarnessUsage(provider)} />
           {canSteer && onSteerDraft ? (
             <button className="steer-button" type="button" data-testid="steer-now"
@@ -2404,75 +2388,4 @@ function AttachmentChips({ attachments, onRemove, onReveal, className = "attachm
       </span>;
     })}
   </div>;
-}
-
-/** Purpose: The chat composer's model chip: which saved model connection answers.
- * Input: the chat model profiles and the one in use. Output: a chip naming the model, with a menu
- * of the profiles; picking one switches the chat to it.
- */
-function ChatModelSelector({ runtime, catalog, running, onSelectProfile }: {
-  runtime: RuntimeProfile;
-  catalog: RuntimeCatalog | null;
-  running: boolean;
-  onSelectProfile: (profileId: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    // Opening moves the keyboard into the menu, so Enter and Esc act on it, not on the composer.
-    const frame = requestAnimationFrame(() => {
-      const menu = wrapRef.current?.querySelector<HTMLElement>(".runtime-menu");
-      if (menu && !menu.contains(document.activeElement)) {
-        (menu.querySelector<HTMLElement>("[aria-pressed='true']") ?? menu.querySelector<HTMLElement>("button"))?.focus();
-      }
-    });
-    const closeOutside = (event: PointerEvent) => {
-      if (!wrapRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const closeOnEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      const inside = wrapRef.current?.contains(document.activeElement);
-      setOpen(false);
-      if (inside) { event.preventDefault(); event.stopPropagation(); triggerRef.current?.focus(); }
-    };
-    document.addEventListener("pointerdown", closeOutside);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      cancelAnimationFrame(frame);
-      document.removeEventListener("pointerdown", closeOutside);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [open]);
-  const profiles = catalog?.nonProductivityProfiles ?? [];
-  return (
-    <div className="model-menu-wrap runtime-selector" ref={wrapRef}>
-      <button ref={triggerRef} className="text-control runtime-selector-trigger" type="button" disabled={running || !catalog}
-        aria-label={tr("conversation.choose_chat_model")} aria-expanded={open} onClick={() => setOpen((current) => !current)}
-        data-testid="runtime-selector">
-        <span>{runtime.model}</span>
-        <ChevronDown size={13} />
-      </button>
-      {open ? (
-        <div className="model-menu runtime-menu surface-popover" data-testid="runtime-menu">
-          <div className="runtime-menu-heading">
-            <span>{tr("conversation.model_configuration")}</span>
-          </div>
-          <div className="runtime-menu-list">
-            {profiles.map((profile) => (
-              <button className="runtime-menu-row" type="button" key={profile.id} aria-pressed={runtime.profileId === profile.id}
-                onClick={() => { onSelectProfile(profile.id); setOpen(false); }}>
-                <span className="runtime-menu-copy">
-                  <strong>{profile.model}</strong>
-                  <small>{profile.label ? `${profile.label} · ` : ""}{profile.provider}</small>
-                </span>
-                {runtime.profileId === profile.id ? <Check size={14} /> : null}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-    </div>
-  );
 }

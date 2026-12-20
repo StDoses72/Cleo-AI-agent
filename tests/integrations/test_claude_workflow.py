@@ -34,7 +34,8 @@ def provider(tmp_path, monkeypatch):
             self.options = options
 
         async def get_mcp_status(self):
-            return {"mcpServers": [{"name": "cleo_memory", "status": "connected"}]}
+            return {"mcpServers": [{"name": n, "status": "connected"}
+                                   for n in self.options.mcp_servers]}
 
         async def ask(self, tool, data):
             # The SDK callback need not run in the task that connected the session.
@@ -71,8 +72,8 @@ def test_review_finishes_in_plan_mode(tmp_path, provider, tool, value):
                 for name in (VERDICT_TOOL, ITEMS_TOOL):
                     assert (name in denial.message) == (name == tool)
                 if tool:
-                    name = f"mcp__cleo_memory__{tool}"
-                    args = client.options.mcp_servers["cleo_memory"]["args"]
+                    name = f"mcp__cleo__{tool}"
+                    args = client.options.mcp_servers["cleo"]["args"]
                     path = Path(args[args.index("--workflow-receipt") + 1])
                     assert path == receipt and client.options.allowed_tools == [name]
                     data = value if tool == VERDICT_TOOL else {"items": value}
@@ -104,7 +105,7 @@ def test_review_finishes_in_plan_mode(tmp_path, provider, tool, value):
         ordinary = await adapter.create_session("claude")
         draft = provider._sessions[adapter._sessions[ordinary.id].provider_session_id].client
         assert draft is not client
-        assert "--workflow-receipt" not in draft.options.mcp_servers["cleo_memory"]["args"]
+        assert "--workflow-receipt" not in draft.options.mcp_servers["cleo"]["args"]
         await adapter.aclose()
 
     asyncio.run(scenario())

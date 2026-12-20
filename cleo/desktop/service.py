@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
-import mimetypes
 import os
 import secrets
 import sqlite3
@@ -18,14 +16,12 @@ from typing import Any
 
 from cleo.desktop.agent_system import AgentSystem, CallableRuntime, SingleAgentSystem, TurnInput
 from cleo.desktop.archive import Archive
-from cleo.desktop.chat_runtime import ChatRuntime
 from cleo.desktop.configuration import (
     create_model_connection,
     read_model_settings,
     remove_model_connection,
     rename_model_connection,
     save_model_profile,
-    select_chat_model,
 )
 from cleo.desktop.presenters import (
     backend_view,
@@ -85,8 +81,6 @@ from cleo.sessions.rewind import REWIND_EVENT, active_events
 
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
 
-MAX_CHAT_ATTACHMENT_BYTES = 50 * 1024 * 1024
-MAX_CHAT_ATTACHMENT_COUNT = 20
 # A single-writer harness session (Codex) idle this long after its last turn is released, so
 # another client can resume it; leaving the Cleo window releases it at once (#210).
 IDLE_RELEASE_SECONDS = 300
@@ -136,20 +130,6 @@ def client_send_timing(timing: Any) -> dict[str, Any] | None:
                    and not isinstance(value, bool) and 0 <= value < 3_600_000},
     }
 
-CHAT_COMMANDS = (
-    "/help",
-    "/computeruse",
-    "/new",
-    "/project",
-    "/project move",
-    "/sessions",
-    "/resume",
-    "/rename",
-    "/attach",
-    "/productivity",
-    "/quit",
-)
-
 PRODUCTIVITY_COMMANDS = (
     "/help",
     "/computeruse",
@@ -174,18 +154,17 @@ PRODUCTIVITY_COMMANDS = (
     "/rename",
     "/compact",
     "/archive",
-    "/back",
     "/quit",
 )
 
 
-# Development tasks that bind no folder belong to the ``general`` project, like chat does.
+# Development tasks that bind no folder belong to the ``general`` project.
 # Harnesses still need a working directory, so Cleo keeps one out of sight beside its data.
 GENERAL_PROJECT = "general"
 
 
 class DesktopService:
-    """Application-facing facade over SessionStore, Agent, and AgentAdapter."""
+    """Application-facing facade over SessionStore and AgentAdapter."""
 
     # Hot reload (ConfigService); None keeps the old restart-to-apply behaviour.
     _config: Any | None = None
@@ -196,15 +175,14 @@ class DesktopService:
         settings_model: Any | None = None,
         store: Any | None = None,
         runtime: Any | None = None,
-        agent_factory: Callable[..., Any] | None = None,
         adapter: Any | None = None,
         config: Any | None = None,
     ) -> None:
         if settings_model is None:
             from cleo.config.settings import settings as settings_model
-        if store is None:
-            from cleo.sessions.store import SessionStore
+        from cleo.sessions.store import SessionStore
 
+        if store is None:
             store = SessionStore(settings_model.MEMORY_DIR, settings_model.SESSION_INDEX_PATH)
         if runtime is None:
             from cleo.runtime.state import Runtime
@@ -213,29 +191,12 @@ class DesktopService:
         self.settings = settings_model
         self.store = store
         self.runtime = runtime
-        self._agent_factory = agent_factory
         self._adapter_instance = adapter
         self._workflow_runs = WorkflowRuns(self)
         # Account usage per harness: (time read, windows). A reading is reused for a minute.
         self._harness_usage: dict[str, tuple[float, list[dict[str, Any]]]] = {}
         # Conversations' logs as the usage report last cut them; made when it is first asked for.
         self._usage_reports: Any | None = None
-        self._chat = ChatRuntime(
-            store=store,
-            new_agent=lambda manifest: self._new_agent(
-                project=manifest["project"],
-                space=manifest["space"],
-                profile=self._chat_profile(manifest),
-                project_path=self._manifest_project_path(manifest),
-            ),
-            attachment=lambda item: self._chat_attachment(item),
-            sync=lambda agent, manifest, status: self._sync_chat(agent, manifest, status),
-            usage=usage_view,
-            config_version=lambda: (
-                self._config.current_snapshot.version if self._config is not None else None
-            ),
-            max_attachments=MAX_CHAT_ATTACHMENT_COUNT,
-        )
         from cleo.desktop.subscription_login import SubscriptionLogins
 
         self._subscription_logins = SubscriptionLogins()
@@ -251,6 +212,11 @@ class DesktopService:
         self._runs = RunSupervisor()
         self._project_paths: dict[str, str] = {}
         self._config = config
+        if isinstance(store, SessionStore) and (store.memory_root / "non_productivity").is_dir():
+            store.migrate_chats(
+                provider=self.settings.productivity.default_provider,
+                workspace=self._general_workspace,
+            )
         if config is not None:
             config.subscribe(self._settings_changed)
 
@@ -270,7 +236,7 @@ class DesktopService:
         self._debug("load rows")
         # Last written to first (#248); running conversations are always among those listed.
         rows = sorted(
-            self.store.list_sessions(),
+            self.store.list_sessions(space="productivity"),
             key=lambda row: (not self._runs.is_running(row["id"]), -last_query_ms(row)),
         )
         records: list[dict[str, Any]] = []
@@ -290,10 +256,6 @@ class DesktopService:
                 page = await asyncio.to_thread(
                     TimelineIndex(self.store, manifest).page, limit=1, rebuild=False)
             except (FileNotFoundError, OSError, ValueError):
-                continue
-            # An index waiting for its rebuild belongs to a large log: the conversation has content.
-            if (manifest["space"] == "non_productivity" and not page["total"]
-                    and not page.get("stale") and not self._runs.is_running(manifest["id"])):
                 continue
             records.append(manifest)
             previews[manifest["id"]] = page
@@ -331,7 +293,6 @@ class DesktopService:
             active=active_manifest,
             backend=backend_view(
                 commands={
-                    "chat": list(CHAT_COMMANDS),
                     "productivity": list(PRODUCTIVITY_COMMANDS),
                 },
                 recoverable_chat_backups=len(self._chat_backup_candidates()),
@@ -374,22 +335,14 @@ class DesktopService:
         if self._usage_reports is None:
             self._usage_reports = UsageReportCache()
 
-        def chat_backend(manifest: dict[str, Any]) -> str | None:
-            try:
-                return self._chat_profile(manifest).backend
-            except (ValueError, KeyError, AttributeError):
-                return None
-
         def title(manifest: dict[str, Any]) -> str:
-            return visible_title(manifest.get("title")) or tr(
-                "presenters.new_chat" if manifest.get("space") == "non_productivity"
-                else "presenters.new_task")
+            return visible_title(manifest.get("title")) or tr("presenters.new_task")
 
         return await asyncio.to_thread(
             usage_report, self.store, days=days, cache=self._usage_reports,
             provider_types={name: provider.type for name, provider
                             in task_providers(self.settings.productivity).items()},
-            chat_backend=chat_backend, conversation_title=title,
+            conversation_title=title,
         )
 
     async def load_timeline(self, *, thread_id: str, cursor: str | None = None,
@@ -520,10 +473,6 @@ class DesktopService:
                     if self._archive.hidden(row) or self._is_removed_project(row):
                         continue
                     candidate = self.store.load_manifest(str(row["id"]))
-                    if candidate["space"] == "non_productivity" and not self._has_chat_history(
-                        self.store.read_events(str(candidate["id"]))
-                    ):
-                        continue
                 except (FileNotFoundError, OSError, ValueError):
                     continue
                 candidates.append(candidate)
@@ -552,7 +501,6 @@ class DesktopService:
         if manifest["space"] == "productivity" and thread_id in self._productivity_sessions:
             await self._adapter().close(thread_id)
             self._productivity_sessions.pop(thread_id, None)
-        self._chat.forget(thread_id)
         checkpoint = manifest.get("undo_checkpoint")
         if isinstance(checkpoint, dict):
             try:
@@ -566,24 +514,19 @@ class DesktopService:
     async def move_thread(self, *, thread_id: str, project_id_value: str) -> dict[str, Any]:
         """Purpose: Move an existing thread into another project of the same space.
 
-        Input: Thread id and the target ``chat:<name>`` / ``productivity:<name>`` id.
+        Input: Thread id and the target ``productivity:<name>`` id.
         Output: The refreshed workspace; the thread keeps its id, title, events and
         attachment references and stays the active thread when it was active.
         """
         manifest = self.store.load_manifest(thread_id)
         if self._runs.is_running(thread_id) or self._runs.is_switching(thread_id):
             raise ValueError(tr("service.a_running_thread_cannot_move_to_another_project"))
-        await self._move_thread(manifest, project_id_value, require_known=True)
+        await self._move_thread(manifest, project_id_value)
         return await self.load_workspace()
 
     async def _move_thread(
-        self, manifest: dict[str, Any], project_id_value: str, *, require_known: bool = False,
+        self, manifest: dict[str, Any], project_id_value: str,
     ) -> dict[str, Any]:
-        """Move one thread; callers decide whether a live run may do it (slash commands).
-
-        ``require_known`` rejects a chat project without a registered directory; the
-        legacy ``/project move <name>`` chat command still accepts one.
-        """
         thread_id = str(manifest["id"])
         memory_space = str(manifest["space"])
         target = project_name_from_id(project_id_value).strip()
@@ -597,13 +540,13 @@ class DesktopService:
         self._archive.check_open(manifest)
         if (self.runtime.is_project_removed(memory_space, target)
                 or self._archive.project_hidden(memory_space, target)
-                or (target_path is None and (require_known or memory_space == "productivity"))
-                or (target_path is not None and not Path(target_path).is_dir())):
+                or target_path is None
+                or not Path(target_path).is_dir()):
             raise ValueError(tr("service.the_target_project_value_is_unavailable", p0=target))
         # A harness handoff binds the native session to a context snapshot scoped to the
         # current project; resuming it under another project would fail before the harness
         # is even reached, so such a task is refused here with the reason.
-        if memory_space == "productivity" and self._has_context_snapshot(thread_id):
+        if self._has_context_snapshot(thread_id):
             raise ValueError(tr("service.a_task_with_a_handoff_context_snapshot_cannot_move"))
         try:
             moved = self.store.move_session(thread_id, target)
@@ -613,27 +556,20 @@ class DesktopService:
                     tr("service.a_consolidated_thread_cannot_move_projects"),
                 ) from error
             raise
-        # Later turns must run against the target project: a resident harness session
-        # and a cached chat agent still point at the previous directory and memory.
-        if memory_space == "productivity":
-            if thread_id in self._productivity_sessions:
-                await self._adapter().close(thread_id)
-                self._productivity_sessions.pop(thread_id, None)
-            # The undo checkpoint belongs to the previous repository; reverting it from the
-            # new directory would compare the wrong trees, so it is discarded with the move.
-            checkpoint = manifest.get("undo_checkpoint")
-            if isinstance(checkpoint, dict):
-                try:
-                    await asyncio.to_thread(discard_git_checkpoint, checkpoint)
-                except (OSError, RuntimeError, ValueError):
-                    pass
-            moved = self.store.update_manifest(
-                thread_id, cwd=target_path, undo_checkpoint=None, undo_checkpoint_shared=False,
-            )
-        else:
-            self._chat.forget(thread_id)
-            if target_path is not None and manifest.get("cwd"):
-                moved = self.store.update_manifest(thread_id, cwd=target_path)
+        if thread_id in self._productivity_sessions:
+            await self._adapter().close(thread_id)
+            self._productivity_sessions.pop(thread_id, None)
+        # The undo checkpoint belongs to the previous repository; reverting it from the
+        # new directory would compare the wrong trees, so it is discarded with the move.
+        checkpoint = manifest.get("undo_checkpoint")
+        if isinstance(checkpoint, dict):
+            try:
+                await asyncio.to_thread(discard_git_checkpoint, checkpoint)
+            except (OSError, RuntimeError, ValueError):
+                pass
+        moved = self.store.update_manifest(
+            thread_id, cwd=target_path, undo_checkpoint=None, undo_checkpoint_shared=False,
+        )
         if self.runtime.current_thread_id == thread_id:
             self._activate(moved)
         return moved
@@ -654,11 +590,9 @@ class DesktopService:
             path = self.runtime.project_path(memory_space, project)
         if path is None:
             root_path = str(self.settings.active_directory_profile.root_path)
-            if memory_space == "non_productivity" and project == "general":
+            if project == path_name(root_path, "workspace"):
                 path = root_path
-            elif memory_space == "productivity" and project == path_name(root_path, "workspace"):
-                path = root_path
-            elif memory_space == "productivity" and project == GENERAL_PROJECT:
+            elif project == GENERAL_PROJECT:
                 path = self._general_workspace()
         return path
 
@@ -681,8 +615,7 @@ class DesktopService:
         Input: UI space and a directory selected or created in the native folder dialog.
         Output: Refreshed workspace plus the canonical project ID for reliable UI selection.
         """
-        memory_space = "non_productivity" if space == "chat" else "productivity"
-        if space not in {"chat", "productivity"}:
+        if space != "productivity":
             raise ValueError(tr("service.unsupported_project_space_value", p0=space))
         path = Path(project_path).expanduser().resolve()
         if not path.is_dir():
@@ -691,36 +624,31 @@ class DesktopService:
                 p0=path,
             ))
         name = path_name(str(path), "workspace") or "workspace"
-        if memory_space == "productivity" and name == GENERAL_PROJECT:
+        if name == GENERAL_PROJECT:
             raise ValueError(
                 tr("service.value_is_reserved_as_cleo_s_general_project_name", p0=GENERAL_PROJECT)
             )
-        existing = self.runtime.project_path(memory_space, name)
+        existing = self.runtime.project_path(space, name)
         if existing is not None and os.path.normcase(existing) != os.path.normcase(str(path)):
             raise ValueError(tr(
                 "service.a_project_named_value_already_maps_to_value",
                 p0=name,
                 p1=existing,
             ))
-        if self._archive.project_hidden(memory_space, name):
-            return {**await self.unarchive_project(project_id_value=project_id(memory_space, name)),
-                    "selectedProjectId": project_id(memory_space, name)}
-        self.runtime.register_project(memory_space, name, str(path))
-        self._project_paths[project_id(memory_space, name)] = str(path)
-        return {**await self.load_workspace(), "selectedProjectId": project_id(memory_space, name)}
+        if self._archive.project_hidden(space, name):
+            return {**await self.unarchive_project(project_id_value=project_id(space, name)),
+                    "selectedProjectId": project_id(space, name)}
+        self.runtime.register_project(space, name, str(path))
+        self._project_paths[project_id(space, name)] = str(path)
+        return {**await self.load_workspace(), "selectedProjectId": project_id(space, name)}
 
     async def remove_project(self, *, project_id_value: str) -> dict[str, Any]:
         return await self._remove_project(project_id_value=project_id_value)
 
     async def _remove_project(self, *, project_id_value: str) -> dict[str, Any]:
         """Remove a project from navigation without deleting local data."""
-        if project_id_value.startswith("chat:"):
-            memory_space = "non_productivity"
-            ui_space = "chat"
-        elif project_id_value.startswith("productivity:"):
-            memory_space = "productivity"
-            ui_space = "productivity"
-        else:
+        memory_space = "productivity"
+        if not project_id_value.startswith("productivity:"):
             raise ValueError(tr("service.invalid_project_id"))
         name = project_name_from_id(project_id_value)
         if name == GENERAL_PROJECT:
@@ -733,11 +661,7 @@ class DesktopService:
                 continue
             if not self._is_removed_project(manifest):
                 manifests.append(manifest)
-        visible_projects = [
-            project
-            for project in await self._projects(manifests)
-            if project["space"] == ui_space
-        ]
+        visible_projects = await self._projects(manifests)
         archived = self._archive.project_hidden(memory_space, name)
         if not archived and project_id_value not in {project["id"] for project in visible_projects}:
             raise ValueError(tr("service.project_not_found_value", p0=name))
@@ -754,10 +678,9 @@ class DesktopService:
             if manifest["project"] != name:
                 continue
             thread_id = str(manifest["id"])
-            if memory_space == "productivity" and thread_id in self._productivity_sessions:
+            if thread_id in self._productivity_sessions:
                 await self._adapter().close(thread_id)
                 self._productivity_sessions.pop(thread_id, None)
-            self._chat.forget(thread_id)
         self.runtime.remove_project(memory_space, name)
         self._project_paths.pop(project_id_value, None)
         return await self.load_workspace()
@@ -795,22 +718,30 @@ class DesktopService:
             ]
             if not self._has_chat_history(copied_events):
                 continue
+            try:
+                saved = json.loads(candidate["manifest"].read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                # Early memory resets could leave just the event log.
+                saved = {}
+            title = saved.get("title") if isinstance(saved, dict) else None
             self.store.create_session(
                 session_id=target_id,
-                space="non_productivity",
-                project=candidate["project"],
-                provider="cleo",
+                space="productivity",
+                project=GENERAL_PROJECT,
+                provider=self.settings.productivity.default_provider,
                 owner_type="user",
-                cwd=str(self.settings.MEMORY_DIR.parent),
+                cwd=self._general_workspace(),
             )
             self.store.append_events(
-                space="non_productivity",
-                project=candidate["project"],
+                space="productivity",
+                project=GENERAL_PROJECT,
                 session_id=target_id,
                 events=copied_events,
                 manifest_updates={
                     "status": "completed",
                     "tags": [f"restored-backup:{source_id}"],
+                    "legacy_chat": {"source_id": source_id},
+                    **({"title": title} if isinstance(title, str) and title.strip() else {}),
                 },
             )
             self.store.refresh_compact(target_id)
@@ -830,7 +761,6 @@ class DesktopService:
         provider: str | None = None,
         model: str | None = None,
         effort: str | None = None,
-        profile_id: str | None = None,
         service_tier: str | None = None,
         project_path: str | None = None,
         routing_mode: str | None = None,
@@ -846,22 +776,19 @@ class DesktopService:
         """
         if routing_mode is not None:
             self._validate_routing_mode(routing_mode)
-        memory_space = "non_productivity" if space == "chat" else "productivity"
-        if space not in {"chat", "productivity"}:
+        if space != "productivity":
             raise ValueError(tr("service.unsupported_project_space_value", p0=space))
         permissions = {
             key: value for key, value in (("access", access), ("approval", approval))
             if value is not None
         }
-        if permissions and space != "productivity":
-            raise ValueError(tr("service.only_development_tasks_can_choose_permissions_in"))
+        if ":" in project_id_value and not project_id_value.startswith("productivity:"):
+            raise ValueError(tr("service.invalid_project_id"))
         project = project_name_from_id(project_id_value)
-        if self._archive.project_hidden(memory_space, project):
+        if self._archive.project_hidden(space, project):
             raise ValueError(tr("service.restore_before_opening"))
         selected_path: str | None = None
-        if project_path is not None and not (
-            memory_space == "productivity" and project == GENERAL_PROJECT
-        ):
+        if project_path is not None and project != GENERAL_PROJECT:
             path = Path(project_path).expanduser().resolve()
             if not path.is_dir():
                 raise ValueError(tr(
@@ -870,81 +797,44 @@ class DesktopService:
                 ))
             selected_path = str(path)
             project = project or path_name(selected_path, "workspace")
-            project_id_value = project_id(memory_space, project)
-            self.runtime.register_project(memory_space, project, selected_path)
+            project_id_value = project_id(space, project)
+            self.runtime.register_project(space, project, selected_path)
             self._project_paths[project_id_value] = selected_path
-        if space == "chat":
-            root_path = str(self.settings.active_directory_profile.root_path)
-            project_path = self._project_paths.get(project_id_value)
-            if project_path is None:
-                project_path = self.runtime.project_path("non_productivity", project)
-            if project_path is None and project == "general":
-                project_path = root_path
-            if project_path is None:
-                raise ValueError(tr(
-                    "service.project_value_has_no_valid_working_directory_ope",
-                    p0=project,
-                ))
-            if not Path(project_path).is_dir():
-                raise ValueError(tr(
-                    "service.the_working_directory_does_not_exist_or_is_not_a",
-                    p0=project_path,
-                ))
-            selected_profile = profile_id or self._active_agent_profile_id()
-            selected = self._agent_profile(selected_profile)
-            thread_id = f"cleo_{secrets.token_hex(6)}"
-            manifest = self.store.create_session(
-                session_id=thread_id,
-                space="non_productivity",
-                project=project or "general",
-                provider="cleo",
-                owner_type="user",
-                cwd=project_path,
-            )
-            from cleo.agents.profiles import profile_snapshot
-            manifest = self.store.update_manifest(
-                thread_id,
-                runtime_options={
-                    "agent_profile": selected_profile, "chat_profile": profile_snapshot(selected),
-                },
-            )
-        else:
-            adapter = self._adapter()
-            provider_name, project_path, provider_settings, selected_model, launch = (
-                self._task_launch(project_id_value, project, provider, model, effort,
-                                  service_tier, permissions))
-            if provider_name not in self.settings.productivity.providers:
-                from cleo.config.settings import HARNESSES_CONFIG_PATH
-                from cleo.desktop.task_harnesses import register_task_provider
+        adapter = self._adapter()
+        provider_name, project_path, provider_settings, selected_model, launch = (
+            self._task_launch(project_id_value, project, provider, model, effort,
+                              service_tier, permissions))
+        if provider_name not in self.settings.productivity.providers:
+            from cleo.config.settings import HARNESSES_CONFIG_PATH
+            from cleo.desktop.task_harnesses import register_task_provider
 
-                register_task_provider(
-                    HARNESSES_CONFIG_PATH,
-                    provider_name,
-                    provider_settings,
-                )
-                self.settings.productivity.providers[provider_name] = provider_settings
-            session = await adapter.create_session(
+            register_task_provider(
+                HARNESSES_CONFIG_PATH,
                 provider_name,
-                project_path=project_path,
-                model=selected_model,
-                project=project or path_name(project_path, "general"),
-                **({"options": SessionOptions(model=selected_model, **launch)}
-                   if launch else {}),
+                provider_settings,
             )
-            await self._adopt_productivity_session(
-                session, effort=effort, service_tier=service_tier,
-            )
-            manifest = self.store.load_manifest(session.id)
+            self.settings.productivity.providers[provider_name] = provider_settings
+        session = await adapter.create_session(
+            provider_name,
+            project_path=project_path,
+            model=selected_model,
+            project=project or path_name(project_path, "general"),
+            **({"options": SessionOptions(model=selected_model, **launch)}
+               if launch else {}),
+        )
+        await self._adopt_productivity_session(
+            session, effort=effort, service_tier=service_tier,
+        )
+        manifest = self.store.load_manifest(session.id)
         if routing_mode is not None:
             manifest = self.store.update_manifest(
                 manifest["id"], runtime_options={
                     **(manifest.get("runtime_options") or {}), "routing_mode": routing_mode,
                 },
             )
-        if memory_space == "productivity":
-            if permissions:
-                await self._update_runtime(thread_id=manifest["id"], update=permissions)
-            manifest = self.store.load_manifest(manifest["id"])
+        if permissions:
+            await self._update_runtime(thread_id=manifest["id"], update=permissions)
+        manifest = self.store.load_manifest(manifest["id"])
         self._activate(manifest)
         return await self._thread(manifest)
 
@@ -1028,6 +918,8 @@ class DesktopService:
             key: value for key, value in (("access", access), ("approval", approval))
             if value is not None
         }
+        if ":" in project_id_value and not project_id_value.startswith("productivity:"):
+            return {"preparing": False}
         project = project_name_from_id(project_id_value)
         folder = None
         if project_path is not None and project != GENERAL_PROJECT:
@@ -1247,7 +1139,7 @@ class DesktopService:
                     await self._workflow_runs.propose(manifest, emit)
                 await emit(terminal)
         except asyncio.CancelledError:
-            status = "interrupted" if manifest["space"] == "non_productivity" else "cancelled"
+            status = "cancelled"
             self.store.set_status(thread_id, status)
             await emit({"type": "error", "message": tr("service.the_current_run_was_cancelled")})
         finally:
@@ -1288,16 +1180,7 @@ class DesktopService:
         ]
 
     def _agent_system(self, manifest: dict[str, Any]) -> AgentSystem:
-        """Purpose: The agent system that runs this session's turns.
-
-        Input: Session manifest. Output: A ``SingleAgentSystem`` for now: the chat agent for
-        chat sessions, the session's harness for development tasks. Sessions bound to another
-        mode (a later version's multi-agent preset) run through their main agent.
-        """
-        return SingleAgentSystem({
-            "non_productivity": self._chat,
-            "productivity": CallableRuntime(self._stream_productivity),
-        })
+        return SingleAgentSystem(CallableRuntime(self._stream_productivity))
 
     def _steer_mode(self, manifest):
         if (manifest["space"] == "productivity"
@@ -1351,8 +1234,8 @@ class DesktopService:
         return await receipt_view(self.store, manifest, receipt)
 
     def _rewindable(self, manifest: dict[str, Any]) -> bool:
-        if manifest["space"] != "productivity":
-            return True
+        if manifest.get("legacy_chat") and not manifest.get("native_session_id"):
+            return False
         return Capability.REWIND in self._session_capabilities(manifest)
 
     async def rewind_thread(self, *, thread_id: str, item_id: str) -> dict[str, Any]:
@@ -1376,24 +1259,20 @@ class DesktopService:
         turns = await asyncio.to_thread(TimelineIndex(self.store, manifest).editable_turns)
         if item_id not in turns:
             raise ValueError(tr("service.this_message_cannot_be_edited"))
-        if manifest["space"] == "productivity":
-            events = active_events(await asyncio.to_thread(self.store.read_events, thread_id))
-            messages = [event for event in events if event.get("type") == "user_message"
-                        and not (event.get("data") or {}).get("steer_id")]
-            position = next(index for index, event in enumerate(messages)
-                            if event.get("id") == item_id)
-            native = next((data["native_turn_id"] for event in events
-                           if (data := event.get("data") or {}).get("turn_id") == item_id
-                           and data.get("native_turn_id")), None)
-            await self._ensure_productivity_session(manifest)
-            await self._adapter().rewind(
-                thread_id, prompt=str(messages[position].get("content") or ""),
-                later=[str(event.get("content") or "") for event in messages[position + 1:]],
-                native_turn_id=native,
-            )
-        else:
-            # The next turn rebuilds the agent from the log without the rewound messages.
-            self._chat.forget(thread_id)
+        events = active_events(await asyncio.to_thread(self.store.read_events, thread_id))
+        messages = [event for event in events if event.get("type") == "user_message"
+                    and not (event.get("data") or {}).get("steer_id")]
+        position = next(index for index, event in enumerate(messages)
+                        if event.get("id") == item_id)
+        native = next((data["native_turn_id"] for event in events
+                       if (data := event.get("data") or {}).get("turn_id") == item_id
+                       and data.get("native_turn_id")), None)
+        await self._ensure_productivity_session(manifest)
+        await self._adapter().rewind(
+            thread_id, prompt=str(messages[position].get("content") or ""),
+            later=[str(event.get("content") or "") for event in messages[position + 1:]],
+            native_turn_id=native,
+        )
         await finish_write(self._record_rewind, manifest, item_id)
         return await self._thread(self.store.load_manifest(thread_id))
 
@@ -1604,8 +1483,6 @@ class DesktopService:
             self._runtime_revision(thread_id, runtime_options={
                 **(manifest.get("runtime_options") or {}), "routing_mode": update["routingMode"],
             })
-            if manifest["space"] != "productivity":
-                self._chat.forget(thread_id)
             return self._runtime_profile(self.store.load_manifest(thread_id))
         if (update.get("permissionProvider") is not None
                 and update["permissionProvider"] != manifest["provider"]):
@@ -1613,38 +1490,8 @@ class DesktopService:
         if update.get("discardPendingPermissions") is True:
             self._runtime_revision(thread_id, pending_runtime_permissions=None)
             return self._runtime_profile(self.store.load_manifest(thread_id))
-        if manifest["space"] != "productivity":
-            if "profileId" not in update:
-                return self._runtime_profile(manifest)
-            profile_id = str(update["profileId"])
-            selected = self._agent_profile(profile_id)
-            if self._runs.is_running(thread_id):
-                raise ValueError(tr("service.stop_the_current_run_first"))
-            previous = self._chat_profile(manifest)
-            if (
-                getattr(previous, "backend", "api") != getattr(selected, "backend", "api")
-                and self._has_chat_history(self.store.read_events(thread_id))
-            ):
-                raise ValueError(tr("service.changing_connection_type_requires_a_new_conversa"))
-            from cleo.agents.profiles import profile_snapshot
-            current = (
-                manifest.get("runtime_options")
-                if isinstance(manifest.get("runtime_options"), dict)
-                else {}
-            )
-            self.store.update_manifest(
-                thread_id,
-                runtime_options={
-                    **current, "agent_profile": profile_id,
-                    "chat_profile": profile_snapshot(selected), "chat_native_id": None,
-                },
-            )
-            self._chat.forget(thread_id)
-            self.store.append_event(
-                session_id=thread_id, space=manifest["space"], project=manifest["project"],
-                event_type="context_model_changed", actor="system", data={"model": selected.model},
-            )
-            return self._runtime_profile(self.store.load_manifest(thread_id))
+        if "profileId" in update:
+            raise ValueError("Unsupported runtime option: profileId")
         options: dict[str, Any] = {}
         if "model" in update:
             options["model"] = str(update["model"])
@@ -1720,14 +1567,6 @@ class DesktopService:
         """Purpose: Save backend-only benchmark credentials. Input: edits. Output: safe metadata."""
         return await self._routing_controls().save_benchmark_connection(update)
 
-    async def get_agent_instructions(self) -> dict[str, Any]:
-        path = Path(self.settings.active_directory_profile.root_path) / "AGENTS.md"
-        return {
-            "path": str(path),
-            "content": path.read_text(encoding="utf-8-sig") if path.is_file() else "",
-            "exists": path.is_file(),
-        }
-
     async def get_config_status(self) -> dict[str, Any] | None:
         """Purpose: Report whether the latest configuration change applied.
 
@@ -1738,22 +1577,11 @@ class DesktopService:
         return self._config.status() if self._config is not None else None
 
     async def get_runtime_catalog(self) -> dict[str, Any]:
-        """Purpose: The chat profiles and development harnesses a new task can pick.
+        """Purpose: The development harnesses a new task can pick.
 
         Output: Enabled harnesses from settings, as the adapter registers them. Building the
         adapter here imported every harness SDK before the first screen (#183).
         """
-        profiles = [
-            {
-                "id": name,
-                "label": profile.display_name or name,
-                "provider": profile.provider,
-                "model": profile.model,
-                "maxTokens": profile.max_tokens,
-                "active": name == self._active_agent_profile_id(),
-            }
-            for name, profile in sorted(self._agent_profiles().items())
-        ]
         from cleo.desktop.runtime_permissions import default_permissions, permission_choices
 
         providers = []
@@ -1773,9 +1601,7 @@ class DesktopService:
                 }
             )
         return {
-            "nonProductivityProfiles": profiles,
             "productivityProviders": providers,
-            "defaultNonProductivityProfile": self._active_agent_profile_id(),
             "defaultProductivityProvider": self.settings.productivity.default_provider,
             "defaultRoutingMode": self._routing_mode(None),
         }
@@ -2023,10 +1849,6 @@ class DesktopService:
             self._require_idle_configuration()
         return self._reloaded(create_model_connection(self.settings.PROFILE_DIR, connection))
 
-    async def select_chat_model(self, *, profile_id: str, model: str) -> dict[str, Any]:
-        self._require_idle_configuration()
-        return self._reloaded(select_chat_model(self.settings.PROFILE_DIR, profile_id, model))
-
     async def rename_model_connection(self, *, profile_id: str, label: str) -> dict[str, Any]:
         self._require_idle_configuration()
         return self._reloaded(rename_model_connection(self.settings.PROFILE_DIR, profile_id,
@@ -2034,15 +1856,6 @@ class DesktopService:
 
     async def remove_model_connection(self, *, profile_id: str) -> dict[str, Any]:
         self._require_idle_configuration()
-        if self.runtime.current_thread_id:
-            try:
-                manifest = self.store.load_manifest(self.runtime.current_thread_id)
-            except FileNotFoundError:
-                manifest = {}
-            if manifest.get("space") == "non_productivity" and (
-                manifest.get("runtime_options") or {}
-            ).get("agent_profile") == profile_id:
-                raise ValueError(tr("service.the_current_conversation_is_using_this_connectio"))
         return self._reloaded(remove_model_connection(self.settings.PROFILE_DIR, profile_id))
 
     async def get_subscription_catalog(self) -> list[dict[str, Any]]:
@@ -2085,21 +1898,6 @@ class DesktopService:
             raise ValueError(tr(
                 "service.connection_verification_timed_out_check_the_offi",
             )) from exc
-
-    async def save_agent_instructions(self, *, content: str) -> dict[str, Any]:
-        if not isinstance(content, str):
-            raise TypeError("Agent instructions must be text.")
-        path = Path(self.settings.active_directory_profile.root_path) / "AGENTS.md"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary_path = path.with_name(f".{path.name}.tmp")
-        temporary_path.write_text(content, encoding="utf-8", newline="")
-        temporary_path.replace(path)
-        self._chat.forget_all()
-        return {
-            "path": str(path),
-            "content": content,
-            "exists": True,
-        }
 
     async def reset_workspace(self) -> dict[str, Any]:
         return await self._reset_workspace()
@@ -2158,9 +1956,7 @@ class DesktopService:
     def _settings_changed(self, old: Any, new: Any) -> None:
         """Purpose: Point long-lived objects at a reloaded configuration.
 
-        Input: Previous and new settings. Output: None. Chat agents are rebuilt lazily on their
-        next turn (see ``ChatRuntime.stream``); harness providers are swapped for new sessions while
-        live sessions keep theirs.
+        New sessions use the updated providers. Live sessions keep their previous provider.
         """
         adapter = self._adapter_instance
         if adapter is None or not hasattr(adapter, "provider_settings"):
@@ -2184,12 +1980,6 @@ class DesktopService:
         # Release any key or button a local-desktop action still holds.
         await controller().stop("exit")
         await self._subscription_logins.close()
-        for thread_id, agent in self._chat.agents.items():
-            try:
-                manifest = self.store.load_manifest(thread_id)
-                await self._sync_chat(agent, manifest, "completed")
-            except (FileNotFoundError, OSError, ValueError):
-                continue
         if self._adapter_instance is not None:
             try:
                 await self._adapter_instance.aclose()
@@ -2611,28 +2401,10 @@ class DesktopService:
             if detail not in state.get("reported_errors", set()):
                 await emit({"type": "error", "message": detail})
 
-    async def _sync_chat(self, agent: Any, manifest: dict[str, Any], status: str) -> None:
-        state = await agent.deepagent.aget_state({"configurable": {"thread_id": manifest["id"]}})
-        self.store.sync_langchain_messages(
-            session_id=manifest["id"],
-            space=manifest["space"],
-            project=manifest["project"],
-            messages=state.values.get("messages", []),
-            provider="cleo",
-            owner_type="user",
-            cwd=manifest.get("cwd"),
-            status=status,
-            materialize=False,
-        )
-        self.runtime.append_recent_threads(manifest["id"], manifest["space"])
-
     async def _run_command(self, manifest: dict[str, Any], prompt: str, emit: Emit) -> None:
         command, _, argument = prompt.partition(" ")
         argument = argument.strip().strip("\"'")
-        if manifest["space"] == "non_productivity":
-            await self._run_chat_command(manifest, command, argument, emit)
-        else:
-            await self._run_productivity_command(manifest, command, argument, emit)
+        await self._run_productivity_command(manifest, command, argument, emit)
 
     async def computer_owner(self, client_key: str) -> str | None:
         """Purpose: Map a harness session's computer MCP server to its Cleo task.
@@ -2694,17 +2466,6 @@ class DesktopService:
         return (tr("projection.use_computer_tools_and_computer_call_to_complete") + target +
                 tr("service.take_a_screenshot_before_each_action_coordinates") + argument)
 
-    async def _run_chat_command(
-        self,
-        manifest: dict[str, Any],
-        command: str,
-        argument: str,
-        emit: Emit,
-    ) -> None:
-        from cleo.desktop.commands import CHAT, CommandContext
-
-        await CHAT.run(CommandContext(self, manifest, command, argument, emit))
-
     async def _run_productivity_command(
         self,
         manifest: dict[str, Any],
@@ -2725,7 +2486,6 @@ class DesktopService:
 
     async def _projects(self, manifests: list[dict[str, Any]]) -> list[dict[str, Any]]:
         candidates: dict[str, tuple[str, str, str]] = {}
-        root_path = str(self.settings.active_directory_profile.root_path)
         for manifest in manifests:
             if self._is_removed_project(manifest):
                 continue
@@ -2737,24 +2497,18 @@ class DesktopService:
             path = str(raw_path)
             candidates[project_id(manifest["space"], name)] = (space, name, path)
 
-        if not self.runtime.is_project_removed("non_productivity", "general"):
-            candidates[project_id("non_productivity", "general")] = (
-                "chat",
-                "general",
-                root_path,
-            )
-        for memory_space in ("non_productivity", "productivity"):
-            for name in self.runtime.projects_for(memory_space):
-                if self.runtime.is_project_removed(memory_space, name):
-                    continue
-                path = self.runtime.project_path(memory_space, name)
-                if path is not None:
-                    candidates[project_id(memory_space, name)] = (
-                        ui_space(memory_space),
-                        name,
-                        path,
-                    )
-        # The general development project always exists, like chat's, and binds no user folder:
+        memory_space = "productivity"
+        for name in self.runtime.projects_for(memory_space):
+            if self.runtime.is_project_removed(memory_space, name):
+                continue
+            path = self.runtime.project_path(memory_space, name)
+            if path is not None:
+                candidates[project_id(memory_space, name)] = (
+                    ui_space(memory_space),
+                    name,
+                    path,
+                )
+        # The general development project always exists and binds no user folder:
         # it is assigned last so an old registration or session under that name cannot redirect it.
         candidates[project_id("productivity", GENERAL_PROJECT)] = (
             "productivity",
@@ -2784,26 +2538,33 @@ class DesktopService:
         if not backup_root.is_dir():
             return []
 
-        current_history_ids: set[str] = set()
-        restored_source_ids: set[str] = set()
-        for row in self.store.list_sessions(space="non_productivity"):
-            session_id = str(row["id"])
-            try:
-                manifest = self.store.load_manifest(session_id)
-                events = self.store.read_events(session_id)
-            except (FileNotFoundError, OSError, ValueError):
-                continue
-            if self._has_chat_history(events):
-                current_history_ids.add(session_id)
-            for tag in manifest.get("tags") or []:
-                if isinstance(tag, str) and tag.startswith("restored-backup:"):
-                    restored_source_ids.add(tag.removeprefix("restored-backup:"))
-
         pattern = (
             "memory-reset-*/memory/non_productivity/projects/"
             "*/sessions/*/events.jsonl"
         )
         paths = list(backup_root.glob(pattern))
+        if not paths:
+            return []
+        current_history_ids = set()
+        restored_source_ids = set()
+        source_ids = {path.parent.name for path in paths}
+        # Reset recovery reuses the ID, or prefixes it once if an empty task has that ID.
+        possible_ids = source_ids | {f"restored-{key}" for key in source_ids}
+        for row in self.store.list_sessions(space="productivity"):
+            session_id = row["id"]
+            if session_id not in possible_ids:
+                continue
+            try:
+                manifest = self.store.load_manifest(session_id)
+                if session_id in source_ids and self._has_chat_history(
+                    self.store.read_events(session_id)
+                ):
+                    current_history_ids.add(session_id)
+            except (FileNotFoundError, OSError, ValueError):
+                continue
+            for tag in manifest.get("tags") or []:
+                if isinstance(tag, str) and tag.startswith("restored-backup:"):
+                    restored_source_ids.add(tag.removeprefix("restored-backup:"))
         paths.sort(key=lambda path: path.stat().st_mtime_ns, reverse=True)
         candidates: list[dict[str, Any]] = []
         seen_source_ids: set[str] = set()
@@ -2825,7 +2586,7 @@ class DesktopService:
             candidates.append(
                 {
                     "source_id": source_id,
-                    "project": path.parent.parent.parent.name,
+                    "manifest": path.with_name("manifest.json"),
                     "events": events,
                 }
             )
@@ -2973,45 +2734,17 @@ class DesktopService:
     ) -> dict[str, Any]:
         """Purpose: The model, permissions and limits a conversation runs with.
 
-        Input: its manifest (None for an unsent chat). ``detail=False`` is for sidebar rows: it
+        Input: its manifest (None for a new task). ``detail=False`` is for sidebar rows: it
         leaves out the harness-switch status, which only the open conversation shows.
         Output: the runtime profile the desktop renders.
         """
         from cleo.desktop.runtime_permissions import default_permissions
         from cleo.runtime.context_capacity import context_capacity
 
-        if manifest is None or manifest.get("space") == "non_productivity":
-            options = (
-                manifest.get("runtime_options")
-                if manifest is not None and isinstance(manifest.get("runtime_options"), dict)
-                else {}
-            )
-            profile_id = str(options.get("agent_profile") or self._active_agent_profile_id())
-            profile = self._agent_profiles().get(profile_id)
-            snapshot = options.get("chat_profile") or {
-                "provider": getattr(profile, "provider", "cleo"),
-                "model": getattr(profile, "model", tr("service.connection_removed")),
-                "backend": getattr(profile, "backend", "api"),
-                "max_tokens": getattr(profile, "max_tokens", 0),
-            }
-            return {
-                "profileId": profile_id,
-                "routingMode": self._routing_mode(manifest),
-                "provider": snapshot["provider"],
-                "model": snapshot["model"],
-                "models": [item.model for item in self._agent_profiles().values()],
-                "effort": "high",
-                "access": str(self.settings.active_shell_profile.sandbox_root),
-                "approval": (
-                    tr("service.official_runtime_and_cleo_tool_policy")
-                    if snapshot.get("backend", "api") != "api" else tr("service.cleo_tool_policy")
-                ),
-                "contextWindow": context_capacity(
-                    self.settings, snapshot["model"], snapshot.get("backend", "api")),
-                "editable": False,
-                "supportsQuestions": False,
-                "steerMode": "boundary",
-            }
+        if manifest is None:
+            manifest = {"id": "", "space": "productivity",
+                        "provider": self.settings.productivity.default_provider}
+            detail = False
         provider = str(manifest.get("provider") or self.settings.productivity.default_provider)
         provider_type = self._session_provider_type(manifest)
         provider_settings = (
@@ -3138,22 +2871,8 @@ class DesktopService:
     def _agent_profile(self, profile_id: str) -> Any:
         profile = self._agent_profiles().get(profile_id)
         if profile is None:
-            raise ValueError(f"Unknown non-productivity model profile: {profile_id}")
+            raise ValueError(f"Unknown model profile: {profile_id}")
         return profile
-
-    def _chat_profile(self, manifest: dict[str, Any]) -> Any:
-        if (manifest.get("runtime_options") or {}).get("chat_profile"):
-            from cleo.agents.profiles import session_profile
-
-            return session_profile(self.settings, manifest)
-        options = (
-            manifest.get("runtime_options")
-            if isinstance(manifest.get("runtime_options"), dict)
-            else {}
-        )
-        return self._agent_profile(
-            str(options.get("agent_profile") or self._active_agent_profile_id())
-        )
 
     @staticmethod
     def _configured_harness_model(
@@ -3283,6 +3002,8 @@ class DesktopService:
         let go when the window goes to the back or after it stays idle (#210).
         """
         manifest = self.store.load_manifest(thread_id)
+        if manifest.get("legacy_chat") and not manifest.get("native_session_id"):
+            return {"preparing": False}
         if (manifest["space"] != "productivity" or self._runs.is_running(thread_id)
                 or self._archive.hidden(manifest) or thread_id in self._archive.changing):
             return {"preparing": False}
@@ -3482,14 +3203,22 @@ class DesktopService:
         from cleo.harnesses.handoff import pending_handoff
 
         events = self.store.read_events(manifest["id"])
-        if pending_handoff(events, str(manifest["provider"])):
+        # Imported histories have no native session. Use the same context transfer as a
+        # harness switch, only once the user actually starts working with the task.
+        imported = manifest.get("legacy_chat") and not manifest.get("native_session_id")
+        if imported or pending_handoff(events, str(manifest["provider"])):
             async def prepare(implementation, session_id):
                 await self._prepare_harness(
                     manifest, str(manifest["provider"]), implementation, session_id,
                     (manifest.get("runtime_options") or {}).get("effort"),
                 )
 
-            session = await self._adapter().restore_session(manifest["id"], prepare=prepare)
+            if imported:
+                session = await self._adapter().switch_session(
+                    manifest["id"], manifest["provider"], prepare=prepare,
+                )
+            else:
+                session = await self._adapter().restore_session(manifest["id"], prepare=prepare)
             self._productivity_sessions[manifest["id"]] = session
             self._handoff_state("unsettled").add(manifest["id"])
             return session
@@ -3546,13 +3275,6 @@ class DesktopService:
             )
         return self._adapter_instance
 
-    def _new_agent(self, **kwargs: Any) -> Any:
-        if self._agent_factory is None:
-            from cleo.agents import Agent
-
-            self._agent_factory = Agent
-        return self._agent_factory(session_store=self.store, **kwargs)
-
     def _activate(self, manifest: dict[str, Any]) -> None:
         self.runtime.update_current_space(str(manifest["space"]))
         if manifest.get("cwd"):
@@ -3566,28 +3288,9 @@ class DesktopService:
 
     def _is_removed_project(self, manifest: dict[str, Any]) -> bool:
         space = str(manifest.get("space") or "")
-        return space in {"non_productivity", "productivity"} and self.runtime.is_project_removed(
+        return space != "productivity" or self.runtime.is_project_removed(
             space, str(manifest.get("project") or "")
         )
-
-    def _manifest_project_path(self, manifest: dict[str, Any]) -> str:
-        path = manifest.get("cwd") or self.runtime.project_path(
-            str(manifest["space"]), str(manifest["project"])
-        )
-        if (
-            path is None
-            and manifest["space"] == "non_productivity"
-            and manifest["project"] == "general"
-        ):
-            path = str(self.settings.active_directory_profile.root_path)
-        if path is None or not Path(path).is_dir():
-            raise ValueError(
-                tr(
-                    "service.project_value_has_no_valid_working_directory_ope",
-                    p0=manifest['project'],
-                )
-            )
-        return str(Path(path).resolve())
 
     async def _session_list(self, space: str, emit: Emit) -> None:
         rows = [row for row in self.store.list_sessions(space=space)
@@ -3621,33 +3324,6 @@ class DesktopService:
             }
         )
         await emit({"type": "done", "summary": title})
-
-    @staticmethod
-    async def _chat_attachment(item: dict[str, Any]) -> dict[str, str]:
-        path = Path(str(item.get("path") or "")).expanduser()
-        if not path.is_absolute():
-            raise ValueError("Desktop attachments require an absolute local file path.")
-
-        def read_attachment() -> tuple[Path, bytes]:
-            resolved = path.resolve(strict=True)
-            if not resolved.is_file():
-                raise ValueError(f"Attachment is not a file: {resolved.name}")
-            size = resolved.stat().st_size
-            if size > MAX_CHAT_ATTACHMENT_BYTES:
-                raise ValueError(f"Attachment exceeds 50 MB: {resolved.name}")
-            return resolved, resolved.read_bytes()
-
-        resolved, data = await asyncio.to_thread(read_attachment)
-        mime_type = str(
-            item.get("mimeType")
-            or mimetypes.guess_type(resolved.name)[0]
-            or "application/octet-stream"
-        )
-        return {
-            "name": str(item.get("name") or resolved.name),
-            "base64": base64.b64encode(data).decode("ascii"),
-            "mime_type": mime_type,
-        }
 
     @staticmethod
     def _debug(message: str, *, timeline: bool = False) -> None:

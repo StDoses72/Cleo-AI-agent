@@ -4,7 +4,6 @@ import type {
   HarnessUsage,
   CleoClient,
   ArchivedItems,
-  AgentInstructions,
   Attachment,
   ApprovalDecision,
   CreateThreadOptions,
@@ -249,7 +248,7 @@ export class MockCleoClient implements CleoClient {
     const result: ArchivedItems = { projects: [], threads: [] };
     for (const [id, archivedAt] of this.archivedProjects) {
       const project = snapshot.projects.find(item => item.id === id);
-      if (project) result.projects.unshift({ id, archivedAt, title: project.name, space: project.space ?? "chat",
+      if (project) result.projects.unshift({ id, archivedAt, title: project.name, space: project.space ?? "productivity",
         project: project.name, projectId: id });
     }
     for (const [id, archivedAt] of this.archivedThreads) {
@@ -443,9 +442,6 @@ export class MockCleoClient implements CleoClient {
   ): Promise<Thread> {
     await delay(180);
     if (this.archivedProjects.has(projectId)) throw new Error("请先恢复项目。");
-    const selectedProfile = options.profileId ?? this.modelSettings.activeAgent;
-    const profile = this.modelSettings.profiles.find(item => item.name === selectedProfile);
-    if (space === "chat" && !profile) throw new Error("模型连接不存在。");
     const created: Thread = {
       id: `draft-${Date.now()}`,
       space,
@@ -457,28 +453,18 @@ export class MockCleoClient implements CleoClient {
       items: [],
       changes: [],
       usage: { used: 0, limit: 128000, input: 0, output: 0 },
-      runtime: space === "chat"
-        ? {
-            profileId: selectedProfile,
-            provider: profile!.provider,
-            model: profile!.model,
-            effort: "high",
-            access: "workspace-write",
-            approval: "Cleo 工具策略",
-            editable: true,
-          }
-        : {
-            provider: options.provider ?? "codex",
-            model: options.model ?? "gpt-5.6-sol",
-            effort: options.effort ?? "medium",
-            serviceTier: options.provider === "claude" ? null : options.serviceTier ?? "default",
-            supportsFastMode: options.provider !== "claude",
-            access: options.access ?? "workspace-write",
-            approval: options.approval ?? (options.provider === "claude" ? "default" : "user"),
-            permissionOptions: options.provider === "claude" ? permissionPresets.claude : permissionPresets.codex,
-            editable: true,
-            steerMode: "native",
-          },
+      runtime: {
+        provider: options.provider ?? "codex",
+        model: options.model ?? "gpt-5.6-sol",
+        effort: options.effort ?? "medium",
+        serviceTier: options.provider === "claude" ? null : options.serviceTier ?? "default",
+        supportsFastMode: options.provider !== "claude",
+        access: options.access ?? "workspace-write",
+        approval: options.approval ?? (options.provider === "claude" ? "default" : "user"),
+        permissionOptions: options.provider === "claude" ? permissionPresets.claude : permissionPresets.codex,
+        editable: true,
+        steerMode: "native",
+      },
     };
     snapshot.threads.unshift(clone(created));
     this.histories.set(created.id, []);
@@ -509,7 +495,7 @@ export class MockCleoClient implements CleoClient {
     if (this.archivedProjects.has(projectId) || this.archivedThreads.has(threadId)) throw new Error("请先恢复项目或对话。");
     if (thread.status === "running") throw new Error("会话正在运行，等待结束后再加入其他项目。");
     const project = snapshot.projects.find((candidate) => candidate.id === projectId
-      && (candidate.space ?? "chat") === thread.space);
+      && (candidate.space ?? "productivity") === thread.space);
     if (!project) throw new Error(`目标项目 ${projectId} 不可用。`);
     thread.projectId = project.id;
     return this.visibleWorkspace();
@@ -1023,14 +1009,6 @@ export class MockCleoClient implements CleoClient {
     return { cleo: "{}", harnesses: "{}" };
   }
 
-  async getAgentInstructions(): Promise<AgentInstructions> {
-    return {
-      path: "C:\\Users\\demo\\AppData\\Local\\Cleo\\AGENTS.md",
-      content: "# Cleo Agent Instructions\n\n- Prefer concise answers.\n",
-      exists: true,
-    };
-  }
-
   async getModelSettings(): Promise<ModelSettings> {
     return clone(this.modelSettings);
   }
@@ -1043,12 +1021,10 @@ export class MockCleoClient implements CleoClient {
   async getRuntimeCatalog(): Promise<RuntimeCatalog> {
     await delay(120);
     return {
-      nonProductivityProfiles: this.modelSettings.profiles.map(p => ({ id: p.name, label: p.displayName || p.name, provider: p.provider, model: p.model, maxTokens: p.maxTokens, active: p.name === this.modelSettings.activeAgent })),
       productivityProviders: [
         { id: "codex", type: "codex_sdk", defaultModel: "gpt-5.6-sol", modelSource: "dynamic", permissionOptions: permissionPresets.codex, defaultPermissions: { access: "workspace-write", approval: "user" } },
         { id: "claude", type: "claude_sdk", defaultModel: "claude-opus-5", modelSource: "dynamic", permissionOptions: permissionPresets.claude, defaultPermissions: { approval: "default" } },
       ],
-      defaultNonProductivityProfile: this.modelSettings.activeAgent,
       defaultProductivityProvider: "codex",
       defaultRoutingMode: this.routingSettings.defaultMode,
     };
@@ -1148,14 +1124,6 @@ export class MockCleoClient implements CleoClient {
     this.modelSettings.profiles.push({ name: `connection_${Date.now()}`, displayName: connection.displayName, provider: connection.provider, backend: connection.backend, model: connection.models[0], models: connection.models, baseUrl: connection.baseUrl || null, executable: connection.executable, maxTokens: 100000, hasApiKey: connection.backend === "api" });
     return this.getModelSettings();
   }
-  async selectChatModel(profileId: string, model: string): Promise<ModelSettings> {
-    const profile = this.modelSettings.profiles.find(p => p.name === profileId);
-    if (!profile || ![profile.model, ...(profile.models || [])].includes(model)) throw new Error("模型不属于所选连接。");
-    profile.models = [...new Set([profile.model, ...(profile.models || [])])];
-    profile.model = model;
-    this.modelSettings.activeAgent = profileId;
-    return this.getModelSettings();
-  }
   async renameModelConnection(profileId: string, label: string): Promise<ModelSettings> {
     const profile = this.modelSettings.profiles.find(p => p.name === profileId);
     if (!profile || !label.trim()) throw new Error("请填写连接名称。");
@@ -1182,15 +1150,6 @@ export class MockCleoClient implements CleoClient {
   async cancelSubscriptionLogin(_loginId: string): Promise<SubscriptionLogin> {
     return { id: "demo", status: "cancelled", output: "", url: null };
   }
-
-  async saveAgentInstructions(content: string): Promise<AgentInstructions> {
-    return {
-      path: "C:\\Users\\demo\\AppData\\Local\\Cleo\\AGENTS.md",
-      content,
-      exists: true,
-    };
-  }
-
 
   async undoChanges(threadId: string): Promise<UndoChangesResult> {
     await delay(220);

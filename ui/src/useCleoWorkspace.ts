@@ -10,7 +10,6 @@ import type {
   SourceControlOp,
   Project,
   LocalSkill,
-  AgentInstructions,
   ApprovalDecision,
   ApprovalRequest,
   Attachment,
@@ -124,12 +123,10 @@ export function useCleoWorkspace() {
     if (retry) retry(); else setBootstrapVersion(version => version + 1);
   };
   // Navigation is local to each view; the shared snapshot still owns all timelines by ID.
-  const [workspaceSpace, setActiveSpace] = useState<WorkspaceSpace>("productivity");
-  const [workspaceProjectId, setActiveProjectId] = useState("cleo-agent");
-  const [workspaceThreadId, setActiveThreadId] = useState<string | null>("desktop-ui");
-  const activeSpace = workspaceSpace;
-  const activeProjectId = workspaceProjectId;
-  const activeThreadId = workspaceThreadId;
+  // Every task is a development task; the space stays in the records the backend sends.
+  const activeSpace: WorkspaceSpace = "productivity";
+  const [activeProjectId, setActiveProjectId] = useState("cleo-agent");
+  const [activeThreadId, setActiveThreadId] = useState<string | null>("desktop-ui");
   const [runs, setRuns] = useState<Record<string, string>>({});
   const [restoredRuns, setRestoredRuns] = useState<Record<string, string>>({});
   const [recoveryErrors, setRecoveryErrors] = useState<Record<string, string>>({});
@@ -166,9 +163,6 @@ export function useCleoWorkspace() {
   const [modelSettings, setModelSettings] = useState<ModelSettings | null>(null);
   const [modelSettingsLoading, setModelSettingsLoading] = useState(false);
   const [modelSettingsError, setModelSettingsError] = useState<string | null>(null);
-  const [agentInstructions, setAgentInstructions] = useState<AgentInstructions | null>(null);
-  const [agentInstructionsLoading, setAgentInstructionsLoading] = useState(false);
-  const [agentInstructionsError, setAgentInstructionsError] = useState<string | null>(null);
   const [runtimeCatalog, setRuntimeCatalog] = useState<RuntimeCatalog | null>(null);
   const [productivityModels, setProductivityModels] = useState<Record<string, ProductivityModelCatalog>>({});
   const [runtimeModelsLoading, setRuntimeModelsLoading] = useState<string | null>(null);
@@ -181,7 +175,6 @@ export function useCleoWorkspace() {
   const approvalSending = useRef(new Set<string>());
   const [approvalErrors, setApprovalErrors] = useState<Record<string, string>>({});
   const approvalVersions = useRef(new Map<string, number>());
-  const [draftProfileId, setDraftProfileId] = useState("");
   const [draftProvider, setDraftProvider] = useState("");
   const [draftModel, setDraftModel] = useState("");
   const [draftEffort, setDraftEffort] = useState<RuntimeProfile["effort"]>(null);
@@ -231,10 +224,6 @@ export function useCleoWorkspace() {
   const selectionRef = useRef(0);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
-  const selectionBySpaceRef = useRef<Partial<Record<ThreadSpace, {
-    projectId: string;
-    threadId: string | null;
-  }>>>({});
   const draftKey = activeThreadId ?? `new:${activeSpace}:${activeProjectId}`;
   const startingRun = startingKeys.includes(draftKey);
   const approvalPendingId = pendingApprovals.find(request => request.threadId === activeThreadId
@@ -288,7 +277,6 @@ export function useCleoWorkspace() {
         setPendingApprovals(loaded.threads.flatMap(thread => thread.pendingApprovals ?? []));
         for (const thread of loaded.threads) questions.restore(thread.id, thread.pendingQuestions ?? [], questions.version(thread.id));
         setRuntimeCatalog(catalog);
-        setDraftProfileId(catalog.defaultNonProductivityProfile);
         setDraftProvider(catalog.defaultProductivityProvider);
         setDraftModel(
           catalog.productivityProviders.find(
@@ -299,14 +287,11 @@ export function useCleoWorkspace() {
           (thread) => thread.id === loaded.activeThreadId,
         ) ?? loaded.threads[0];
         if (initialThread) {
-          setActiveSpace(initialThread.space);
           setActiveProjectId(initialThread.projectId);
           setActiveThreadId(initialThread.id);
           readTaskUsage(initialThread.id);
         } else {
-          const initialSpace = loaded.activeSpace ?? "productivity";
-          const initialProject = defaultProjectFor(loaded.projects, initialSpace);
-          setActiveSpace(initialSpace);
+          const initialProject = defaultProjectFor(loaded.projects, activeSpace);
           setActiveProjectId(initialProject?.id ?? loaded.projects[0]?.id ?? "");
           setActiveThreadId(null);
         }
@@ -329,14 +314,6 @@ export function useCleoWorkspace() {
     () => snapshot?.projects.find((project) => project.id === activeProjectId) ?? null,
     [activeProjectId, snapshot],
   );
-  useEffect(() => {
-    if (activeProject?.space !== activeSpace) return;
-    selectionBySpaceRef.current[activeSpace] = {
-      projectId: activeProjectId,
-      threadId: activeThreadId,
-    };
-  }, [activeSpace, activeProject, activeProjectId, activeThreadId]);
-
   // The displayed permissions and create_thread payload share the same native values.
   const draftPermissionUpdate = useMemo(() => {
     const provider = runtimeCatalog?.productivityProviders.find(candidate => candidate.id === draftProvider);
@@ -362,22 +339,6 @@ export function useCleoWorkspace() {
   }, [draftPermissions, draftProvider, runtimeCatalog, lastPermissions]);
 
   const draftRuntime = useMemo<RuntimeProfile>(() => {
-    if (activeSpace === "chat") {
-      const profile = runtimeCatalog?.nonProductivityProfiles.find(
-        (candidate) => candidate.id === draftProfileId,
-      ) ?? runtimeCatalog?.nonProductivityProfiles[0];
-      return {
-        profileId: profile?.id,
-        routingMode: runtimeCatalog?.defaultRoutingMode ?? "auto",
-        provider: profile?.provider ?? "Cleo",
-        model: profile?.model ?? tr("connectionwizard.choose_model"),
-        effort: "high",
-        access: "workspace-write",
-        approval: tr("usecleoworkspace.cleo_tool_policy"),
-        contextWindow: 0,
-        editable: false,
-      };
-    }
     const provider = runtimeCatalog?.productivityProviders.find(
       (candidate) => candidate.id === draftProvider,
     );
@@ -394,7 +355,7 @@ export function useCleoWorkspace() {
       contextWindow: 0,
       editable: false,
     };
-  }, [activeSpace, draftEffort, draftPermissionUpdate, draftServiceTier, draftModel, draftProfileId, draftProvider, runtimeCatalog]);
+  }, [draftEffort, draftPermissionUpdate, draftServiceTier, draftModel, draftProvider, runtimeCatalog]);
 
   // What the pill and card show for the active task: its live runtime, or the pick awaiting handoff.
   const activeThreadRuntime = useMemo(() => activeThread?.runtime
@@ -416,14 +377,13 @@ export function useCleoWorkspace() {
 
   const skillKey = `${draftRuntime.provider}:${activeProject?.path ?? ""}`;
   useEffect(() => {
-    if (activeThread || activeSpace !== "productivity"
-        || !runtimeCatalog?.productivityProviders.some(provider => provider.id === draftRuntime.provider)) return;
+    if (activeThread || !runtimeCatalog?.productivityProviders.some(provider => provider.id === draftRuntime.provider)) return;
     let cancelled = false;
     void cleoClient.getLocalSkills(draftRuntime.provider, activeProject?.path)
       .then((skills) => { if (!cancelled) setDraftSkills({ key: skillKey, skills }); })
       .catch(() => { if (!cancelled) setDraftSkills({ key: skillKey, skills: [] }); });
     return () => { cancelled = true; };
-  }, [activeThread?.id, activeSpace, skillKey, runtimeCatalog]);
+  }, [activeThread?.id, skillKey, runtimeCatalog]);
 
   useEffect(() => {
     focusRef.current = {
@@ -533,7 +493,7 @@ export function useCleoWorkspace() {
     }
   };
 
-  // An existing chat can override the default. Ask the host for its effective mode.
+  // An existing task can override the default. Ask the host for its effective mode.
   const refreshSwarmMode = (mode: "manual" | "auto") => {
     setRuntimeCatalog(current => current && { ...current, defaultRoutingMode: mode });
     if (!activeThread || activeThread.space !== "productivity") return;
@@ -695,45 +655,6 @@ export function useCleoWorkspace() {
     return () => { window.removeEventListener("blur", release); window.removeEventListener("focus", back); };
   }, []);
 
-  const selectSpace = (space: WorkspaceSpace) => {
-    clearLoadingError();
-    if (space === activeSpace) return;
-    selectionRef.current += 1;
-    setActiveSpace(space);
-    if (!snapshot) return;
-    const saved = selectionBySpaceRef.current[space];
-    const savedProject = snapshot.projects.find(
-      (project) => project.id === saved?.projectId && project.space === space,
-    );
-    if (saved && savedProject) {
-      const savedThread = snapshot.threads.find(
-        (thread) => thread.id === saved.threadId && thread.projectId === savedProject.id
-          && thread.space === space,
-      );
-      const next = savedThread ?? (saved.threadId === null ? null : snapshot.threads.find(
-        (thread) => thread.projectId === savedProject.id && thread.space === space,
-      ));
-      setActiveProjectId(savedProject.id);
-      setActiveThreadId(next?.id ?? null);
-      return;
-    }
-    const projectForSpace = defaultProjectFor(snapshot.projects, space);
-    const preferredProjectId =
-      activeProject?.space === space
-        ? activeProjectId : projectForSpace?.id ?? "";
-    const next =
-      snapshot.threads.find(
-        (thread) => thread.space === space && thread.projectId === preferredProjectId,
-      ) ?? snapshot.threads.find((thread) => thread.space === space);
-    if (next) {
-      setActiveProjectId(next.projectId);
-      setActiveThreadId(next.id);
-    } else {
-      setActiveProjectId(projectForSpace?.id ?? "");
-      setActiveThreadId(null);
-    }
-  };
-
   /** Purpose: Move the unsent draft to another project without losing its text.
    * Input: a project of the current space. Output: the draft is parked there and shown;
    * saved threads keep the project they ran in, so a thread on screen is simply left.
@@ -763,7 +684,6 @@ export function useCleoWorkspace() {
     const selection = ++selectionRef.current;
     const version = threadVersions.current.get(threadId);
     if (thread) {
-      setActiveSpace(thread.space);
       setActiveProjectId(thread.projectId);
       setActiveThreadId(threadId);
       markThreadRead(threadId);
@@ -824,7 +744,6 @@ export function useCleoWorkspace() {
             history: { ...current.history, total: Math.max(current.history.total, loaded.history?.total ?? 0) } } : {};
           return { ...loaded, ...newer, ...timeline };
         });
-        setActiveSpace(loaded.space);
         setActiveProjectId(loaded.projectId);
         // Last, with the conversation on screen.
         readTaskUsage(threadId);
@@ -843,9 +762,6 @@ export function useCleoWorkspace() {
   const startNewThread = (projectId?: string) => {
     selectionRef.current += 1;
     if (projectId) setActiveProjectId(projectId);
-    if (activeSpace === "chat" && runtimeCatalog?.defaultNonProductivityProfile) {
-      setDraftProfileId(runtimeCatalog.defaultNonProductivityProfile);
-    }
     if (activeThread?.space === "productivity") {
       setDraftProvider(activeThreadRuntime?.provider ?? draftProvider);
       setDraftModel(activeThreadRuntime?.model ?? draftModel);
@@ -866,27 +782,20 @@ export function useCleoWorkspace() {
   /** What creating a task from the draft on screen asks for. `prepareDraftAhead` asks for the
    * same, so the session it opens is the one creating the task takes. */
   const newThreadRequest = () => {
-    const space: ThreadSpace = activeSpace === "chat" ? "chat" : "productivity";
+    const space: ThreadSpace = activeSpace;
     const project = snapshot?.projects.find(
       (candidate) => candidate.id === activeProjectId && candidate.space === space,
-    ) ?? (space === "productivity"
-      ? snapshot?.projects.find((candidate) => candidate.id === GENERAL_PRODUCTIVITY_PROJECT)
-      : undefined)
+    ) ?? snapshot?.projects.find((candidate) => candidate.id === GENERAL_PRODUCTIVITY_PROJECT)
       ?? snapshot?.projects.find((candidate) => candidate.space === space);
     // Development work binds no folder by default: it belongs to the general project.
-    const options: CreateThreadOptions = space === "chat"
-      ? {
-          projectPath: project?.path,
-          profileId: draftProfileId || runtimeCatalog?.defaultNonProductivityProfile,
-        }
-      : {
-          projectPath: project?.managed ? undefined : project?.path,
-          provider: draftProvider || runtimeCatalog?.defaultProductivityProvider,
-          model: draftModel || undefined,
-          effort: draftEffort ?? undefined,
-          serviceTier: draftRuntime.supportsFastMode ? draftServiceTier : undefined,
-          ...draftPermissionUpdate,
-        };
+    const options: CreateThreadOptions = {
+      projectPath: project?.managed ? undefined : project?.path,
+      provider: draftProvider || runtimeCatalog?.defaultProductivityProvider,
+      model: draftModel || undefined,
+      effort: draftEffort ?? undefined,
+      serviceTier: draftRuntime.supportsFastMode ? draftServiceTier : undefined,
+      ...draftPermissionUpdate,
+    };
     return { space, project, projectId: project?.id ?? GENERAL_PRODUCTIVITY_PROJECT, options };
   };
   // The draft request last prepared, and when: asked again after a while, or once it changes.
@@ -894,9 +803,9 @@ export function useCleoWorkspace() {
   /** Purpose: Open the session a new development task would start with while its first message
    * is written, so sending does not wait for the harness and its tools to start (#183). */
   const prepareDraftAhead = () => {
-    if (activeThreadId !== null || activeSpace === "chat" || !snapshot || !runtimeCatalog) return;
-    const { space, projectId, options } = newThreadRequest();
-    if (space !== "productivity" || !options.provider) return;
+    if (activeThreadId !== null || !snapshot || !runtimeCatalog) return;
+    const { projectId, options } = newThreadRequest();
+    if (!options.provider) return;
     const key = JSON.stringify([projectId, options]);
     const now = Date.now();
     if (preparedDraft.current.key === key && now - preparedDraft.current.at < 5000) return;
@@ -916,12 +825,9 @@ export function useCleoWorkspace() {
   const createThread = async () => {
     const selection = ++selectionRef.current;
     const { space, project, projectId, options } = newThreadRequest();
-    if (!project && space === "chat") throw new Error(tr("usecleoworkspace.open_a_working_directory_first"));
     const thread = await cleoClient.createThread(space, projectId, options);
-    if (space !== "chat") {
-      rememberPermissions(draftProvider || runtimeCatalog?.defaultProductivityProvider,
-        draftPermissionUpdate.access, draftPermissionUpdate.approval);
-    }
+    rememberPermissions(draftProvider || runtimeCatalog?.defaultProductivityProvider,
+      draftPermissionUpdate.access, draftPermissionUpdate.approval);
     if (!project) {
       // An older backend lists general only after its first task; reload so the thread has a home.
       await refreshWorkspace(() => cleoClient.loadWorkspace()).catch(() => {});
@@ -946,11 +852,10 @@ export function useCleoWorkspace() {
     workspacePickerOpen.current = true;
     setChoosingWorkspace(true);
     const selection = selectionRef.current;
-    const space: ThreadSpace = activeSpace === "chat" ? "chat" : "productivity";
     try {
       const projectPath = await cleoClient.pickWorkspace();
       if (!projectPath) return null;
-      const refreshed = await refreshWorkspace(() => cleoClient.addProject(space, projectPath));
+      const refreshed = await refreshWorkspace(() => cleoClient.addProject(activeSpace, projectPath));
       const projectId = refreshed.selectedProjectId;
       if (!projectId || !refreshed.projects.some(project => project.id === projectId)) {
         throw new Error(tr("usecleoworkspace.folder_added_but_its_project_could_not_be_located_select_it_in_the_project_list"));
@@ -960,7 +865,6 @@ export function useCleoWorkspace() {
           retargetDraft(projectId);
         } else {
           selectionRef.current += 1;
-          setActiveSpace(space);
           setActiveProjectId(projectId);
           setActiveThreadId(null);
         }
@@ -1216,15 +1120,9 @@ export function useCleoWorkspace() {
           const refreshed = await refreshWorkspace(() => cleoClient.loadWorkspace());
           const next = refreshed.threads.find((item) => item.id === event.activeThreadId);
           if (canNavigate()) {
-            setActiveSpace(event.space);
             setActiveThreadId(event.activeThreadId);
             if (next) setActiveProjectId(next.projectId);
           }
-        } else if (event.type === "navigate-space") {
-          if (canNavigate()) selectSpace(event.space);
-        } else if (event.type === "request-attachment") {
-          const selected = await cleoClient.pickAttachments();
-          appendAttachments(selected, threadId);
         } else if (event.type === "approval-request") {
           approvalVersions.current.set(threadId, (approvalVersions.current.get(threadId) ?? 0) + 1);
           const request = { ...event.request, threadId };
@@ -1642,12 +1540,8 @@ export function useCleoWorkspace() {
       });
       return;
     }
-    if (activeSpace === "productivity" && update.serviceTier) {
-      setDraftServiceTier(update.serviceTier);
-    }
-    if (activeSpace === "productivity" && update.effort) {
-      setDraftEffort(update.effort);
-    }
+    if (update.serviceTier) setDraftServiceTier(update.serviceTier);
+    if (update.effort) setDraftEffort(update.effort);
     const threadId = activeThreadId;
     if (!threadId) return;
     const selection = selectionRef.current;
@@ -1661,20 +1555,6 @@ export function useCleoWorkspace() {
         loadingRetry.current = () => updateRuntime(update);
         setLoadingError(error instanceof Error ? error.message : tr("usecleoworkspace.could_not_update_run_settings"));
       });
-  };
-
-  const selectNonProductivityProfile = async (profileId: string) => {
-    setDraftProfileId(profileId);
-    if (activeSpace !== "chat" || !activeThreadId) return;
-    const runtime = await cleoClient.updateRuntime(activeThreadId, { profileId });
-    setSnapshot((current) => current
-      ? {
-          ...current,
-          runtime,
-          threads: current.threads.map((thread) =>
-            thread.id === activeThreadId ? { ...thread, runtime } : thread),
-        }
-      : current);
   };
 
   /** Purpose: Discover models in the task directory without mixing provider responses.
@@ -1863,7 +1743,7 @@ export function useCleoWorkspace() {
    */
   const sendInWorktree = async (prompt: string) => {
     const project = activeProject;
-    if (!project?.path || project.managed || activeThreadId !== null || activeSpace !== "productivity") return sendPrompt(prompt);
+    if (!project?.path || project.managed || activeThreadId !== null) return sendPrompt(prompt);
     // One worktree per send: a second Enter while git is still working does nothing.
     if (creatingWorktreeRef.current) return false;
     creatingWorktreeRef.current = true;
@@ -1996,7 +1876,6 @@ export function useCleoWorkspace() {
     const parent = refreshed.projects.find(project => project.space === "productivity" && project.path && normalizedPath(project.path) === parentPath)
       ?? refreshed.projects.find(project => project.space === "productivity");
     selectionRef.current += 1;
-    setActiveSpace("productivity");
     setActiveProjectId(parent?.id ?? "");
     setActiveThreadId(refreshed.threads.find(thread => thread.projectId === parent?.id && thread.space === "productivity")?.id ?? null);
   };
@@ -2008,12 +1887,10 @@ export function useCleoWorkspace() {
     void sendPrompt(pending.prompt);
   }, [activeProjectId, activeThreadId]);
 
+  /** Purpose: Bring back conversations kept by an earlier reset; they return as standalone tasks. */
   const restoreChatHistory = async () => {
     const refreshed = await refreshWorkspace(() => cleoClient.restoreChatBackups());
-    const restored = refreshed.threads.find(
-      (thread) => thread.id === refreshed.activeThreadId && thread.space === "chat",
-    ) ?? refreshed.threads.find((thread) => thread.space === "chat");
-    setActiveSpace("chat");
+    const restored = refreshed.threads.find((thread) => thread.id === refreshed.activeThreadId);
     if (restored) {
       setActiveProjectId(restored.projectId);
       setActiveThreadId(restored.id);
@@ -2054,7 +1931,6 @@ export function useCleoWorkspace() {
       ) ?? refreshed.threads.find((thread) => thread.space === deleted?.space);
       setActiveThreadId(replacement?.id ?? null);
       if (replacement) {
-        setActiveSpace(replacement.space);
         setActiveProjectId(replacement.projectId);
       }
     }
@@ -2139,44 +2015,9 @@ export function useCleoWorkspace() {
     try {
       const saved = await operation();
       setModelSettings(saved);
-      setRuntimeCatalog(current => current && ({
-        ...current,
-        nonProductivityProfiles: saved.profiles.map(profile => ({
-            id: profile.name, label: profile.displayName || profile.name, provider: profile.provider, model: profile.model,
-          maxTokens: profile.maxTokens, active: profile.name === saved.activeAgent,
-        })),
-        defaultNonProductivityProfile: saved.activeAgent,
-      }));
-      setDraftProfileId(current => !saved.profiles.some(profile => profile.name === current)
-        || (!activeThreadId && saved.activeAgent !== modelSettings?.activeAgent)
-        ? saved.activeAgent : current);
       return saved;
     } finally {
       setModelSettingsLoading(false);
-    }
-  };
-  const loadAgentInstructions = async () => {
-    setAgentInstructionsLoading(true);
-    setAgentInstructionsError(null);
-    try {
-      const loaded = await cleoClient.getAgentInstructions();
-      setAgentInstructions(loaded);
-      return loaded;
-    } catch (error) {
-      setAgentInstructionsError(error instanceof Error ? error.message : tr("usecleoworkspace.could_not_load_chat_instructions"));
-      throw error;
-    } finally {
-      setAgentInstructionsLoading(false);
-    }
-  };
-  const saveAgentInstructions = async (content: string) => {
-    setAgentInstructionsLoading(true);
-    try {
-      const saved = await cleoClient.saveAgentInstructions(content);
-      setAgentInstructions(saved);
-      return saved;
-    } finally {
-      setAgentInstructionsLoading(false);
     }
   };
   const waitingFor = (thread: Thread) => pendingApprovals.some(request => request.threadId === thread.id) ? "approval" as const
@@ -2213,9 +2054,6 @@ export function useCleoWorkspace() {
     modelSettings,
     modelSettingsLoading,
     modelSettingsError,
-    agentInstructions,
-    agentInstructionsLoading,
-    agentInstructionsError,
     runtimeCatalog,
     refreshSwarmMode,
     productivityModels,
@@ -2224,7 +2062,6 @@ export function useCleoWorkspace() {
     pendingApprovals,
     approvalPendingId,
     approvalError,
-    selectSpace,
     retargetDraft,
     selectThread,
     createThread: startNewThread,
@@ -2248,7 +2085,6 @@ export function useCleoWorkspace() {
     updateRuntime,
     updatePermissions,
     setDraftPermissions,
-    selectNonProductivityProfile,
     loadProductivityModels,
     selectProductivityRuntime,
     pickAttachments,
@@ -2280,7 +2116,5 @@ export function useCleoWorkspace() {
     listArchived: () => cleoClient.listArchived(),
     loadModelSettings,
     applyModelSettings,
-    loadAgentInstructions,
-    saveAgentInstructions,
   };
 }

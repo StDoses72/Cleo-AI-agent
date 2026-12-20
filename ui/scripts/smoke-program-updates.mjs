@@ -72,8 +72,7 @@ try {
         if (method === "load_timeline") return { ...thread.history, items: thread.items };
         if (method === "get_pending_questions") return [];
         if (method === "get_model_settings") return { profiles: [], activeAgent: "", activeDreamAgent: "" };
-        if (method === "get_agent_instructions") return { content: "", exists: false, path: "AGENTS.md" };
-        if (method === "get_runtime_catalog") return { nonProductivityProfiles: [], defaultNonProductivityProfile: "", defaultProductivityProvider: "codex",
+        if (method === "get_runtime_catalog") return { defaultProductivityProvider: "codex",
           productivityProviders: [{ id: "codex", type: "codex_sdk", defaultModel: runtime.model, modelSource: "config" }] };
         if (method === "get_productivity_models") return { provider: "codex", source: "sdk", models: [{ id: runtime.model,
           label: runtime.model, isDefault: true, defaultEffort: "low", supportedEfforts: ["low"] }] };

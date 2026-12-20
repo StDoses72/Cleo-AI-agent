@@ -34,9 +34,17 @@ try {
     await page.getByRole("combobox", { name: /搜索/ }).fill(query);
     const results = page.getByRole("listbox");
     await results.getByRole("option").or(results.getByText("没有匹配的命令")).first().waitFor();
-    const hit = await results.getByRole("group", { name: "任务与对话" }).getByRole("option", { name: new RegExp(query) }).count();
+    const hit = await results.getByRole("group", { name: "任务", exact: true }).getByRole("option", { name: new RegExp(query) }).count();
     await page.keyboard.press("Escape");
     return hit > 0;
+  };
+  // Restored subtasks arrive with the next snapshot, a moment after their conversation.
+  const eventually = async query => {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if (await found(query)) return true;
+      await page.waitForTimeout(150);
+    }
+    return false;
   };
 
   // The row's context menu: archive, then the way back from the notice.
@@ -77,7 +85,7 @@ try {
   assert.equal(await found("侧栏与导航重构"), false, "A subtask is archived with its conversation");
   await toast.getByRole("button", { name: "撤销" }).click();
   await page.waitForFunction(() => document.querySelector('.thread-row-select[aria-current="true"]')?.textContent?.includes("完成独立桌面 UI"));
-  assert.ok(await found("侧栏与导航重构"), "Undo brings the subtasks back");
+  assert.ok(await eventually("侧栏与导航重构"), "Undo brings the subtasks back");
 
   await row("统一 managed 与 native sessions").click({ button: "right" });
   assert.equal(await menu.getByRole("menuitem", { name: "归档" }).isDisabled(), true, "Running work cannot be archived");
@@ -93,14 +101,14 @@ try {
     await settings.getByRole("navigation").getByRole("button", { name: "已归档" }).click();
   };
   const projects = settings.getByRole("region", { name: "项目" });
-  const conversations = settings.getByRole("region", { name: "任务与对话" });
+  const conversations = settings.getByRole("region", { name: "任务", exact: true });
   await setRunning(false);
   await openArchived();
   assert.deepEqual(await conversations.locator(".settings-row strong").allTextContents(), ["修正 Codex 用量显示"],
     "Only what is still archived is listed; restored subtasks are not");
   page.once("dialog", dialog => dialog.accept());
   await conversations.getByRole("button", { name: "删除 修正 Codex 用量显示" }).click();
-  await settings.getByText("没有已归档的项目或对话。").waitFor();
+  await settings.getByText("没有已归档的项目或任务。").waitFor();
   await settings.getByRole("button", { name: "关闭设置" }).click();
   assert.equal(await row("修正 Codex 用量显示").count(), 0, "A deleted conversation stays gone");
 
@@ -115,7 +123,7 @@ try {
   await projects.getByText("Cleo AI agent").waitFor();
   assert.equal(await conversations.count(), 0, "Its conversations are not listed apart from it");
   await projects.getByRole("button", { name: "恢复 Cleo AI agent" }).click();
-  await settings.getByText("没有已归档的项目或对话。").waitFor();
+  await settings.getByText("没有已归档的项目或任务。").waitFor();
   await settings.getByRole("button", { name: "关闭设置" }).click();
   await cleo.waitFor();
   await row("完成独立桌面 UI").waitFor();

@@ -1,4 +1,4 @@
-export type WorkspaceSpace = "chat" | "productivity";
+export type WorkspaceSpace = "productivity";
 export type ThreadSpace = WorkspaceSpace;
 export type ThreadStatus = "idle" | "running" | "completed" | "attention";
 
@@ -486,7 +486,6 @@ export interface RuntimeProfile {
   pendingPermissions?: { provider: string; access?: string | null; approval?: string | null } | null;
   handoffStatus?: "prepared" | "submitted" | "completed" | null;
   supportsQuestions?: boolean;
-  profileId?: string;
   provider: string;
   model: string;
   models?: string[];
@@ -499,7 +498,7 @@ export interface RuntimeProfile {
   editable?: boolean;
 }
 
-export type RuntimeUpdate = Partial<Pick<RuntimeProfile, "model" | "effort" | "serviceTier" | "access" | "approval" | "profileId" | "routingMode">> & {
+export type RuntimeUpdate = Partial<Pick<RuntimeProfile, "model" | "effort" | "serviceTier" | "access" | "approval" | "routingMode">> & {
   discardPendingPermissions?: boolean;
   permissionProvider?: string;
 };
@@ -513,15 +512,6 @@ export interface RuntimeModelOption {
   supportedEfforts: ReasoningEffort[];
   /** Speeds beyond standard; absent when the harness catalog does not say. */
   serviceTiers?: ServiceTierOption[];
-}
-
-export interface NonProductivityProfileOption {
-  id: string;
-  label?: string;
-  provider: string;
-  model: string;
-  maxTokens: number;
-  active: boolean;
 }
 
 export type ProductivityProviderType = "codex_sdk" | "claude_sdk" | "acp" | "antigravity_sdk";
@@ -538,9 +528,7 @@ export interface ProductivityProviderOption {
 
 export interface RuntimeCatalog {
   defaultRoutingMode?: "manual" | "auto";
-  nonProductivityProfiles: NonProductivityProfileOption[];
   productivityProviders: ProductivityProviderOption[];
-  defaultNonProductivityProfile: string;
   defaultProductivityProvider: string;
 }
 
@@ -557,7 +545,6 @@ export interface CreateThreadOptions {
   model?: string;
   effort?: ReasoningEffort;
   serviceTier?: ServiceTier;
-  profileId?: string;
   /** Permission preset chosen in the draft; applied to the new session before its first turn. */
   access?: string;
   approval?: string;
@@ -579,12 +566,6 @@ export interface ModelProfileSummary {
 export interface ModelSettings {
   profiles: ModelProfileSummary[];
   activeAgent: string;
-}
-
-export interface AgentInstructions {
-  path: string;
-  content: string;
-  exists: boolean;
 }
 
 export interface ModelProfileInput {
@@ -690,8 +671,6 @@ export type StreamEvent =
   | { type: "runtime"; runtime: RuntimeProfile }
   | { type: "terminal"; chunk: string }
   | { type: "refresh"; activeThreadId: string; space: ThreadSpace }
-  | { type: "navigate-space"; space: ThreadSpace }
-  | { type: "request-attachment" }
   | { type: "approval-request"; request: ApprovalRequest }
   | { type: "approval-resolved"; response: { id: string; decision: ApprovalDecision } }
   /** What a workflow node says and does, carried by the run of the conversation the workflow
@@ -759,7 +738,6 @@ export interface CleoClient {
   /** The system menu for a right-clicked message link (#216); absent outside the desktop app. */
   showLinkMenu?(href: string, workspacePath: string): Promise<void>;
   getConfigTemplates(): Promise<{ cleo: string; harnesses: string }>;
-  getAgentInstructions(): Promise<AgentInstructions>;
   getModelSettings(): Promise<ModelSettings>;
   getRoutingSettings(refresh?: boolean): Promise<import("./routing-types").RoutingSettings>;
   saveRoutingSettings(update: import("./routing-types").RoutingSettingsUpdate): Promise<import("./routing-types").RoutingSettings>;
@@ -775,7 +753,6 @@ export interface CleoClient {
   saveModelProfile(profile: ModelProfileInput): Promise<ModelSettings>;
   checkModelConnection(connection: Partial<ModelConnectionInput> & { profileId?: string }): Promise<ModelConnectionProbe>;
   createModelConnection(connection: ModelConnectionInput): Promise<ModelSettings>;
-  selectChatModel(profileId: string, model: string): Promise<ModelSettings>;
   renameModelConnection(profileId: string, label: string): Promise<ModelSettings>;
   removeModelConnection(profileId: string): Promise<ModelSettings>;
   getSubscriptionCatalog(): Promise<SubscriptionRuntime[]>;
@@ -783,7 +760,6 @@ export interface CleoClient {
   startSubscriptionLogin(profile: ModelProfileInput): Promise<SubscriptionLogin>;
   readSubscriptionLogin(loginId: string): Promise<SubscriptionLogin>;
   cancelSubscriptionLogin(loginId: string): Promise<SubscriptionLogin>;
-  saveAgentInstructions(content: string): Promise<AgentInstructions>;
   undoChanges(threadId: string): Promise<UndoChangesResult>;
   /** Git actions on a task's folder (status, revert a file, commit, push, pull request, worktree). */
   sourceControl<T = unknown>(op: SourceControlOp, params: Record<string, unknown>): Promise<T>;

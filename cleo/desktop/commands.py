@@ -1,6 +1,6 @@
-"""Slash commands typed into a chat or development-task composer.
+"""Slash commands typed into a development-task composer.
 
-Each space has a ``CommandRegistry``: one ``Command`` per command name (aliases share an
+The ``CommandRegistry`` has one ``Command`` per command name (aliases share an
 entry), so adding a command is one table row instead of another ``elif``. Handlers receive
 a ``CommandContext`` and use the desktop service's public behaviour (creating threads,
 emitting notices, updating runtime options) through it.
@@ -74,107 +74,13 @@ def _refresh(context: CommandContext, thread_id: str, space: str) -> Awaitable[N
     return context.emit({"type": "refresh", "activeThreadId": thread_id, "space": space})
 
 
-# Chat ------------------------------------------------------------------------------------
-
-async def _chat_help(context: CommandContext) -> None:
-    await context.service._notice(
-        context.emit,
-        tr("commands.cleo_chat_commands"),
-        tr("commands.new_project_name_project_move_name_sessions_resu"),
-    )
-
-
-async def _chat_new(context: CommandContext) -> None:
-    thread = await context.service.create_thread(
-        space="chat", project_id_value=project_id("non_productivity", context.manifest["project"])
-    )
-    await _refresh(context, thread["id"], "chat")
-
-
-async def _chat_project(context: CommandContext) -> None:
-    service, manifest, argument, emit = (
-        context.service, context.manifest, context.argument, context.emit,
-    )
-    if argument.startswith("move "):
-        target = argument.removeprefix("move ").strip()
-        moved = await service._move_thread(manifest, project_id("non_productivity", target))
-        await service._notice(
-            emit, tr(
-                "commands.project_migrated",
-            ), tr(
-                "commands.the_current_conversation_moved_to_value",
-                p0=moved['project'],
-            ), "success"
-        )
-        await _refresh(context, manifest["id"], "chat")
-    elif argument:
-        thread = await service.create_thread(
-            space="chat", project_id_value=project_id("non_productivity", argument)
-        )
-        await _refresh(context, thread["id"], "chat")
-    else:
-        await service._notice(
-            emit, tr(
-                "commands.memory_project",
-            ), " · ".join(service.runtime.projects_for("non_productivity"))
-        )
-
-
-async def _chat_sessions(context: CommandContext) -> None:
-    await context.service._session_list("non_productivity", context.emit)
-
-
-async def _chat_resume(context: CommandContext) -> None:
-    target = context.service.store.load_manifest(context.argument)
-    if target["space"] != "non_productivity":
-        raise ValueError(tr("commands.the_target_is_not_a_cleo_chat_session"))
-    await _refresh(context, context.argument, "chat")
-
-
-async def _chat_rename(context: CommandContext) -> None:
-    context.service.store.rename_session(context.manifest["id"], context.argument)
-    await context.service._notice(context.emit, tr("commands.renamed"), context.argument, "success")
-    await _refresh(context, context.manifest["id"], "chat")
-
-
-async def _chat_attach(context: CommandContext) -> None:
-    await context.emit({"type": "request-attachment"})
-
-
-async def _chat_productivity(context: CommandContext) -> None:
-    await context.emit({"type": "navigate-space", "space": "productivity"})
-
-
-async def _chat_quit(context: CommandContext) -> None:
-    await context.service._notice(
-        context.emit, tr(
-            "commands.the_desktop_app_remains_running",
-        ), tr("commands.you_can_close_the_window_cleo_will_consolidate_m")
-    )
-
-
-CHAT = CommandRegistry([
-    Command(("/help",), _chat_help),
-    Command(("/new",), _chat_new),
-    Command(("/project",), _chat_project),
-    Command(("/sessions",), _chat_sessions),
-    Command(("/resume",), _chat_resume, needs_argument=True),
-    Command(("/rename",), _chat_rename, needs_argument=True),
-    Command(("/attach",), _chat_attach),
-    Command(("/productivity",), _chat_productivity),
-    Command(("/quit", "/exit"), _chat_quit),
-], unknown=lambda: tr("commands.unknown_chat_command_value_enter_help_to_see_com"))
-
-
-# Development tasks -----------------------------------------------------------------------
-
 async def _task_help(context: CommandContext) -> None:
     await context.service._notice(
         context.emit,
         tr("commands.development_task_commands"),
         "/new · /cwd · /project · /project move <name> · /git · /diff · /model · /effort · "
         "/access · /approval · /cd · /resume · /resume-native · /native · "
-        "/sessions · /account · /fork · /rename · /compact · /archive · /back · /quit",
+        "/sessions · /account · /fork · /rename · /compact · /archive · /quit",
     )
 
 
@@ -366,14 +272,10 @@ async def _task_archive(context: CommandContext) -> None:
     await _task_new(context)
 
 
-async def _task_back(context: CommandContext) -> None:
-    await context.emit({"type": "navigate-space", "space": "chat"})
-
-
 async def _task_quit(context: CommandContext) -> None:
     await context.service._notice(context.emit, tr(
         "commands.the_desktop_app_remains_running",
-    ), tr("commands.you_can_switch_spaces_or_close_the_window"))
+    ), tr("commands.you_can_close_the_window"))
 
 
 PRODUCTIVITY = CommandRegistry([
@@ -395,6 +297,5 @@ PRODUCTIVITY = CommandRegistry([
     Command(("/rename",), _task_rename, needs_argument=True),
     Command(("/compact",), _task_compact),
     Command(("/archive",), _task_archive),
-    Command(("/back",), _task_back),
     Command(("/quit", "/exit"), _task_quit),
 ], unknown=lambda: tr("commands.unknown_development_command_value_enter_help_to"))

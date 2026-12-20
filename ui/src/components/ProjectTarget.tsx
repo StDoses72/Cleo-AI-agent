@@ -2,10 +2,9 @@ import { t as tr } from "../../electron/i18n.mjs";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Check, ChevronDown, FolderMinus, FolderOpen, FolderPlus, X } from "lucide-react";
 import { isGeneralProject, projectLabel, projectPathLabel, projectsInSpace } from "../runtime-labels";
-import type { Project, ThreadSpace } from "../types";
+import type { Project } from "../types";
 
 interface ProjectTargetProps {
-  space: ThreadSpace;
   projects: Project[];
   activeProjectId: string;
   disabled?: boolean;
@@ -15,7 +14,7 @@ interface ProjectTargetProps {
 }
 
 /** Purpose: Show, and let the user change, which project an unsent draft belongs to.
- * Input: the space's projects and the draft's current project. Output: a pill in the composer
+ * Input: the projects and the draft's current project. Output: a pill in the composer
  * that reads 不关联项目 until a project is chosen; the menu lists every real project and
  * adding one from a local folder. "No project" has no row of its own: it is simply the state
  * where nothing in the list is selected, and the selected project carries a clear button that
@@ -24,7 +23,6 @@ interface ProjectTargetProps {
  * Existing threads keep their project, so the pill only renders while drafting.
  */
 export function ProjectTarget({
-  space,
   projects,
   activeProjectId,
   disabled = false,
@@ -50,12 +48,12 @@ export function ProjectTarget({
     };
   }, [open]);
 
-  const ordered = projectsInSpace(projects, space);
+  const ordered = projectsInSpace(projects, "productivity");
   const general = ordered.find(isGeneralProject);
   const active = ordered.find((project) => project.id === activeProjectId) ?? general ?? ordered[0];
   const noFolder = !active || isGeneralProject(active);
   const listed = ordered.filter((project) => !isGeneralProject(project));
-  const noun = space === "chat" ? tr("app.chat") : tr("computerpanel.task");
+  const noun = tr("computerpanel.task");
 
   return (
     <div className="project-target-wrap" ref={wrapRef}>

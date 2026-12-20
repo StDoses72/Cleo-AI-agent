@@ -53,10 +53,9 @@ try {
         if (method === "load_memory") return { memories: fixture.memories, memoryOverview: fixture.memoryOverview };
         if (method === "load_thread") return fixture.threads.find(thread => thread.id === params.thread_id);
         if (method === "get_pending_questions") return [];
-        if (method === "get_runtime_catalog") return { nonProductivityProfiles: [], defaultNonProductivityProfile: "", defaultProductivityProvider: "codex", productivityProviders: [] };
+        if (method === "get_runtime_catalog") return { defaultProductivityProvider: "codex", productivityProviders: [] };
         if (method === "get_productivity_models") return { provider: "codex", source: "sdk", models: [] };
         if (method === "get_model_settings") return { profiles: [], connections: [], activeAgent: "", activeDreamAgent: "" };
-        if (method === "get_agent_instructions") return { content: "", path: "AGENTS.md", exists: false };
         throw new Error(`Unhandled fixture method: ${method}`);
       },
       confirmHealthy: async () => {}, onStreamEvent: () => () => {},

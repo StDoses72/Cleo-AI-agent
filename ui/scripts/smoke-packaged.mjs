@@ -49,12 +49,7 @@ try {
   const update = await window.evaluate(() => window.cleoDesktop.getUpdateState());
   if (update.phase === "unsupported") throw new Error("Packaged updater is unavailable.");
   await window.evaluate(() => window.cleoDesktop.confirmHealthy());
-  const newTaskButton = window.getByTestId("new-task-in-section");
-  await newTaskButton.click();
-  // With folders added, the "+" asks where the task goes; the project in use is listed first.
-  if (await newTaskButton.getAttribute("aria-haspopup")) {
-    await window.getByRole("menu", { name: "新任务" }).getByRole("menuitemradio").first().click();
-  }
+  await window.getByTestId("new-thread").click();
   await window.evaluate(() => {
     const input = document.querySelector('[data-testid="composer-input"]');
     const transfer = new DataTransfer();
@@ -70,7 +65,7 @@ try {
   await window.getByRole("button", { name: "记忆", exact: true }).click();
   await window.getByRole("button", { name: "设置", exact: true }).click();
   await window.getByRole("button", { name: "模型连接", exact: true }).click();
-  await window.getByRole("button", { name: "切换模型", exact: true }).waitFor();
+  await window.getByTestId("model-settings").waitFor();
   await window.screenshot({ path: screenshotPath });
   if (consoleErrors.length) throw new Error(`Console errors: ${consoleErrors.join(" | ")}`);
   console.log(JSON.stringify({ status: "passed", backend: "real-packaged", executablePath, screenshotPath }, null, 2));

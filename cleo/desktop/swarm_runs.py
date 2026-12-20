@@ -73,7 +73,7 @@ async def _plan(service, goal: str, context: str) -> tuple[list[dict], str]:
         )
     request = (
         "Plan a team for the user's goal. Only inspect if needed. Do not implement it "
-        "or call run_swarm in this planning turn. "
+        "or call cleo.swarm_start in this planning turn. "
         'Return only JSON {"brief":"resolved references","tasks":[{"id":"a","part":"role",'
         '"role":"worker","prompt":"step","after":[],"provider":"optional provider id",'
         '"model":"optional model id"}]}. '

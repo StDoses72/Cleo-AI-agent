@@ -6,10 +6,10 @@
 
 ## 我想使用 Cleo
 
-1. [快速开始](GETTING_STARTED.md)：选择桌面版或源码运行，完成首次模型配置并执行第一条任务。
+1. [快速开始](GETTING_STARTED.md)：选择桌面版或源码运行，执行第一条任务。
 2. [平台与安装](PLATFORMS.md)：各平台安装包、数据位置、更新、签名边界与发布附件。
 3. [配置与安全边界](CONFIGURATION.md)：理解 `cleo.json`、`harnesses.json`、本地数据路径和权限边界。
-4. [订阅登录与 DreamAgent](SUBSCRIPTION_CHAT.md)：用官方 CLI 登录的订阅连接。
+4. [订阅登录](SUBSCRIPTION_CHAT.md)：用官方 CLI 登录的订阅连接。
 5. [工作流](workflows.md)：在画布上或用 `/create-workflow` 编排步骤，用 `/workflow` 运行，以及评审循环、重试与继续。
 6. 用[蜂群协作](swarm.md)拆分任务、查看子蜂群、核验结果。了解[模型选择与 AA 评测](benchmark-routing.md)和[角色与权限](routing-permissions.md)。
 7. [电脑使用](computer-use.md)：AI 按任务选择的三种目标——按会话隔离的内置浏览器、经 Cleo 扩展在后台操作的你的浏览器、本机电脑控制；本机桌面的前后实测见[电脑操作对比](benchmark-computer-use.md)。

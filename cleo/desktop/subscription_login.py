@@ -10,7 +10,7 @@ from cleo.i18n import tr
 from cleo.integrations.claude_cli import process_options, stop_process
 from cleo.integrations.harness_home import claude_environment
 from cleo.integrations.subscriptions import (
-    AgentMcp,
+    SubscriptionConfig,
     create_runtime,
     executable,
     runtime_environment,
@@ -44,7 +44,7 @@ class SubscriptionLogins:
                     from cleo.integrations.codex_home import isolated_codex_config
 
                     async with AsyncCodex(
-                        config=isolated_codex_config(AgentMcp(profile, root, "").codex_config())
+                        config=isolated_codex_config(SubscriptionConfig(profile).codex_config())
                     ) as client:
                         login = await client.login_chatgpt()
                         state["url"] = login.auth_url
@@ -58,7 +58,7 @@ class SubscriptionLogins:
                             await login.cancel()
                             raise
                 elif profile.backend == "gemini":
-                    provider = create_runtime(profile, AgentMcp(profile, root, ""))
+                    provider = create_runtime(profile)
                     connection, manager, _host, response = await provider._connect(str(root))
                     try:
                         methods = response.auth_methods or []

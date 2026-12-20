@@ -70,11 +70,8 @@ def _profile(settings, manifest, selection):
         return evaluator_profile(settings, selection)
     if selection.mode == "default":
         return settings.active_agent_profile
-    from cleo.agents.profiles import session_profile
     from cleo.config.settings import AgentProfile
 
-    if manifest["space"] != "productivity":
-        return session_profile(settings, manifest)
     provider = settings.productivity.providers.get(manifest["provider"])
     backend = {"codex_sdk": "codex", "claude_sdk": "claude_code"}.get(
         getattr(provider, "type", None))
@@ -102,7 +99,7 @@ def _history(events):
 
 
 async def begin_task_turn(store, settings, manifest, prompt, policy, *, complete=None):
-    """Purpose: Classify and bind one user turn before execution in either session mode.
+    """Purpose: Classify and bind one user turn before execution.
 
     Input: Host session, user text, policy and optional offline evaluator seam.
     Output: An append-only boundary plus the current task manifest binding. A failed or
@@ -207,13 +204,8 @@ async def begin_task_turn(store, settings, manifest, prompt, policy, *, complete
     number = max(numbers, default=0) + int(decision == "new")
     model = main_model(manifest)
     if model is None:
-        if manifest["space"] == "productivity":
-            provider = settings.productivity.providers.get(manifest.get("provider"))
-            model = getattr(provider, "model", None)
-        else:
-            from cleo.agents.profiles import session_profile
-
-            model = session_profile(settings, manifest).model
+        provider = settings.productivity.providers.get(manifest.get("provider"))
+        model = getattr(provider, "model", None)
     data = {"task_id": task_id, "number": number, "decision": decision,
             "status": status, "model": model,
             "abstract": abstract, "abstract_source": abstract_source,

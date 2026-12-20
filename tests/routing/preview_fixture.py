@@ -54,10 +54,10 @@ def main():
     from cleo.sessions.store import SessionStore
 
     store = SessionStore(current_settings().MEMORY_DIR, current_settings().SESSION_INDEX_PATH)
-    store.create_session(session_id="fixture-root", space="non_productivity", project="general",
-                         provider="cleo", owner_type="user")
+    store.create_session(session_id="fixture-root", space="productivity", project="general",
+                         provider="codex", owner_type="user")
     store.update_manifest("fixture-root", usage_task_id="fixture-task")
-    store.append_events(session_id="fixture-root", space="non_productivity", project="general",
+    store.append_events(session_id="fixture-root", space="productivity", project="general",
         events=[{"type": "task_boundary", "actor": "system", "data": {
             "task_id": "fixture-task", "number": 1, "decision": "new", "status": "initial",
             "model": "fixture-primary", "abstract": "Fixture current task",

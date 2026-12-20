@@ -118,7 +118,7 @@ class RoutingService:
         The coordinator already made the selection. This path does no discovery, inference,
         scoring, retries or fallback. Its one native session is also the usage ledger entry.
         """
-        from cleo.routing.scope import current_scope, swarm_role
+        from cleo.routing.scope import swarm_role
         from cleo.workflows.receipts import current_receipt, read_only_submissions
 
         parent = self.store.load_manifest(self.parent_session_id)
@@ -129,9 +129,7 @@ class RoutingService:
         provider = selection.get("provider", provider)
         model = selection.get("model", model)
         runtime = parent.get("runtime_options") or {}
-        default = (self.productivity.default_provider if parent["provider"] == "cleo"
-                   else parent["provider"])
-        provider = provider or default
+        provider = provider or parent["provider"]
         settings = self.providers.get(provider)
         same_provider = provider == parent["provider"]
         if same_provider:
@@ -192,7 +190,6 @@ class RoutingService:
             with ExitStack() as scope:
                 # Tool visibility must be set before the harness builds its MCP command.
                 scope.enter_context(swarm_role(role))
-                scope.callback(current_scope.reset, current_scope.set(None))
                 scope.callback(current_receipt.reset, current_receipt.set(None))
                 submissions = () if permissions.get("approval_mode") == "plan" else None
                 scope.callback(read_only_submissions.reset, read_only_submissions.set(submissions))
@@ -237,9 +234,9 @@ class RoutingService:
                 identity = f"Swarm agent {agent_id}. Role: {role}."
                 if role == "planner" and not read_only:
                     identity += (
-                        " Break down your assignment with run_swarm when useful. Assign planner "
-                        "only to smaller problems requiring further decomposition. Give each "
-                        "worker a distinct responsibility and verify the combined evidence."
+                        " Break down your assignment with cleo.swarm_start when useful. "
+                        "Assign planner only to smaller problems requiring further decomposition. "
+                        "Give workers distinct responsibilities and verify the combined evidence."
                     )
                     if selection:
                         identity += " User-selected runtime applies to all descendants."

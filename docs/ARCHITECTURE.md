@@ -14,16 +14,15 @@ User
  └── MCP client ── stdio ─────────────────────────┤
                                                    ▼
                                          Python application core
-                                           ├── Cleo Chat → LLM API / 订阅 runtime
-                                           └── Productivity → external harness
+                                           └── 开发任务 → external harness
                                                    │
                                                    ▼
                                          local session + memory data
 ```
 
 - 桌面端是唯一的图形入口。终端 CLI/TUI 与 Docker 运行方式已在 v0.8 移除，后端只作为桌面端的本地服务和 stdio MCP 入口运行；`tests/test_boundaries.py` 保证后端不再引入终端界面代码。
-- Cleo Chat 使用配置的 chat model 或官方订阅 runtime；Productivity 通过 adapter 连接 Codex、Claude SDK、Antigravity SDK（Gemini）或 ACP agent。
-- Cleo 不提供托管账户、远程数据库或 HTTP 服务。外部网络流量来自用户选择的模型、搜索、浏览器或 harness provider。
+- 开发任务通过 adapter 连接 Codex、Claude SDK、Antigravity SDK（Gemini）或 ACP agent。独立的 Chat agent 已移除，原有对话迁移为独立任务。
+- Cleo 不提供托管账户、远程数据库或 HTTP 服务。外部网络流量来自用户选择的模型或 harness provider。
 
 ## 组件边界
 
@@ -35,25 +34,24 @@ Electron main ── JSONL over stdio ── cleo.desktop.server
                                           │ turn hooks → RunSupervisor
                                           ▼
                                      AgentSystem
-                          ┌───────────────┴────────────────┐
-                 内置 LangGraph 聊天 agent        AgentAdapter ── Codex / Claude / Antigravity / ACP
-                          └───────────────┬────────────────┘
+                                          │
+                                     AgentAdapter ── Codex / Claude / Antigravity / ACP
+                                          │
                                           ▼
                                     SessionStore
                      manifest.json · events.jsonl · compact.json · sessions.sqlite3
                                           │
                                           ▼
-                              DreamAgent / 历史检索
+                                    历史检索
 ```
 
 - `cleo/bootstrap/container.py`：组合根。入口在这里显式加载配置并装配 `ConfigService`、`SessionStore`、`Runtime` 和 `DesktopService`，不依赖导入时的全局状态。
 - `cleo/config/`：配置模型、加载逻辑和打包模板；`config/service.py` 提供带版本号的配置快照与热加载，一次运行绑定它开始时的快照。
 - `cleo/desktop/server.py`：Electron 主进程使用的 JSONL stdio 协议服务；`desktop/rpc.py` 是协议的显式方法表，`tests/desktop/test_rpc_registry.py` 把它与 service 和 Electron 源码对账。
 - `cleo/desktop/service.py`：桌面 use case 服务（工作区、线程、回合、设置）。运行中的回合由 `desktop/runs.py::RunSupervisor` 统一登记（每个线程至多一个，连同 steering、审批和工作目录占用）；回合前后的步骤是 `desktop/turn_hooks.py` 的 `TurnHook`；slash 命令在 `desktop/commands.py`。
-- `cleo/desktop/agent_system.py`：会话绑定的是 agent system 而不是单个 agent。当前只有 `SingleAgentSystem`：聊天会话走 `desktop/chat_runtime.py` 的内置 LangGraph agent，开发任务走所选 harness。
+- `cleo/desktop/agent_system.py`：会话绑定的是 agent system 而不是单个 agent。当前只有 `SingleAgentSystem`：开发任务走所选 harness。
 - `cleo/workflows/` 与 `cleo/desktop/workflows.py`、`workflow_runs.py`：自定义工作流。`workflows/engine.py` 是确定性的编排器，按运行开始时的定义快照沿边推进，不认识 harness；`WorkflowLibrary` 保存并校验定义，`WorkflowRuns` 在启动对话的一轮内执行运行，每个节点是经 `AgentAdapter` 创建的一段子会话（见[多 agent 协作](#多-agent-协作)）。
 - `cleo/desktop/projection.py`、`presenters.py`、`timeline.py`：把持久化状态投影成 renderer 契约；时间线索引是可重建的 SQLite 投影。
-- `cleo/agents/cleo.py` 组装前台 Agent 和工具。
 - `cleo/harnesses/`：provider-neutral harness API、能力声明、控制面、审批与提问、session adapter。
 - `cleo/integrations/harnesses/`：Codex、Claude、ACP 和 Antigravity SDK provider 实现及 composition factory；`cleo/integrations/` 其余模块负责原生目录解析与迁移、订阅 runtime、模型目录、Git 与工作区。
 - `cleo/sessions/`：`store.py` 组合 manifest（`manifests.py`）、append-only 事件日志（`event_log.py`）、全局索引（`index.py`）、增量 compact（`compact.py`）与回退（`rewind.py`）。
@@ -61,9 +59,9 @@ Electron main ── JSONL over stdio ── cleo.desktop.server
 - `cleo/runtime/`：`state.py` 保存界面导航状态；`usage.py`、`context_capacity.py` 负责上下文读数；`task_*.py` 负责任务用量台账；`timing.py` 负责回复计时。
 - `cleo/routing/` 负责[蜂群协作](swarm.md)、智能体身份和本地模型参考。维护者可以用 `python -m cleo.routing` 查看候选模型与评测。
 - `cleo/computer/` 与 `cleo/integrations/computer.py`：内置浏览器和本机电脑控制（见[电脑使用](computer-use.md)）。
-- `cleo/mcp/` 包含四个 stdio 入口，分别为 `codex_server`、`memory_server`、`agent_server` 和 `computer_server`。前两个同时安装为命令 `cleo-codex-mcp` 和 `cleo-memory-mcp`。宿主启动 `memory_server` 时为蜂群工具和工作流回执分别指定作用范围。
+- `cleo/mcp/` 包含三个 stdio 入口，分别为 `codex_server`、`memory_server` 和 `computer_server`。前两个同时安装为命令 `cleo-codex-mcp` 和 `cleo-memory-mcp`。宿主为每个 harness 会话启动一个 `memory_server`，服务名为 `cleo`。工具按前缀分组，只在适用时挂载：`memory_*` 始终挂载，`swarm_*` 和 `task_*` 需要父绑定，`workflow_*` 只在工作流节点，`handoff_*` 只在切换 harness 之后。`computer_server` 保持独立，服务名 `cleo_computer`（`list_tools`、`call`）。`legacy_names.py` 把旧时间线里记录的名称映射到现在的名称。
 
-依赖方向保持为 `desktop → agents / harnesses / sessions / runtime / integrations`。session persistence 可以依赖 memory projection，但 session、memory 和 integrations 不反向依赖桌面入口；provider SDK 类型不泄漏到 `SessionStore` 或 renderer。
+依赖方向保持为 `desktop → harnesses / sessions / runtime / integrations`。session persistence 可以依赖 memory projection，但 session、memory 和 integrations 不反向依赖桌面入口；provider SDK 类型不泄漏到 `SessionStore` 或 renderer。
 
 ## Domain、application 与 infrastructure
 
@@ -93,7 +91,7 @@ flowchart LR
 
 共享的事件 payload / usage 投影位于 `harnesses/events.py`，后台进程和工作目录操作位于 `integrations/`。前端的装配点显式返回 `CleoClient` 接口，由 IPC 和 mock 两个实现满足同一契约。
 
-`agents/` 的 LangGraph 装配、memory persistence 和 `Runtime` 的 JSON 读写仍是具体实现，不能把整个 Python 包视为纯 domain。
+memory persistence 和 `Runtime` 的 JSON 读写仍是具体实现，不能把整个 Python 包视为纯 domain。
 
 ## 安装与运行目录
 
@@ -122,8 +120,8 @@ space + project + session_id
 
 当前 space 为：
 
-- `non_productivity` 用于已有的 Cleo 对话。
 - `productivity` 用于 Harness 开发任务。
+- `non_productivity` 是已停用的 Chat 空间。启动时其中的会话迁移为 `productivity` 下的独立任务，原文件留在备份里。
 
 Cleo 使用项目和空间管理任务。原生项目路径通过 `cwd` 匹配。
 
@@ -135,10 +133,10 @@ Cleo 使用项目和空间管理任务。原生项目路径通过 `cwd` 匹配�
 
 Cleo 支持两种协作方式。两者都通过 `AgentAdapter` 创建子会话，并记录 `parent_session_id`。
 
-- 在[蜂群](swarm.md)里，协调者或规划者通过 `run_swarm` 提交任务依赖图。桌面端的目标模式还会加入独立验证步骤。每个子会话有自己的 `swarm_agent_id` 和 `swarm_role`。只有根会话和运行中的规划者能发起蜂群。宿主接受新任务图或转交审批前，会沿规划者的父会话链核对各级任务是否仍在运行。执行者与验证者看不到蜂群工具。
-- 在[工作流](workflows.md)里，`workflows/engine.py` 按保存的图执行。节点看不到蜂群工具，评审结论和清单分别通过 `submit_workflow_verdict`、`submit_workflow_items` 交回后端校验。会话事件记录各节点的开始与结束，用于中断后继续执行（[ADR 0021](adr/0021-workflow-execution-semantics.md)）。
+- 在[蜂群](swarm.md)里，协调者或规划者通过 `swarm_start` 提交任务依赖图。桌面端的目标模式还会加入独立验证步骤。每个子会话有自己的 `swarm_agent_id` 和 `swarm_role`。只有根会话和运行中的规划者能发起蜂群。宿主接受新任务图或转交审批前，会沿规划者的父会话链核对各级任务是否仍在运行。执行者与验证者看不到蜂群工具。
+- 在[工作流](workflows.md)里，`workflows/engine.py` 按保存的图执行。节点看不到蜂群工具，评审结论和清单分别通过 `workflow_submit_verdict`、`workflow_submit_items` 交回后端校验。会话事件记录各节点的开始与结束，用于中断后继续执行（[ADR 0021](adr/0021-workflow-execution-semantics.md)）。
 
-用户为团队指定的 harness 和模型会传给下级规划者及其子任务。未指定时，`swarm_reference` 把已配置的模型、近期目录检查和本地缓存的 [Artificial Analysis 评测](benchmark-routing.md)交给智能体参考。读取参考不发起外部请求。调度器把各次蜂群的依赖图和任务状态保存在 `.routing/swarms/` 下，已完成的图可将任务指令和依赖导出为工作流草稿。
+用户为团队指定的 harness 和模型会传给下级规划者及其子任务。未指定时，`swarm_runtime_options` 把已配置的模型、近期目录检查和本地缓存的 [Artificial Analysis 评测](benchmark-routing.md)交给智能体参考。读取参考不发起外部请求。调度器把各次蜂群的依赖图和任务状态保存在 `.routing/swarms/` 下，已完成的图可将任务指令和依赖导出为工作流草稿。
 
 [ADR 0007](adr/0007-orchestration-layer-and-in-node-delegation.md) 记录了早期的委派设计。当前每段会话各自持有运行时。[ADR 0026](adr/0026-root-task-harness-lifecycle.md) 规划了同一根任务内兼容运行时的复用方式。
 
@@ -184,23 +182,6 @@ native provider event
 无法稳定归一化的事件保存为 `provider_event`，并在 `data` 中保留 provider、原始事件类型和清理后的 payload。SessionStore 不依赖任何单个 harness 的 SDK 类型。
 
 一次原生 result 不一定结束一个回合。Claude Code 可以在前台轮次结束后继续运行后台任务（`Bash(run_in_background=true)`、后台 agent），完成时在同一条流上唤醒模型再跑一轮。`ClaudeProvider.prompt` 以后台任务集合与 `task_notification` 的欠账计数判断回合真正结束：阶段边界记为 `status` 事件 `claude/stage_completed`，等待超时或取消时写 `claude/background_abandoned` 并以 `failed` / `cancelled` 终态结束；带 `ambient: true` 的任务不属于当前回合。service、投影与 UI 不需要知道这些 harness 特有语义。各 harness 的原生问答、审批、回合结束与后台任务协议，以及 Cleo 的适配方式，见[Harness 交互式问答与回合生命周期](harness/interactive-lifecycle.md)与 [ADR 0004](adr/0004-claude-turn-and-background-task-lifecycle.md)。
-
-## Cleo 主聊天流转
-
-```text
-用户消息
-  → Agent.stream_text
-  → LangGraph state
-  → 每轮结束同步新增 LangChain messages
-  → SessionStore 追加 events.jsonl
-  → 原子更新 manifest
-  → 增量更新 compact.json
-  → 更新 space-bound conversation chunks
-```
-
-恢复对话时通过全局 registry 找到 manifest，再从 message events 重建 LangChain messages。它不是 durable LangGraph checkpoint 恢复。
-
-使用订阅连接的聊天由官方 runtime 执行（`cleo/agents/runtime.py`、`cleo/integrations/subscriptions.py`），凭据留在各厂商自己的登录存储中，见[订阅登录与 DreamAgent](SUBSCRIPTION_CHAT.md)。
 
 ## Harness 流转
 

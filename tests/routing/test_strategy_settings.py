@@ -73,7 +73,6 @@ def test_desktop_execution_mode_rpc_preserves_parent_model(service_factory, tmp_
             runtime_lock=lambda _: asyncio.Lock(), is_switching=lambda _: False,
             is_running=lambda _: False,
         )
-        desktop._chat = SimpleNamespace(forget=lambda _: None)
         desktop._runtime_profile = lambda manifest: {
             "model": manifest["runtime_options"]["model"],
             "routingMode": manifest["runtime_options"]["routing_mode"],
@@ -82,7 +81,7 @@ def test_desktop_execution_mode_rpc_preserves_parent_model(service_factory, tmp_
             result = await RpcRegistry().dispatch(desktop, "update_runtime", {
                 "thread_id": "parent", "update": {"routingMode": mode},
             }, None)
-            assert result == {"model": "main-model", "routingMode": mode}
+            assert result == {"model": "fixture-model", "routingMode": mode}
         with pytest.raises(ValueError, match="执行模式"):
             await desktop.update_runtime(thread_id="parent", update={"routingMode": "unknown"})
 
@@ -143,7 +142,7 @@ def test_mcp_entrypoint_requests_fresh_configuration(service_factory, monkeypatc
         monkeypatch.setattr("cleo.routing.tools.create_service", factory)
         server = Server()
         register_swarm_tools(server, service.store.memory_root, key, service.store.index_path)
-        result = await server.tools["swarm_reference"]()
+        result = await server.tools["swarm_runtime_options"]()
         assert result["advisory_only"] and result["candidates"]
         assert seen == [("parent", True)] and not any(provider.prompts for provider in providers)
 

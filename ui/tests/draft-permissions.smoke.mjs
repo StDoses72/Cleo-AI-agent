@@ -45,13 +45,12 @@ try {
             if (method === "load_memory") return { memories: fixture.memories, memoryOverview: fixture.memoryOverview };
             if (method === "load_thread") return structuredClone(fixture.threads.find(thread => thread.id === params.thread_id));
             if (method === "get_pending_questions" || method === "get_local_skills") return [];
-            if (method === "get_runtime_catalog") return { nonProductivityProfiles: [], defaultNonProductivityProfile: "",
+            if (method === "get_runtime_catalog") return {
               defaultProductivityProvider: provider.id, productivityProviders: providers };
             if (method === "get_productivity_models") return { provider: params.provider, source: "sdk", models: [
               { id: "test-model", label: "Test model", description: "", supportedEfforts: [], defaultEffort: null },
             ] };
             if (method === "get_model_settings") return { profiles: [], connections: [], activeAgent: "", activeDreamAgent: "" };
-            if (method === "get_agent_instructions") return { content: "", path: "AGENTS.md", exists: false };
             if (method === "create_thread") {
               const selected = providers.find(item => item.id === params.provider);
               if (selected.type !== "codex_sdk" && params.access !== undefined) throw new Error("This backend has no sandbox field");

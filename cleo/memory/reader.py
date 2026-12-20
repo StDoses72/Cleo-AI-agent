@@ -1,4 +1,4 @@
-"""Shared, on-demand retrieval across Cleo's chat and productivity spaces."""
+"""Shared, on-demand retrieval for current and legacy Cleo records."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ from cleo.sessions.rewind import active_events
 from cleo.sessions.store import SessionStore
 
 READING_INSTRUCTIONS = (
-    "Cleo memory tools can read saved chat and productivity threads across projects. "
+    "Cleo memory tools can read saved threads across projects. "
     "For previous discussions or decisions, search_conversation_history or list_threads, "
     "then read_thread for context. search_long_term_memory reads Markdown preferences only. "
     "Read preferences for the current project before working; old facts belong to history. "

@@ -101,26 +101,6 @@ def test_timing_failure_does_not_change_primary_result(tmp_path, monkeypatch):
     assert result[-1]["persistenceError"]
 
 
-def test_model_and_tool_callbacks_keep_parallel_calls_separate(tmp_path):
-    from cleo.runtime.timing_callbacks import timing_config
-
-    async def run():
-        async with measure(tmp_path, session_id="s", space="non_productivity", project="p",
-                           kind="reply") as timer:
-            handler = timing_config()["callbacks"][0]
-            await handler.on_chat_model_start({}, [], run_id="first")
-            await handler.on_chat_model_start({}, [], run_id="second")
-            await handler.on_tool_start({"name": "read_file"}, "secret content", run_id="tool")
-            await handler.on_llm_error(ValueError("provider error"), run_id="first")
-            await handler.on_tool_end("private output", run_id="tool")
-            await handler.on_llm_end(None, run_id="second")
-        return TimingStore(tmp_path).detail(timer.summary["id"])
-    result = asyncio.run(run())
-    assert [span["status"] for span in result["spans"]] == ["failed", "completed", "completed"]
-    assert "secret" not in json.dumps(result) and "private output" not in json.dumps(result)
-    assert timing_config() == {}
-
-
 def _reply(tmp_path, events, *, raise_error=None):
     """A reply attempt through the desktop's own timing hook (#163)."""
     from cleo.desktop.turn_hooks import timed_reply

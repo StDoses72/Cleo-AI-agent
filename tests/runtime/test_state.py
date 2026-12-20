@@ -79,7 +79,7 @@ def test_language_save_failure_preserves_the_previous_selection(tmp_path, monkey
     assert path.read_bytes() == before
 
 
-def test_runtime_recent_threads_are_partitioned_by_space() -> None:
+def test_runtime_recent_threads_merge_legacy_history() -> None:
     state = RuntimeState(
         current_space="productivity",
         current_project="cleo",
@@ -93,10 +93,17 @@ def test_runtime_recent_threads_are_partitioned_by_space() -> None:
         },
     )
 
-    assert state.projects["non_productivity"] == ["general", "personal"]
-    assert state.projects["productivity"] == ["cleo"]
-    assert state.recent_threads["non_productivity"] == ["personal-session"]
-    assert state.recent_threads["productivity"] == ["code-session"]
+    assert state.projects == {"productivity": ["general", "cleo"]}
+    assert state.recent_threads == {"productivity": ["personal-session", "code-session"]}
+
+
+def test_legacy_navigation_keeps_the_selected_thread_in_general():
+    state = RuntimeState(current_space="non_productivity", current_project="personal",
+                         current_thread_id="keep",
+                         archived_projects={"non_productivity": {"p": "d"}})
+    assert (state.current_space, state.current_project, state.current_thread_id) == (
+        "productivity", "general", "keep")
+    assert not state.archived_projects
 
 
 def test_runtime_project_paths_and_removed_projects_are_partitioned_by_space() -> None:
@@ -115,7 +122,7 @@ def test_runtime_project_paths_and_removed_projects_are_partitioned_by_space() -
         },
     )
 
-    assert state.project_paths["non_productivity"] == {"notes": "D:/notes"}
+    assert "non_productivity" not in state.project_paths
     assert state.project_paths["productivity"] == {"cleo": "D:/cleo"}
-    assert state.projects["productivity"] == ["cleo"]
+    assert state.projects["productivity"] == ["general", "cleo"]
     assert state.removed_projects["productivity"] == ["removed-code"]

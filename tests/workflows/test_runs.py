@@ -218,7 +218,7 @@ def test_a_node_in_a_loop_goes_on_in_one_session_round_after_round(desk) -> None
                       "\n\nFrom judge:\nfix it")
     assert desk.harnesses.said["node-2"][1] == "\n\n".join([
         "This is round 2 of 3.", "From plan:\nplan done",
-        "Call submit_workflow_verdict with your pass or revise decision and feedback."])
+        "Call cleo.workflow_submit_verdict with your pass or revise decision and feedback."])
     # Each round is held to the node's limits again, and closed.
     assert desk.harnesses.options["node-1"]["sandbox"] == "read-only"
     assert desk.harnesses.closed == ["node-1", "node-2", "node-1", "node-2"]
@@ -277,7 +277,7 @@ def test_workflow_launch_and_resume_keep_receipts_without_swarm_tools(desk, monk
 
     def observe(method):
         async def wrapped(*args, **kwargs):
-            launches.append((current_swarm_role.get(), memory._tool_args(key)))
+            launches.append((current_swarm_role.get(), memory.session_args(key)))
             return await method(*args, **kwargs)
         return wrapped
 
@@ -291,7 +291,7 @@ def test_workflow_launch_and_resume_keep_receipts_without_swarm_tools(desk, monk
     assert launches and all(role == "workflow" for role, _ in launches)
     assert all("--swarm-parent-key" not in args for _, args in launches)
     assert any("--workflow-receipt" in args for _, args in launches)
-    assert memory._tool_args(key)[-2:] == ["--swarm-parent-key", key]
+    assert memory.session_args(key)[-2:] == ["--swarm-parent-key", key]
 
 
 def test_a_run_the_app_quit_under_is_paused_and_continued(desk) -> None:

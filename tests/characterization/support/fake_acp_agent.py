@@ -183,7 +183,7 @@ class ScriptedAgent:
         cancelled = self._cancelled[session_id] = asyncio.Event()
         await self._send(session_id, update_agent_thought_text("Thinking about the request."))
         # A judge's message ends by asking for the verdict; other nodes only quote that line.
-        judging = request.rstrip().splitlines()[-1].startswith("Call submit_workflow_verdict")
+        judging = request.rstrip().splitlines()[-1].startswith("Call cleo.workflow_submit_verdict")
         # The round this message is for comes first; earlier rounds are quoted further down.
         round_ = re.search(r"This is round (\d+) of", request)
         revise = judging and "[[workflow-revise-once]]" in request and round_ is not None
@@ -191,14 +191,14 @@ class ScriptedAgent:
             from fastmcp import Client
             from fastmcp.client.transports import StdioTransport
 
-            server = next(s for s in self._mcp[session_id] if s["name"] == "cleo_memory")
+            server = next(s for s in self._mcp[session_id] if s["name"] == "cleo")
             transport = StdioTransport(command=server["command"], args=server["args"],
                                        keep_alive=False)
             verdict = ({"verdict": "revise", "feedback": "Cover the empty export."}
                        if revise and round_.group(1) == "1" else
                        {"verdict": "pass", "feedback": "Reviewed via the node's MCP server."})
             async with Client(transport) as client:
-                await client.call_tool("submit_workflow_verdict", verdict)
+                await client.call_tool("workflow_submit_verdict", verdict)
         if "[[plan]]" in request:
             await self._send(session_id, update_plan([
                 plan_entry("Inspect the workspace", status="completed"),

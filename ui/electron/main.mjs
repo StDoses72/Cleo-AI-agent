@@ -213,7 +213,6 @@ const allowedMethods = new Set([
   "update_runtime",
   "switch_harness",
   "get_config_templates",
-  "get_agent_instructions",
   "get_model_settings",
   "get_routing_settings",
   "save_routing_settings",
@@ -242,7 +241,6 @@ const allowedMethods = new Set([
   "save_model_profile",
   "check_model_connection",
   "create_model_connection",
-  "select_chat_model",
   "rename_model_connection",
   "remove_model_connection",
   "get_subscription_catalog",
@@ -250,7 +248,6 @@ const allowedMethods = new Set([
   "start_subscription_login",
   "read_subscription_login",
   "cancel_subscription_login",
-  "save_agent_instructions",
   "undo_changes",
   "reset_workspace",
 ]);
@@ -482,7 +479,7 @@ app.whenReady().then(async () => {
     }
     // Backends without hot reload still need a restart.
     if (!backend.hotReload && ["save_model_profile", "create_model_connection",
-      "select_chat_model", "rename_model_connection", "remove_model_connection"].includes(method)) {
+      "rename_model_connection", "remove_model_connection"].includes(method)) {
       await backend.restart();
     }
     return result;

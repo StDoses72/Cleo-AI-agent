@@ -44,9 +44,7 @@
     <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
     <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
-    <symbol id="i-corner-down-right" viewBox="0 0 24 24"><path d="m15 10 5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></symbol>
     <symbol id="i-file-diff" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M9 10h6"/><path d="M12 13V7"/><path d="M9 17h6"/></symbol>
-    <symbol id="i-git-fork" viewBox="0 0 24 24"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
     <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
@@ -93,7 +91,6 @@
         <div class="segmented" id="scenes" role="tablist" aria-label="界面" data-en-label="Views" style="--index: 0">
           <span class="segmented-thumb" aria-hidden="true"></span>
           <button type="button" role="tab" id="tab-code" aria-controls="scene-code" aria-selected="true" data-scene="code" data-en="Development">开发</button>
-          <button type="button" role="tab" id="tab-chat" aria-controls="scene-chat" aria-selected="false" tabindex="-1" data-scene="chat" data-en="Chat">对话</button>
           <button type="button" role="tab" id="tab-workflows" aria-controls="scene-workflows" aria-selected="false" tabindex="-1" data-scene="workflows" data-en="Workflows">工作流</button>
         </div>
 
@@ -110,18 +107,16 @@
                 <button type="button" class="side-row" data-scene="workflows"><svg class="i"><use href="#i-workflow"/></svg><span data-en="Workflows">工作流</span></button>
               </div>
 
-              <div class="side-label"><svg class="i"><use href="#i-chevron-down"/></svg><span data-en="Development">开发</span><small>4</small></div>
+              <div class="side-label"><svg class="i"><use href="#i-chevron-down"/></svg><span data-en="Development">开发</span><small>5</small></div>
               <div class="side-row project"><svg class="i"><use href="#i-folder-open"/></svg><span>Orbit Notes</span><small class="mono">feat/export</small></div>
-              <button type="button" class="side-row thread" data-scene="code"><span data-en="Paginate the export endpoint">为导出接口补充分页</span><small class="mono">Codex</small></button>
-              <div class="side-row thread child"><svg class="i"><use href="#i-corner-down-right"/></svg><span data-en="Refactor the query layer">重构查询层</span><small class="mono">Claude</small></div>
-              <div class="side-row thread child"><svg class="i"><use href="#i-corner-down-right"/></svg><span data-en="Add regression tests">补充回归测试</span><i class="running-dot" aria-hidden="true"></i><small class="mono">Codex</small></div>
+              <button type="button" class="side-row thread" data-scene="code"><span data-en="Paginate the export endpoint">为导出接口补充分页</span><i class="running-dot" aria-hidden="true"></i><small class="mono">Codex</small></button>
               <div class="side-row thread"><span data-en="Fix the sync conflict notice">修正同步冲突提示</span><small class="mono">Claude</small></div>
               <div class="side-row project"><svg class="i"><use href="#i-folder"/></svg><span>Atlas API</span><small class="mono">main</small></div>
               <div class="side-row thread"><span data-en="Unify session recovery">统一会话恢复路径</span><small class="mono">Codex</small></div>
 
-              <div class="side-label"><svg class="i"><use href="#i-chevron-down"/></svg><span data-en="Chat">对话</span><small>2</small></div>
-              <button type="button" class="side-row thread flush" data-scene="chat"><span data-en="The three things that matter this week">这周真正重要的三件事</span></button>
-              <div class="side-row thread flush"><span data-en="Tone for the release notes">发布说明的语气</span></div>
+              <div class="side-label"><span data-en="Standalone tasks">独立任务</span></div>
+              <div class="side-row thread flush"><span data-en="Merge the exported CSVs into one table">把导出的 CSV 合并成一张表</span><small class="mono">Claude</small></div>
+              <div class="side-row thread flush"><span data-en="Tone for the release notes">发布说明的语气</span><small class="mono">Codex</small></div>
 
               <div class="side-foot"><div class="side-row"><svg class="i"><use href="#i-settings-2"/></svg><span data-en="Settings">设置</span></div></div>
             </aside>
@@ -138,15 +133,15 @@
                   </header>
                   <div class="timeline">
                     <p class="bubble" data-en="/swarm Add pagination to the notes export endpoint. Requests without parameters keep today's behaviour.">/swarm 给笔记导出接口加上分页，不带参数的请求保持现有行为。</p>
+                    <div class="subtasks">
+                      <p class="subtasks-head"><svg class="i"><use href="#i-chevron-down"/></svg><strong data-en="Subtasks">子任务</strong><small>1/2</small><small data-en="Running">运行中</small></p>
+                      <p class="subtask"><svg class="i ok"><use href="#i-circle-check"/></svg><span data-en="Refactor the query layer">重构查询层</span><small data-en="Worker · Claude Code">执行者 · Claude Code</small><svg class="i dim"><use href="#i-chevron-right"/></svg></p>
+                      <p class="subtask"><svg class="i spin"><use href="#i-loader-circle"/></svg><span data-en="Add regression tests">补充回归测试</span><small data-en="Worker · Codex">执行者 · Codex</small><svg class="i dim"><use href="#i-chevron-right"/></svg></p>
+                    </div>
                     <p class="worked"><svg class="i"><use href="#i-circle-check"/></svg><strong data-en="Worked">已处理</strong><span data-en="ran 6 commands · 1 memory lookup · 48 s">运行 6 条命令 · 查阅记忆 1 次 · 48 秒</span><svg class="i"><use href="#i-chevron-right"/></svg></p>
                     <div class="reply">
                       <p class="reply-meta"><span class="mark" aria-hidden="true"></span><strong>Cleo</strong><time>16:47</time></p>
                       <p data-en="The export endpoint now takes cursor and limit, and a request without them still returns the full list. Claude Code refactored the query layer; Codex is adding the regression tests.">导出接口现在支持 cursor 与 limit，不带参数的请求仍返回完整列表。查询层由 Claude Code 重构，回归测试交给 Codex 补齐。</p>
-                    </div>
-                    <div class="subtasks">
-                      <p class="subtasks-head"><svg class="i"><use href="#i-git-fork"/></svg><span data-en="Subtasks">子任务</span><small>2</small></p>
-                      <p class="subtask"><svg class="i ok"><use href="#i-circle-check"/></svg><span data-en="Refactor the query layer">重构查询层</span><small data-en="Worker · Claude Code">执行者 · Claude Code</small><small data-en="Done">已完成</small><svg class="i dim"><use href="#i-chevron-right"/></svg></p>
-                      <p class="subtask"><svg class="i spin"><use href="#i-loader-circle"/></svg><span data-en="Add regression tests">补充回归测试</span><small data-en="Worker · Codex">执行者 · Codex</small><small data-en="Running">运行中</small><svg class="i dim"><use href="#i-chevron-right"/></svg></p>
                     </div>
                     <p class="changed"><svg class="i"><use href="#i-file-diff"/></svg><span data-en="4 files changed">4 个文件有改动</span><span class="mono add">+186</span><span class="mono del">−24</span></p>
                   </div>
@@ -190,39 +185,6 @@
 <span class="add">+    )</span>
 <span class="add">+    return serialize(page.items, next=page.cursor)</span></pre>
                 </aside>
-              </section>
-
-              <!-- Chat -->
-              <section class="scene scene-chat" id="scene-chat" role="tabpanel" aria-labelledby="tab-chat" hidden>
-                <div class="conversation">
-                  <header class="pane-head">
-                    <svg class="i dim"><use href="#i-panel-left"/></svg>
-                    <span class="crumb"><span>Cleo</span><svg class="i"><use href="#i-chevron-right"/></svg><strong data-en="The three things that matter this week">这周真正重要的三件事</strong></span>
-                    <svg class="i dim"><use href="#i-ellipsis"/></svg>
-                  </header>
-                  <div class="timeline">
-                    <p class="bubble" data-en="This week is packed. Help me pull my attention back.">我这周事情很多，帮我把注意力收回来。</p>
-                    <div class="reply">
-                      <p class="reply-meta"><span class="mark" aria-hidden="true"></span><strong>Cleo</strong><time>09:10</time></p>
-                      <p data-en="Hold on to three things:">先只守住三件事：</p>
-                      <ol>
-                        <li data-en="Merge and ship export pagination.">把导出分页合并上线。</li>
-                        <li data-en="Answer the two emails that have waited three days.">回复那两封等了三天的邮件。</li>
-                        <li data-en="Keep two uninterrupted hours on Thursday afternoon.">周四下午留出两小时，不被打断。</li>
-                      </ol>
-                      <p data-en="Everything else goes to the parking lot.">其他事情先放进停车场。</p>
-                    </div>
-                  </div>
-                  <div class="composer">
-                    <p class="composer-input" data-en="Send a message to Cleo…">向 Cleo 发送消息…</p>
-                    <div class="composer-bar">
-                      <svg class="i"><use href="#i-paperclip"/></svg>
-                      <span class="pick">claude-opus-5-5<svg class="i"><use href="#i-chevron-down"/></svg></span>
-                      <span class="meter"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><circle cx="10" cy="10" r="7.5" pathLength="100" stroke-dasharray="4 100"/></svg>4%</span>
-                      <span class="send"><svg class="i"><use href="#i-arrow-up"/></svg></span>
-                    </div>
-                  </div>
-                </div>
               </section>
 
               <!-- Workflows -->

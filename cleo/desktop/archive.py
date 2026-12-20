@@ -31,7 +31,7 @@ class Archive:
     @property
     def projects(self) -> dict[str, dict[str, str]]:
         runtime = getattr(self.service, "runtime", None)
-        return getattr(runtime, "archived_projects", {})
+        return {"productivity": getattr(runtime, "archived_projects", {}).get("productivity", {})}
 
     def project_hidden(self, space: str, name: str) -> bool:
         return name in self.projects.get(space, {})
@@ -53,7 +53,7 @@ class Archive:
                 projects.append(dict(id=key, space=ui_space(space), title=name,
                                      project=name, projectId=key, archivedAt=date))
         store = self.service.store
-        rows = store.list_sessions(status="archived")
+        rows = store.list_sessions(space="productivity", status="archived")
         archived = {row["id"] for row in rows}
         for row in rows:
             space, name = row["space"], row["project"]
@@ -65,8 +65,7 @@ class Archive:
                 continue
             if task_parent(manifest) in archived:
                 continue
-            title = visible_title(manifest.get("title")) or tr(
-                "presenters.new_chat" if space == "non_productivity" else "presenters.new_task")
+            title = visible_title(manifest.get("title")) or tr("presenters.new_task")
             threads.append(dict(id=row["id"], space=ui_space(space), title=title,
                                 project=name, projectId=project_id(space, name),
                                 archivedAt=manifest.get("archived_at") or row["updated_at"]))
@@ -112,9 +111,9 @@ class Archive:
 
     async def project(self, key: str, archived: bool) -> None:
         prefix, _, name = key.partition(":")
-        if prefix not in {"chat", "productivity"} or not name:
+        if prefix != "productivity" or not name:
             raise ValueError(tr("service.invalid_project_id"))
-        space = "non_productivity" if prefix == "chat" else "productivity"
+        space = prefix
         runtime = self.service.runtime
         async with self._lock:
             rows = self.service.store.list_sessions()
@@ -178,7 +177,7 @@ class Archive:
     async def _apply(self, item: dict, archived: bool) -> None:
         service, key = self.service, item["id"]
         async with service._runtime_lock(key):
-            if item["space"] == "productivity":
+            if item.get("native_session_id") or key in service._productivity_sessions:
                 adapter = service._adapter()
                 method = getattr(adapter, "archive_session" if archived else "unarchive_session",
                                  None)
@@ -187,7 +186,4 @@ class Archive:
                 elif key in service._productivity_sessions:
                     await adapter.close(key)
                 service._productivity_sessions.pop(key, None)
-            else:
-                service._chat.forget(key)
-            # Chat and local-only adapters have no provider archive operation.
             set_archived(service.store, key, archived)

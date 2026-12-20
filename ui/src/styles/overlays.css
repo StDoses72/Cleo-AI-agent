@@ -406,11 +406,6 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   font-weight: 600;
 }
 
-.agent-instructions-page footer button.primary {
-  color: var(--accent-ink);
-  background: var(--accent-gradient);
-}
-
 /* Dialog surfaces rendered by component stylesheets pick up the raised layer. */
 .question-dialog,
 .history-reader {

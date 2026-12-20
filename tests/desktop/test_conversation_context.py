@@ -273,23 +273,24 @@ class ConversationContextTests(unittest.IsolatedAsyncioTestCase):
         from fastmcp import Client
         from fastmcp.exceptions import ToolError
 
-        from cleo.mcp.memory_server import create_context_server
+        from cleo.mcp.memory_server import create_server
+        from cleo.memory.sources import SOURCE_TOOLS
 
         self.add("user_message", "Remember marker-9281")
         prepared = self.context().prepare(self.id, self.store.read_events(self.id))
-        server = create_context_server(
+        server = create_server(
             str(self.store.memory_root),
             str(self.store.index_path),
-            self.id,
-            prepared.binding.snapshot_id,
+            context_session=self.id,
+            context_snapshot=prepared.binding.snapshot_id,
         )
         async with Client(server) as client:
             names = {tool.name for tool in await client.list_tools()}
-            self.assertEqual(names, {"read_context", "search_context"})
-            result = await client.call_tool("search_context", {"query": "marker-9281"})
+            self.assertEqual(names, {*SOURCE_TOOLS, "handoff_read", "handoff_search"})
+            result = await client.call_tool("handoff_search", {"query": "marker-9281"})
             self.assertIn("marker-9281", str(result))
             with self.assertRaises(ToolError):
-                await client.call_tool("read_context", {"session_id": "other"})
+                await client.call_tool("handoff_read", {"session_id": "other"})
 
     async def test_failed_submission_reopens_without_replaying_request(self):
         from unittest.mock import AsyncMock
@@ -319,6 +320,7 @@ class ConversationContextTests(unittest.IsolatedAsyncioTestCase):
         from fastmcp.client.transports import StdioTransport
 
         from cleo.integrations.harnesses.memory import MemoryMcp
+        from cleo.memory.sources import SOURCE_TOOLS
 
         self.add("user_message", "fixture-context-marker")
         prepared = self.context().prepare(self.id, self.store.read_events(self.id))
@@ -329,13 +331,14 @@ class ConversationContextTests(unittest.IsolatedAsyncioTestCase):
         cwd.mkdir()
         async with Client(
             StdioTransport(
-                command=sys.executable, args=memory.context_args, cwd=str(cwd), keep_alive=False
+                command=sys.executable, args=memory.args, cwd=str(cwd), keep_alive=False
             )
         ) as client:
             self.assertEqual(
-                {t.name for t in await client.list_tools()}, {"read_context", "search_context"}
+                {t.name for t in await client.list_tools()},
+                {*SOURCE_TOOLS, "handoff_read", "handoff_search"}
             )
-            result = await client.call_tool("search_context", {"query": "fixture-context-marker"})
+            result = await client.call_tool("handoff_search", {"query": "fixture-context-marker"})
             self.assertTrue(result.data["results"])
         self.assertEqual(list(cwd.iterdir()), [])
 

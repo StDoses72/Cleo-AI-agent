@@ -167,12 +167,7 @@ async function computerPanelChecks(window) {
     await onboarding.getByRole("button", { name: "稍后再说", exact: true }).click();
     await onboarding.waitFor({ state: "hidden" });
   }
-  const newTaskButton = window.getByTestId("new-task-in-section");
-  await newTaskButton.click();
-  // With folders added, the "+" asks where the task goes; the project in use is listed first.
-  if (await newTaskButton.getAttribute("aria-haspopup")) {
-    await window.getByRole("menu", { name: "新任务" }).getByRole("menuitemradio").first().click();
-  }
+  await window.getByTestId("new-thread").click();
   const openInspector = window.getByRole("button", { name: "打开检查器", exact: true });
   if (await openInspector.isVisible()) await openInspector.click();
   await window.getByRole("tab", { name: "电脑", exact: true }).click();

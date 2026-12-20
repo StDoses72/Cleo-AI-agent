@@ -124,7 +124,7 @@ def _last_user_message_at(manifest_path: str) -> str | None:
     return stamps[-1] if stamps else None
 
 
-def test_legacy_workspace_threads_and_memory_load_unchanged(
+def test_legacy_workspace_migrates_chats_and_keeps_task_history(
     legacy_backend: Backend, legacy_home: CleoHome, legacy_replacements: dict,
 ) -> None:
     workspace = legacy_backend.call("load_workspace")
@@ -179,25 +179,23 @@ def test_legacy_timeline_paging(legacy_backend: Backend, legacy_replacements: di
     }, legacy_replacements)
 
 
-def test_continuing_a_legacy_chat_replays_only_active_history(
-    legacy_backend: Backend, legacy_home: CleoHome, fake_llm: FakeLLM,
-    legacy_replacements: dict,
+def test_migrated_history_can_continue_on_the_configured_harness(
+    legacy_backend: Backend, legacy_home: CleoHome,
 ) -> None:
+    before = legacy_backend.call("load_thread", thread_id=CHAT_ID)
+    assert before["projectId"] == "productivity:general"
+    assert before["items"]
     legacy_backend.run_turn(CHAT_ID, "What is on Saturday?")
-    request = fake_llm.chat_requests()[-1]
-    files = session_files(legacy_home, {"id": CHAT_ID, "space": "non_productivity",
-                                        "project": "general"})
-    assert_golden("legacy/continue_chat", {
-        "messages_sent": [
-            {"role": message["role"], "content": message.get("content")}
-            for message in request["messages"] if message["role"] != "system"
-        ],
-        "appended_events": [
-            {key: event.get(key) for key in ("seq", "type", "actor", "content")}
-            for event in files["events.jsonl"][-3:]
-        ],
-        "manifest": files["manifest.json"],
-    }, legacy_replacements)
+    after = legacy_backend.call("load_thread", thread_id=CHAT_ID)
+    # A handoff can rebuild the timeline index, changing its epoch and page cursors.
+    def messages(thread):
+        return [(item["id"], item["role"], item["content"])
+                for item in thread["items"] if item["type"] == "message"]
+
+    assert messages(after)[:len(messages(before))] == messages(before)
+    assert any("Saturday" in item.get("content", "") for item in after["items"])
+    assert session_files(legacy_home, {"id": CHAT_ID, "space": "productivity",
+                                       "project": "general"})["manifest.json"]["native_session_id"]
 
 
 def test_continuing_a_legacy_task_resumes_its_native_session(

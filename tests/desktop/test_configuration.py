@@ -9,7 +9,6 @@ from cleo.desktop.configuration import (
     remove_model_connection,
     rename_model_connection,
     save_model_profile,
-    select_chat_model,
 )
 
 
@@ -121,20 +120,6 @@ def test_create_connection_preserves_defaults_and_accepts_display_names(tmp_path
             "displayName": "我的 Codex", "backend": "codex", "provider": "codex",
             "models": ["another"],
         })
-    assert path.read_bytes() == before
-
-
-def test_default_model_change_validates_new_model(tmp_path):
-    path = tmp_path / "cleo.json"
-    _config(path)
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    raw["profiles"]["agents"]["current"]["models"] = ["existing-model", "new-model"]
-    path.write_text(json.dumps(raw), encoding="utf-8")
-    result = select_chat_model(path, "current", "new-model")
-    assert result["profiles"][0]["model"] == "new-model"
-    before = path.read_bytes()
-    with pytest.raises(ValueError, match="不属于"):
-        select_chat_model(path, "current", "unregistered-model")
     assert path.read_bytes() == before
 
 

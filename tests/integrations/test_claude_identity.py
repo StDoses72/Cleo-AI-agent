@@ -78,7 +78,7 @@ def launch_key(client):
     servers = client.options.mcp_servers
     args = servers["cleo_computer"]["args"]
     key = args[args.index("--client-key") + 1]
-    args = servers["cleo_memory"]["args"]
+    args = servers["cleo"]["args"]
     assert args[args.index("--swarm-parent-key") + 1] == key
     return key
 

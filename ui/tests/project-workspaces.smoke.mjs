@@ -30,7 +30,7 @@ try {
         if (method === "load_memory") return { memories: fixture.memories, memoryOverview: fixture.memoryOverview };
         if (method === "load_thread") return structuredClone(fixture.threads.find(thread => thread.id === params.thread_id));
         if (method === "get_pending_questions" || method === "get_local_skills") return [];
-        if (method === "get_runtime_catalog") return { nonProductivityProfiles: [], defaultNonProductivityProfile: "", defaultProductivityProvider: "codex", productivityProviders: [
+        if (method === "get_runtime_catalog") return { defaultProductivityProvider: "codex", productivityProviders: [
           // Presets listed per provider let a draft choose its permissions before the session exists.
           { id: "codex", type: "codex_sdk", defaultModel: "gpt-test", modelSource: "dynamic", permissionOptions: { access: [], approval: [], presets: [
             { value: "ask", label: "请求批准", description: "", update: { approval: "user", access: "workspace-write" } },
@@ -44,7 +44,6 @@ try {
         ] };
         if (method === "get_productivity_models") return { provider: "codex", source: "sdk", models: [] };
         if (method === "get_model_settings") return { profiles: [], connections: [], activeAgent: "", activeDreamAgent: "" };
-        if (method === "get_agent_instructions") return { content: "", path: "AGENTS.md", exists: false };
         if (method === "add_project") {
           if (control.fail) throw new Error("项目文件夹无法访问");
           if (control.hold) await new Promise(resolve => { control.release = resolve; });

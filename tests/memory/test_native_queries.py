@@ -54,20 +54,20 @@ def test_discovery_only_then_search_external_files(homes):
         transcript(homes, name, "选第二套方案", "OK")
     hint = sources.instructions()
     assert "codex" in hint and "claude" in hint and "第二" not in hint
-    assert {s["id"] for s in sources.list_memory_sources()["sources"]} == {"claude", "codex"}
+    assert {s["id"] for s in sources.list_sources()["sources"]} == {"claude", "codex"}
     with pytest.raises(ValueError):
-        sources.browse_memory_source("cleo")
-    first = sources.search_conversation_history("第二", limit=1)
+        sources.browse_source("cleo")
+    first = sources.search_history("第二", limit=1)
     assert first["next_offset"] == 1
-    second = sources.search_conversation_history("第二", offset=first["next_offset"])
+    second = sources.search_history("第二", offset=first["next_offset"])
     matches = first["matches"] + second["matches"]
     assert {m["source"] for m in matches} == {"codex", "claude"}
     for m in matches:
         assert m["excerpt"] == "选第二套方案"
-        assert sources.read_memory_source(m["source"], m["entry"], m["version"],
+        assert sources.read_source(m["source"], m["entry"], m["version"],
                                          m["offset"])["status"] == "ok"
-    assert not sources.search_conversation_history("第二", project_path=str(homes / "x"))["matches"]
-    assert not sources.search_conversation_history("private reasoning")["matches"]
+    assert not sources.search_history("第二", project_path=str(homes / "x"))["matches"]
+    assert not sources.search_history("private reasoning")["matches"]
     assert not root.exists()
 
 

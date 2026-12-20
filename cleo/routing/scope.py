@@ -1,22 +1,11 @@
-"""Host-bound parent identity for API tools and process-local harness MCP tools."""
+"""Host-bound parent identity for process-local harness MCP tools."""
 
 import hashlib
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
 from pathlib import Path
 
-
-@dataclass(frozen=True)
-class DelegationScope:
-    parent_session_id: str
-    project_path: Path
-
-
-current_scope: ContextVar[DelegationScope | None] = ContextVar(
-    "cleo_delegation_scope", default=None
-)
 current_swarm_role: ContextVar[str] = ContextVar("cleo_swarm_role", default="root")
 
 
@@ -44,16 +33,6 @@ def stored_swarm_role(manifest: dict) -> str:
     if role := manifest.get("swarm_role"):
         return role
     return "worker" if manifest.get("routing_task_id") else current_swarm_role.get()
-
-
-@contextmanager
-def delegation_scope(parent_session_id: str, project_path: Path):
-    """Purpose: Bind tools to the coordinator. Input: host identity. Output: context."""
-    token = current_scope.set(DelegationScope(parent_session_id, Path(project_path).resolve()))
-    try:
-        yield
-    finally:
-        current_scope.reset(token)
 
 
 def parent_binding_path(memory_root: Path, key: str):

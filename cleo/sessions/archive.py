@@ -1,4 +1,4 @@
-"""Recoverable session status changes shared by chat and development tasks."""
+"""Recoverable session status changes for development tasks."""
 
 from datetime import UTC, datetime
 

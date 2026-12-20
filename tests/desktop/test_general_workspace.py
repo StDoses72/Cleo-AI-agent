@@ -77,7 +77,6 @@ def test_general_development_project_is_managed_and_not_removable() -> None:
         return SimpleNamespace(branch="main", dirty_count=0)
 
     projects = project_list({
-        "chat:general": ("chat", "general", "/home"),
         "productivity:general": ("productivity", "general", "/home/workspaces/general"),
         "productivity:app": ("productivity", "app", "/code/app"),
     }, git)

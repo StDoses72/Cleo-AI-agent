@@ -415,6 +415,5 @@
       "summary": "ACP reply: needs approval [[permission]] (permission: allow)",
       "type": "done"
     }
-  ],
-  "wrong_space": "Only productivity tasks can request tool approval."
+  ]
 }

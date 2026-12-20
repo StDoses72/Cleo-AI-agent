@@ -8,7 +8,7 @@ import "../../src/index.css";
 import type { Thread } from "../../src/types";
 
 const thread = { id: "fixture", items: [
-  { id: "step", type: "tool", name: "mcp__cleo_computer__computer_call", status: "running",
+  { id: "step", type: "tool", name: "mcp__cleo_computer__call", status: "running",
     command: '{"name":"browser_click","arguments":{"x":1,"y":2}}' },
 ] } as unknown as Thread;
 

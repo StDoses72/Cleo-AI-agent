@@ -16,7 +16,6 @@ from cleo.config.settings import AgentProfile, settings
 from cleo.i18n import tr
 
 if TYPE_CHECKING:
-    from acp.schema import McpServerStdio
     from openai_codex import CodexConfig
 
 RUNTIMES = {
@@ -34,10 +33,6 @@ RUNTIMES = {
             "--acp",
             "--approval-mode",
             "default",
-            "--allowed-tools",
-            "mcp_cleo-tools_*",
-            "--allowed-mcp-server-names",
-            "cleo-tools",
         ],
         "login": "gemini（选择 Sign in with Google）",
         "docs": "https://geminicli.com/docs/get-started/authentication/",
@@ -48,7 +43,6 @@ RUNTIMES = {
         "args": [
             "--acp",
             "--stdio",
-            "--allow-tool=cleo-tools",
             "--deny-tool=shell",
             "--deny-tool=write",
         ],
@@ -59,8 +53,6 @@ RUNTIMES = {
         "label": "Grok · Grok Build",
         "command": "grok",
         "args": [
-            "--allow",
-            "mcp__cleo-tools__*",
             "--permission-mode",
             "dontAsk",
             "--deny",
@@ -187,35 +179,11 @@ def runtime_environment() -> dict[str, str]:
 
 
 @dataclass(frozen=True)
-class AgentMcp:
-    profile: AgentProfile
-    project_path: Path
-    instructions: str
-    mode: str = "chat"
-    scope: dict[str, str] | None = None
+class SubscriptionConfig:
+    """Account transport for read-only assessments. It registers no Cleo tools."""
 
-    @property
-    def args(self) -> list[str]:
-        """Purpose: Start tools with bundled dependencies, independent of the project.
-        Input: Runtime mode, project path, and scope on this instance.
-        Output: Isolated Python arguments; CLEO_HOME and configuration overrides stay inherited.
-        """
-        source_root = str(Path(__file__).resolve().parents[2])
-        bootstrap = (
-            f"import sys; sys.path.insert(0, {source_root!r}); "
-            "from cleo.mcp.agent_server import main; main()"
-        )
-        return [
-            "-I",
-            "-c",
-            bootstrap,
-            "--mode",
-            self.mode,
-            "--project-path",
-            str(self.project_path),
-            "--scope",
-            json.dumps(self.scope or {}),
-        ]
+    profile: AgentProfile
+    instructions: str = ""
 
     def codex_config(
         self, *, approval_mode: str = "deny_all", computer_client: str | None = None,
@@ -235,23 +203,11 @@ class AgentMcp:
             config_overrides=(
                 'forced_login_method="chatgpt"',
                 f"developer_instructions={json.dumps(self.instructions)}",
-                f"mcp_servers.cleo-tools.command={json.dumps(sys.executable)}",
-                f"mcp_servers.cleo-tools.args={json.dumps(self.args)}",
-                "mcp_servers.cleo-tools.required=true",
             ),
         )
 
-    def acp_servers(self, computer_client: str | None = None) -> list[McpServerStdio]:
-        """Match the ACP launch interface. Subscription tools use their own host scope."""
-        from acp.schema import McpServerStdio
 
-        return [McpServerStdio(name="cleo-tools", command=sys.executable, args=self.args, env=[])]
-
-    def claude_servers(self) -> dict:
-        return {"cleo-tools": {"command": sys.executable, "args": self.args}}
-
-
-def create_runtime(profile: AgentProfile, mcp: AgentMcp):
+def create_runtime(profile: AgentProfile, instructions: str = ""):
     from cleo.integrations.harnesses.acp import AcpAgentSpec, AcpProvider
 
     if profile.backend == "codex":
@@ -262,12 +218,12 @@ def create_runtime(profile: AgentProfile, mcp: AgentMcp):
         return CodexProvider(
             None if profile.model == "default" else profile.model,
             sandbox=Sandbox.read_only,
-            memory_mcp=mcp,
+            memory_mcp=SubscriptionConfig(profile, instructions),
         )
     if profile.backend == "claude_code":
         from cleo.integrations.claude_cli import ClaudeCliProvider
 
-        return ClaudeCliProvider(profile, mcp)
+        return ClaudeCliProvider(profile, instructions)
     preset = RUNTIMES[profile.backend]
     args = list(preset["args"])
     if profile.model != "default":
@@ -281,7 +237,6 @@ def create_runtime(profile: AgentProfile, mcp: AgentMcp):
             env=runtime_environment(),
             replace_env=True,
         ),
-        memory_mcp=mcp,
     )
 
 
@@ -289,12 +244,9 @@ async def subscription_text(profile, temporary: Path, instructions: str, prompt:
     """Purpose: Ask a subscription runtime one tool-free question in a disposable directory.
 
     Input: Connection profile, temporary directory, instructions and the data to analyse.
-    Output: The reply text. Uses only the transport: RuntimeGraph would initialize the live
-    session index.
+    Output: The reply text.
     """
-    # Existing tool-free MCP mode; Codex is read-only and Claude disables native tools.
-    mcp = AgentMcp(profile, temporary, instructions, mode="tool_free")
-    provider = create_runtime(profile, mcp)
+    provider = create_runtime(profile, instructions)
     session = None
     parts = []
 
@@ -330,7 +282,7 @@ async def inspect_connection(profile: AgentProfile) -> dict:
 
         from cleo.integrations.codex_home import isolated_codex_config
 
-        config = isolated_codex_config(AgentMcp(profile, Path.cwd(), "").codex_config())
+        config = isolated_codex_config(SubscriptionConfig(profile).codex_config())
         async with AsyncCodex(config=config) as client:
             account = await client.account()
             payload = account.account.model_dump(mode="json") if account.account else {}
@@ -352,7 +304,7 @@ async def inspect_connection(profile: AgentProfile) -> dict:
         )
         return {**result, "models": [model.id for model in models]}
     # session/new verifies authentication, whereas initialize alone need not do so.
-    provider = create_runtime(profile, AgentMcp(profile, Path.cwd(), ""))
+    provider = create_runtime(profile)
     async with asyncio.timeout(45):
         models = await provider.list_models(str(settings.active_directory_profile.root_path))
     return {"status": "connected", "models": [item.id for item in models]}

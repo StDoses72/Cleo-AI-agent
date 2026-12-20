@@ -561,9 +561,17 @@ class CodexProvider:
             != await self._context_config(runtime.client, runtime.cwd, runtime.options.model)
         )
         mcp_changed = False
+        client_key = getattr(runtime.client, "_cleo_computer_client", None)
         if self._memory_mcp is not None:
-            before = self._memory_mcp.codex_config(approval_mode=runtime.options.approval_mode)
-            after = self._memory_mcp.codex_config(approval_mode=options.approval_mode)
+            # Compare the same session bindings the replacement will launch.
+            memory = self._memory_mcp
+            if runtime.context_binding:
+                memory = memory.for_context(runtime.context_binding)
+            with swarm_role(runtime.swarm_role):
+                before = memory.codex_config(approval_mode=runtime.options.approval_mode,
+                                             computer_client=client_key)
+                after = memory.codex_config(approval_mode=options.approval_mode,
+                                            computer_client=client_key)
             mcp_changed = before.config_overrides != after.config_overrides
         if not context_changed and not mcp_changed:
             return
@@ -575,7 +583,7 @@ class CodexProvider:
                 return self._client_with_approvals(
                     broker, context=runtime.context_binding, legacy=runtime.legacy_home,
                     approval_mode=mode,
-                    computer_client=getattr(runtime.client, "_cleo_computer_client", None),
+                    computer_client=client_key,
                 )
 
         broker = CodexApprovalBroker(self.name)
@@ -1308,7 +1316,7 @@ class CodexProvider:
             if context and self._memory_mcp
             else self._memory_mcp
         )
-        # A per-client key lets the desktop broker attribute computer tool calls to this session.
+        # The computer broker and the bound Cleo tools share this session identity.
         computer_client = computer_client or secrets.token_hex(16)
         config = (memory.codex_config(approval_mode=approval_mode or self._approval_mode,
                                       computer_client=computer_client)

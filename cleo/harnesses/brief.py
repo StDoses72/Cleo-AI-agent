@@ -12,6 +12,7 @@ from collections import Counter
 from typing import Any
 
 from cleo.harnesses.context import canonical, prefix, safe_value
+from cleo.mcp.legacy_names import tool_name
 from cleo.memory.tool_body import bounded_tool_text
 
 # In 53 hand-counted tasks from saved sessions, 48 took at most eight turns (#261).
@@ -185,7 +186,7 @@ def read_turns(records: list[dict], events: list[dict], cwd: str) -> list[dict]:
             name = (source.get("tool") or source.get("name") or source.get("title")
                     or ("command" if source.get("type") == "commandExecution"
                         else source.get("type")))
-            call["name"] = call["name"] or str(name or "tool")
+            call["name"] = call["name"] or tool_name(str(name or "tool"), source.get("server"))
             call["target"] = call["target"] or str(safe_value(_target(source)))
             if isinstance(source.get("cwd"), str) and source["cwd"]:
                 touched(source["cwd"].rstrip("/\\") + "/", event["id"])

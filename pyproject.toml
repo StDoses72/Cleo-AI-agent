@@ -12,7 +12,6 @@ dependencies = [
   # 1.0 removed helpers Cleo imports (text_block); stay on 0.x until the ACP provider is ported.
   "agent-client-protocol>=0.11,<1",
   "claude-agent-sdk>=0.2",
-  "deepagents",
   "fastmcp>=3.4",
   "langchain",
   "langchain-core",
@@ -20,7 +19,6 @@ dependencies = [
   "langchain-google-genai",
   "langchain-openai",
   "httpx",
-  "langgraph",
   "openai-codex>=0.172.0",
   "google-antigravity>=0.1.24",
   "pillow>=11",

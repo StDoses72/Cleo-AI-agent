@@ -5,8 +5,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from cleo.memory.paths import DEFAULT_MEMORY_SPACE, MEMORY_SPACES, projects_directory
+from cleo.memory.paths import DEFAULT_MEMORY_SPACE, projects_directory
 
+WORKSPACE_SPACES = (DEFAULT_MEMORY_SPACE,)
 DEFAULT_PROJECT = "general"
 MAX_RECENT_THREADS = 5
 RUNTIME_SCHEMA_VERSION = 3
@@ -49,16 +50,7 @@ def _dedupe_keep_last(values: list[str]) -> list[str]:
 
 
 def _default_projects() -> dict[str, list[str]]:
-    """构造 projects 字段默认值: non_productivity 空间预置 general 项目。
-
-    返回:
-        按 memory space 划分的项目名列表字典; 作为 RuntimeState.projects
-        的 default_factory, 并在 normalize_state 中作为规范化基底。
-    """
-    return {
-        "non_productivity": [DEFAULT_PROJECT],
-        "productivity": [],
-    }
+    return {DEFAULT_MEMORY_SPACE: [DEFAULT_PROJECT]}
 
 
 def _default_recent_threads() -> dict[str, list[str]]:
@@ -68,15 +60,15 @@ def _default_recent_threads() -> dict[str, list[str]]:
         以 space 为键的空列表字典; 作为 RuntimeState.recent_threads 的
         default_factory 及 normalize_state 的规范化基底。
     """
-    return {space: [] for space in MEMORY_SPACES}
+    return {space: [] for space in WORKSPACE_SPACES}
 
 
 def _default_project_paths() -> dict[str, dict[str, str]]:
-    return {space: {} for space in MEMORY_SPACES}
+    return {space: {} for space in WORKSPACE_SPACES}
 
 
 def _default_removed_projects() -> dict[str, list[str]]:
-    return {space: [] for space in MEMORY_SPACES}
+    return {space: [] for space in WORKSPACE_SPACES}
 
 
 class RuntimeState(BaseModel):
@@ -137,14 +129,21 @@ class RuntimeState(BaseModel):
         出现在当前 space 的项目列表中。由 Pydantic 在每次 model_validate /
         构造时自动调用; 返回自身供 Runtime 读取规范化后的字段。
         """
-        if self.current_space not in MEMORY_SPACES:
+        if self.current_space == "non_productivity":
+            self.current_project = DEFAULT_PROJECT
+        self.recent_threads[DEFAULT_MEMORY_SPACE] = [
+            *self.recent_threads.get("non_productivity", []),
+            *self.recent_threads.get(DEFAULT_MEMORY_SPACE, []),
+        ]
+        self.archived_projects.pop("non_productivity", None)
+        if self.current_space not in WORKSPACE_SPACES:
             self.current_space = DEFAULT_MEMORY_SPACE
 
         normalized_projects = _default_projects()
         normalized_recent = _default_recent_threads()
         normalized_paths = _default_project_paths()
         normalized_removed = _default_removed_projects()
-        for space in MEMORY_SPACES:
+        for space in WORKSPACE_SPACES:
             configured_removed = self.removed_projects.get(space, [])
             removed_projects = _dedupe_keep_last(
                 configured_removed if isinstance(configured_removed, list) else []
@@ -196,13 +195,6 @@ class RuntimeState(BaseModel):
 
 
 class Runtime:
-    """运行时状态门面(facade): 内存中持有当前状态并负责落盘到 runtime.json。
-
-    由 CLI 各入口实例化: cleo/cli/application.py(main 流程)、
-    cleo/cli/chat.py、cleo/cli/lifecycle.py、cleo/cli/productivity.py;
-    这些调用方通过 update_* / append_recent_threads 修改状态,
-    通过 projects_for 读取状态渲染交互界面。
-    """
 
     def __init__(self) -> None:
         """初始化 Runtime: 绑定配置路径, 确保 runtime.json 存在并载入状态。
@@ -303,40 +295,16 @@ class Runtime:
             raise
 
     def update_current_space(self, space: str) -> None:
-        """切换当前 memory space 并立即落盘。
-
-        参数:
-            space: 目标 memory space, 由 CLI 调用方根据用户命令传入, 见
-                cleo/cli/application.py(启动/恢复流程)与
-                cleo/cli/chat.py、cleo/cli/productivity.py 的切换命令。
-        无返回值; 非法 space 抛出 ValueError。
-        """
-        if space not in MEMORY_SPACES:
+        if space not in WORKSPACE_SPACES:
             raise ValueError(f"unsupported memory space: {space}")
         self.current_space = space
         self.update_runtime_json()
 
     def update_current_thread_id(self, thread_id: str | None) -> None:
-        """更新当前活跃 thread id 并落盘(None 表示清空)。
-
-        参数:
-            thread_id: 新会话/恢复会话的 id 或 None, 来自
-                cleo/cli/chat.py(新建、恢复、退出会话)与
-                cleo/cli/productivity.py(各 productivity 会话操作)。
-        无返回值; 状态经 update_runtime_json 写入 runtime.json。
-        """
         self.current_thread_id = thread_id
         self.update_runtime_json()
 
     def update_current_project(self, project_name: str | None) -> None:
-        """更新当前项目并落盘; 新项目会自动登记进当前 space 的项目列表。
-
-        参数:
-            project_name: 目标项目名或 None, 来自 cleo/cli/application.py
-                的启动参数及 cleo/cli/chat.py、cleo/cli/productivity.py
-                的会话切换/清理逻辑。
-        无返回值; projects 列表的变更随 update_runtime_json 一并持久化。
-        """
         self.current_project = project_name
         active_projects = self.projects[self.current_space]
         if project_name is not None:
@@ -350,8 +318,8 @@ class Runtime:
         self.update_runtime_json()
 
     def register_project(self, space: str, project_name: str, project_path: str) -> None:
-        """Persist the local directory used by one project in either memory space."""
-        if space not in MEMORY_SPACES:
+        """Persist the local directory used by one project in the workspace."""
+        if space not in WORKSPACE_SPACES:
             raise ValueError(f"unsupported memory space: {space}")
         name = _clean_string(project_name)
         path = _clean_string(project_path)
@@ -367,7 +335,7 @@ class Runtime:
 
     def set_project_archive(self, space: str, name: str, archived_at: str | None) -> None:
         """Archive or restore a registered folder, retaining its path and history."""
-        if space not in MEMORY_SPACES:
+        if space not in WORKSPACE_SPACES:
             raise ValueError(f"unsupported memory space: {space}")
         previous = self.archived_projects
         project = self.current_project
@@ -387,7 +355,7 @@ class Runtime:
 
     def remove_project(self, space: str, project_name: str) -> None:
         """Hide a project without deleting its directory or saved sessions."""
-        if space not in MEMORY_SPACES:
+        if space not in WORKSPACE_SPACES:
             raise ValueError(f"unsupported memory space: {space}")
         name = _clean_string(project_name)
         if name is None:
@@ -408,29 +376,19 @@ class Runtime:
 
     def project_path(self, space: str, project_name: str) -> str | None:
         """Return the registered local directory for a project."""
-        if space not in MEMORY_SPACES:
+        if space not in WORKSPACE_SPACES:
             raise ValueError(f"unsupported memory space: {space}")
         return self.project_paths[space].get(project_name)
 
     def is_project_removed(self, space: str, project_name: str) -> bool:
         """Return whether a project was explicitly removed from desktop navigation."""
-        if space not in MEMORY_SPACES:
+        if space not in WORKSPACE_SPACES:
             raise ValueError(f"unsupported memory space: {space}")
         return project_name in self.removed_projects[space]
 
     def append_recent_threads(self, thread_id: str, space: str | None = None) -> None:
-        """把 thread id 追加到指定 space 的最近线程列表(去重、截断)并落盘。
-
-        参数:
-            thread_id: 刚激活的会话 id, 来自 cleo/cli/lifecycle.py:43
-                (会话结束记录)、cleo/cli/productivity.py 与 chat.py 的
-                会话切换流程。
-            space: 目标 memory space, 缺省用当前 current_space; 调用方通常
-                显式传入 "productivity" 或 "non_productivity"。
-        无返回值; 列表保留最近 MAX_RECENT_THREADS 条并写回 runtime.json。
-        """
         target_space = space or self.current_space
-        if target_space not in MEMORY_SPACES:
+        if target_space not in WORKSPACE_SPACES:
             raise ValueError(f"unsupported memory space: {target_space}")
         recent = self.recent_threads[target_space]
         if thread_id in recent:
@@ -441,7 +399,7 @@ class Runtime:
 
     def forget_thread(self, thread_id: str, space: str) -> None:
         """Remove a deleted thread from runtime navigation state."""
-        if space not in MEMORY_SPACES:
+        if space not in WORKSPACE_SPACES:
             raise ValueError(f"unsupported memory space: {space}")
         self.recent_threads[space] = [
             candidate for candidate in self.recent_threads[space] if candidate != thread_id
@@ -451,14 +409,6 @@ class Runtime:
         self.update_runtime_json()
 
     def projects_for(self, space: str | None = None) -> list[str]:
-        """返回指定 space 的项目名列表副本(缺省为当前 space)。
-
-        参数:
-            space: 目标 memory space; 实际调用见 cleo/cli/chat.py:108、195,
-                均显式传 "non_productivity" 用于补全/校验项目名。
-        返回:
-            项目名列表, 被 chat.py 的交互提示与项目切换校验消费。
-        """
         space = space or self.current_space
         return [name for name in self.projects[space]
                 if name not in self.archived_projects.get(space, {})]
@@ -470,7 +420,7 @@ class Runtime:
         cleo.memory.paths.projects_directory(memory_root, space)。
         无返回值; 合并结果经 update_runtime_json 写回 runtime.json。
         """
-        for space in MEMORY_SPACES:
+        for space in WORKSPACE_SPACES:
             root = projects_directory(self.memory_root, space)
             root.mkdir(parents=True, exist_ok=True)
             disk_projects = sorted(path.name for path in root.iterdir() if path.is_dir())
@@ -480,13 +430,6 @@ class Runtime:
         self.update_runtime_json()
 
     def update_runtime_json(self) -> None:
-        """把内存中的当前状态重建为 RuntimeState(触发规范化)并原子落盘。
-
-        由本类所有 update_* / append_recent_threads / sync_projects_from_disk
-        内部调用, 也被 cleo/cli/chat.py、cleo/cli/productivity.py 在批量
-        修改后直接调用以统一保存。无返回值; 写盘同时回写规范化后的字段到
-        实例属性。
-        """
         self.ensure_runtime_json()
         state = RuntimeState(
             ui_language=self.ui_language,

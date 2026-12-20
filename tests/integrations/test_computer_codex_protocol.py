@@ -56,7 +56,7 @@ def test_agent_can_use_owned_computer_tools_without_approval(
         f"bridge.create_server(Path({str(computer_path)!r})).run(show_banner=False)\n"
     )
     overrides = tuple(
-        value for value in overrides if not value.startswith("mcp_servers.cleo_memory.")
+        value for value in overrides if not value.startswith("mcp_servers.cleo.")
     )
     overrides = tuple(
         value for value in overrides if not value.startswith("mcp_servers.cleo_computer.args=")
@@ -65,11 +65,11 @@ def test_agent_can_use_owned_computer_tools_without_approval(
     if require_prompt:
         overrides += tuple(
             f'mcp_servers.cleo_computer.tools.{name}.approval_mode="prompt"'
-            for name in ("computer_tools", "computer_call")
+            for name in ("list_tools", "call")
         )
     requests = []
-    calls = [("computer_tools", {}),
-             ("computer_call", {"name": "browser_screenshot", "arguments": {}})]
+    calls = [("list_tools", {}),
+             ("call", {"name": "browser_screenshot", "arguments": {}})]
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args):
@@ -89,7 +89,7 @@ def test_agent_can_use_owned_computer_tools_without_approval(
                     "execution": "client",
                     "status": "completed",
                     "arguments": {
-                        "query": "cleo_computer computer_tools computer_call",
+                        "query": "cleo_computer list_tools call",
                         "limit": 2,
                     },
                 }
@@ -157,12 +157,12 @@ def test_agent_can_use_owned_computer_tools_without_approval(
     async def transition_scenario():
         provider = CodexProvider(None, memory_mcp=memory)
         local_overrides = tuple(value for value in config.config_overrides
-                                if '.tools.computer_' not in value
-                                and not value.startswith('mcp_servers.cleo_memory.'))
+                                if 'mcp_servers.cleo_computer.tools.' not in value
+                                and not value.startswith('mcp_servers.cleo.'))
         def local_client(native_config=None, *, legacy=False):
             merged = replace(config, config_overrides=(
                 *native_config.config_overrides, *local_overrides,
-                'mcp_servers.cleo_memory.enabled=false',
+                'mcp_servers.cleo.enabled=false',
             ))
             return AsyncCodex(config=isolated_codex_config(merged))
         monkeypatch.setattr(provider, '_client', local_client)

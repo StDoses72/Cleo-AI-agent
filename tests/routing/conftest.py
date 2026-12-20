@@ -80,17 +80,19 @@ def service_factory(tmp_path):
         except FileNotFoundError:
             store.create_session(
                 session_id="parent",
-                space="non_productivity",
+                space="productivity",
                 project="project",
-                provider="cleo",
+                provider="economy",
                 cwd=str(tmp_path),
                 owner_type="user",
             )
-            store.update_manifest("parent", runtime_options={"model": "main-model"})
+            store.update_manifest("parent", runtime_options={"model": "fixture-model"})
         productivity = ProductivitySettings(
             default_provider="economy",
             providers={
-                "economy": CodexHarnessSettings(model="fixture-model"),
+                "economy": CodexHarnessSettings(
+                    model="fixture-model", options={"approval_mode": "user"},
+                ),
                 "strong": CodexHarnessSettings(model="fixture-model"),
             },
         )

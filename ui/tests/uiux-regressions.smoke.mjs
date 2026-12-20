@@ -75,15 +75,6 @@ try {
     assert.equal(await dialog.getByLabel("连接名称", { exact: true }).inputValue(), "edited draft");
     assert.equal(await dialog.getByRole("button", { name: "重试检查", exact: true }).count(), 0);
   });
-  await check("connections: choosing a default model takes one selection", async page => {
-    await page.getByRole("button", { name: "设置", exact: true }).click();
-    await page.getByRole("button", { name: "模型连接", exact: true }).click();
-    await page.getByRole("button", { name: "切换模型", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "选择对话默认模型", exact: true });
-    await dialog.getByRole("radio", { name: /GPT-6 Astra/ }).click();
-    await dialog.waitFor({ state: "hidden" });
-    await page.locator(".ms-summary").getByText("GPT-6 Astra", { exact: true }).waitFor();
-  });
   await check("connections: changing provider rejects late catalog results and preserves model choices", async page => {
     await page.evaluate(async () => {
       const { cleoClient } = await import("/src/services/cleoClient.ts");
@@ -122,27 +113,34 @@ try {
     await page.getByRole("alert").filter({ hasText: "未找到 claude" }).waitFor();
     assert.equal(await page.getByRole("link", { name: "安装官方客户端", exact: true }).isVisible(), true);
   });
-  await check("connections: failed selection retains the actual default and can be retried", async page => {
+  await check("the sidebar has no chat: Needs you and Development only, old chats come back from settings", async page => {
+    const list = page.getByTestId("thread-list");
+    assert.deepEqual(await list.locator(":scope > .sidebar-section").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label"))),
+      ["需要你处理", "开发"]);
+    assert.equal(await page.getByRole("button", { name: /新对话|新建对话/ }).count(), 0);
+    // Conversations kept by an earlier reset are offered under storage and maintenance once the backend reports them.
     await page.evaluate(async () => {
+      const { snapshot } = await import("/src/services/mockData.ts");
       const { cleoClient } = await import("/src/services/cleoClient.ts");
-      const original = cleoClient.selectChatModel.bind(cleoClient);
-      window.rejectModelChange = true;
-      cleoClient.selectChatModel = async (...args) => {
-        if (window.rejectModelChange) throw new Error("model change unavailable");
-        return original(...args);
-      };
+      snapshot.backend.recoverableChatBackups = 2;
+      window.restoreCalls = 0;
+      const original = cleoClient.restoreChatBackups.bind(cleoClient);
+      cleoClient.restoreChatBackups = async () => { window.restoreCalls++; snapshot.backend.recoverableChatBackups = 0; return original(); };
     });
+    // Any refresh brings the count; deleting a task is one.
+    await page.getByTestId("delete-thread").first().click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "永久删除", exact: true }).click();
     await page.getByRole("button", { name: "设置", exact: true }).click();
-    await page.getByRole("button", { name: "模型连接", exact: true }).click();
-    await page.getByRole("button", { name: "切换模型", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "选择对话默认模型", exact: true });
-    await dialog.getByRole("radio", { name: /GPT-6 Astra/ }).click();
-    await dialog.getByRole("alert").filter({ hasText: "model change unavailable" }).waitFor();
-    assert.equal(await dialog.getByRole("radio", { name: "deepseek-v4-flash", exact: true }).getAttribute("aria-checked"), "true");
-    assert.equal(await dialog.getByRole("radio", { name: /GPT-6 Astra/ }).getAttribute("aria-checked"), "false");
-    await page.evaluate(() => { window.rejectModelChange = false; });
-    await dialog.getByRole("radio", { name: /GPT-6 Astra/ }).click();
-    await dialog.waitFor({ state: "hidden" });
+    const settings = page.getByRole("dialog", { name: "设置", exact: true });
+    await settings.getByRole("button", { name: "存储与维护", exact: true }).click();
+    const row = settings.locator(".settings-row").filter({ hasText: "恢复旧对话" });
+    await row.getByText("找到 2 条，恢复为独立任务", { exact: true }).waitFor();
+    await row.getByRole("button", { name: "恢复", exact: true }).click();
+    await settings.waitFor({ state: "hidden" });
+    assert.equal(await page.evaluate(() => window.restoreCalls), 1);
+    await page.getByRole("button", { name: "设置", exact: true }).click();
+    await settings.getByRole("button", { name: "存储与维护", exact: true }).click();
+    assert.equal(await row.count(), 0, "Nothing left to restore");
   });
   await check("memory is not a workspace or settings page", async page => {
     assert.equal(await page.getByRole("button", { name: "记忆", exact: true }).count(), 0);
@@ -251,13 +249,9 @@ try {
     await search.fill("新建");
     const selected = page.getByRole("option", { selected: true });
     await selected.filter({ hasText: "新建任务" }).waitFor();
-    await search.press("ArrowDown");
-    await selected.filter({ hasText: "新建对话" }).waitFor();
-    await search.press("ArrowUp");
-    await selected.filter({ hasText: "新建任务" }).waitFor();
-    await search.press("ArrowDown");
+    assert.equal(await page.getByRole("option", { name: /新建对话/ }).count(), 0, "There is no chat to start");
     await search.press("Enter");
-    await page.getByTestId("draft-row").filter({ hasText: "对话" }).waitFor();
+    await page.getByTestId("draft-row").filter({ hasText: "任务" }).waitFor();
     await page.keyboard.press("Control+k");
     await search.fill("CSV");
     await selected.filter({ hasText: "把导出的 CSV 合并成一张表" }).waitFor();
@@ -304,8 +298,8 @@ try {
   await check("nested dialogs own focus, Escape and global shortcuts", async page => {
     await page.getByRole("button", { name: "设置", exact: true }).click();
     await page.getByRole("button", { name: "模型连接", exact: true }).click();
-    await page.getByRole("button", { name: "切换模型", exact: true }).click();
-    const nested = page.getByRole("dialog", { name: "选择对话默认模型", exact: true });
+    await page.getByRole("button", { name: "管理 Codex · 个人", exact: true }).click();
+    const nested = page.getByRole("dialog", { name: "连接详情", exact: true });
     const loaded = await page.getByTestId("conversation").getAttribute("data-cache-count");
     for (let i = 0; i < 20; i++) {
       await page.keyboard.press(i < 10 ? "Tab" : "Shift+Tab");
@@ -520,17 +514,9 @@ try {
     assert.deepEqual(await page.evaluate(() => window.contextMenus), [true, true, true]);
     assert.deepEqual(await page.evaluate(() => window.openedPaths), []);
   });
-  await check("instruction and connection drafts survive settings navigation", async page => {
+  await check("connection drafts survive settings navigation", async page => {
     await page.getByRole("button", { name: "设置", exact: true }).click();
-    await page.getByRole("button", { name: "对话指令", exact: true }).click();
-    const input = page.getByRole("textbox", { name: "对话指令内容" });
-    await input.fill("unsaved audit draft");
-    await page.getByRole("button", { name: "外观", exact: true }).click();
-    await page.getByRole("button", { name: "对话指令", exact: true }).click();
-    assert.equal(await input.inputValue(), "unsaved audit draft");
-    await page.getByRole("button", { name: "关闭设置", exact: true }).click();
-    await page.getByRole("button", { name: "设置", exact: true }).click();
-    assert.equal(await input.inputValue(), "unsaved audit draft");
+    assert.equal(await page.getByRole("button", { name: "对话指令", exact: true }).count(), 0, "Chat instructions are gone");
     await page.getByRole("button", { name: "模型连接", exact: true }).click();
     await page.getByRole("button", { name: "新增连接", exact: true }).first().click();
     await page.getByRole("button", { name: /OpenAI/ }).click();
@@ -554,7 +540,7 @@ try {
     await page.getByRole("button", { name: "模型连接", exact: true }).click();
     await page.getByRole("alert").filter({ hasText: "model settings offline" }).waitFor();
     await page.getByRole("dialog", { name: "设置", exact: true }).getByRole("button", { name: "重试", exact: true }).click();
-    await page.getByText("新对话默认模型", { exact: true }).waitFor();
+    await page.locator(".ms-connections").getByText("Codex · 个人", { exact: true }).waitFor();
   });
   await check("thread loading errors stay visible and can be retried", async page => {
     await page.evaluate(async () => {
@@ -572,8 +558,8 @@ try {
     await page.getByText(/我确认了聚合层按 native id 去重/).waitFor();
     assert.equal(await page.getByRole("alert").filter({ hasText: "history offline" }).count(), 0);
   });
-  for (const [space, start] of [["开发", "new-thread"], ["对话", "new-chat"]]) await check(`${space} completion stays in the conversation`, async page => {
-    await page.getByTestId(start).click();
+  await check("completion stays in the conversation", async page => {
+    await page.getByTestId("new-thread").click();
     await page.getByTestId("composer-input").fill("complete this demo");
     await page.getByTestId("send-button").click();
     await page.getByTestId("stop-button").waitFor({ state: "hidden" });
@@ -1085,6 +1071,13 @@ try {
     const exits = page.getByTestId("tool-exit");
     await exits.first().waitFor();
     assert.deepEqual(await exits.allInnerTexts(), ["退出码 1", "退出码 0"]);
+    // The status call was recorded under the six servers split by role, the memory lookup before
+    // them: each reads as today's tool beside the call recorded under today's names, and the
+    // lookup alone counts as one above.
+    assert.match(await summary.innerText(), /查阅记忆 1 次 · 2 个其他工具/);
+    const names = await page.getByTestId("tool-process").locator("summary strong").allInnerTexts();
+    assert.deepEqual(names.filter(name => name.startsWith("mcp__")),
+      ["mcp__cleo__swarm_start", "mcp__cleo__swarm_status", "mcp__cleo__memory_browse_source"]);
   });
   await check("Ctrl+Shift+M and Ctrl+Shift+A open the model and access menus from anywhere", async page => {
     await page.getByTestId("new-thread").click();

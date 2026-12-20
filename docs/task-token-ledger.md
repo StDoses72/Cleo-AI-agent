@@ -68,7 +68,7 @@ blocks external browser requests. Offline success does not establish online mode
 The inspector shows the active goal only: semantic title, reported token total, model
 responsibilities/calls/tokens and USD. Missing telemetry is retained as unknown and disclosed
 in hover details; it is never inferred from prompt length or replayed. A coordinator can call
-`label_current_task` during its normal work; no dedicated title model call is scheduled.
+`task_set_title` during its normal work; no dedicated title model call is scheduled.
 Until a semantic title is available, the panel says "当前任务" rather than copying the request.
 
 Context capacity comes from the selected model's local runtime metadata, including the

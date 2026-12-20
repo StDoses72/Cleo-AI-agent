@@ -25,6 +25,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from cleo.computer import bridge
 from cleo.i18n import tr
 
+COMPUTER_TOOLS = ("list_tools", "call")
+
 
 class ComputerSettings(BaseModel):
     model_config = ConfigDict(extra="allow")

@@ -1,9 +1,4 @@
 {
-  "agent_instructions": {
-    "content": "# Characterization home\n\nDeterministic instructions for tests.\n",
-    "exists": true,
-    "path": "<HOME>/AGENTS.md"
-  },
   "config_template_keys": [
     "cleo",
     "harnesses"
@@ -84,19 +79,8 @@
     "source": "acp"
   },
   "runtime_catalog": {
-    "defaultNonProductivityProfile": "fake_chat",
     "defaultProductivityProvider": "scripted",
     "defaultRoutingMode": "auto",
-    "nonProductivityProfiles": [
-      {
-        "active": true,
-        "id": "fake_chat",
-        "label": "fake_chat",
-        "maxTokens": 64000,
-        "model": "fake-chat",
-        "provider": "openai"
-      }
-    ],
     "productivityProviders": [
       {
         "defaultModel": null,
@@ -434,11 +418,7 @@
       "args": [
         "--acp",
         "--approval-mode",
-        "default",
-        "--allowed-tools",
-        "mcp_cleo-tools_*",
-        "--allowed-mcp-server-names",
-        "cleo-tools"
+        "default"
       ],
       "backend": "gemini",
       "command": "gemini",
@@ -450,7 +430,6 @@
       "args": [
         "--acp",
         "--stdio",
-        "--allow-tool=cleo-tools",
         "--deny-tool=shell",
         "--deny-tool=write"
       ],
@@ -462,8 +441,6 @@
     },
     {
       "args": [
-        "--allow",
-        "mcp__cleo-tools__*",
         "--permission-mode",
         "dontAsk",
         "--deny",

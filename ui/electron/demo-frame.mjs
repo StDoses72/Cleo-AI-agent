@@ -11,12 +11,25 @@ export const DEMO_PRIVILEGES = { scheme: DEMO_SCHEME, privileges: { standard: tr
 export const DEMO_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; "
   + "form-action 'none'; base-uri 'none'; sandbox allow-scripts";
 
-// Appended after the demo: says the document ran, and reports its height to the reply. A demo
-// whose own scripts never return (an endless loop) never sends `ready`, and the reply times out.
-const REPORTER = `<script>(function(){var p=parent,d=document.documentElement;`
-  + `function h(){p.postMessage({type:"cleo-demo:height",height:Math.ceil(d.scrollHeight)},"*")}`
-  + `p.postMessage({type:"cleo-demo:ready"},"*");h();`
-  + `try{new ResizeObserver(h).observe(d)}catch(e){}addEventListener("load",h)})()</script>`;
+// Injected before the demo, so it holds its own references to the frame's parent, postMessage,
+// ResizeObserver and addEventListener before the demo's top-level names (`let parent`, `const top`,
+// a global `function addEventListener`) can shadow or replace them. It says the document ran once
+// the demo's own scripts have run (DOMContentLoaded), and reports its height to the reply. A demo
+// whose scripts never return (an endless loop) never sends `ready`, and the reply times out.
+const REPORTER = `<script>(function(){var w=window,p=w.parent,d=document,e=d.documentElement,`
+  + `post=Function.prototype.call.bind(p.postMessage,p),on=EventTarget.prototype.addEventListener,ceil=Math.ceil,`
+  + `RO=w.ResizeObserver;function h(){post({type:"cleo-demo:height",height:ceil(e.scrollHeight)},"*")}`
+  + `on.call(w,"DOMContentLoaded",function(){post({type:"cleo-demo:ready"},"*");h();`
+  + `try{new RO(h).observe(e)}catch(x){}},true);on.call(w,"load",h,true)})()</script>`;
+// A leading doctype stays first, so the demo keeps standards mode.
+const DOCTYPE = /^\uFEFF?\s*<!doctype[^>]*>/i;
+
+/** Purpose: Put the reporter in front of the demo. Input: the demo's HTML. Output: the served
+ * document: after a leading doctype if there is one, otherwise at the very start. */
+function withReporter(html) {
+  const doctype = DOCTYPE.exec(html)?.[0] ?? "";
+  return `${doctype}${REPORTER}${html.slice(doctype.length)}`;
+}
 
 const headers = { "Content-Security-Policy": DEMO_CSP, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
   "Referrer-Policy": "no-referrer" };
@@ -30,7 +43,7 @@ export function demoResponse(request) {
   if (!html?.length || html.length > DEMO_MAX_BYTES) {
     return new Response("Demo unavailable", { status: 404, headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" } });
   }
-  return new Response(`${html.toString("utf8")}\n${REPORTER}`,
+  return new Response(withReporter(html.toString("utf8")),
     { status: 200, headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
 }
 

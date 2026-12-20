@@ -128,6 +128,8 @@ def _evaluator_source(evaluation):
 def _source(manifest, provider_types, chat_backend):
     """Purpose: Where a conversation's calls ran. Output: a signed-in harness, an API, or other."""
     provider = manifest.get("provider")
+    if manifest.get("legacy_chat") and not manifest.get("native_session_id"):
+        return _BACKEND_SOURCES.get(manifest["legacy_chat"].get("backend"), "other")
     if provider == "cleo":
         snapshot = (manifest.get("runtime_options") or {}).get("chat_profile")
         if snapshot:
@@ -156,9 +158,9 @@ def _ledger(store, manifest, day):
         events, legacy = normalize_boundaries(manifest["id"], events)
     # As the task's own ledger binds them: a conversation with boundaries names no model for
     # what came before the first one; a worker, or a conversation without any, its selected one.
+    model = main_model(manifest) or (manifest.get("legacy_chat") or {}).get("model")
     annotated = _annotate(events, LEGACY_TASK if root else _INHERITED,
-                          None if root and bounded else main_model(manifest),
-                          manifest.get("provider"))
+                          None if root and bounded else model, manifest.get("provider"))
     tallies = usage_tallies(annotated, lambda event: None if event.get(
         "type") == "task_boundary" else (event["_task"], event["_model"], event["_provider"],
                                          day(event.get("created_at"))))

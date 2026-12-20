@@ -871,7 +871,7 @@ class AgentService:
                 raise delivery_error
             if prompt_error is not None:
                 raise prompt_error
-            phase(tr_all("chat_runtime.save_reply_and_session_state"), previous_status=(
+            phase(tr_all("service.save_reply_and_session_state"), previous_status=(
                 "cancelled" if turn.status == "cancelled"
                 else "failed" if turn.error else "completed"
             ))

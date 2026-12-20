@@ -1,7 +1,8 @@
 import { translator } from "../electron/i18n.mjs";
+import { cleoTool } from "./cleo-tools.mjs";
 import type { SwarmRun, TimelineItem } from "./types";
 
-/** Where a conversation started a swarm: the user's `/swarm` message, or an agent's `run_swarm` call. */
+/** Where a conversation started a swarm: the user's `/swarm` message, or an agent's `cleo.swarm_start` call. */
 interface Launch {
   item: TimelineItem;
   /** The clock time (minutes of the day) its turn began at, and the next turn after it. */
@@ -34,7 +35,7 @@ export function swarmLaunches(items: TimelineItem[]): Launch[] {
       for (const launch of turn) launch.end = start;
       turn = [];
       if (!/^\/swarm\s/.test(item.content) || isRetry(item.content)) continue;
-    } else if (item.type !== "tool" || !/(^|[^a-z])run_swarm$/i.test(item.name)) continue;
+    } else if (item.type !== "tool" || cleoTool(item.name) !== "cleo.swarm_start") continue;
     const launch = { item, start };
     launches.push(launch);
     turn.push(launch);
@@ -43,7 +44,7 @@ export function swarmLaunches(items: TimelineItem[]): Launch[] {
 }
 
 /** Purpose: Put each swarm where the conversation started it.
- * A swarm does not record the turn it came from, so the place is worked out: a `run_swarm` call
+ * A swarm does not record the turn it came from, so the place is worked out: a `cleo.swarm_start` call
  * whose result names the swarm is that swarm's; the others go to the remaining starting points in
  * order, oldest to oldest, skipping a pair the clock rules out (a swarm from before the turn began
  * or after the next one did).

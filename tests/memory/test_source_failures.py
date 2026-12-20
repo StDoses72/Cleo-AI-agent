@@ -23,7 +23,7 @@ def test_bad_discovery_member_does_not_hide_other_configured_sources(tmp_path, m
     write(service.config_dir / "harnesses.json", '{"providers":{"broken":null,'
           '"valid":{"type":"codex_sdk"},"badType":{"type":[]}}}')
     write(service.config_dir / "cleo.json", "[]")
-    result = service.list_memory_sources()
+    result = service.list_sources()
     assert next(item for item in result["sources"] if item["id"] == "codex")["configured"]
     assert len(result["errors"]) == 3
 
@@ -33,7 +33,7 @@ def test_malformed_native_settings_preserve_readable_memory(tmp_path, monkeypatc
     service, _, claude = sources(tmp_path, monkeypatch)
     write(claude / "projects/demo/memory/MEMORY.md", "readable notes")
     write(claude / "settings.json", settings)
-    state = next(item for item in service.list_memory_sources()["sources"]
+    state = next(item for item in service.list_sources()["sources"]
                  if item["id"] == "claude")
     assert state["readable_memory"]
     assert state["native_auto_update"]["generation"] == "unknown"
@@ -45,7 +45,7 @@ def test_codex_wrong_toml_table_type_is_partial_not_disabled(tmp_path, monkeypat
     service, codex, _ = sources(tmp_path, monkeypatch)
     write(codex / "config.toml", 'features = []\n')
     write(codex / "memories/MEMORY.md", "readable")
-    state = next(item for item in service.list_memory_sources()["sources"]
+    state = next(item for item in service.list_sources()["sources"]
                  if item["id"] == "codex")
     assert state["status"] == "partial" and state["readable_memory"]
 
@@ -54,12 +54,12 @@ def test_bad_transcript_record_is_partial_and_other_entries_remain_readable(tmp_
     service, codex, _ = sources(tmp_path, monkeypatch)
     write(codex / "sessions/broken.jsonl", 'null\n')
     write(codex / "memories/MEMORY.md", "valid entry")
-    directory = service.browse_memory_source("codex")
+    directory = service.browse_source("codex")
     assert directory["status"] == "partial"
     assert [item["entry"] for item in directory["entries"]] == ["memories/MEMORY.md"]
     assert directory["errors"][0]["entry"] == "sessions/broken.jsonl"
-    assert service.read_memory_source("codex", "sessions/broken.jsonl")["status"] == "read_error"
-    assert service.read_memory_source("codex", "memories/MEMORY.md")["content"] == "valid entry"
+    assert service.read_source("codex", "sessions/broken.jsonl")["status"] == "read_error"
+    assert service.read_source("codex", "memories/MEMORY.md")["content"] == "valid entry"
 
 
 def test_symlinks_cannot_expose_files_or_scope_outside_native_source(tmp_path, monkeypatch):
@@ -72,10 +72,10 @@ def test_symlinks_cannot_expose_files_or_scope_outside_native_source(tmp_path, m
         (folder / "memory/linked.md").symlink_to(outside)
     except OSError:
         pytest.skip("Symlink privilege is unavailable")
-    result = service.browse_memory_source("claude")
+    result = service.browse_source("claude")
     assert [item["entry"] for item in result["entries"]] == ["projects/demo/memory/MEMORY.md"]
     assert result["entries"][0]["scope"]["project_paths"] == []
-    assert service.read_memory_source("claude", "projects/demo/memory/linked.md")["status"] == \
+    assert service.read_source("claude", "projects/demo/memory/linked.md")["status"] == \
         "no_match"
 
 
@@ -108,8 +108,8 @@ def test_same_home_credential_aliases_are_rejected_before_read(tmp_path, monkeyp
     real_symlink = Path.is_symlink
     # Exercise the Windows policy branch without requiring symlink creation privileges.
     monkeypatch.setattr(Path, "is_symlink", lambda path: path == alias or real_symlink(path))
-    assert service.browse_memory_source("codex")["total"] == 0
-    assert service.read_memory_source("codex", "memories/alias.md")["status"] == "no_match"
+    assert service.browse_source("codex")["total"] == 0
+    assert service.read_source("codex", "memories/alias.md")["status"] == "no_match"
 
 
 def test_user_claude_custom_memory_directory_is_read_only(tmp_path, monkeypatch):
@@ -123,15 +123,15 @@ def test_user_claude_custom_memory_directory_is_read_only(tmp_path, monkeypatch)
         "autoMemoryDirectory": str(custom), "autoMemoryEnabled": True,
     }))
     before = {path: path.read_bytes() for path in (note, settings)}
-    state = next(item for item in service.list_memory_sources()["sources"]
+    state = next(item for item in service.list_sources()["sources"]
                  if item["id"] == "claude-auto-memory")
     assert state["origin"] == str(settings)
     assert state["configured"] and state["detected"] and state["readable_memory"]
     assert state["native_auto_update"]["generation"] == "unknown"
-    directory = service.browse_memory_source("claude-auto-memory")
+    directory = service.browse_source("claude-auto-memory")
     assert directory["entries"][0]["scope"]["native_scope"] == "unknown"
     assert directory["entries"][0]["scope"]["project_path"] is None
-    assert service.read_memory_source("claude-auto-memory", "MEMORY.md")["content"] == \
+    assert service.read_source("claude-auto-memory", "MEMORY.md")["content"] == \
         "Native custom notes"
     assert {path: path.read_bytes() for path in before} == before
     assert list(custom.iterdir()) == [note]
@@ -148,7 +148,7 @@ def test_custom_memory_discovery_never_interpolates_or_reads_project_settings(
     write(claude / "projects/project/.claude/settings.json",
           json.dumps({"autoMemoryDirectory": str(tmp_path / "untrusted-project-memory")}))
     assert not any(item["id"] == "claude-auto-memory"
-                   for item in service.list_memory_sources()["sources"])
+                   for item in service.list_sources()["sources"])
 
 
 def test_user_custom_memory_accepts_native_home_relative_setting(tmp_path, monkeypatch):
@@ -157,6 +157,6 @@ def test_user_custom_memory_accepts_native_home_relative_setting(tmp_path, monke
     monkeypatch.setenv("HOME", str(tmp_path))
     write(tmp_path / "custom-memory/MEMORY.md", "Home-relative native notes")
     write(claude / "settings.json", '{"autoMemoryDirectory":"~/custom-memory"}')
-    result = service.read_memory_source("claude-auto-memory", "MEMORY.md")
+    result = service.read_source("claude-auto-memory", "MEMORY.md")
     assert result["status"] == "ok"
     assert result["content"] == "Home-relative native notes"

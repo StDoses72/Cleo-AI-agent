@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import legacy from "../src/mcp-legacy-names.json" with { type: "json" };
+import { cleoTool, cleoToolGroup, currentToolName } from "../src/cleo-tools.mjs";
 import { anchorSwarms, swarmLaunches } from "../src/swarm-anchors.ts";
 
 // Clock times are local, as the timeline shows them: a swarm made at `clock` on some day.
@@ -7,23 +9,67 @@ const at = (clock, day = 12) => new Date(2026, 0, day, ...clock.split(":").map(N
 const swarm = (id, clock, day) => ({ id, status: "completed", manual: true, createdAt: at(clock, day), updatedAt: at(clock, day), concurrency: 1, tasks: [] });
 const user = (id, content, time = "") => ({ id, type: "message", role: "user", content, time });
 const reply = (id, time = "") => ({ id, type: "message", role: "assistant", content: "done", time });
-const call = (id, output, extra = {}) => ({ id, type: "tool", name: "mcp__cleo__run_swarm", command: "{}", status: "done", output, ...extra });
+const call = (id, output, extra = {}) => ({ id, type: "tool", name: "mcp__cleo__swarm_start", command: "{}", status: "done", output, ...extra });
 const places = ({ placed, loose }) => ({
   placed: Object.fromEntries([...placed].map(([item, runs]) => [item, runs.map(run => run.id)])), loose: loose.map(run => run.id),
 });
 
-test("a swarm starts at the user's /swarm message or an agent's run_swarm call, and a retry starts none", () => {
+test("a Cleo tool is recognised under today's name and under every name it had before", () => {
+  const groups = new Set();
+  for (const [old, current] of Object.entries(legacy)) {
+    const tool = current.replace(/^mcp__(\w+?)__/, "$1.");
+    assert.match(tool, /^cleo\.(memory|swarm|task|workflow|handoff)_[a-z_]+$|^cleo_computer\.(list_tools|call)$/, current);
+    assert.equal(cleoTool(old), tool, old);
+    assert.equal(cleoTool(current), tool, current);
+    assert.equal(cleoTool(old.toUpperCase()), tool, old);
+    assert.equal(currentToolName(old), current);
+    assert.equal(currentToolName(current), current);
+    assert.equal(cleoToolGroup(old), cleoToolGroup(current), old);
+    groups.add(cleoToolGroup(old));
+  }
+  assert.deepEqual([...groups].sort(), ["computer", "handoff", "memory", "swarm", "task", "workflow"]);
+  // The three notations of today's names, and each generation of older ones.
+  for (const name of ["mcp__cleo__swarm_start", "cleo.swarm_start", "swarm_start", "mcp__cleo_swarm__start", "cleo_swarm.start",
+    "mcp__cleo_memory__run_swarm", "mcp__cleo__run_swarm", "run_swarm"]) assert.equal(cleoTool(name), "cleo.swarm_start", name);
+  assert.equal(cleoToolGroup("mcp__cleo_handoff__read"), "handoff");
+  assert.equal(cleoToolGroup("mcp__cleo_context__read_context"), "handoff");
+  assert.equal(cleoToolGroup("mcp__cleo_memory__label_current_task"), "task");
+  assert.equal(cleoToolGroup("mcp__cleo_memory__submit_workflow_items"), "workflow");
+  assert.equal(cleoToolGroup("mcp__cleo_memory__search_history"), "memory");
+  assert.equal(cleoToolGroup("mcp__cleo_computer__computer_tools"), "computer");
+  // Cleo's own agent reported the old tools under its own server.
+  assert.equal(cleoTool("mcp__cleo-tools__computer_call"), "cleo_computer.call");
+  // The names the split servers and the computer server use say nothing on their own: those are
+  // Cleo's by their server.
+  for (const name of ["start", "status", "read", "search", "call", "list_tools", "shell", "tool", "mcp__github__search", "mcp__github__call",
+    "mcp__cleo__start", "mcp__cleo__call", "mcp__cleo_memory__start", "mcp__cleo_computer__start", "prerun_swarm", "preswarm_start"]) {
+    assert.equal(cleoTool(name), undefined, name);
+    assert.equal(cleoToolGroup(name), undefined, name);
+    assert.equal(currentToolName(name), name);
+  }
+});
+
+test("a swarm starts at the user's /swarm message or an agent's start call, and a retry starts none", () => {
   const items = [
     user("goal", "/swarm 检查兼容性"), user("batch", "/swarm · 3 个任务"), user("plain", "看看 /swarm 怎么用"),
     user("retry-zh", "/swarm · 重试未完成的任务"), user("retry-en", "/swarm · Retry unfinished tasks"), user("retry-raw", "/swarm retry swarm_1"),
-    call("tool", ""), { ...call("status", ""), name: "mcp__cleo__swarm_status" }, { ...call("again", ""), name: "mcp__cleo__retry_swarm" },
+    call("tool", ""), { ...call("status", ""), name: "mcp__cleo__swarm_status" }, { ...call("again", ""), name: "mcp__cleo__swarm_retry" },
+    { ...call("options", ""), name: "mcp__cleo__swarm_runtime_options" },
+    { ...call("codex", ""), name: "cleo.swarm_start" }, { ...call("bare", ""), name: "swarm_start" }, { ...call("other", ""), name: "mcp__deploy__start" },
+    // Conversations keep the names they were recorded under: the six servers split by role,
+    { ...call("split", ""), name: "mcp__cleo_swarm__start" }, { ...call("split-codex", ""), name: "cleo_swarm.start" },
+    { ...call("split-status", ""), name: "mcp__cleo_swarm__status" }, { ...call("split-again", ""), name: "mcp__cleo_swarm__retry" },
+    // and the memory server that held every tool before them.
+    { ...call("old", ""), name: "mcp__cleo_memory__run_swarm" }, { ...call("old-codex", ""), name: "run_swarm" },
+    { ...call("old-status", ""), name: "mcp__cleo_memory__swarm_status" }, { ...call("old-again", ""), name: "mcp__cleo_memory__retry_swarm" },
     { ...user("steer", "/swarm 顺便"), steer: { id: "s" } },
   ];
-  assert.deepEqual(swarmLaunches(items).map(launch => launch.item.id), ["goal", "batch", "tool"]);
+  assert.deepEqual(swarmLaunches(items).map(launch => launch.item.id),
+    ["goal", "batch", "tool", "codex", "bare", "split", "split-codex", "old", "old-codex"]);
 });
 
-test("a run_swarm call whose result names a swarm is where that swarm sits, whatever the order", () => {
-  const items = [user("q1", "做完整的界面", "16:38"), call("tool", '{"id": "swarm_b", "status": "completed"}'), reply("a1", "16:47"),
+test("a start call whose result names a swarm is where that swarm sits, whatever the order", () => {
+  const items = [user("q1", "做完整的界面", "16:38"), { ...call("tool", '{"id": "swarm_b", "status": "completed"}'), name: "mcp__cleo_memory__run_swarm" }, reply("a1", "16:47"),
     user("q2", "/swarm 检查兼容性", "16:52"), reply("a2", "16:55")];
   assert.deepEqual(places(anchorSwarms(items, [swarm("swarm_a", "16:52"), swarm("swarm_b", "16:40")])),
     { placed: { tool: ["swarm_b"], q2: ["swarm_a"] }, loose: [] });

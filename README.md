@@ -19,7 +19,7 @@ with shared sessions, memory, workflows and Swarm collaboration across them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/task-dark-en.png">
-  <img src="docs/assets/readme/task-light-en.png" alt="A development task in Cleo: the conversation, two subtasks delegated to Claude and Codex, and the diff with commit, push and pull request beside it" width="100%">
+  <img src="docs/assets/readme/task-light-en.png" alt="A development task in Cleo: the conversation, a swarm card with two finished subtasks on Claude and Codex, and the diff with commit, push and pull request beside it" width="100%">
 </picture>
 
 <p align="center"><sub>Screenshots show Cleo's demo mode with sample data, and follow your GitHub theme.</sub></p>
@@ -28,9 +28,9 @@ with shared sessions, memory, workflows and Swarm collaboration across them.
 
 ## Why Cleo
 
-Each coding agent keeps its own history, permissions and project context, and a general assistant knows none of them. Cleo is a product layer over the agents you already use:
+Each coding agent keeps its own history, permissions and project context. Cleo is a product layer over the agents you already use:
 
-- **One workspace.** Development tasks and general chat share one sidebar and one search.
+- **One workspace.** Tasks on every harness share one sidebar and one search.
 - **Your harnesses, your accounts.** Cleo drives the native Codex, Claude and Gemini clients with the logins and session folders they already have. No Cleo account, no hosted service.
 - **Agents that work together.** A task can change harness partway and keep its history, delegate subtasks to another harness, or run as a workflow whose steps are separate agents.
 - **Local and auditable.** Sessions, memory, configuration and tool logs are files on your machine.
@@ -48,8 +48,6 @@ Pick a harness, then one of its models, from one menu. Reasoning effort, speed a
 | **Gemini** | Antigravity CLI for a Google AI Pro or Ultra subscription, Antigravity SDK for an API key or Google Cloud. |
 | **ACP agents** | Presets for OpenCode, Gemini CLI, Copilot and Grok. Any other Agent Client Protocol agent through `harnesses.json`. |
 
-General chat runs on any model you configure: an API provider, or a subscription signed in through its official CLI.
-
 ### Switch harness mid-task
 
 Choose another harness in a development task and it takes over with the next message, once the running turn has finished. It starts from a brief of the conversation so far: the requests and replies of the last eight turns in full, tool calls with their outcomes, and a list of earlier requests. For anything else it reads the original records through a read-only MCP server. Only messages sent after the latest switch can be edited.
@@ -58,7 +56,7 @@ Choose another harness in a development task and it takes over with the next mes
 
 Try `/swarm Review this diff for regressions and missing tests` in a development conversation. Planners can split a task into smaller swarms. Workers complete their own assignments, and a separate verifier checks the result.
 
-Choose a harness and model for the team, or let the planner use your preferences and local Artificial Analysis benchmarks. The tasks are listed under the answer as subtasks: open any agent's conversation, retry unfinished work, or save the plan as an editable workflow. See [Swarm](docs/swarm.en.md).
+Choose a harness and model for the team, or let the planner use your preferences and local Artificial Analysis benchmarks. Each swarm is a card at the turn that started it: open any agent's conversation, retry unfinished work, or save the plan as an editable workflow. Subtasks stay out of the sidebar. See [Swarm](docs/swarm.en.md).
 
 ### Workflows
 
@@ -102,6 +100,7 @@ The agent picks its target per task: a built-in browser kept separate for each c
 - **Demos in replies.** An agent can put a small interactive demo in its reply. It runs in place in a sandbox with no network, no files and no access to Cleo.
 - **Queue and steer.** Messages sent while a turn runs wait in a queue. Steer one into the running turn, or let it send next.
 - **Edit to rewind.** Edit an earlier message to take the conversation back to that point and resend.
+- **Archive.** Right-click a conversation, or use the button on a project folder, to archive it. The notice offers Undo. Restore or delete it later under **Settings → Archived**.
 - **Shared Codex sessions.** Cleo releases a Codex session when idle, so the Codex app or CLI can continue the same thread.
 - **Local skills.** Type `/` in a Claude or Codex task to find and invoke the skills on your machine.
 - **Updates that roll back.** A new version that fails to start returns to the previous one. Once an update has started successfully, only the current version stays on disk; earlier versions can be downloaded again, and a recovery entry point is always reachable.
@@ -122,8 +121,8 @@ The installer downloads and verifies the program. On macOS, stay online the firs
 
 On first launch:
 
-1. Open **Settings → Model connections** and add a connection: an API provider with a key, or a subscription signed in through its CLI.
-2. For development tasks, pick a folder and a harness in the composer. Codex and Claude use the login their own clients already have.
+1. Choose **New task**, then pick a folder and a harness in the composer. Codex and Claude use the login their own clients already have.
+2. Optional: add an API provider or a subscription under **Settings → Model connections**. Cleo uses these for its own calls, such as tracking usage by task.
 
 API keys are written only to local configuration and are never returned in plaintext by the desktop read API. Continue with [getting started](docs/GETTING_STARTED.en.md).
 
@@ -158,7 +157,7 @@ Copy-Item cleo\config\templates\harnesses.example.json config\harnesses.json
 Set-Location ui; npm install; npm start
 ```
 
-Add at least one working model profile to `config/cleo.json` before starting. `npm start` builds the interface and launches Electron, which starts the Python backend (`python -m cleo.desktop.server`) from the checkout. Keep the virtual environment active, or point `CLEO_PYTHON` at its interpreter. The chat agent's browser tools also need `npm install -g agent-browser@0.33.1`.
+`npm start` builds the interface and launches Electron, which starts the Python backend (`python -m cleo.desktop.server`) from the checkout. Keep the virtual environment active, or point `CLEO_PYTHON` at its interpreter.
 
 Cleo has no terminal CLI: the backend is reached through the desktop app and the MCP entry points.
 
@@ -167,14 +166,13 @@ Cleo has no terminal CLI: the backend is reached through the desktop app and the
 ```mermaid
 flowchart TB
   UI["Cleo Desktop<br/>Electron · React"] -- "JSONL over stdio" --> SVC["Desktop service<br/>Python, on your machine"]
-  SVC --> CHAT["Chat agent<br/>Deep Agents + the model you configure"]
   SVC --> WF["Workflow orchestrator<br/>one child session per step"]
   SVC --> RT["Swarm<br/>planners, workers and verifiers"]
   SVC --> AD["Harness adapter"]
   WF --> AD
   RT --> AD
   AD --> H["Codex · Claude · Antigravity SDK · ACP agents"]
-  CHAT --> ST[("Session store<br/>events.jsonl + rebuildable indexes")]
+  SVC --> ST[("Session store<br/>events.jsonl + rebuildable indexes")]
   AD --> META[("Task metadata and native references")]
   H --> MCP["Read-only queries"]
   MCP --> MEM["Native memory and transcripts"]
@@ -187,7 +185,7 @@ Four rules define the system:
 3. The desktop builds the timeline from native records and live events.
 4. Retrieved history supplies context and cannot grant permissions.
 
-Harnesses reach Cleo's memory, Swarm, workflow and computer-use tools through MCP servers that Cleo starts for them. Two are also installed as commands for other clients:
+Cleo starts one MCP server, `cleo`, for each harness session. Its tools are grouped by prefix and mounted only where they apply: `memory_*`, `swarm_*`, `task_*`, `workflow_*` and `handoff_*`. Computer use is a separate server, `cleo_computer`. Two entry points are also installed as commands for other clients:
 
 | Command | Tools |
 | --- | --- |
@@ -202,8 +200,7 @@ Local-first does not mean offline:
 
 - Configuration, sessions, memory, runtime state and tool audits are stored on your machine.
 - Prompts, attachments and tool context go to the model or harness provider you select, under that service's policies.
-- Browser tools can reach the network. Localhost, private networks, link-local addresses and cloud metadata endpoints are denied by default.
-- The shell tool and coding harnesses can run commands and change files, within `cleo.json`, `harnesses.json` and the provider's sandbox and approval settings.
+- Coding harnesses can run commands, change files and reach the network, within `harnesses.json` and the provider's sandbox and approval settings.
 - `config/cleo.json` holds API keys. Do not commit or share it.
 
 Review [configuration and security boundaries](docs/CONFIGURATION.en.md) before deploying.
@@ -212,7 +209,7 @@ Review [configuration and security boundaries](docs/CONFIGURATION.en.md) before 
 
 ```text
 Cleo-AI-agent/
-├── cleo/        Python backend: agents, desktop service, sessions, memory, harnesses, Swarm, workflows
+├── cleo/        Python backend: desktop service, sessions, memory, harnesses, Swarm, workflows
 ├── ui/          Electron + React desktop client
 ├── download/    The Cleo website and download scripts (GitHub Pages)
 ├── docs/        Guides, architecture, decision records and release notes

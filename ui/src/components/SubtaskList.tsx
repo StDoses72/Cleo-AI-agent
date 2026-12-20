@@ -71,7 +71,7 @@ function taskState(status: SwarmTask["status"]) {
 
 const doneBy = (role?: SwarmTask["role"], provider?: string, model?: string | null) => [
   role ? tr(`swarms.${role}`) : "",
-  provider ? harnessLabel({ provider, model: "" }, "productivity") : "",
+  provider ? harnessLabel({ provider, model: "" }) : "",
   model ? modelLabel(model) : "",
 ].filter(Boolean).join(" · ");
 

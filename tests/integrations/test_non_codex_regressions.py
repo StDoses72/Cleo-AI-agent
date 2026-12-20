@@ -12,7 +12,6 @@ from cleo.harnesses.control import SessionOptions
 from cleo.integrations import claude_cli, subscriptions
 from cleo.integrations.harnesses.claude import ClaudeProvider, _ClaudeRuntime
 from cleo.integrations.runtime_diagnostics import StderrCapture, diagnostic_text, model_error_text
-from cleo.integrations.subscriptions import AgentMcp
 
 
 def cli_fixture(tmp_path, monkeypatch, messages, *, stderr=b"", exit_code=0):
@@ -43,7 +42,7 @@ def cli_fixture(tmp_path, monkeypatch, messages, *, stderr=b"", exit_code=0):
         )
 
     monkeypatch.setattr(claude_cli.asyncio, "create_subprocess_exec", spawn)
-    return claude_cli.ClaudeCliProvider(profile, AgentMcp(profile, tmp_path, "")), launches
+    return claude_cli.ClaudeCliProvider(profile), launches
 
 
 @pytest.mark.parametrize("messages,code,expected", [
@@ -160,21 +159,6 @@ def test_model_errors_read_the_same_whatever_the_sdk_prints():
     assert model_error_text(StatusError("Error code: 502 - <html>", 502, "<html>")) == "Error code: 502 - <html>"
     assert model_error_text(StatusError("Error code: 400", 400, {"error": {"code": "x"}})) == "Error code: 400"
     assert model_error_text(RuntimeError("connection reset")) == "connection reset"
-
-
-def test_cli_reports_mcp_status_without_assuming_it_caused_failure(tmp_path, monkeypatch):
-    provider, _ = cli_fixture(tmp_path, monkeypatch, [
-        {"type": "system", "subtype": "init", "mcp_servers": [
-            {"name": "cleo-tools", "status": "failed"},
-        ]},
-    ])
-
-    async def exercise():
-        session = await provider.create_session(str(tmp_path))
-        with pytest.raises(RuntimeError, match="result=missing; cleo-tools=failed"):
-            await provider.prompt(session.id, "hello")
-
-    asyncio.run(exercise())
 
 
 @pytest.mark.parametrize("name", ["gemini", "copilot", "grok", "opencode", "custom-acp"])

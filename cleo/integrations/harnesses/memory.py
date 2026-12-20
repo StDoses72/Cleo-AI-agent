@@ -28,18 +28,6 @@ class MemoryMcp:
         return replace(self, context=binding)
 
     @property
-    def context_args(self) -> list[str]:
-        if self.context is None:
-            raise ValueError("No context is bound")
-        return [
-            *self.args,
-            "--context-session",
-            self.context.session_id,
-            "--context-snapshot",
-            self.context.snapshot_id,
-        ]
-
-    @property
     def args(self) -> list[str]:
         # Bootstrap from an absolute source root even in unrelated project directories.
         source_root = str(Path(__file__).resolve().parents[3])
@@ -58,18 +46,22 @@ class MemoryMcp:
                 home = external_home(family)
                 if home != (Path.home() / f".{family}").resolve():
                     args.extend([f"--{family}-home", str(home)])
+        if self.context is not None:
+            args.extend(["--context-session", self.context.session_id,
+                         "--context-snapshot", self.context.snapshot_id])
         return args
 
-    def _tool_args(self, parent_key: str | None, *, host_guidance: bool = False) -> list[str]:
-        """Purpose: Bind delegation to its session. Input: key, and whether the harness's system
-        prompt carries Cleo's guidance. Output: stdio arguments."""
+    def session_args(self, parent_key: str | None) -> list[str]:
+        """Include only bindings available to this session, including on reconnect."""
         from cleo.workflows.receipts import current_receipt
+
         args = self.args
-        if host_guidance:
-            args.append("--host-guidance")
+        role = current_swarm_role.get()
         if path := current_receipt.get():
             args.extend(["--workflow-receipt", str(path)])
-        elif parent_key and can_delegate(current_swarm_role.get()):
+        elif parent_key and can_delegate(role):
+            if role == "planner":
+                args.append("--planner")
             args.extend(["--swarm-parent-key", parent_key])
         return args
 
@@ -82,7 +74,7 @@ class MemoryMcp:
         Output: Process-local Codex MCP overrides. Native user/auto review requests must not
         be bypassed by the deny-all desktop grant.
         """
-        from cleo.integrations.computer import read_settings, server_configuration
+        from cleo.integrations.computer import COMPUTER_TOOLS, read_settings, server_configuration
         computer = tuple(
             f"mcp_servers.{name}.{key}={json.dumps(value)}"
             for name, config in server_configuration(
@@ -101,57 +93,46 @@ class MemoryMcp:
                 computer_permissions = tuple(
                     f'mcp_servers.cleo_computer.tools.{name}.approval_mode='
                     + json.dumps("approve" if approval_mode == "deny_all" else "prompt")
-                    for name in ("computer_tools", "computer_call")
+                    for name in COMPUTER_TOOLS
                 )
-        from cleo.workflows.receipts import ITEMS_TOOL, VERDICT_TOOL, current_receipt
-        prefix = "mcp_servers.cleo_memory"
-        receipts = tuple(f'{prefix}.tools.{name}.approval_mode="approve"'
-                         for name in (VERDICT_TOOL, ITEMS_TOOL)) if current_receipt.get() else ()
-        context = (
-            ()
-            if self.context is None
-            else (
-                f"mcp_servers.cleo_context.command={json.dumps(sys.executable)}",
-                f"mcp_servers.cleo_context.args={json.dumps(self.context_args)}",
-                "mcp_servers.cleo_context.enabled=true",
-                "mcp_servers.cleo_context.required=true",
-            )
-        )
         from openai_codex import CodexConfig
 
-        return CodexConfig(
-            config_overrides=(
-                f"{prefix}.command={json.dumps(sys.executable)}",
-                f"{prefix}.args={json.dumps(self._tool_args(computer_client, host_guidance=True))}",
-                f"{prefix}.enabled=true",
-                f"{prefix}.required=true",
-                *receipts,
-                *context,
-                *computer,
-                *computer_permissions,
+        from cleo.workflows.receipts import ITEMS_TOOL, VERDICT_TOOL, current_receipt
+
+        args = self.session_args(computer_client)
+        overrides = [
+            f"mcp_servers.cleo.command={json.dumps(sys.executable)}",
+            f"mcp_servers.cleo.args={json.dumps(args)}",
+            "mcp_servers.cleo.enabled=true",
+            "mcp_servers.cleo.required=true",
+        ]
+        if current_receipt.get():
+            overrides.extend(
+                f'mcp_servers.cleo.tools.{name}.approval_mode="approve"'
+                for name in (VERDICT_TOOL, ITEMS_TOOL)
             )
-        )
+        return CodexConfig(config_overrides=(*overrides, *computer, *computer_permissions))
 
     def claude_servers(self, computer_client: str | None = None) -> dict:
-        """Purpose: Compose local tools. Input: bound settings. Output: Claude stdio entries."""
+        """Compose the session's Claude stdio entries."""
         from cleo.integrations.computer import server_configuration
-        servers = {"cleo_memory": {"type": "stdio", "command": sys.executable,
-                                   "args": self._tool_args(computer_client, host_guidance=True)}}
-        if self.context is not None:
-            servers["cleo_context"] = {
-                "type": "stdio",
-                "command": sys.executable,
-                "args": self.context_args,
-            }
-        return {**servers, **server_configuration(self.computer_config_path, computer_client)}
+
+        return {
+            "cleo": {"type": "stdio", "command": sys.executable,
+                     "args": self.session_args(computer_client)},
+            **server_configuration(self.computer_config_path, computer_client),
+        }
 
     def acp_servers(self, computer_client: str | None = None) -> list[McpServerStdio]:
+        """Compose the session's ACP stdio entries."""
         from acp.schema import McpServerStdio
 
-        """Purpose: Compose local tools. Input: bound settings. Output: ACP stdio entries."""
         from cleo.integrations.computer import server_configuration
-        return [McpServerStdio(name="cleo_memory", command=sys.executable,
-                              args=self._tool_args(computer_client), env=[]),
-                *(McpServerStdio(name=name, env=[], **config)
-                  for name, config in server_configuration(
-                      self.computer_config_path, computer_client).items())]
+
+        return [
+            McpServerStdio(name="cleo", command=sys.executable,
+                           args=self.session_args(computer_client), env=[]),
+            *(McpServerStdio(name=name, env=[], **config)
+              for name, config in server_configuration(
+                  self.computer_config_path, computer_client).items()),
+        ]

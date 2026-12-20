@@ -143,13 +143,6 @@ export const projects: Project[] = [
     removable: false,
     managed: true,
   },
-  {
-    id: "general",
-    space: "chat",
-    name: "General",
-    path: "memory://general",
-    accent: "#f3b768",
-  },
 ];
 
 export const threads: Thread[] = [
@@ -225,11 +218,22 @@ export const threads: Thread[] = [
       {
         id: "tool-desktop-swarm",
         type: "tool",
-        name: "mcp__cleo__run_swarm",
+        name: "mcp__cleo__swarm_start",
         command: "{\"tasks\": [{\"id\": \"sidebar\", \"part\": \"侧栏与导航重构\"}, {\"id\": \"tests\", \"part\": \"补充回归测试\"}], \"concurrency\": 2}",
         status: "done",
         output: "{\"id\": \"swarm_5d1c0a7e9b3f4c2a8e6d1f0b7a9c3e51\", \"status\": \"completed\"}",
       },
+      // Old history keeps the tool names it was recorded under. This one is from the weeks Cleo's
+      // tools were split over six servers,
+      {
+        id: "tool-desktop-swarm-status",
+        type: "tool",
+        name: "mcp__cleo_swarm__status",
+        command: "{\"swarm_id\": \"swarm_5d1c0a7e9b3f4c2a8e6d1f0b7a9c3e51\"}",
+        status: "done",
+        output: "{\"id\": \"swarm_5d1c0a7e9b3f4c2a8e6d1f0b7a9c3e51\", \"status\": \"completed\", \"tasks\": [{\"id\": \"sidebar\", \"status\": \"completed\"}, {\"id\": \"tests\", \"status\": \"completed\"}]}",
+      },
+      // and this one from before that, when every tool sat on the memory server.
       {
         id: "tool-desktop-memory",
         type: "tool",
@@ -421,9 +425,10 @@ export const threads: Thread[] = [
   },
   {
     id: "weekly-plan",
-    runtime: { provider: "deepseek", model: "deepseek-v4-flash", effort: null, access: "workspace-write", approval: "user" },
-    space: "chat",
-    projectId: "general",
+    // A chat from before Chat was removed, migrated to a standalone task on the development harness.
+    runtime: { provider: "codex", model: "gpt-5.6-sol", effort: null, access: "workspace-write", approval: "user", permissionOptions: permissionPresets.codex },
+    space: "productivity",
+    projectId: "productivity:general",
     title: "这周真正重要的三件事",
     summary: "收束 UI、稳定 session、安排一次完整体验",
     updatedAt: "今天 09:10",
@@ -450,9 +455,10 @@ export const threads: Thread[] = [
   },
   {
     id: "product-tone",
-    runtime: { provider: "deepseek", model: "deepseek-v4-flash", effort: null, access: "workspace-write", approval: "user" },
-    space: "chat",
-    projectId: "general",
+    // A chat from before Chat was removed, migrated to a standalone task on the development harness.
+    runtime: { provider: "codex", model: "gpt-5.6-sol", effort: null, access: "workspace-write", approval: "user", permissionOptions: permissionPresets.codex },
+    space: "productivity",
+    projectId: "productivity:general",
     title: "Cleo 的产品语气",
     summary: "聪明、克制、有温度，但不表演亲密",
     updatedAt: "周六",
@@ -505,7 +511,7 @@ export const snapshot: WorkspaceSnapshot = {
   backend: {
     connected: false,
     mode: "mock",
-    commands: { chat: [], productivity: ["/create-workflow", "/swarm"] },
+    commands: { productivity: ["/create-workflow", "/swarm"] },
   },
   projects,
   threads,

@@ -44,15 +44,13 @@ try {
     console.error(await window.locator("body").innerText());
     throw error;
   }
-  await window.getByTestId("new-chat").click();
-  await window.getByTestId("runtime-selector").click();
-  await window.getByText("gpt-5.4-mini", { exact: true }).waitFor();
-  await window.getByTestId("runtime-selector").click();
+  await window.getByTestId("new-thread").click();
   const composer = window.getByTestId("composer-input");
   await composer.fill("/");
   await window.getByTestId("slash-menu").waitFor();
   await composer.fill("");
-  await window.getByText("今天想聊些什么？").waitFor();
+  await window.getByText("开始新任务").waitFor();
+  // A chat saved before Chat was removed opens as a standalone task.
   await window.locator(".thread-row-select").filter({ hasText: "UX rename fixture" }).click();
   await window.locator(".thread-actions-wrap > button").click();
   await window.getByRole("button", { name: "重命名", exact: true }).click();

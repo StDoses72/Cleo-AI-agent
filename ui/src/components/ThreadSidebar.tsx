@@ -6,7 +6,6 @@ import {
   Archive,
   Bot,
   ChartNoAxesColumn,
-  Check,
   CornerDownRight,
   ChevronDown,
   ChevronRight,
@@ -17,8 +16,6 @@ import {
   FolderOpen,
   GitBranch,
   GitPullRequest,
-  History,
-  MoreHorizontal,
   Plus,
   Search,
   Settings2,
@@ -26,10 +23,10 @@ import {
   Trash2,
   Workflow,
 } from "lucide-react";
-import type { Project, Thread, ThreadSpace, WorkspaceSpace } from "../types";
+import type { Project, Thread } from "../types";
 import { useDismiss } from "./useDismiss";
 
-export type SidebarView = WorkspaceSpace | "workflows";
+export type SidebarView = "tasks" | "workflows";
 
 interface ThreadSidebarProps {
   /** What the main pane shows; the matching nav entry or thread is highlighted. */
@@ -38,7 +35,7 @@ interface ThreadSidebarProps {
   threads: Thread[];
   activeProjectId: string;
   activeThreadId: string | null;
-  /** Start an empty development draft in a project: a folder's "+", or a choice in the development section's "+" menu. */
+  /** Start an empty task in a project: a folder's "+". */
   onStartThread: (projectId: string) => void;
   onRemoveProject: (project: Project) => void;
   /** Remove a Cleo worktree (folder and project); offered on worktree folders only. */
@@ -49,12 +46,8 @@ interface ThreadSidebarProps {
   onArchiveThread?: (thread: Thread) => void;
   /** Archive a folder project with its conversations. */
   onArchiveProject?: (project: Project) => void;
-  /** Start an empty draft of the kind on screen (development task, or chat while a chat is open). */
+  /** Start an empty task where the user is: New task, ⌘N and the development section's "+". */
   onCreateThread: () => void;
-  /** Start an empty development task, whatever kind is on screen; the development section's "+" while no folder is added. */
-  onCreateDevTask: () => void;
-  /** Start an empty chat with Cleo. */
-  onCreateChat: () => void;
   onOpenSearch: () => void;
   /** Open the workflows page; the entry is shown only where the backend runs workflows. */
   onOpenWorkflows?: () => void;
@@ -63,13 +56,12 @@ interface ThreadSidebarProps {
   onOpenGitHub?: (kind: "pulls" | "issues") => void;
   /** Open the usage dashboard; offered where the backend keeps a usage report. */
   onOpenUsage?: () => void;
-  recoverableChatBackups: number;
-  onRestoreChatHistory: () => void;
   backendMode: "local" | "mock";
   unreadThreadIds?: string[];
 }
 
 const COLLAPSED_KEY = "cleo-collapsed-folders";
+const DEVELOPMENT = "section:productivity";
 /** Rows shown before "显示更多" takes over, at the top level and inside a folder. */
 const TOP_LIMIT = 8;
 const FOLDER_LIMIT = 5;
@@ -106,10 +98,9 @@ function worktreeParentPath(project: Project) {
   return at > 0 ? path.slice(0, at) : null;
 }
 
-/** Purpose: The one navigation column. Primary actions sit at the top; below, every conversation is listed exactly once:
- * work that is running or waiting on the user under "in progress" (with its project named),
- * everything else under development tasks grouped by project, then chats with Cleo. Rows stay
- * flat; indentation alone shows what belongs where.
+/** Purpose: The one navigation column. Primary actions sit at the top; below, every task is listed exactly once:
+ * work waiting on the user under "needs you" (with its project named), everything else under
+ * development grouped by project. Rows stay flat; indentation alone shows what belongs where.
  */
 export function ThreadSidebar({
   view,
@@ -125,19 +116,14 @@ export function ThreadSidebar({
   onArchiveThread,
   onArchiveProject,
   onCreateThread,
-  onCreateDevTask,
-  onCreateChat,
   onOpenSearch,
   onOpenWorkflows,
   onOpenSettings,
   onOpenGitHub,
   onOpenUsage,
-  recoverableChatBackups,
-  onRestoreChatHistory,
   backendMode,
   unreadThreadIds = [],
 }: ThreadSidebarProps) {
-  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<string[]>(readCollapsed);
   const [expanded, setExpanded] = useState<string[]>([]);
   // Closing a folder or section forgets its "显示更多", so it reopens on the short list.
@@ -149,17 +135,17 @@ export function ThreadSidebar({
       return next;
     });
   };
-  const threadView = view === "chat" || view === "productivity";
-  const draftSpace: ThreadSpace | null = threadView && activeThreadId === null ? view : null;
+  const threadView = view === "tasks";
+  const drafting = threadView && activeThreadId === null;
   const activeThread = threads.find((thread) => thread.id === activeThreadId);
   // Landing in a collapsed folder or section (a thread, or a draft started there) opens it.
   useEffect(() => {
-    const space = activeThread?.space ?? draftSpace;
-    for (const id of [activeProjectId, space ? `section:${space}` : ""]) {
+    if (!activeThread && !drafting) return;
+    for (const id of [activeProjectId, DEVELOPMENT]) {
       if (id && collapsed.includes(id)) toggleCollapsed(id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeProjectId, activeThreadId, draftSpace]);
+  }, [activeProjectId, activeThreadId, drafting]);
 
   // Swarm and historical delegated tasks carry a routing task id. They are listed under the
   // conversation that started them, at any depth, never as tasks of their own; so are the sessions
@@ -239,12 +225,11 @@ export function ThreadSidebar({
     const keyboard = event.clientX === 0 && event.clientY === 0;
     setRowMenu({ thread, trigger, x: keyboard ? rect.left + 12 : event.clientX, y: keyboard ? rect.bottom : event.clientY });
   };
-  const sections = useMemo(() => (["productivity", "chat"] as const).map((space) => {
-    const ordered = projectsInSpace(projects, space);
-    const folderProjects = ordered.filter((project) => !isGeneralProject(project));
+  const development = useMemo(() => {
+    const folderProjects = projectsInSpace(projects, "productivity").filter((project) => !isGeneralProject(project));
     const folderIds = new Set(folderProjects.map((project) => project.id));
     // Work waiting on the user is listed once, at the top; a running thread stays where it lives.
-    const inSpace = topLevel.filter((thread) => thread.space === space && !needsYouHere(thread));
+    const inSpace = topLevel.filter((thread) => !needsYouHere(thread));
     // Folder-less threads, and threads whose folder is no longer listed, are plain rows.
     const loose = inSpace.filter((thread) => !folderIds.has(thread.projectId));
     const group = (project: Project): FolderGroup => ({
@@ -260,9 +245,9 @@ export function ThreadSidebar({
     }
     const nested = new Set([...groups.values()].flatMap((entry) => entry.worktrees.map((child) => child.project.id)));
     const folders = folderProjects.filter((project) => !nested.has(project.id)).map((project) => groups.get(project.id)!);
-    return { space, loose, folders, count: inSpace.length };
+    return { loose, folders, count: inSpace.length };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [projects, topLevel, folded]);
+  }, [projects, topLevel, folded]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const waitingOnYou = useMemo(() => topLevel.filter(needsYouHere), [topLevel, folded]);
   /** The node sessions of a workflow's conversation, indented under its row once unfolded. */
@@ -286,10 +271,10 @@ export function ThreadSidebar({
   };
   const projectById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
 
-  const renderFolder = (group: FolderGroup, space: ThreadSpace, noun: string, draftProject: Project | undefined, worktree: boolean): ReactNode => {
+  const renderFolder = (group: FolderGroup, draftProject: Project | undefined, worktree: boolean): ReactNode => {
     const folderLabel = worktree ? (group.project.branch ?? projectLabel(group.project)) : projectLabel(group.project);
     const open = !collapsed.includes(group.project.id);
-    const draftHere = draftSpace === space && draftProject?.id === group.project.id;
+    const draftHere = draftProject?.id === group.project.id;
     const projectBusy = threads.some((thread) => thread.projectId === group.project.id && busy(thread));
     return (
       <section className={`folder-group ${worktree ? "worktree-group" : ""}`} key={group.project.id} data-project-id={group.project.id} aria-label={folderLabel}>
@@ -337,7 +322,7 @@ export function ThreadSidebar({
             {draftHere ? <DraftRow noun={noun} /> : null}
             {group.threads.length ? renderRows(group.project.id, group.threads, FOLDER_LIMIT)
               : draftHere || group.worktrees.length ? null : <div className="folder-empty">{tr("threadsidebar.no_value_yet", { p0: noun })}</div>}
-            {group.worktrees.map((child) => renderFolder(child, space, noun, draftProject, true))}
+            {group.worktrees.map((child) => renderFolder(child, draftProject, true))}
           </div>
         ) : null}
       </section>
@@ -361,15 +346,18 @@ export function ThreadSidebar({
       folded={folded}
     />
   );
-  const devProjects = projectsInSpace(projects, "productivity");
-  const generalDev = devProjects.find(isGeneralProject);
+  // The noun sits inside sentences ("No task yet", "Standalone task"), so it is not capitalised.
+  const noun = tr("computerpanel.task").toLocaleLowerCase();
+  const { loose, folders, count } = development;
+  const draftProject = drafting ? projects.find((project) => project.id === activeProjectId) : undefined;
+  const draftIsLoose = drafting && (!draftProject || isGeneralProject(draftProject));
 
   return (
     <aside className="thread-sidebar" aria-label={tr("sidebar.navigation")}>
       <nav className="sidebar-nav" aria-label={tr("sidebar.navigation")}>
         <button className="sidebar-nav-item primary" type="button" onClick={onCreateThread} data-testid="new-thread">
           <SquarePen size={15} />
-          <span>{view === "chat" ? tr("conversation.new_chat") : tr("conversation.new_task")}</span>
+          <span>{tr("conversation.new_task")}</span>
           <kbd>{modifierKey} N</kbd>
         </button>
         <button className="sidebar-nav-item" type="button" onClick={onOpenSearch} data-testid="open-search">
@@ -395,7 +383,7 @@ export function ThreadSidebar({
                 <Fragment key={`${id}-${thread.id}`}>
                   <ThreadRow
                     thread={thread}
-                    context={projectLabel(projectById.get(thread.projectId)) || (thread.space === "chat" ? tr("app.chat") : "")}
+                    context={projectLabel(projectById.get(thread.projectId))}
                     active={threadView && thread.id === shownActiveId}
                     disclosure={disclosureOf(thread)}
                     subtasks={folded.get(thread.id)}
@@ -410,61 +398,23 @@ export function ThreadSidebar({
             </SidebarSection>
           ) : null)}
 
-        {sections.map(({ space, loose, folders, count }) => {
-          const sectionId = `section:${space}`;
-          const label = space === "chat" ? tr("app.chat") : tr("app.development");
-          // The noun sits inside sentences ("No task yet", "Standalone task"), so it is not capitalised.
-          const noun = (space === "chat" ? tr("app.chat") : tr("computerpanel.task")).toLocaleLowerCase();
-          const draftProject = draftSpace === space ? projects.find((project) => project.id === activeProjectId) : undefined;
-          const draftIsLoose = draftSpace === space && (!draftProject || isGeneralProject(draftProject));
-          const empty = !count && draftSpace !== space;
-          return (
-            <SidebarSection key={space} id={sectionId} label={label} count={count}
-              collapsed={collapsed.includes(sectionId)} onToggle={() => toggleCollapsed(sectionId)}
-              action={space === "chat" ? (
-                <button type="button" onClick={onCreateChat} aria-label={tr("conversation.new_chat")} title={tr("conversation.new_chat")}
-                  data-testid="new-chat"><Plus size={14} /></button>
-              ) : folders.length ? (
-                <NewTaskMenu
-                  choices={newTaskChoices(folders, generalDev, activeProjectId, noun)}
-                  onChoose={onStartThread}
-                />
-              ) : (
-                <button type="button" onClick={onCreateDevTask} aria-label={tr("conversation.new_task")} title={tr("conversation.new_task")}
-                  data-testid="new-task-in-section"><Plus size={14} /></button>
-              )}
-              menu={space === "chat" && recoverableChatBackups > 0 ? (
-                <div className="sidebar-actions-wrap">
-                  <button type="button" aria-label={tr("conversation.more")} title={tr("conversation.more")}
-                    aria-expanded={actionsMenuOpen} onClick={() => setActionsMenuOpen((open) => !open)}>
-                    <MoreHorizontal size={14} />
-                  </button>
-                  {actionsMenuOpen ? (
-                    <div className="sidebar-actions-menu surface-popover">
-                      <button type="button" onClick={() => { setActionsMenuOpen(false); onRestoreChatHistory(); }}>
-                        <History size={15} />
-                        <span>
-                          <strong>{tr("threadsidebar.restore_previous_chats")}</strong>
-                          <small>{tr("threadsidebar.found")}{recoverableChatBackups} {tr("threadsidebar.recoverable_records")}</small>
-                        </span>
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}>
-              {folders.map((group) => renderFolder(group, space, noun, draftProject, false))}
-              {folders.length && (loose.length || draftIsLoose) ? <div className="list-section-label">{tr("threadsidebar.standalone_value", { p0: noun })}</div> : null}
-              {draftIsLoose ? <DraftRow noun={noun} /> : null}
-              {renderRows(`loose:${space}`, loose, TOP_LIMIT)}
-              {empty && !folders.length ? (
-                <div className="sidebar-empty">
-                  <FileClock size={16} />
-                  <span>{tr("threadsidebar.no_value_yet", { p0: noun })}</span>
-                </div>
-              ) : null}
-            </SidebarSection>
-          );
-        })}
+        <SidebarSection id={DEVELOPMENT} label={tr("app.development")} count={count}
+          collapsed={collapsed.includes(DEVELOPMENT)} onToggle={() => toggleCollapsed(DEVELOPMENT)}
+          action={(
+            <button type="button" onClick={onCreateThread} aria-label={tr("conversation.new_task")} title={tr("conversation.new_task")}
+              data-testid="new-task-in-section"><Plus size={14} /></button>
+          )}>
+          {folders.map((group) => renderFolder(group, draftProject, false))}
+          {folders.length && (loose.length || draftIsLoose) ? <div className="list-section-label">{tr("threadsidebar.standalone_value", { p0: noun })}</div> : null}
+          {draftIsLoose ? <DraftRow noun={noun} /> : null}
+          {renderRows("loose", loose, TOP_LIMIT)}
+          {!count && !drafting && !folders.length ? (
+            <div className="sidebar-empty">
+              <FileClock size={16} />
+              <span>{tr("threadsidebar.no_value_yet", { p0: noun })}</span>
+            </div>
+          ) : null}
+        </SidebarSection>
       </div>
 
       {/* The footer's entries are icons that each open a dialog; their names show on hover. */}
@@ -486,44 +436,18 @@ export function ThreadSidebar({
         ) : null}
         {backendMode === "mock" && <span className="sidebar-mode-badge">{tr("threadsidebar.demo_mode")}</span>}
       </footer>
-      {rowMenu ? (
+      {/* Delete stays on the row's own button; the menu holds only what the row does not show.
+          A workflow's node session goes with its conversation, so it has no menu of its own. */}
+      {rowMenu && onArchiveThread && !rowMenu.thread.workflowSession ? (
         <RowMenu
           menu={rowMenu}
-          // A workflow's node session goes with its conversation; it is not put away alone.
-          onArchive={onArchiveThread && !rowMenu.thread.workflowSession ? () => onArchiveThread(rowMenu.thread) : undefined}
+          onArchive={() => onArchiveThread(rowMenu.thread)}
           archiveBlocked={busy(rowMenu.thread) || folded.has(rowMenu.thread.id)}
-          onDelete={() => onDeleteThread(rowMenu.thread)}
           onClose={() => setRowMenu(null)}
         />
       ) : null}
     </aside>
   );
-}
-
-interface NewTaskChoice { projectId: string; label: string; current: boolean; worktree?: boolean }
-
-/** The places a new development task can go, as the "+" menu lists them: the project in use first,
- * then every folder in sidebar order (worktrees under theirs), then standalone. */
-function newTaskChoices(folders: FolderGroup[], general: Project | undefined, activeProjectId: string, noun: string): NewTaskChoice[] {
-  const listed = folders.flatMap((group) => [group, ...group.worktrees.flatMap(function all(child): FolderGroup[] {
-    return [child, ...child.worktrees.flatMap(all)];
-  })]);
-  const choices: NewTaskChoice[] = listed.map(({ project }) => {
-    const worktree = Boolean(worktreeParentPath(project)) && !folders.some((group) => group.project.id === project.id);
-    return {
-      projectId: project.id,
-      label: worktree ? (project.branch ?? projectLabel(project)) : projectLabel(project),
-      current: project.id === activeProjectId,
-      worktree,
-    };
-  });
-  choices.push({
-    projectId: general?.id ?? "productivity:general",
-    label: tr("threadsidebar.standalone_value", { p0: noun }),
-    current: Boolean(general && general.id === activeProjectId),
-  });
-  const current = choices.findIndex((choice) => choice.current);
-  return current > 0 ? [{ ...choices[current], worktree: false }, ...choices.filter((_, index) => index !== current)] : choices;
 }
 
 /** Arrow keys, Home and End move between a menu's items, wrapping at the ends. */
@@ -540,11 +464,10 @@ function moveInMenu(event: KeyboardEvent<HTMLElement>, selector: string) {
 interface RowMenuState { thread: Thread; trigger: HTMLElement; x: number; y: number }
 
 /** A conversation row's context menu, opened where it was right-clicked and kept on screen. */
-function RowMenu({ menu, onArchive, archiveBlocked, onDelete, onClose }: {
+function RowMenu({ menu, onArchive, archiveBlocked, onClose }: {
   menu: RowMenuState;
-  onArchive?: () => void;
+  onArchive: () => void;
   archiveBlocked: boolean;
-  onDelete: () => void;
   onClose: () => void;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
@@ -560,67 +483,27 @@ function RowMenu({ menu, onArchive, archiveBlocked, onDelete, onClose }: {
     wrap.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
   }, [menu]);
   const choose = (run: () => void) => () => { onClose(); menu.trigger.focus(); run(); };
-  const running = menu.thread.status === "running";
   return (
-    <div ref={wrap} className="sidebar-actions-menu sidebar-choice-menu sidebar-context-menu surface-popover" role="menu"
+    <div ref={wrap} className="sidebar-context-menu surface-popover" role="menu"
       aria-label={menu.thread.title} style={at} onKeyDown={(event) => moveInMenu(event, '[role="menuitem"]:not(:disabled)')}
       onContextMenu={(event) => event.preventDefault()}>
-      {onArchive ? (
+      {(
         <button type="button" role="menuitem" disabled={archiveBlocked} title={archiveBlocked ? tr("sidebar.archive_blocked") : undefined}
           onClick={choose(onArchive)}>
           <Archive size={13} /><span>{tr("sidebar.archive")}</span>
         </button>
-      ) : null}
-      <button type="button" role="menuitem" className="danger" disabled={running}
-        title={running ? tr("threadsidebar.stop_the_run_first") : undefined} onClick={choose(onDelete)}>
-        <Trash2 size={13} /><span>{tr("sidebar.delete_ellipsis")}</span>
-      </button>
+      )}
     </div>
   );
 }
 
-/** The development section's "+" once folders are added: a pop-up menu of where the task goes. */
-function NewTaskMenu({ choices, onChoose }: { choices: NewTaskChoice[]; onChoose: (projectId: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  useDismiss(open, () => setOpen(false), wrap, trigger);
-  useEffect(() => {
-    if (open) list.current?.querySelector<HTMLElement>('[role="menuitemradio"]')?.focus();
-  }, [open]);
-  const move = (event: KeyboardEvent<HTMLDivElement>) => moveInMenu(event, '[role="menuitemradio"]');
-  return (
-    <div className="sidebar-actions-wrap" ref={wrap}>
-      <button ref={trigger} type="button" aria-label={tr("conversation.new_task")} title={tr("conversation.new_task")}
-        aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((current) => !current)} data-testid="new-task-in-section">
-        <Plus size={14} />
-      </button>
-      {open ? (
-        <div className="sidebar-actions-menu sidebar-choice-menu surface-popover" role="menu" aria-label={tr("conversation.new_task")}
-          ref={list} onKeyDown={move}>
-          {choices.map((choice) => (
-            <button key={choice.projectId} type="button" role="menuitemradio" aria-checked={choice.current}
-              className={choice.worktree ? "worktree" : undefined}
-              onClick={() => { setOpen(false); onChoose(choice.projectId); }}>
-              {choice.current ? <Check size={13} /> : <span className="sidebar-choice-check" aria-hidden="true" />}
-              <span>{choice.label}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function SidebarSection({ id, label, count, collapsed, onToggle, action, menu, children }: {
+function SidebarSection({ id, label, count, collapsed, onToggle, action, children }: {
   id: string;
   label: string;
   count: number;
   collapsed: boolean;
   onToggle: () => void;
   action?: ReactNode;
-  menu?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -631,7 +514,7 @@ function SidebarSection({ id, label, count, collapsed, onToggle, action, menu, c
           <span>{label}</span>
           {count ? <small>{count}</small> : null}
         </button>
-        <div className="sidebar-section-actions">{menu}{action}</div>
+        {action ? <div className="sidebar-section-actions">{action}</div> : null}
       </div>
       {collapsed ? null : <div className="sidebar-section-body">{children}</div>}
     </section>
@@ -742,8 +625,7 @@ function ThreadRow({
   /** Open the row's context menu (right-click, or the keyboard's menu key). */
   onMenu?: (event: MouseEvent<HTMLElement>) => void;
 }) {
-  // Chats show no harness: their model name is noise next to a title; tasks show Codex/Claude.
-  const harness = thread.space === "chat" ? "" : harnessLabel(thread.runtime, thread.space);
+  const harness = harnessLabel(thread.runtime);
   // The conversation's own wait comes first; otherwise a subtask's, which its row leads to.
   const state = !needsYou(thread) && subtasks?.waiting ? subtasks.waiting : thread;
   const status = state.waitingFor ? "attention" : state.status;

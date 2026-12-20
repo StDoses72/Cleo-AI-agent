@@ -22,7 +22,9 @@ Candidates = dict[str, tuple[str, str, str]]
 
 
 def ui_space(space: str) -> str:
-    return "chat" if space == "non_productivity" else "productivity"
+    if space != "productivity":
+        raise ValueError(f"Unsupported workspace space: {space}")
+    return space
 
 
 def thread_status(status: Any) -> str:
@@ -121,16 +123,13 @@ def thread_view(
         ),
         manifest.get("title") or tr("presenters.waiting_for_the_first_message"),
     )
-    chat = manifest["space"] == "non_productivity"
     return {
         "id": manifest["id"],
         "currentTiming": timing,
         "timingError": timing_error,
         "space": ui_space(manifest["space"]),
         "projectId": project_id(manifest["space"], manifest["project"]),
-        "title": visible_title(manifest.get("title")) or (tr(
-            "presenters.new_chat",
-        ) if chat else tr("presenters.new_task")),
+        "title": visible_title(manifest.get("title")) or tr("presenters.new_task"),
         "summary": summary,
         "canUndo": can_undo,
         "updatedAt": relative_time(manifest.get("updated_at")),
@@ -169,14 +168,9 @@ def project_list(
     """Purpose: The project rail, sorted by space then name.
 
     Input: ``{project id: (ui space, name, path)}`` and a Git status reader. Output: Project
-    objects; a space's last project and either ``general`` project are not removable. The
+    objects. The last project and the ``general`` project are permanent. The
     development ``general`` project is managed: it binds no user folder, so its path is hidden.
     """
-    counts = {
-        space: sum(1 for candidate_space, _name, _path in candidates.values()
-                   if candidate_space == space)
-        for space in ("chat", "productivity")
-    }
     projects = []
     for identifier, (space, name, path) in candidates.items():
         managed = space == "productivity" and name == "general"
@@ -191,7 +185,7 @@ def project_list(
                 "branch": git.branch if git else None,
                 "dirtyFiles": git.dirty_count if git else 0,
                 "accent": accent(identifier),
-                "removable": counts[space] > 1 and name != "general",
+                "removable": len(candidates) > 1 and name != "general",
             }
         )
     return sorted(projects, key=lambda item: (item["space"], item["name"].casefold()))

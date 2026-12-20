@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 MEMORY_SPACES = ("non_productivity", "productivity")
-DEFAULT_MEMORY_SPACE = "non_productivity"
+DEFAULT_MEMORY_SPACE = "productivity"
 
 
 def validate_space(space: str) -> str:

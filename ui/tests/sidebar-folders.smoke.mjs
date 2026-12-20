@@ -9,8 +9,7 @@ import { snapshot } from "../src/services/mockData.ts";
 
 // A sidebar folder's "显示更多" is forgotten when the folder is closed: reopening it shows the short
 // list again, per folder, while the selected thread stays visible without unfolding everything.
-// The development section's "+" asks where a new task goes once folders are added (#281), and
-// delegated subtasks are reached from their conversation, whose row stands for them (#283).
+// The development section's "+" is New task (#281), and delegated subtasks are reached from their conversation, whose row stands for them (#283).
 const ui = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const scratch = await mkdtemp(join(tmpdir(), "cleo-sidebar-"));
 const server = await createServer({ root: ui, cacheDir: join(scratch, "vite"), server: { host: "127.0.0.1", port: 0 } });
@@ -59,10 +58,9 @@ try {
         if (method === "load_memory") return { memories: fixture.memories, memoryOverview: fixture.memoryOverview };
         if (method === "load_thread") return structuredClone(fixture.threads.find(thread => thread.id === params.thread_id));
         if (method === "get_pending_questions" || method === "get_local_skills") return [];
-        if (method === "get_runtime_catalog") return { nonProductivityProfiles: [], defaultNonProductivityProfile: "", defaultProductivityProvider: "codex", productivityProviders: [] };
+        if (method === "get_runtime_catalog") return { defaultProductivityProvider: "codex", productivityProviders: [] };
         if (method === "get_productivity_models") return { provider: "codex", source: "sdk", models: [] };
         if (method === "get_model_settings") return { profiles: [], connections: [], activeAgent: "", activeDreamAgent: "" };
-        if (method === "get_agent_instructions") return { content: "", path: "AGENTS.md", exists: false };
         if (method === "stream_turn") return null;
         throw new Error(`Unhandled fixture method: ${method}`);
       },
@@ -124,61 +122,48 @@ try {
   await rows(orbit).nth(2).locator(".thread-row-select").click();
   assert.equal(await title(rows(orbit).first()), orbitFirst);
 
-  // The development section's "+" with folders: a pop-up menu, the project in use first and checked,
-  // reachable from the keyboard. The draft lands where it was asked for, in view.
+  // The development section's "+" is New task (#281): no menu, an empty task where the user is,
+  // like the top entry and ⌘N. A folder's own "+" starts the task in that folder.
   const sidebar = page.getByTestId("thread-list");
-  const add = page.getByTestId("new-task-in-section");
-  const where = page.getByRole("menu", { name: "新任务" });
-  const choices = where.getByRole("menuitemradio");
+  const development = page.getByRole("region", { name: "开发", exact: true });
+  const add = development.getByRole("button", { name: "新任务", exact: true });
   const draft = page.getByTestId("draft-row");
   const inView = () => draft.evaluate(node => {
     const box = node.getBoundingClientRect(), list = node.closest('[data-testid="thread-list"]').getBoundingClientRect();
     return box.top >= list.top && box.bottom <= list.bottom;
   });
-  assert.equal(await add.getAttribute("aria-haspopup"), "menu");
+  assert.equal(await add.getAttribute("aria-haspopup"), null);
+  // Shown on hover or focus only.
+  const shown = value => page.waitForFunction(value => getComputedStyle(
+    document.querySelector('[data-section="section:productivity"] .sidebar-section-actions')).opacity === value, value);
+  await page.mouse.move(0, 0);
+  await shown("0");
+  await development.locator(".sidebar-section-header").hover();
+  await shown("1");
+  await page.mouse.move(0, 0);
+  await shown("0");
   await add.focus();
-  await page.keyboard.press("Enter");
-  assert.deepEqual(await choices.allInnerTexts(), ["Orbit Notes", "Cleo AI agent", "独立任务"]);
-  assert.equal(await choices.first().getAttribute("aria-checked"), "true");
-  assert.equal(await where.locator('[aria-checked="true"]').count(), 1);
-  assert.equal(await choices.first().evaluate(node => node === document.activeElement), true);
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
-  await where.waitFor({ state: "detached" });
-  await folder(cleo).getByTestId("draft-row").waitFor();
+  await shown("1");
+  await add.click();
+  assert.equal(await page.getByRole("menu").count(), 0);
+  await folder(orbit).getByTestId("draft-row").waitFor();
   assert.ok(await inView(), "The draft scrolls into view");
-  await add.click();
-  assert.deepEqual(await choices.allInnerTexts(), ["Cleo AI agent", "Orbit Notes", "独立任务"]);
-  await page.keyboard.press("Escape");
-  await where.waitFor({ state: "detached" });
-  assert.equal(await add.evaluate(node => node === document.activeElement), true, "Escape hands focus back to the \"+\"");
-  await add.click();
-  await choices.filter({ hasText: "独立任务" }).click();
-  await draft.waitFor();
-  assert.equal(await page.locator("section[data-project-id]").getByTestId("draft-row").count(), 0, "A standalone draft sits outside every folder");
-  assert.ok(await inView());
-  // A folder's own "+" still starts the task there, without asking.
+  for (const start of [() => page.getByTestId("new-thread").click(), () => page.keyboard.press("Control+n")]) {
+    await rows(cleo).first().locator(".thread-row-select").click();
+    await folder(cleo).locator(".thread-row.active").waitFor();
+    await start();
+    await folder(cleo).getByTestId("draft-row").waitFor();
+    assert.equal(await draft.count(), 1);
+  }
   await folder(orbit).getByTestId("new-thread-in-project").click();
   await folder(orbit).getByTestId("draft-row").waitFor();
-  assert.equal(await where.count(), 0);
 
-  // One folder: the menu still asks, with standalone beside it. No folder: the "+" starts a standalone task.
-  for (const [variant, expected] of [["one", ["Cleo AI agent", "独立任务"]], ["none", null]]) {
-    await page.goto(`${server.resolvedUrls.local[0]}?case=${variant}`);
-    await sidebar.waitFor();
-    if (expected) {
-      await add.click();
-      assert.deepEqual([...await choices.allInnerTexts()].sort(), [...expected].sort());
-      await choices.filter({ hasText: "Cleo AI agent" }).click();
-      await folder(cleo).getByTestId("draft-row").waitFor();
-    } else {
-      assert.equal(await add.getAttribute("aria-haspopup"), null);
-      await add.click();
-      await draft.waitFor();
-      assert.equal(await where.count(), 0);
-      assert.equal(await page.locator("section[data-project-id]").count(), 0);
-    }
-  }
+  // No folder added: the "+" starts a standalone task.
+  await page.goto(`${server.resolvedUrls.local[0]}?case=none`);
+  await sidebar.waitFor();
+  await add.click();
+  await draft.waitFor();
+  assert.equal(await page.locator("section[data-project-id]").count(), 0);
 
   // Delegated subtasks: only their conversation is listed. One waiting on the user brings it to
   // "Needs you" with the subtask's state and a count of what runs; the row opens that subtask.
@@ -210,7 +195,7 @@ try {
   assert.equal(await touch.evaluate(() => matchMedia("(pointer: coarse)").matches), true);
   assert.equal(await touch.getByTestId("new-task-in-section").evaluate(node => getComputedStyle(node.closest(".sidebar-section-actions")).opacity), "1");
   assert.deepEqual(errors, []);
-  console.log("PASS: closing a sidebar folder forgets its 显示更多 per folder; opening a thread leaves the order alone; the section \"+\" asks where; subtasks fold into their conversation");
+  console.log("PASS: closing a sidebar folder forgets its 显示更多 per folder; opening a thread leaves the order alone; the section \"+\" is New task; subtasks fold into their conversation");
 } finally {
   await browser?.close(); await server.close();
   assert.equal(dirname(scratch), resolve(tmpdir()));

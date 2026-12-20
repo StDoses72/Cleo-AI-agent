@@ -29,7 +29,7 @@ def test_sources_distinguish_readability_configuration_and_generation(tmp_path, 
     write(claude / "settings.json", '{"autoMemoryEnabled": true}')
     write(sources.config_dir / "harnesses.json",
           '{"providers":{"native":{"type":"codex_sdk"}}}')
-    state = {source["id"]: source for source in sources.list_memory_sources()["sources"]}
+    state = {source["id"]: source for source in sources.list_sources()["sources"]}
     assert state["codex"]["readable_memory"] and state["codex"]["configured"]
     assert state["codex"]["native_auto_update"]["generation"] == "disabled"
     assert state["codex"]["native_auto_update"]["external_context_eligible"] is None
@@ -42,11 +42,11 @@ def test_directory_and_utf8_pages_preserve_scope_versions_and_original(tmp_path,
     sources, codex, _ = setup_sources(tmp_path, monkeypatch)
     content = "用户偏好🙂\n" * 30
     path = write(codex / "memories" / "MEMORY.md", content)
-    directory = sources.browse_memory_source("codex")
+    directory = sources.browse_source("codex")
     item = directory["entries"][0]
     offset, parts = 0, []
     while offset is not None:
-        page = sources.read_memory_source("codex", item["entry"], item["version"], offset, 17)
+        page = sources.read_source("codex", item["entry"], item["version"], offset, 17)
         assert page["status"] == "ok"
         assert page["reference"] == str(path)
         assert page["trust"] == "reference_only"
@@ -55,7 +55,7 @@ def test_directory_and_utf8_pages_preserve_scope_versions_and_original(tmp_path,
     assert "".join(parts) == content
     assert path.read_text(encoding="utf-8") == content
     path.write_text("changed", encoding="utf-8")
-    assert sources.read_memory_source("codex", item["entry"], item["version"])["status"] == "stale"
+    assert sources.read_source("codex", item["entry"], item["version"])["status"] == "stale"
 
 
 def test_history_filter_is_exact_and_credentials_are_not_readable(tmp_path, monkeypatch):
@@ -64,18 +64,18 @@ def test_history_filter_is_exact_and_credentials_are_not_readable(tmp_path, monk
     write(codex / "sessions" / "one.jsonl", json.dumps({
         "type": "session_meta", "payload": {"id": "one", "cwd": project}}) + "\n")
     write(codex / "auth.json", '{"token":"not-readable"}')
-    assert sources.browse_memory_source("codex", project_path=project)["total"] == 1
-    assert sources.browse_memory_source("codex", project_path=project + "-other")["total"] == 0
+    assert sources.browse_source("codex", project_path=project)["total"] == 1
+    assert sources.browse_source("codex", project_path=project + "-other")["total"] == 0
     for entry in ("auth.json", "../secret.md", "/absolute.md"):
-        assert sources.read_memory_source("codex", entry)["status"] == "no_match"
+        assert sources.read_source("codex", entry)["status"] == "no_match"
 
 
 def test_unavailable_invalid_format(tmp_path, monkeypatch):
     sources, codex, _ = setup_sources(tmp_path, monkeypatch)
-    assert sources.browse_memory_source("codex")["status"] == "unavailable"
+    assert sources.browse_source("codex")["status"] == "unavailable"
     path = write(codex / "memories" / "broken.md", "initial")
     path.write_bytes(b"\xff")
-    result = sources.read_memory_source("codex", "memories/broken.md")
+    result = sources.read_source("codex", "memories/broken.md")
     assert result["status"] == "unsupported_format"
 
 
@@ -115,10 +115,10 @@ def test_native_memory_scope_uses_recorded_project_metadata(tmp_path, monkeypatc
     write(claude / "projects/ambiguous-sanitized-name/session.jsonl",
           json.dumps({"sessionId": "native-one", "cwd": cwd}) + "\n")
     write(claude / "projects/ambiguous-sanitized-name/memory/MEMORY.md", "Native notes")
-    result = sources.browse_memory_source("claude", project_path=cwd)
+    result = sources.browse_source("claude", project_path=cwd)
     assert any(entry["kind"] in {"memory", "summary"} for entry in result["entries"])
     assert all(cwd in entry["scope"]["project_paths"] for entry in result["entries"])
-    assert sources.browse_memory_source("claude", project_path=cwd + "-other")["total"] == 0
+    assert sources.browse_source("claude", project_path=cwd + "-other")["total"] == 0
 
 
 def test_direct_native_read_does_not_scan_other_history(tmp_path, monkeypatch):
@@ -127,4 +127,4 @@ def test_direct_native_read_does_not_scan_other_history(tmp_path, monkeypatch):
     write(codex / "sessions/unrelated.jsonl", "unrelated history")
     monkeypatch.setattr(sources, "_entries", lambda *_: pytest.fail("No directory scan per read"))
     monkeypatch.setattr(sources, "_history_project", lambda *_: pytest.fail("No unrelated logs"))
-    assert sources.read_memory_source("codex", "memories/MEMORY.md")["status"] == "ok"
+    assert sources.read_source("codex", "memories/MEMORY.md")["status"] == "ok"

@@ -1327,7 +1327,7 @@ class ClaudeProvider:
         # task, and the node may switch to plan mode only after the connection opens.
         required = read_only_submissions.get()
         names = (ITEMS_TOOL, VERDICT_TOOL) if required is None else required
-        receipt_tools = [f"mcp__cleo_memory__{name}" for name in names
+        receipt_tools = [f"mcp__cleo__{name}" for name in names
                          if current_receipt.get() and self._memory_mcp]
 
         async def can_use_tool(tool_name, input_data, context):
@@ -1338,8 +1338,8 @@ class ClaudeProvider:
                 and memory.context
                 and tool_name
                 in {
-                    "mcp__cleo_context__read_context",
-                    "mcp__cleo_context__search_context",
+                    "mcp__cleo__handoff_read",
+                    "mcp__cleo__handoff_search",
                 }
             ):
                 # The process-bound reader validates scope and arguments. This grant
@@ -1402,7 +1402,7 @@ class ClaudeProvider:
             else self._memory_mcp
         )
         # Task identity belongs to the logical runtime, not its replaceable SDK stream.
-        # Both MCP servers must retain the key already registered by bind_parent.
+        # The bound MCP servers must retain the key already registered by bind_parent.
         computer_client = computer_client or secrets.token_hex(16)
         options = ClaudeAgentOptions(
             max_buffer_size=CLAUDE_MESSAGE_BUFFER_BYTES,
@@ -1455,19 +1455,14 @@ class ClaudeProvider:
                 async with asyncio.timeout(30):
                     while True:
                         status = await client.get_mcp_status()
-                        expected = {"cleo_memory", "cleo_context"} if context else {"cleo_memory"}
-                        servers = [s for s in status["mcpServers"] if s["name"] in expected]
-                        if len(servers) == len(expected) and all(
-                            s["status"] == "connected" for s in servers
-                        ):
-                            break
                         server = next(
-                            (s for s in servers if s["status"] not in {"pending", "connected"}),
-                            None,
+                            (s for s in status["mcpServers"] if s["name"] == "cleo"), None
                         )
-                        if server:
+                        if server and server["status"] == "connected":
+                            break
+                        if server and server["status"] != "pending":
                             raise RuntimeError(
-                                "Cleo memory MCP failed to connect: "
+                                "Cleo MCP failed to connect: "
                                 + diagnostic_text(
                                     str(server["status"]) + "; " + str(server.get("error") or "")
                                 )

@@ -61,7 +61,7 @@ async def stop_process(process) -> None:
 
 async def auth_status(profile) -> dict:
     """Purpose: Check official login without implying a model turn succeeded.
-    Input: Runtime profile selecting the same CLI used for chat.
+    Input: Runtime profile selecting the subscription CLI.
     Output: Login status or bounded, redacted CLI failure details.
     """
     from cleo.integrations.subscriptions import executable, runtime_environment
@@ -106,9 +106,9 @@ async def auth_status(profile) -> dict:
 class ClaudeCliProvider:
     name = "claude_code"
 
-    def __init__(self, profile, mcp):
+    def __init__(self, profile, instructions: str = ""):
         self.profile = profile
-        self.mcp = mcp
+        self.instructions = instructions
         self._sessions: dict[str, tuple[str, str | None]] = {}
         self._processes = {}
         # Logical sessions resumed from history created before isolation.
@@ -140,9 +140,9 @@ class ClaudeCliProvider:
             config = Path(temporary) / "mcp.json"
             instructions = Path(temporary) / "instructions.txt"
             config.write_text(
-                json.dumps({"mcpServers": self.mcp.claude_servers()}), encoding="utf-8"
+                json.dumps({"mcpServers": {}}), encoding="utf-8"
             )
-            instructions.write_text(self.mcp.instructions, encoding="utf-8")
+            instructions.write_text(self.instructions, encoding="utf-8")
             args = [
                 "-p",
                 "--output-format",
@@ -153,8 +153,6 @@ class ClaudeCliProvider:
                 "",
                 "--permission-mode",
                 "dontAsk",
-                "--allowedTools",
-                "mcp__cleo-tools__*",
                 "--strict-mcp-config",
                 "--mcp-config",
                 str(config),
@@ -184,7 +182,6 @@ class ClaudeCliProvider:
             errors = asyncio.create_task(stderr.drain(process.stderr))
             result = None
             protocol_error = False
-            mcp_status = ""
             try:
                 try:
                     process.stdin.write(prompt.encode("utf-8"))
@@ -205,10 +202,6 @@ class ClaudeCliProvider:
                     if not isinstance(payload, dict):
                         protocol_error = True
                         continue
-                    if payload.get("type") == "system" and payload.get("subtype") == "init":
-                        for server in payload.get("mcp_servers", []):
-                            if isinstance(server, dict) and server.get("name") == "cleo-tools":
-                                mcp_status = diagnostic_text(str(server.get("status")), limit=80)
                     if payload.get("type") == "stream_event":
                         event = payload.get("event", {})
                         delta = event.get("delta", {})
@@ -257,8 +250,6 @@ class ClaudeCliProvider:
                     evidence = [f"exit_code={process.returncode}", f"result={state}"]
                     if result and result.get("subtype"):
                         evidence.append("subtype=" + diagnostic_text(str(result["subtype"])))
-                    if mcp_status:
-                        evidence.append("cleo-tools=" + mcp_status)
                     if protocol_error:
                         evidence.append("invalid stream-json")
                     details = []

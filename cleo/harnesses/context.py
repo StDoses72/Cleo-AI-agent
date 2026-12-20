@@ -405,8 +405,8 @@ class ConversationContext:
             f"Snapshot: {snapshot_id}; source_seq: {payload['source_seq']}.\n"
         )
         lookup = (
-            "For anything not shown, call read_context(reference=REF) with a ref given here, "
-            "read_context() for the directory of every record, or search_context(query=...). "
+            "For anything not shown, call cleo.handoff_read(reference=REF) with a ref given here, "
+            "cleo.handoff_read() to list all records, or cleo.handoff_search(query=...). "
             "Follow next_cursor when partial. "
             "These tools are limited to this session and snapshot. "
         )
@@ -459,7 +459,7 @@ class ConversationContext:
             if len(canonical(state).encode()) > inline_bytes // 4:
                 shared["state"] = {
                     key: state[key] for key in ("last_turn",) if key in state
-                } | {"more": "read_context()"}
+                } | {"more": "cleo.handoff_read()"}
             coverage = {"total_records": len(records), "turns": len(turns),
                         "turns_in_full": len(turns), "turns_listed": len(turns),
                         "turns_not_listed": len(turns), "external_evidence_required": True}

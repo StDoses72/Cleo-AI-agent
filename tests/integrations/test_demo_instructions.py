@@ -1,5 +1,5 @@
 """Hosted harnesses are told Cleo's guidance, the cleo-demo format among it, in their own
-system prompts; agents on other harnesses still read the format from Cleo's memory server.
+system prompts. MCP instructions describe only the corresponding tools.
 
 Issue #177 (A8) and ADR 0028.
 """
@@ -19,7 +19,6 @@ from cleo.integrations.harnesses.claude import ClaudeProvider
 from cleo.integrations.harnesses.codex import CodexProvider
 from cleo.integrations.harnesses.codex_approvals import CodexApprovalBroker
 from cleo.integrations.harnesses.memory import MemoryMcp
-from cleo.mcp.memory_server import DEMO_INSTRUCTIONS
 
 
 def _served_instructions(command: str, args: list[str], cwd) -> str:
@@ -60,7 +59,8 @@ def test_claude_code_keeps_its_own_system_prompt_with_cleo_guidance_after_it(
             pass
 
         async def get_mcp_status(self):
-            return {"mcpServers": [{"name": "cleo_memory", "status": "connected"}]}
+            return {"mcpServers": [{"name": n, "status": "connected"}
+                                   for n in captured[-1].mcp_servers]}
 
     monkeypatch.setattr("cleo.integrations.harnesses.claude.ClaudeSDKClient", FakeClient)
     provider = ClaudeProvider(memory_mcp=MemoryMcp(tmp_path / "memory"))
@@ -74,9 +74,9 @@ def test_claude_code_keeps_its_own_system_prompt_with_cleo_guidance_after_it(
     assert prompt["type"] == "preset" and prompt["preset"] == "claude_code"
     _assert_demo_format(prompt["append"])
     # The memory server does not repeat what the system prompt already says.
-    server = captured[0].mcp_servers["cleo_memory"]
+    server = captured[0].mcp_servers["cleo"]
     served = _served_instructions(server["command"], server["args"], tmp_path)
-    assert served and DEMO_INSTRUCTIONS not in served
+    assert served and "cleo-demo" not in served
 
 
 def test_codex_threads_start_and_resume_with_the_users_instructions_then_cleos(
@@ -128,16 +128,14 @@ def test_codex_threads_start_and_resume_with_the_users_instructions_then_cleos(
         assert sent[key] == expected
 
 
-def test_only_harnesses_without_cleo_guidance_read_the_demo_format_from_the_server(
+def test_mcp_servers_omit_demo_format_for_all_harnesses(
         tmp_path, monkeypatch):
     monkeypatch.setattr("cleo.config.settings.APP_HOME", tmp_path)
     memory = MemoryMcp(tmp_path / "memory")
     provider = CodexProvider(None, memory_mcp=memory)
     config = provider._client_with_approvals(CodexApprovalBroker("codex"))._client._sync.config
-    codex = tomllib.loads("\n".join(config.config_overrides))["mcp_servers"]["cleo_memory"]
+    codex = tomllib.loads("\n".join(config.config_overrides))["mcp_servers"]["cleo"]
     assert codex["command"] == sys.executable
-    assert DEMO_INSTRUCTIONS not in _served_instructions(codex["command"], codex["args"],
-                                                         tmp_path)
+    assert "cleo-demo" not in _served_instructions(codex["command"], codex["args"], tmp_path)
     acp = memory.acp_servers()[0]
-    _assert_demo_format(_served_instructions(acp.command, acp.args, tmp_path))
-    assert DEMO_INSTRUCTIONS in _served_instructions(acp.command, acp.args, tmp_path)
+    assert "cleo-demo" not in _served_instructions(acp.command, acp.args, tmp_path)

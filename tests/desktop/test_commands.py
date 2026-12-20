@@ -4,22 +4,20 @@ import asyncio
 
 import pytest
 
-from cleo.desktop.commands import CHAT, PRODUCTIVITY, Command, CommandContext, CommandRegistry
-from cleo.desktop.service import CHAT_COMMANDS, PRODUCTIVITY_COMMANDS
+from cleo.desktop.commands import PRODUCTIVITY, Command, CommandContext, CommandRegistry
+from cleo.desktop.service import PRODUCTIVITY_COMMANDS
 
 
-@pytest.mark.parametrize(("registry", "listed"), [(CHAT, CHAT_COMMANDS),
-                                                  (PRODUCTIVITY, PRODUCTIVITY_COMMANDS)])
-def test_every_advertised_command_is_registered(registry, listed) -> None:
-    advertised = {entry.split()[0] for entry in listed}
+def test_every_advertised_command_is_registered() -> None:
+    advertised = {entry.split()[0] for entry in PRODUCTIVITY_COMMANDS}
     # These go through the turn hooks or the turn slot before registry dispatch.
     advertised -= {"/computeruse", "/create-workflow", "/swarm"}
-    assert set(registry.names()) == advertised | {"/exit"}
+    assert set(PRODUCTIVITY.names()) == advertised | {"/exit"}
 
 
 def test_commands_that_need_an_argument_are_unknown_without_one() -> None:
-    with pytest.raises(ValueError, match="^未知对话命令：/resume。输入 /help 查看命令。$"):
-        CHAT.resolve("/resume", "")
+    with pytest.raises(ValueError, match="^未知开发命令：/resume。输入 /help 查看命令。$"):
+        PRODUCTIVITY.resolve("/resume", "")
     with pytest.raises(ValueError, match="^未知开发命令：/nope。"):
         PRODUCTIVITY.resolve("/nope", "x")
     assert PRODUCTIVITY.resolve("/exit", "") is PRODUCTIVITY.resolve("/quit", "")

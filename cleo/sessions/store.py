@@ -15,8 +15,11 @@ checks, and when projections are refreshed.
 
 from __future__ import annotations
 
+import filecmp
 import shutil
+from collections.abc import Callable
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Event, RLock
 from typing import TYPE_CHECKING, Any
 from weakref import WeakValueDictionary
@@ -482,6 +485,102 @@ class SessionStore:
             self._events.forget(session_id)
             self._native.forget(session_id)
             return manifest
+
+    def migrate_chats(self, *, provider: str, workspace: Callable[[], str]) -> None:
+        """Publish legacy histories under general without opening a harness.
+
+        Scan the original folders, so a missing or stale index cannot hide a chat.
+        Keep the original until its backup, replacement and index are all complete.
+        A restart after publication can finish indexing without copying a second time.
+        """
+        with self._lock:
+            paths = self.memory_root.glob("non_productivity/projects/*/sessions/*/manifest.json")
+            for path in paths:
+                source = path.parent
+                key, project = source.name, source.parent.parent.name
+                if source.resolve() != source or not (source / "events.jsonl").is_file():
+                    continue
+                try:
+                    original = self._manifests.read(path, key)
+                    if (original["id"], original["space"], original["project"]) != (
+                        key, "non_productivity", project,
+                    ):
+                        continue
+                    events = self._events.read(source / "events.jsonl")
+                except (OSError, ValueError, TypeError):
+                    # Leave unreadable records intact for repair, as in a normal index scan.
+                    continue
+                target = self._manifests.path("productivity", "general", key)
+                backup = self.memory_root.parent / "backups" / "chat-migration" / (
+                    source.relative_to(self.memory_root)
+                )
+                origin = {"source_id": key, "project": project,
+                          "created_at": original["created_at"]}
+                options = original.get("runtime_options")
+                profile = options.get("chat_profile") if isinstance(options, dict) else None
+                if isinstance(profile, dict):
+                    origin["backend"] = profile.get("backend", "api")
+                    origin["model"] = profile.get("model")
+                if backup.exists() and not all(
+                    filecmp.cmp(source / name, backup / name, shallow=False)
+                    for name in ("manifest.json", "events.jsonl")
+                ):
+                    raise ValueError(f"Legacy history changed after backup: {source}")
+                if target.exists():
+                    task = self._manifests.read(target, key)
+                    if task.get("legacy_chat") != origin or not backup.is_dir():
+                        raise ValueError(f"Conflicting migration target: {target}")
+                else:
+                    backup.parent.mkdir(parents=True, exist_ok=True)
+                    if not backup.exists():
+                        with TemporaryDirectory(dir=backup.parent) as temp:
+                            copy = Path(temp) / "original"
+                            shutil.copytree(source, copy, symlinks=True)
+                            copy.rename(backup)
+                    task = dict(original, space="productivity", project="general",
+                                cwd=workspace(), provider=provider, native_session_id=None,
+                                owner_type="user", owner_id=None, parent_session_id=None,
+                                source_version=0, source_hash=None, last_compacted_seq=0,
+                                legacy_chat=origin)
+                    task.pop("runtime_options", None)
+                    for field in ("routing_task_id", "swarm_agent_id", "swarm_role",
+                                  "workflow_session", "workflow_run_id", "native_history",
+                                  "undo_checkpoint", "pending_runtime_permissions",
+                                  "routing_permission_run_id", "swarm_selection"):
+                        task.pop(field, None)
+                    if task["status"] in (
+                        "running", "waiting_for_approval", "waiting_for_question",
+                    ):
+                        task["status"] = "interrupted"
+                    for event in events:
+                        event.update(space="productivity", project="general")
+                    self._publish_chat_task(source, target, task, events)
+                del events  # The compact rebuild decodes the published log again.
+                self._events.forget(key)
+                self._native.forget(key)
+                self._index.upsert(task, target)
+                self.refresh_compact(key, preserve_updated_at=True, materialize=False)
+                self._compact.discard("non_productivity", project, key)
+                shutil.rmtree(source)
+
+    def _publish_chat_task(self, source: Path, target: Path, task: dict, events: list) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Stage outside sessions/* so an index rebuild never sees half a task.
+        with TemporaryDirectory(dir=target.parent.parent) as temp:
+            staged = Path(temp) / "task"
+            staged.mkdir()
+            skip = {"events.jsonl", "manifest.json", "compact.json", "events.jsonl.tmp",
+                    "manifest.json.tmp", "compact.json.tmp"}
+            for item in source.iterdir():
+                if item.name in skip or item.name.startswith(".desktop-timeline-"):
+                    continue
+                if item.is_dir() and not item.is_symlink():
+                    shutil.copytree(item, staged / item.name, symlinks=True)
+                else:
+                    shutil.copy2(item, staged / item.name, follow_symlinks=False)
+            self._events.rewrite(staged / "events.jsonl", events)
+            self._manifests.write(staged / "manifest.json", task)
+            staged.rename(target.parent)
 
     def move_session(self, session_id: str, target_project: str) -> dict[str, Any]:
         """Purpose: Move a session to another project of the same space.

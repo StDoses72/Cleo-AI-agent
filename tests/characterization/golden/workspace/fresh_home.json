@@ -3,19 +3,6 @@
   "activeThreadId": null,
   "backend": {
     "commands": {
-      "chat": [
-        "/help",
-        "/computeruse",
-        "/new",
-        "/project",
-        "/project move",
-        "/sessions",
-        "/resume",
-        "/rename",
-        "/attach",
-        "/productivity",
-        "/quit"
-      ],
       "productivity": [
         "/help",
         "/computeruse",
@@ -40,7 +27,6 @@
         "/rename",
         "/compact",
         "/archive",
-        "/back",
         "/quit"
       ]
     },
@@ -56,17 +42,6 @@
   },
   "projects": [
     {
-      "accent": "#72d69c",
-      "branch": null,
-      "dirtyFiles": 0,
-      "id": "chat:general",
-      "managed": false,
-      "name": "general",
-      "path": "<HOME>",
-      "removable": false,
-      "space": "chat"
-    },
-    {
       "accent": "#a78bfa",
       "branch": null,
       "dirtyFiles": 0,
@@ -79,19 +54,44 @@
     }
   ],
   "runtime": {
-    "access": ".",
-    "approval": "Cleo 工具策略",
+    "access": "default",
+    "approval": "user",
     "contextWindow": 0,
-    "editable": false,
-    "effort": "high",
-    "model": "fake-chat",
+    "editable": true,
+    "effort": null,
+    "handoffStatus": null,
+    "model": "default",
     "models": [
-      "fake-chat"
+      "default"
     ],
-    "profileId": "fake_chat",
-    "provider": "openai",
+    "pendingPermissions": null,
+    "permissionOptions": {
+      "access": [],
+      "approval": [
+        {
+          "description": "由你选择服务提供的允许或拒绝选项。",
+          "label": "人工审批",
+          "value": "user"
+        },
+        {
+          "description": "自动选择服务提供的允许选项；不改变服务自身的文件访问限制。",
+          "label": "自动允许请求",
+          "value": "auto_allow"
+        },
+        {
+          "description": "自动选择拒绝选项；服务没有提供拒绝选项时取消请求。",
+          "label": "自动拒绝请求",
+          "value": "deny_all"
+        }
+      ],
+      "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
+    },
+    "provider": "scripted",
     "routingMode": "auto",
+    "serviceTier": null,
+    "settingsRevision": 0,
     "steerMode": "boundary",
+    "supportsFastMode": false,
     "supportsQuestions": false
   },
   "threads": []

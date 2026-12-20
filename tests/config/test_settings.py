@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
 
 import cleo.config.settings as settings_module
 from cleo.config.settings import SettingsModel
@@ -117,25 +116,16 @@ def test_missing_dream_agent_profile_is_ignored() -> None:
     assert "dream_agent" not in settings.active_profiles.model_dump()
 
 
-def test_browser_tools_have_safe_defaults() -> None:
-    settings = SettingsModel.model_validate(_settings_payload(dream_agent=None))
-
-    browser = settings.active_tools_profile.browser
-    assert browser.enabled is True
-    assert browser.headless is True
-    assert browser.allow_private_network is False
-    assert browser.allowed_domains == []
-    assert browser.idle_timeout_seconds == 900
-
-
-def test_browser_tool_unknown_configuration_is_rejected() -> None:
+def test_legacy_shell_and_chat_tool_settings_are_ignored():
     payload = _settings_payload(dream_agent=None)
-    payload["profiles"]["tools"] = {
-        "default": {"browser": {"enabled": True, "unknown_option": True}}
-    }
-
-    with pytest.raises(ValidationError, match="unknown_option"):
-        SettingsModel.model_validate(payload)
+    payload["active_profiles"]["shell"] = "old"
+    payload["profiles"]["shell"] = {"old": {}}
+    payload["profiles"]["tools"] = {"default": {
+        "browser": {"enabled": True}, "tavily_api_key": "old", "codex_model": "example",
+    }}
+    settings = SettingsModel.model_validate(payload)
+    assert settings.active_tools_profile.model_dump() == {"codex_model": "example"}
+    assert "shell" not in settings.profiles.model_dump()
 
 
 def test_settings_proxy_resolves_the_installed_configuration(monkeypatch) -> None:

@@ -72,6 +72,7 @@ class _Runtime:
     options: SessionOptions
     approvals: PermissionBroker
     swarm_parent_key: str | None = None
+    mcp_args: list[str] | None = None
     approval_explicit: bool = False
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     active: bool = False
@@ -171,7 +172,7 @@ class AntigravityProvider:
 
     def _config(self, project: Path, model: str | None, effort: str | None,
                 conversation_id: str | None, runtime_ref: list[_Runtime],
-                swarm_parent_key: str | None = None) -> Any:
+                mcp_args: list[str] | None) -> Any:
         antigravity, policy = _sdk()
         target = model or self._default_model or ANTIGRAVITY_MODELS[0][0]
         options = antigravity.GeminiModelOptions(
@@ -186,14 +187,9 @@ class AntigravityProvider:
         async def decide(call: Any, reason: str | None = None) -> bool:
             return await self._decide(runtime_ref[0], call, reason)
 
-        mcp_servers = []
-        if swarm_parent_key and self._memory_mcp:
-            # This SDK has no Cleo memory or computer integration. Expose coordination only.
-            mcp_servers.append(antigravity.types.McpStdioServer(
-                name="cleo_swarm", command=sys.executable,
-                args=[*self._memory_mcp.args, "--swarm-only", "--swarm-parent-key",
-                      swarm_parent_key],
-            ))
+        mcp_servers = [
+            antigravity.types.McpStdioServer(name="cleo", command=sys.executable, args=mcp_args)
+        ] if mcp_args else []
         self._save_root.mkdir(parents=True, exist_ok=True)
         return antigravity.LocalAgentConfig(
             models=[antigravity.ModelTarget(name=target, types=[antigravity.ModelType.TEXT],
@@ -216,18 +212,23 @@ class AntigravityProvider:
         project = Path(project_path).expanduser().resolve()
         holder: list[_Runtime] = []
         key = None
-        if (self._memory_mcp and can_delegate(current_swarm_role.get())
+        mcp_args = None
+        if (self._memory_mcp
                 and hasattr(getattr(antigravity, "types", None), "McpStdioServer")
                 and "mcp_servers" in inspect.signature(antigravity.LocalAgentConfig).parameters):
-            key = secrets.token_hex(16)
-        config = self._config(project, model, effort, conversation_id, holder, key)
+            from cleo.workflows.receipts import current_receipt
+
+            if can_delegate(current_swarm_role.get()) and not current_receipt.get():
+                key = secrets.token_hex(16)
+            mcp_args = self._memory_mcp.session_args(key)
+        config = self._config(project, model, effort, conversation_id, holder, mcp_args)
         agent = antigravity.Agent(config)
         runtime = _Runtime(
             agent=agent, project=project,
             options=SessionOptions(model=model or self._default_model or ANTIGRAVITY_MODELS[0][0],
                                    effort=effort, approval_mode=self._approval_mode),
             approvals=PermissionBroker(self.name),
-            swarm_parent_key=key,
+            swarm_parent_key=key, mcp_args=mcp_args,
         )
         holder.append(runtime)
         await agent.__aenter__()
@@ -235,7 +236,7 @@ class AntigravityProvider:
         return session_id, runtime
 
     def delegation_parent_key(self, session_id: str) -> str | None:
-        """Only supported and host-bound coordinator sessions have a Swarm server."""
+        """Only supported and host-bound coordinator sessions have Swarm tools."""
         return self._sessions[session_id].swarm_parent_key
 
     async def create_session(self, project_path: str, model: str | None = None,
@@ -283,7 +284,7 @@ class AntigravityProvider:
                 antigravity, _policy = _sdk()
                 agent = antigravity.Agent(self._config(
                     runtime.project, next_model, next_effort, conversation, holder,
-                    runtime.swarm_parent_key))
+                    runtime.mcp_args))
                 await runtime.agent.__aexit__(None, None, None)
                 await agent.__aenter__()
                 runtime.agent = agent

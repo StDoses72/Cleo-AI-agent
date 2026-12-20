@@ -5,7 +5,7 @@
 ## 技术栈
 
 - Python 3.12：后端服务，包括 session、memory、harness 与 desktop backend。Cleo 不再提供终端 CLI。
-- Deep Agents、LangChain/LangGraph：通用聊天 agent runtime。
+- LangChain：模型连接的调用。
 - FastMCP：stdio MCP server。
 - React 19、TypeScript、Vite、Electron：Windows、macOS、Linux 桌面客户端。
 - Pytest、Ruff、Node test runner、Playwright smoke scripts：回归验证。
@@ -31,12 +31,6 @@ pip install -e ".[dev]"
 ```
 
 下文的命令块以 PowerShell 书写；在 macOS / Linux 上把 `Set-Location` 换成 `cd` 即可，`npm`、`pytest`、`ruff` 命令相同。首次运行还需要创建 `config/` 并复制配置模板，见[快速开始](GETTING_STARTED.md#从源码运行)。
-
-源码浏览器工具：
-
-```powershell
-npm install -g agent-browser@0.33.1
-```
 
 Desktop renderer：
 

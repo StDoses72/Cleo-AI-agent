@@ -6,10 +6,10 @@ Guides for installing, configuring, and using Cleo Desktop. Guides marked (Chine
 
 ## Use Cleo
 
-1. [Getting started](GETTING_STARTED.en.md): install Cleo, configure a model, and start a conversation.
+1. [Getting started](GETTING_STARTED.en.md): install Cleo and start a task.
 2. [Platforms and installation](PLATFORMS.en.md): packages, data locations, and updates on Windows, macOS, and Linux.
 3. [Configuration](CONFIGURATION.en.md): model profiles, development harnesses, tools, and local data.
-4. [Subscription sign-in and DreamAgent (Chinese)](SUBSCRIPTION_CHAT.md): model connections signed in through an official CLI.
+4. [Subscription sign-in (Chinese)](SUBSCRIPTION_CHAT.md): model connections signed in through an official CLI.
 5. [Workflows](workflows.en.md): build a workflow on the canvas or with `/create-workflow`, run it with `/workflow`, and handle review loops, retries, and resuming.
 6. Use [Swarm](swarm.en.md) to split work, inspect nested teams and verify results. See [model guidance and AA](benchmark-routing.md) and [roles and permissions](routing-permissions.md) (Chinese).
 7. [Computer use (Chinese)](computer-use.md): the three targets the agent chooses from per task: the per-conversation built-in browser, your own browser through the Cleo extension, and local computer control.

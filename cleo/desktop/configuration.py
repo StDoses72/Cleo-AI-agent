@@ -120,23 +120,6 @@ def create_model_connection(config_path: Path | str, connection: dict[str, Any])
     return read_model_settings(path)
 
 
-def select_chat_model(config_path: Path | str, profile_id: str, model: str) -> dict[str, Any]:
-    path = Path(config_path).expanduser().resolve()
-    raw = _read_config(path)
-    agents = raw["profiles"]["agents"]
-    if profile_id not in agents:
-        raise ValueError(tr("configuration.model_connection_not_found"))
-    profile = AgentProfile.model_validate(agents[profile_id])
-    if model not in profile.available_models:
-        raise ValueError(tr("configuration.the_model_does_not_belong_to_the_selected_connec"))
-    active = raw["active_profiles"]
-    agents[profile_id]["models"] = profile.available_models
-    agents[profile_id]["model"] = model
-    active["agent"] = profile_id
-    _atomic_write(path, raw)
-    return read_model_settings(path)
-
-
 def rename_model_connection(config_path: Path | str, profile_id: str, label: str) -> dict[str, Any]:
     path = Path(config_path).expanduser().resolve()
     raw = _read_config(path)
