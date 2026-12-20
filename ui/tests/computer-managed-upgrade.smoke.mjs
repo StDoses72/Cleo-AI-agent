@@ -288,5 +288,6 @@ try {
   }
   // Only the directory this run allocated is removed; a supplied data home is never touched here.
   assert.equal(dirname(root), resolve(tmpdir()), "Cleanup must stay inside our allocated test directory");
-  await rm(root, { recursive: true, force: true });
+  // Windows can keep Chromium's DIPS database open briefly after Electron exits.
+  await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
