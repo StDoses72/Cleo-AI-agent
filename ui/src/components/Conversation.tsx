@@ -157,6 +157,7 @@ interface ConversationProps {
   onRemoveQueued?: (id: string) => void;
   onEditMessage?: (itemId: string, text: string) => Promise<void>;
   onCancel: () => void;
+  onCancelBackground?: () => void;
   steeringBusy?: boolean;
   onRetrySteer?: (receipt: SteerReceipt) => void;
   onRestoreSteer?: (receipt: SteerReceipt) => void;
@@ -250,6 +251,7 @@ export function Conversation({
   onRemoveQueued,
   onEditMessage,
   onCancel,
+  onCancelBackground,
   steeringBusy = false,
   onRetrySteer,
   onRestoreSteer,
@@ -391,10 +393,10 @@ export function Conversation({
   const swarmedThread = useRef<string | undefined>(undefined);
   const swarmStarts = useMemo(() => swarmLaunches(thread?.items ?? []).map(launch => launch.item.id).join("\n"), [thread?.items]);
   if (thread && !thread.parentId && !thread.routingTaskId && !thread.workflowSession
-    && (subtasks.some(item => item.routingTaskId) || swarmStarts
+    && (thread.backgroundRunId || subtasks.some(item => item.routingTaskId) || swarmStarts
       || thread.items.some(item => item.type === "message" && item.role === "user" && /^\/swarm\s/.test(item.content)))) swarmedThread.current = thread.id;
   const swarm = thread && swarmedThread.current === thread.id
-    ? { threadId: thread.id, running, onCommand: onThreadCommand, onKeep: onOpenWorkflow } : undefined;
+    ? { threadId: thread.id, running: running || Boolean(thread.backgroundRunId), onCommand: onThreadCommand, onKeep: onOpenWorkflow } : undefined;
   const swarms = useSwarms(swarm, swarmStarts);
   // Each swarm has one card, at the item that started it.
   const swarmPlaces = useMemo(() => anchorSwarms(thread?.items ?? [], swarms ?? [], Boolean(thread?.history?.hasBefore)),
@@ -891,7 +893,9 @@ export function Conversation({
         approvalError={approvalError}
         onResolveApproval={onResolveApproval}
         computerThreadId={thread?.id ?? null}
-        progress={activeSwarm ? <SwarmProgress run={activeSwarm} onShow={() => showSwarm(activeSwarm.id)} /> : null}
+        progress={activeSwarm || thread?.backgroundRunId ? <SwarmProgress run={activeSwarm}
+          onShow={() => activeSwarm && showSwarm(activeSwarm.id)}
+          onStop={thread?.backgroundRunId ? onCancelBackground : undefined} /> : null}
       />}
       </div>
       </div>

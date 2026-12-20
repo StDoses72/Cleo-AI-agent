@@ -15,6 +15,11 @@ TASK_INSTRUCTIONS = (
 SWARM_INSTRUCTIONS = """
 You coordinate the work and own the final answer. Complete simple requests directly.
 Use swarm_start for parallel work, independent checks or dependencies.
+When it returns queued, finish this turn immediately with a short acknowledgment.
+The desktop runs that graph after your reply and delivers results in this conversation.
+Do not wait or poll in this turn. Put all parallel tasks in one graph. Include a final
+verifier when synthesis or review is needed. Use background=false only when you need
+the result within this turn.
 Honor the user's explicit harness and model for the requested scope. Never silently substitute
 another if unavailable. Otherwise consult swarm_runtime_options once before choosing runtimes.
 Artificial Analysis data is optional evidence. Decide by fit, tools, quality, cost and latency.
@@ -58,7 +63,11 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
                     # MCP request ids are independent of the provider's timeline ids.
                     if operation is run_swarm:
                         kwargs["anchor_item_id"] = parent.get("turn_id")
+                        if kwargs.pop("background", False) and parent.get("dispatch"):
+                            kwargs["dispatch_id"] = parent["dispatch"]
                     parent = parent["session_id"]
+                else:
+                    kwargs.pop("background", None)
             except (OSError, ValueError, KeyError):
                 parent = None
             if not parent:
@@ -67,6 +76,10 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
             manifest = service.store.load_manifest(parent)
             if coordinator_error(service, manifest):
                 return {"status": "routing_disabled"}
+            if (operation is run_swarm and manifest.get("swarm_background_run_id")
+                    and not kwargs.get("dispatch_id") and not manifest.get("parent_session_id")):
+                return {"status": "busy", "guidance": "A background Swarm is already running. "
+                        "Continue the foreground conversation without starting another."}
             return await operation(service, **kwargs)
         except ValidationError as error:
             return {
@@ -99,7 +112,7 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
         """Read recent agents for follow-ups, runtime selection and local model options."""
         return await invoke(reference)
 
-    async def swarm_start(tasks: list[dict], concurrency: int = 4) -> dict:
+    async def swarm_start(tasks: list[dict], concurrency: int = 4, background: bool = True) -> dict:
         """Run tasks in this workspace and return their identities and bounded replies.
 
         Each task requires id (1–80 letters, digits, _ or -) and prompt. Optional role is
@@ -108,11 +121,13 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
         model and effort select a runtime. Optional part labels the work (≤80 characters).
         For re-review and follow-ups set resume_agent_id to an earlier agentId with the
         same role. This reopens its original conversation. Each agent may appear once.
+        On desktop, queued work starts when you finish this reply. Set background=false
+        to wait for results here. Planners and non-desktop sessions wait in place.
         Use positive concurrency. Failures block dependants only. No automatic retries.
         """
         from cleo.routing.swarm import run_swarm
 
-        return await invoke(run_swarm, tasks=tasks, concurrency=concurrency)
+        return await invoke(run_swarm, tasks=tasks, concurrency=concurrency, background=background)
 
     async def swarm_status(swarm_id: str) -> dict:
         """Read progress and bounded replies for this parent's swarm."""

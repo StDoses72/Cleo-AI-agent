@@ -56,6 +56,7 @@ class RoutingService:
         # Keep the AA catalog restricted to configured connections.
         self.providers = getattr(adapter, "provider_settings", None) or productivity.providers
         self.manual_swarm = False
+        self.worker_prompt = None
         parent = store.load_manifest(parent_session_id)
         self.permission_run_id = parent.get("routing_permission_run_id")
         self.selection = parent.get("swarm_selection") or {}
@@ -122,6 +123,8 @@ class RoutingService:
         from cleo.workflows.receipts import current_receipt, read_only_submissions
 
         parent = self.store.load_manifest(self.parent_session_id)
+        if hasattr(self, "background_goal"):
+            parent = {**parent, "usage_task_id": self.background_goal}
         if role not in {"planner", "worker", "verifier"}:
             raise ValueError("Invalid Swarm role")
         agent_id = agent_id or "agent_" + uuid.uuid4().hex
@@ -277,8 +280,11 @@ class RoutingService:
                         identity += " User-selected runtime applies to all descendants."
                 elif role != "planner":
                     identity += " Complete your own assignment directly. Do not delegate."
-                result = await self.adapter.prompt(
-                    session.id, f"{identity}\n\n{prompt}", on_event=observe)
+                message = f"{identity}\n\n{prompt}"
+                if self.worker_prompt and not read_only:
+                    result = await self.worker_prompt(self, session.id, task_id, message, observe)
+                else:
+                    result = await self.adapter.prompt(session.id, message, on_event=observe)
                 attempt["status"] = result.status
                 response = result.response
                 if result.status != "completed":

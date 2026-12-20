@@ -175,10 +175,14 @@
       },
       {
         "annotations": null,
-        "description": "Run tasks in this workspace and return their identities and bounded replies.\n\nEach task requires id (1–80 letters, digits, _ or -) and prompt. Optional role is\nworker (default), planner (can launch further Swarms), or verifier. Optional after\nlists predecessor IDs whose results are passed on success. Optional provider,\nmodel and effort select a runtime. Optional part labels the work (≤80 characters).\nFor re-review and follow-ups set resume_agent_id to an earlier agentId with the\nsame role. This reopens its original conversation. Each agent may appear once.\nUse positive concurrency. Failures block dependants only. No automatic retries.",
+        "description": "Run tasks in this workspace and return their identities and bounded replies.\n\nEach task requires id (1–80 letters, digits, _ or -) and prompt. Optional role is\nworker (default), planner (can launch further Swarms), or verifier. Optional after\nlists predecessor IDs whose results are passed on success. Optional provider,\nmodel and effort select a runtime. Optional part labels the work (≤80 characters).\nFor re-review and follow-ups set resume_agent_id to an earlier agentId with the\nsame role. This reopens its original conversation. Each agent may appear once.\nOn desktop, queued work starts when you finish this reply. Set background=false\nto wait for results here. Planners and non-desktop sessions wait in place.\nUse positive concurrency. Failures block dependants only. No automatic retries.",
         "input_schema": {
           "additionalProperties": false,
           "properties": {
+            "background": {
+              "default": true,
+              "type": "boolean"
+            },
             "concurrency": {
               "default": 4,
               "type": "integer"

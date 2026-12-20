@@ -1,4 +1,4 @@
-"""A goal, an explicit graph or a retry, all in the conversation's normal turn slot."""
+"""Run manual and agent-dispatched graphs independently of foreground chat."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import Any
 
 from cleo.desktop.projection import _message
 from cleo.desktop.workflow_examples import _messages
+from cleo.harnesses.capabilities import Capability
 from cleo.i18n import tr
 from cleo.integrations.runtime_diagnostics import diagnostic_text
 from cleo.routing.approvals import watch_worker_approvals
@@ -189,57 +190,141 @@ async def swarm_turn(desktop, manifest, prompt, emit, active_run_id):
         await desktop._apply_pending_permissions(manifest)
         manifest = desktop.store.load_manifest(thread_id)
     await desktop._claim_workspace(manifest)
-    desktop.store.update_manifest(thread_id, routing_permission_run_id=active_run_id,
-                                  swarm_selection=selection)
-    service = create_service(thread_id, settings_model=desktop.settings,
-                             memory_root=desktop.store.memory_root,
-                             index_path=desktop.store.index_path)
-    service.manual_swarm = True
     turn_id = f"turn-{secrets.token_hex(12)}"
-    address = dict(space=manifest["space"], project=manifest["project"], session_id=thread_id)
-
-    async def forward(event):
-        if event["type"] == "approval-request":
-            desktop._runs.add_approval(thread_id, event["request"])
-        else:
-            desktop._runs.drop_approval(thread_id, event["response"]["id"])
-        await emit(event)
-
-    try:
-        if not manifest.get("title"):
-            desktop.store.rename_session(thread_id, shown)
-        desktop.store.append_events(**address, events=[
+    if not manifest.get("title"):
+        desktop.store.rename_session(thread_id, shown)
+    desktop.store.append_events(
+        space=manifest["space"], project=manifest["project"], session_id=thread_id,
+        events=[
             {"id": turn_id, "type": "user_message", "actor": "agent", "content": shown,
              "data": {"swarm_local": True}},
             {"type": "session_running", "actor": "system"},
         ], manifest_updates={"status": "running"})
-        await emit({"type": "turn-started",
-                    "item": {**_message(turn_id, "user", shown, None), "turnId": turn_id}})
-        async with watch_worker_approvals(desktop.store, thread_id, forward):
-            if retry:
-                run = await retry_swarm(service, payload.strip())
-            elif spec is not None:
-                run = await run_swarm(service, anchor_item_id=turn_id, **spec)
-            else:
-                tasks, goal = await _plan(service, goal, context)
-                run = await run_swarm(service, tasks, concurrency=os.cpu_count() or 4,
-                                      goal=goal, anchor_item_id=turn_id)
+
+    async def execute(service):
+        if retry:
+            return await retry_swarm(service, payload.strip())
+        if spec is not None:
+            return await run_swarm(service, anchor_item_id=turn_id, **spec)
+        tasks, planned_goal = await _plan(service, goal, context)
+        return await run_swarm(service, tasks, concurrency=os.cpu_count() or 4,
+                               goal=planned_goal, anchor_item_id=turn_id)
+
+    await background_turn(
+        desktop, manifest, emit, active_run_id, turn_id, execute, selection=selection,
+        start={"type": "turn-started",
+               "item": {**_message(turn_id, "user", shown, None), "turnId": turn_id}},
+    )
+
+
+async def background_turn(desktop, manifest, emit, run_id, turn_id, execute, *,
+                          selection=None, start=None):
+    """The original RPC stays open, including its approval stream and cancel handle."""
+    thread_id = manifest["id"]
+    try:
+        service = create_service(thread_id, settings_model=desktop.settings,
+                                 memory_root=desktop.store.memory_root,
+                                 index_path=desktop.store.index_path)
     except Exception:
         desktop.store.set_status(thread_id, "failed")
+        raise
+    service.manual_swarm = start is not None
+    service.background = True
+    service.background_goal = desktop.store.load_manifest(thread_id).get("usage_task_id")
+    service.permission_run_id = run_id
+    if selection is not None:
+        service.selection = selection
+    desktop._runs.detach_swarm(thread_id)
+    job = desktop._runs.background[thread_id]
+    desktop.store.update_manifest(thread_id, routing_permission_run_id=None,
+                                  swarm_selection=None, swarm_background_run_id=run_id,
+                                  undo_checkpoint_shared=True)
+
+    async def forward(event):
+        if event["type"] == "approval-request":
+            request = event["request"]
+            job.approvals[request["id"]] = request
+        else:
+            job.approvals.pop(event["response"]["id"], None)
+        await emit(event)
+
+    async def worker_prompt(*args):
+        return await _worker_prompt(desktop, *args)
+
+    service.worker_prompt = worker_prompt
+    try:
+        await emit({**(start or {"type": "swarm-background"}), "backgroundRunId": run_id})
+        async with watch_worker_approvals(desktop.store, thread_id, forward, run_id=run_id):
+            run = await execute(service)
+    except Exception:
+        if not job.superseded:
+            desktop.store.set_status(thread_id, "failed")
         raise
     finally:
         await asyncio.shield(service.adapter.aclose())
     answer = _answer(run)
     if answer:
-        written = desktop.store.append_event(**address, event_type="assistant_message",
-                                            actor=str(manifest["provider"]), content=answer,
-                                            data={"swarm_local": True})
+        written = desktop.store.append_event(
+            space=manifest["space"], project=manifest["project"], session_id=thread_id,
+            event_type="assistant_message", actor=str(manifest["provider"]), content=answer,
+            data={"swarm_local": True, "turn_id": turn_id})
         await emit({"type": "upsert-item", "item": {
             **_message(written["id"], "assistant", answer, written.get("created_at")),
             "turnId": turn_id}})
-    desktop.store.set_status(thread_id, run["status"])
+    if not job.superseded:
+        desktop.store.set_status(thread_id, run["status"])
     if run["status"] == "completed":
         await emit({"type": "done", "summary": "Swarm"})
     else:
         failed = ", ".join(row["part"] for row in run["tasks"] if row["status"] == "failed")
         await emit({"type": "error", "message": tr("swarms.failed", p0=failed)})
+
+
+async def _worker_prompt(desktop, service, child, task_id, prompt, observe):
+    """Steer the selected child through its own adapter, never the foreground route."""
+    from cleo.desktop.steering import SteeringRun
+
+    adapter = service.adapter
+    mode = ("native" if Capability.NATIVE_STEER in adapter.session_capabilities(child)
+            else "boundary")
+
+    async def emit(_event):
+        # Child views follow the durable receipts through load_thread.
+        pass
+
+    async def native(text, turn):
+        return await adapter.steer(child, text, turn)
+
+    steering = SteeringRun(service.store, service.store.load_manifest(child),
+                           task_id, mode, emit, native)
+
+    async def handle(event):
+        if event.type == "turn_started":
+            steering.bind_turn(event.data["turnId"])
+        elif event.type == "runtime_turn_started":
+            steering.native_ready(event.data["native_turn_id"])
+        elif event.type not in {"status", "usage"}:
+            await steering.boundary_received()
+        await observe(event)
+
+    if desktop._runs.is_running(child):
+        raise ValueError("Subtask is busy")
+    desktop._runs.start(child, asyncio.current_task(), task_id)
+    desktop._runs.attach_steering(child, steering)
+    try:
+        ids = None
+        while True:
+            result = await adapter.prompt(child, prompt, on_event=handle, steer_ids=ids)
+            if result.status != "completed" or mode != "boundary":
+                return result
+            await steering.boundary_received()
+            following = await steering.next_boundary()
+            if not following:
+                return result
+            prompt, ids = following
+    finally:
+        try:
+            await steering.close()
+        finally:
+            desktop._runs.detach_steering(child)
+            desktop._runs.finish(child)

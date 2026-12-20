@@ -370,6 +370,7 @@ export interface Thread {
   timingError?: string | null;
   steerReady?: boolean;
   activeRunId?: string | null;
+  backgroundRunId?: string | null;
   pendingApprovals?: ApprovalRequest[];
   waitingFor?: "approval" | "question";
   skills?: LocalSkill[];
@@ -667,7 +668,8 @@ export interface UndoChangesResult {
 export type StreamEvent =
   | { type: "timing"; timing: TimingSummary }
   | { type: "upsert-item"; item: TimelineItem }
-  | { type: "turn-started"; item: TimelineItem }
+  | { type: "turn-started"; item: TimelineItem; backgroundRunId?: string }
+  | { type: "swarm-background"; backgroundRunId: string }
   | { type: "question-request"; request: QuestionRequest }
   | { type: "question-resolved"; request: Pick<QuestionRequest, "id" | "status" | "answers"> }
   | { type: "changes"; changes: ChangeFile[] }

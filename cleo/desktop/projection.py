@@ -229,6 +229,8 @@ def timeline_from_events(
             answer = answers.get(identifier)
             if answer is None:
                 answer = _message(identifier, "assistant", "", event.get("created_at"))
+                if data.get("swarm_local") and data.get("turn_id"):
+                    answer["turnId"] = data["turn_id"]
                 answers[identifier] = answer
                 items.append(answer)
             answer["content"] = (

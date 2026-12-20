@@ -1,4 +1,8 @@
 {
+  "swarms.busy": {
+    "zh-CN": "后台已有蜂群任务。可以继续对话，或停止后台任务后再执行此操作。",
+    "en": "A Swarm is running. Continue chatting or stop the background run before this action."
+  },
   "swarms.planner": {
     "zh-CN": "任务规划",
     "en": "Plan the work"

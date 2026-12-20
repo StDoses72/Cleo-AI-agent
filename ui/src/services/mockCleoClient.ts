@@ -540,10 +540,13 @@ export class MockCleoClient implements CleoClient {
 
   async *streamTurn(threadId: string, prompt: string, attachments: Attachment[] = [], runId = crypto.randomUUID()): AsyncGenerator<StreamEvent> {
     if (this.archivedThreads.has(threadId)) throw new Error("请先恢复对话。");
-    const version = (this.runVersions.get(threadId) ?? 0) + 1;
-    this.runVersions.set(threadId, version);
-    this.activeRuns.set(threadId, runId);
+    const background = prompt.startsWith("/swarm ");
+    const slot = background ? `swarm:${threadId}` : threadId;
+    const version = (this.runVersions.get(slot) ?? 0) + 1;
+    this.runVersions.set(slot, version);
+    this.activeRuns.set(slot, runId);
     const storedThread = snapshot.threads.find(thread => thread.id === threadId)!;
+    if (background) storedThread.backgroundRunId = runId;
     storedThread.status = "running";
     try {
       const turnId = `mock-turn-${runId}`;
@@ -563,7 +566,7 @@ export class MockCleoClient implements CleoClient {
       const user: TimelineItem = { id: turnId, turnId, cursor: String(items.length), order: items.length + 1, type: "message", role: "user", content: shown, time: "",
         ...(attachments.length ? { attachments: attachments.map(({ base64: _bytes, ...chip }) => chip) } : {}) };
       items.push(user);
-      yield { type: "turn-started", item: user };
+      yield { type: "turn-started", item: user, ...(background ? { backgroundRunId: runId } : {}) };
       if (/提问测试|question demo/i.test(prompt)) {
         const request: QuestionRequest = { id: `question-${turnId}`, threadId, provider: "claude", status: "pending", questions: [
           { id: "choice", header: "方向", question: "希望如何实现？", multiple: false, options: [{ label: "最小改动", description: "保留现有流程" }, { label: "重新设计", description: "调整交互方式" }] },
@@ -580,7 +583,7 @@ export class MockCleoClient implements CleoClient {
         if (!answers) return;
       }
       for await (const event of this.mockTurn(threadId, prompt, attachments, turnId)) {
-        if (this.runVersions.get(threadId) !== version) return;
+        if (this.runVersions.get(slot) !== version) return;
         if (event.type === "upsert-item") {
           event.item = { ...event.item, turnId };
           const at = items.findIndex(i => i.id === event.item.id);
@@ -594,9 +597,10 @@ export class MockCleoClient implements CleoClient {
         yield event;
       }
     } finally {
-      if (this.activeRuns.get(threadId) === runId) {
-        this.activeRuns.delete(threadId);
-        if (storedThread.status === "running") storedThread.status = "completed";
+      if (this.activeRuns.get(slot) === runId) {
+        this.activeRuns.delete(slot);
+        if (background) delete storedThread.backgroundRunId;
+        if (!this.activeRuns.has(threadId) && !storedThread.backgroundRunId && storedThread.status === "running") storedThread.status = "completed";
       }
     }
   }
@@ -668,6 +672,7 @@ export class MockCleoClient implements CleoClient {
             continue;
           }
         } else await delay(400);
+        if (run.status === "cancelled") return;
         task.status = "completed"; task.output = task.part + " · 完成";
       }
       if (run.tasks.some(task => task.status === "failed")) {
@@ -961,6 +966,17 @@ export class MockCleoClient implements CleoClient {
   }
 
   async cancelRun(_threadId: string, runId?: string): Promise<boolean> {
+    const slot = `swarm:${_threadId}`;
+    if (runId && this.activeRuns.get(slot) === runId) {
+      this.runVersions.set(slot, (this.runVersions.get(slot) ?? 0) + 1);
+      const run = this.swarms.get(_threadId)?.[0];
+      if (run) {
+        run.status = "cancelled";
+        for (const task of run.tasks) if (task.status !== "completed") task.status = "cancelled";
+        for (const [id, request] of this.approvalResolvers) if (id.startsWith(run.id)) request.resolve("cancel");
+      }
+      return true;
+    }
     const activeRunId = this.activeRuns.get(_threadId);
     if (!activeRunId || (runId && activeRunId !== runId)) return false;
     // A workflow stops its agents first, so the conversation receives the run as it ended.

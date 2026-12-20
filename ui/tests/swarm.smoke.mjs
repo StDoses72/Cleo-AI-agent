@@ -266,8 +266,22 @@ try {
   await page.getByTestId("approval-prompt").waitFor({ state: "detached" });
   await waiting.waitFor({ state: "detached" });
   await page.waitForFunction(() => window.currentSwarm().status === "completed");
+  await reopen();
+  // A background stream keeps its own stop control when the main thread is used again.
+  await page.getByTestId("stop-swarm").waitFor({ state: "detached" });
+  await send("/swarm " + JSON.stringify({ tasks: Array.from({ length: 20 }, (_, i) => ({
+    id: "slow" + i, prompt: "Slow check",
+  })) }));
+  await page.getByTestId("stop-swarm").waitFor();
+  await send("Tell me about the project");
+  await page.getByTestId("stop-button").waitFor();
+  await page.getByTestId("stop-swarm").click();
+  await page.getByTestId("stop-swarm").waitFor({ state: "detached" });
+  await page.getByTestId("send-button").waitFor();
+  assert.equal(await page.evaluate(() => window.currentSwarm().status), "cancelled");
+  assert.equal((await commands()).at(-1).prompt, "Tell me about the project");
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ status: "passed", swarm: true, goal: true, plan: true, nested: true, modelOverride: true, retry: true, savedDraft: true, workerApproval: true, paidModelTurns: 0 }));
+  console.log(JSON.stringify({ status: "passed", background: true, swarm: true, goal: true, plan: true, nested: true, modelOverride: true, retry: true, savedDraft: true, workerApproval: true, paidModelTurns: 0 }));
 } finally {
   await browser?.close();
   await server.close();

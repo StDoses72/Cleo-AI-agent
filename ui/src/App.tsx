@@ -848,6 +848,7 @@ export function App() {
           onRestoreSteer={workspace.restoreSteer}
           steeringBusy={workspace.steeringBusy}
           onCancel={workspace.cancelRun}
+          onCancelBackground={workspace.cancelBackground}
           onUndo={undoLatestTurn}
           onLoadProductivityModels={(provider, refresh, background) => workspace.loadProductivityModels(
             provider, conversationProject?.path, refresh, background,

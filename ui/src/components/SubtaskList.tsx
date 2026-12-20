@@ -1,4 +1,4 @@
-import { Ban, ChevronRight, Circle, CircleAlert, CircleCheck, LoaderCircle, RotateCcw, Workflow } from "lucide-react";
+import { Ban, ChevronRight, Circle, CircleAlert, CircleCheck, LoaderCircle, RotateCcw, Square, Workflow } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { t as tr } from "../../electron/i18n.mjs";
 import { harnessLabel } from "../runtime-labels";
@@ -197,15 +197,18 @@ export function SubtaskList({ run, subtasks, onOpen, swarm, open, onToggle }: {
 }
 
 /** Purpose: One line above the composer while a swarm runs: how far it is, and the way to its card. */
-export function SwarmProgress({ run, onShow }: { run: SwarmRun; onShow: () => void }) {
-  const done = run.tasks.filter(task => task.status === "completed").length;
+export function SwarmProgress({ run, onShow, onStop }: { run?: SwarmRun; onShow: () => void; onStop?: () => void }) {
+  const done = run?.tasks.filter(task => task.status === "completed").length;
   return (
     <div className="swarm-progress">
-      <button type="button" data-testid="swarm-progress" title={tr("swarms.show")} onClick={onShow}>
+      <button type="button" data-testid="swarm-progress" disabled={!run} title={tr("swarms.show")} onClick={onShow}>
         <LoaderCircle className="spin" size={13} aria-hidden="true" />
         <span>{tr("conversation.subtasks")}</span>
-        <small>{done}/{run.tasks.length}</small>
+        {run && <small>{done}/{run.tasks.length}</small>}
       </button>
+      {onStop && <button type="button" data-testid="stop-swarm" title={tr("swarms.stop")} aria-label={tr("swarms.stop")} onClick={onStop}>
+        <Square size={11} fill="currentColor" />
+      </button>}
     </div>
   );
 }

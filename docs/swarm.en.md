@@ -8,6 +8,12 @@ Send a goal with `/swarm` in a task. A swarm has no panel of its own. Its tasks 
 /swarm Review this diff for paging edge cases, permissions and backward compatibility in parallel. Keep the repository unchanged. Rank verified findings and include file locations and reproduction steps.
 ```
 
+## Background work and steering
+
+After sending `/swarm`, continue chatting in the original conversation. When the desktop coordinator calls `swarm_start`, the graph starts after the current reply by default. Use `background=false` when the coordinator needs the result within that turn. Each conversation supports one background graph alongside one foreground turn. Put parallel assignments in the same graph.
+
+The composer's stop button ends the foreground reply. The stop button next to Swarm progress ends the background graph. Steer in the main conversation to guide the foreground reply. To guide a direct worker, open its conversation from the task card. The harness takes the instruction during the turn if supported, otherwise on the next turn. Quitting the desktop backend interrupts background work.
+
 ## What runs
 
 A read-only planner gets the goal and recent visible dialogue. It chooses a dependency graph and can assign configured providers. If the planner is unavailable, cannot run read-only, or produces an invalid graph, Cleo uses a worker followed by a verifier. A stop ends the run.

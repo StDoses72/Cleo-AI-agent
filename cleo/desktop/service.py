@@ -9,6 +9,7 @@ import secrets
 import sqlite3
 import sys
 from collections.abc import Awaitable, Callable
+from contextlib import ExitStack
 from functools import cached_property
 from itertools import count
 from pathlib import Path
@@ -1016,7 +1017,7 @@ class DesktopService:
         hooks = self._turn_hooks()
         for hook in hooks:
             hook.check(request)
-        if self._runs.unfinished(thread_id) is not None:
+        if self._runs.unfinished(thread_id, foreground_only=True) is not None:
             raise RuntimeError(tr("service.the_current_run_has_not_ended_wait_for_the_stop"))
         self._activate(manifest)
         for hook in hooks:
@@ -1024,13 +1025,25 @@ class DesktopService:
                 return
         prompt, display_prompt = request.prompt, request.display_prompt
         # Reading selected examples may yield while another turn starts.
-        if self._runs.unfinished(thread_id) is not None:
+        if self._runs.unfinished(thread_id, foreground_only=True) is not None:
             raise RuntimeError(tr("service.the_current_run_has_not_ended_wait_for_the_stop"))
         self._archive.check_open(self.store.load_manifest(thread_id))
+        if job := self._runs.background.get(thread_id):
+            if run_id == job.token or prompt.startswith("/"):
+                raise ValueError(tr("swarms.busy"))
+            job.superseded = True
+        elif manifest.get("swarm_background_run_id"):
+            # A previous desktop process stopped without closing its stream.
+            self.store.update_manifest(thread_id, swarm_background_run_id=None)
+        if (manifest.get("routing_task_id") and manifest.get("status") == "running"
+                and self._ancestor_run_live(manifest)):
+            raise ValueError(tr("service.the_current_run_has_not_ended_wait_for_the_stop"))
         active_run_id = self._runs.start(thread_id, asyncio.current_task(), run_id)
         # Only an id the caller chose can be sent again; one made up here names no operation.
         (self._handoff_state("named").add if run_id else self._handoff_state("named").discard)(
             thread_id)
+        slot = ExitStack()
+        dispatch_id = None
         steering = None
         try:
             if manifest["space"] == "productivity" and prompt.split(maxsplit=1)[0] == "/workflow":
@@ -1075,6 +1088,12 @@ class DesktopService:
             )
             manifest = self.store.load_manifest(thread_id)
             await self._claim_workspace(manifest)
+            if (not self._runs.background_id(thread_id) and not manifest.get("parent_session_id")
+                    and not authoring and hasattr(self.store, "memory_root")):
+                from cleo.routing.swarm import desktop_slot
+
+                state = Path(self.store.memory_root) / ".routing"
+                dispatch_id = slot.enter_context(desktop_slot(state, thread_id))
             terminal = None
 
             async def run_event(event):
@@ -1132,7 +1151,9 @@ class DesktopService:
                             self._runs.drop_approval(thread_id, event["response"]["id"])
                         await timed_event(event)
 
-                    async with watch_worker_approvals(self.store, thread_id, routed_event):
+                    async with watch_worker_approvals(
+                        self.store, thread_id, routed_event, run_id=active_run_id,
+                    ):
                         await system.run_turn(TurnInput(
                             manifest, prompt, attachments or [],
                             steer_ids=steer_ids, display_prompt=display_prompt,
@@ -1155,38 +1176,63 @@ class DesktopService:
                 if authoring:
                     await self._workflow_runs.propose(manifest, emit)
                 await emit(terminal)
+                if dispatch_id:
+                    from cleo.desktop.swarm_runs import background_turn
+                    from cleo.routing.swarm import execute_queued, queued_graph
+
+                    graph = queued_graph(state, thread_id, dispatch_id)
+                    if graph:
+                        await background_turn(
+                            self, manifest, emit, active_run_id, graph[0]["anchorItemId"],
+                            lambda service: execute_queued(service, graph),
+                            selection=graph[0].get("selection"),
+                        )
         except asyncio.CancelledError:
             # /archive can be cancelled while opening its replacement task.
-            if self.store.load_manifest(thread_id)["status"] != "archived":
+            job = self._runs.background.get(thread_id)
+            if (not (job and job.token == active_run_id and job.superseded)
+                    and self.store.load_manifest(thread_id)["status"] != "archived"):
                 self.store.set_status(thread_id, "cancelled")
             await emit({"type": "error", "message": tr("service.the_current_run_was_cancelled")})
         finally:
             try:
+                slot.close()
                 if steering is not None:
                     await steering.close()
             finally:
-                self._runs.detach_steering(thread_id)
-                async with self._runs.workspace_guard:
+                if self._runs.background_id(thread_id) == active_run_id:
                     try:
-                        latest = self.store.load_manifest(thread_id)
-                        if latest.get("undo_checkpoint_shared") and latest.get("undo_checkpoint"):
-                            await asyncio.to_thread(
-                                discard_git_checkpoint, latest["undo_checkpoint"],
-                            )
-                            self.store.update_manifest(thread_id, undo_checkpoint=None)
-                    except (OSError, RuntimeError, ValueError) as exc:
-                        self._debug(f"Shared checkpoint cleanup failed for {thread_id}: {exc}")
+                        self.store.update_manifest(thread_id, swarm_background_run_id=None)
                     finally:
-                        if self.store.load_manifest(thread_id).get(
-                            "routing_permission_run_id",
-                        ) == active_run_id:
-                            self.store.update_manifest(
-                                thread_id, routing_permission_run_id=None,
-                                swarm_selection=None,
-                            )
-                        self._runs.finish(thread_id)
-                        if manifest["space"] == "productivity":
-                            self._schedule_release(thread_id)
+                        self._runs.background.pop(thread_id, None)
+                        self._schedule_release(thread_id)
+                else:
+                    await self._finish_foreground(manifest, active_run_id)
+
+    async def _finish_foreground(self, manifest, active_run_id):
+        thread_id = manifest["id"]
+        self._runs.detach_steering(thread_id)
+        async with self._runs.workspace_guard:
+            try:
+                latest = self.store.load_manifest(thread_id)
+                if latest.get("undo_checkpoint_shared") and latest.get("undo_checkpoint"):
+                    await asyncio.to_thread(
+                        discard_git_checkpoint, latest["undo_checkpoint"],
+                    )
+                    self.store.update_manifest(thread_id, undo_checkpoint=None)
+            except (OSError, RuntimeError, ValueError) as exc:
+                self._debug(f"Shared checkpoint cleanup failed for {thread_id}: {exc}")
+            finally:
+                if self.store.load_manifest(thread_id).get(
+                    "routing_permission_run_id",
+                ) == active_run_id:
+                    self.store.update_manifest(
+                        thread_id, routing_permission_run_id=None,
+                        swarm_selection=None,
+                    )
+                self._runs.finish(thread_id)
+                if manifest["space"] == "productivity":
+                    self._schedule_release(thread_id)
 
     def _turn_hooks(self) -> list[TurnHook]:
         """Purpose: The steps around every turn, in order (see ``turn_hooks``)."""
@@ -1221,6 +1267,9 @@ class DesktopService:
         text = text.strip()
         manifest = self.store.load_manifest(thread_id)
         steering = self._runs.steering_for(thread_id)
+        if (self._runs.background_id(thread_id) == run_id
+                and (not steering or steering.run_id != run_id)):
+            raise ValueError(tr("service.the_target_run_ended_or_is_switching_providers_t"))
         existing = await asyncio.to_thread(TimelineIndex(self.store, manifest).steer, request_id)
         if existing:
             if existing["runId"] != run_id or existing["text"] != text:
@@ -1240,7 +1289,7 @@ class DesktopService:
                     )
         if self._runs.accepts_steer(thread_id, run_id, steering):
             if not existing:
-                await asyncio.to_thread(self.store.mark_queried, thread_id)
+                await asyncio.to_thread(steering.store.mark_queried, thread_id)
             return await steering.submit(request_id, text, retry=retry)
         if existing:
             return await receipt_view(self.store, manifest, existing)
@@ -1404,6 +1453,8 @@ class DesktopService:
             ))
         with (self._archive.writing_project("productivity", manifest["project"]),
               self._runs.harness_switch(thread_id)):
+            if self._runs.background_id(thread_id):
+                raise ValueError(tr("swarms.busy"))
             active = self._runs.unfinished(thread_id)
             if active is not None:
                 # Shield keeps cancelling the picker from cancelling the original turn.
@@ -2687,7 +2738,7 @@ class DesktopService:
             and manifest.get("status") == "running"
             and self._ancestor_run_live(manifest)
         )
-        active_run_id = self._runs.run_id(thread_id)
+        active_run_id = self._runs.run_ids.get(thread_id)
         steer_ready = self._runs.steer_ready(thread_id)
         pending_approvals = self._runs.pending_approvals(thread_id)
         editable_turn_ids = (
@@ -2714,6 +2765,8 @@ class DesktopService:
             skills=([skill.entry() for skill in self._local_skills(manifest)]
                     if include_history else None),
         )
+        if background := self._runs.background_id(thread_id):
+            result["backgroundRunId"] = background
         return result
 
     def _ancestor_run_live(self, manifest: dict[str, Any]) -> bool:

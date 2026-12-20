@@ -278,7 +278,7 @@ class TimelineIndex:
                             item["id"] = f"{item['turnId']}:{item['id']}"
                         if (item["type"] == "message" and item["role"] == "assistant"
                                 and item["content"].strip()):
-                            db.execute("UPDATE turns SET answered=1 WHERE id=?", (turn_id,))
+                            db.execute("UPDATE turns SET answered=1 WHERE id=?", (item["turnId"],))
                         saved = db.execute(
                             "SELECT position FROM items WHERE id=?", (item["id"],)
                         ).fetchone()

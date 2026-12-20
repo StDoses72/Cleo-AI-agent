@@ -75,7 +75,9 @@ def coordinator_error(service, parent):
                 or not active_swarm_parent(service.store, parent["id"],
                                            state_path=service.state_path)):
             return "nested_worker"
-    if getattr(service, "permission_run_id", None) != parent.get("routing_permission_run_id"):
+    field = ("swarm_background_run_id" if getattr(service, "background", False)
+             else "routing_permission_run_id")
+    if getattr(service, "permission_run_id", None) != parent.get(field):
         return "user_cancelled"
     if (not getattr(service, "manual_swarm", False)
             and execution_mode(getattr(service, "policy", None), parent) != "auto"):
@@ -88,7 +90,8 @@ def _binding(service) -> dict:
     if error := coordinator_error(service, parent):
         raise ValueError(f"Swarm delegation is disabled for this session ({error})")
     return {"parent": parent["id"], "space": parent["space"], "project": parent["project"],
-            "cwd": parent.get("cwd"), "goal": parent.get("usage_task_id")}
+            "cwd": parent.get("cwd"),
+            "goal": getattr(service, "background_goal", parent.get("usage_task_id"))}
 
 
 def _check(service, run: dict) -> None:
@@ -466,8 +469,14 @@ async def _execute(service, db, run, specs, states, graph):
             if active:
                 done, _ = await asyncio.wait(active, return_when=asyncio.FIRST_COMPLETED)
                 for future in done:
-                    future.result()
-                    graph.done(active.pop(future))
+                    key = active.pop(future)
+                    if future.cancelled():
+                        # A stop on a single child's composer leaves siblings alone.
+                        states[key]["status"] = "cancelled"
+                        _save(db, run, [states[key]])
+                    else:
+                        future.result()
+                    graph.done(key)
     except BaseException:
         for pending in active:
             pending.cancel()
@@ -481,7 +490,8 @@ async def _execute(service, db, run, specs, states, graph):
 
 
 async def run_swarm(service, tasks: list[dict], concurrency: int = 4, *,
-                    goal: str | None = None, anchor_item_id: str | None = None) -> dict:
+                    goal: str | None = None, anchor_item_id: str | None = None,
+                    dispatch_id: str | None = None) -> dict:
     """Run a dependency graph in the parent workspace, with no automatic retries."""
     if (not isinstance(tasks, list) or type(concurrency) is not int or concurrency < 1):
         raise ValueError("Expected a task list and positive integer concurrency")
@@ -495,7 +505,7 @@ async def run_swarm(service, tasks: list[dict], concurrency: int = 4, *,
             task.model = selection.get("model")
             task.effort = None
     graph = _graph(specs)
-    key = f"swarm_{uuid.uuid4().hex}"
+    key = dispatch_id or f"swarm_{uuid.uuid4().hex}"
     root = _location(service, key)
     run = {"id": key, "planned": goal is not None, "binding": _binding(service), "manual": bool(
         getattr(service, "manual_swarm", False)), "concurrency": min(concurrency, len(specs)),
@@ -508,15 +518,74 @@ async def run_swarm(service, tasks: list[dict], concurrency: int = 4, *,
         **({"model": task.model} if task.model else {}),
     } for task in specs}
     with _database(root, create=True) as db, _lease(root, key) as acquired:
-        if not acquired:
+        # The desktop holds the lease while its native turn is active. Only
+        # the bound MCP process can submit the graph for that reservation.
+        if dispatch_id:
+            if acquired or not anchor_item_id or run["manual"]:
+                raise ValueError("Inactive desktop reservation")
+        elif not acquired:
             raise ValueError("Swarm is already running")
         _bind_returning_agents(db, run["binding"], specs, states)
         if anchor_item_id:
             run["anchorItemId"] = anchor_item_id
             if not run["manual"]:
+                if dispatch_id and db.execute("SELECT 1 FROM runs WHERE id=?", (key,)).fetchone():
+                    raise ValueError("Already dispatched")
                 _launch(db, anchor_item_id, {"tasks": tasks, "concurrency": concurrency}, run=key)
         _save(db, run, states.values(), specs)
+        if dispatch_id:
+            return {**_view(db, run, states), "status": "queued",
+                    "guidance": "End this turn now. The desktop will run the graph in the "
+                                "background and post its results. Do not poll or resubmit."}
         return await _execute(service, db, run, specs, states, graph)
+
+
+@contextmanager
+def desktop_slot(state_path, parent):
+    """One graph can outlive the native turn. The desktop owns its lease throughout."""
+    from cleo.routing.scope import desktop_dispatch
+
+    key = f"swarm_{uuid.uuid4().hex}"
+    root = _root(state_path, parent)
+    root.mkdir(parents=True, exist_ok=True)
+    try:
+        with _lease(root, key) as acquired:
+            if not acquired:
+                raise ValueError("Swarm is already running")
+            token = desktop_dispatch.set((parent, key))
+            try:
+                yield key
+            finally:
+                desktop_dispatch.reset(token)
+    finally:
+        # Leave the persistent lease of a real graph intact. An ordinary chat
+        # turn has no graph, so its one-shot reservation can be removed.
+        if not _has_run(root, key):
+            (root / f"{key}.lease").unlink(missing_ok=True)
+
+
+def _has_run(root, key):
+    if not (root / "runs.sqlite3").is_file():
+        return False
+    with _database(root) as db:
+        return bool(db.execute("SELECT 1 FROM runs WHERE id=?", (key,)).fetchone())
+
+
+def queued_graph(state_path, parent, key):
+    root = _root(state_path, parent)
+    if not key or not (root / "runs.sqlite3").is_file():
+        return None
+    with _database(root) as db:
+        if not db.execute("SELECT 1 FROM runs WHERE id=?", (key,)).fetchone():
+            return None
+        return _load(db, key, retry=True)
+
+
+async def execute_queued(service, graph):
+    run, states, specs = graph
+    _check(service, run)
+    with _database(_location(service, run["id"])) as db:
+        return await _execute(service, db, run, specs, states, _graph(specs))
 
 
 async def retry_swarm(service, swarm_id: str) -> dict:

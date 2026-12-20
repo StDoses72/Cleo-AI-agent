@@ -7127,6 +7127,10 @@
     "zh-CN": "验证者",
     "en": "Verifier"
   },
+  "swarms.stop": {
+    "zh-CN": "停止后台蜂群",
+    "en": "Stop background Swarm"
+  },
   "swarms.show": {
     "zh-CN": "查看子任务",
     "en": "Show subtasks"

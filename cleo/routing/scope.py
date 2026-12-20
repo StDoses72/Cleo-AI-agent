@@ -9,6 +9,7 @@ from contextvars import ContextVar
 from pathlib import Path
 
 current_swarm_role: ContextVar[str] = ContextVar("cleo_swarm_role", default="root")
+desktop_dispatch: ContextVar[tuple[str, str] | None] = ContextVar("desktop_dispatch", default=None)
 
 
 @contextmanager
@@ -85,6 +86,8 @@ def bind_parent(store, provider, provider_session_id, session_id, *, turn_id=Non
             binding = {"session_id": session_id}
             if turn_id:
                 binding["turn_id"] = turn_id
+                if (dispatch := desktop_dispatch.get()) and dispatch[0] == session_id:
+                    binding["dispatch"] = dispatch[1]
             atomic_json(parent_binding_path(store.memory_root, key), binding)
             return True
     return False

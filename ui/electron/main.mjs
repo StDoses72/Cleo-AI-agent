@@ -441,12 +441,18 @@ app.whenReady().then(async () => {
       throw new Error(tr("main.wait_for_the_version_or_setup_operation_to_finish"));
     }
     const params = payload?.params || {};
+    let tracksTurn = method === "stream_turn" && typeof params.thread_id === "string";
     const onEvent = (streamEvent) => {
+      if (tracksTurn && streamEvent.backgroundRunId && streamEvent.backgroundRunId === params.run_id) {
+        // The native foreground turn is over. Its eventual background cleanup
+        // must not revoke a newer foreground turn's computer session.
+        computer.broker.turnEnded(params.thread_id);
+        tracksTurn = false;
+      }
       if (streamId && !event.sender.isDestroyed()) {
         event.sender.send("cleo:stream-event", { streamId, event: streamEvent });
       }
     };
-    const tracksTurn = method === "stream_turn" && typeof params.thread_id === "string";
     if (controlsRun) {
       // A turn must not start while a program switch is journaled or a version operation is writing.
       const transaction = (await versions.store.read()).transaction;

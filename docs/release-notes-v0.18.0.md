@@ -1,5 +1,11 @@
 # Cleo v0.18.0
 
+## Chat while Swarm works
+
+Keep sending messages in the original conversation while a team runs. This works for both `/swarm` and background assignments from the main agent. The stop control next to the progress count ends the Swarm. The composer stops the foreground reply separately.
+
+Use Steer in the main conversation to guide the current reply. To guide a worker instead, open its conversation from the task card. The harness either accepts the instruction during the turn or takes it at the next turn boundary.
+
 ## Pick up where the team left off
 
 - For a second review, the coordinator can reopen the original reviewer's conversation. Related fixes can go back to the worker who made the change. Returning agents keep their history and use the current parent's permissions.
