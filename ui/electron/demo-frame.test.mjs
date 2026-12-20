@@ -109,3 +109,24 @@ test("a demo frame cannot navigate away from its own scheme", () => {
   assert.equal(navigate("cleo-file://root/a.pdf", "cleo-file://root/b.pdf"), false, "Other frames are not affected");
   assert.equal(navigate(demo, "https://example.com/", true), false, "The main window has its own guard");
 });
+
+test("what may come before a doctype stays before it, so the demo keeps standards mode", async () => {
+  for (const prelude of ["<!-- demo -->", "\uFEFF \n<!-- a --> <!-- b -->\n", "<!---->", "<!-->", "<!--->", "<!-- x --!>",
+    "<!-- a -- b -> c -->", "<?xml version=\"1.0\"?>", "<!bogus>", "<!-- a --><?x?><!b>\t"]) {
+    const doctype = "<!doctype html>";
+    const body = await demoResponse({ url: url(`${prelude}${doctype}<p>Demo</p>`) }).text();
+    // Decoding the response drops a byte-order mark.
+    assert.ok(body.startsWith(`${prelude.replace(/^\uFEFF/, "")}${doctype}<script>`), JSON.stringify(prelude));
+    assert.ok(body.endsWith("</script><p>Demo</p>"), JSON.stringify(prelude));
+  }
+  // Without a doctype, or with one that is no longer first, the demo is in quirks mode anyway:
+  // the reporter goes at the very start.
+  for (const html of ["<!-- unclosed <!doctype html>", "<p>x</p><!doctype html>", "<!-- a --><p>x</p>"]) {
+    assert.ok((await demoResponse({ url: url(html) }).text()).startsWith("<script>"), html);
+  }
+  // Many comments and no doctype are stepped over once each, not tried every way.
+  const many = "<!--a-->".repeat(30_000);
+  const started = performance.now();
+  assert.ok((await demoResponse({ url: url(`${many}<p>x</p>`) }).text()).startsWith("<script>"));
+  assert.ok(performance.now() - started < 500);
+});

@@ -567,6 +567,10 @@
     "zh-CN": "至少需要保留一个项目。请先打开另一个工作目录。",
     "en": "At least one project must remain. Open another working directory first."
   },
+  "service.project_archive_busy": {
+    "zh-CN": "项目正在归档、恢复或添加对话，请稍后重试。",
+    "en": "This project is being archived, restored or receiving a conversation. Try again shortly."
+  },
   "service.archive_busy": {
     "zh-CN": "对话或子任务正在运行、切换执行器或等待审批或回答，请结束后再归档。",
     "en": "A conversation or subtask is running, switching harnesses or waiting for approval or an answer. Wait for it to finish before archiving."

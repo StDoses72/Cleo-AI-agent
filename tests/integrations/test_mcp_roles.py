@@ -95,7 +95,8 @@ def test_cli_launch_mounts_only_bound_groups(monkeypatch, tmp_path, flags, names
         flags = [*flags, "--context-session", "s",
                  "--context-snapshot", snapshot.binding.snapshot_id]
     launched = []
-    monkeypatch.setattr(sys, "argv", ["server", "--memory-root", str(tmp_path), *flags])
+    monkeypatch.setattr(sys, "argv", [
+        "server", "--protocol-version", "2", "--memory-root", str(tmp_path), *flags])
     monkeypatch.setattr(FastMCP, "run", lambda server, **kwargs: launched.append(server))
     main()
     server, = launched
@@ -142,3 +143,66 @@ def test_old_attempt_receipt_keys_remain_usable(tmp_path, kind):
 def test_incomplete_and_conflicting_bindings_are_rejected(tmp_path, bindings):
     with pytest.raises(ValueError):
         create_server(str(tmp_path), **bindings)
+
+
+V1_MEMORY = {"list_memory_sources", "browse_memory_source", "read_memory_source",
+             "search_conversation_history"}
+V1_SWARM = {"run_swarm", "swarm_status", "retry_swarm", "swarm_reference", "label_current_task"}
+
+
+@pytest.mark.parametrize("flags,names", [
+    (["--host-guidance"], V1_MEMORY),
+    (PARENT, V1_MEMORY | V1_SWARM),
+    (["--routing-parent-key", "a" * 32], V1_MEMORY | V1_SWARM),
+    (["--swarm-only", *PARENT], V1_SWARM),
+    (["--context-session", "s"], {"read_context", "search_context"}),
+    (["--workflow-receipt"], V1_MEMORY | {"submit_workflow_verdict", "submit_workflow_items"}),
+])
+def test_v0171_stdio_reconnect(tmp_path, flags, names):
+    from fastmcp.client.transports import StdioTransport
+
+    root = tmp_path / "memory"
+    path = tmp_path / "receipt.sqlite3"
+    if "--context-session" in flags:
+        store = SessionStore(root)
+        scope = dict(session_id="s", space="productivity", project="p")
+        store.create_session(**scope, provider="codex", owner_type="user")
+        store.append_event(**scope, actor="user", event_type="user_message", content="evidence")
+        snapshot = ConversationContext(store).prepare("s", store.read_events("s"))
+        flags = [*flags, "--context-snapshot", snapshot.binding.snapshot_id]
+    if "--workflow-receipt" in flags:
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("CREATE TABLE receipts (kind TEXT PRIMARY KEY, body TEXT)")
+            db.executemany("INSERT INTO receipts (kind) VALUES (?)",
+                           [("submit_workflow_verdict",), ("submit_workflow_items",)])
+        flags = [*flags, str(path)]
+    args = ["-m", "cleo.mcp.memory_server", "--memory-root", str(root),
+            "--codex-home", str(tmp_path / "codex"), "--claude-home", str(tmp_path / "claude"),
+            *flags]
+
+    async def reconnect():
+        async with Client(StdioTransport(command=sys.executable, args=args,
+                                         keep_alive=False)) as client:
+            tools = await client.list_tools()
+            assert {tool.name for tool in tools} == names
+            for tool in tools:
+                if tool.name in V1_MEMORY | {"read_context", "search_context"}:
+                    assert tool.annotations.read_only_hint and not tool.annotations.open_world_hint
+            if "list_memory_sources" in names:
+                result = await client.call_tool("list_memory_sources", {})
+                assert "read_memory_source" in result.data["instructions"]
+            if "run_swarm" in names:
+                # The old name reaches the same host binding check, with no actual worker.
+                for name, arguments in [("run_swarm", {"tasks": []}),
+                                        ("label_current_task", {"title": "test"})]:
+                    assert (await client.call_tool(name, arguments)).data["status"] == "unsupported"
+            if "read_context" in names:
+                await client.call_tool("read_context", {})
+                await client.call_tool("search_context", {"query": "evidence"})
+            if "submit_workflow_verdict" in names:
+                await client.call_tool("submit_workflow_verdict",
+                                       {"verdict": "pass", "feedback": "Ready"})
+                await client.call_tool("submit_workflow_items", {"items": ["done"]})
+                assert collect(path, "").verdict == "pass"
+
+    asyncio.run(reconnect())

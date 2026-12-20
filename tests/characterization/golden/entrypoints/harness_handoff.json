@@ -165,7 +165,7 @@
       },
       {
         "annotations": null,
-        "description": "Read the user's runtime selection or local model options and advisory AA data.",
+        "description": "Read recent agents for follow-ups, runtime selection and local model options.",
         "input_schema": {
           "additionalProperties": false,
           "properties": {},
@@ -175,7 +175,7 @@
       },
       {
         "annotations": null,
-        "description": "Run tasks in this workspace and return their identities and bounded replies.\n\nEach task requires id (1–80 letters, digits, _ or -) and prompt. Optional role is\nworker (default), planner (can launch further Swarms), or verifier. Optional after\nlists predecessor IDs whose results are passed on success. Optional provider,\nmodel and effort select a runtime. Optional part labels the work (≤80 characters).\nUse positive concurrency. Failures block dependants only. No automatic retries.",
+        "description": "Run tasks in this workspace and return their identities and bounded replies.\n\nEach task requires id (1–80 letters, digits, _ or -) and prompt. Optional role is\nworker (default), planner (can launch further Swarms), or verifier. Optional after\nlists predecessor IDs whose results are passed on success. Optional provider,\nmodel and effort select a runtime. Optional part labels the work (≤80 characters).\nFor re-review and follow-ups set resume_agent_id to an earlier agentId with the\nsame role. This reopens its original conversation. Each agent may appear once.\nUse positive concurrency. Failures block dependants only. No automatic retries.",
         "input_schema": {
           "additionalProperties": false,
           "properties": {
@@ -277,6 +277,8 @@
             "-I",
             "-c",
             "import sys; sys.path.insert(0, '<REPO>'); from cleo.mcp.memory_server import main; main()",
+            "--protocol-version",
+            "2",
             "--memory-root",
             "<HOME>/memory",
             "--session-index-path",
@@ -293,6 +295,8 @@
             "-I",
             "-c",
             "import sys; sys.path.insert(0, '<REPO>'); from cleo.mcp.computer_server import main; main()",
+            "--protocol-version",
+            "2",
             "--config",
             "<HOME>/config/computer-use.json",
             "--client-key",

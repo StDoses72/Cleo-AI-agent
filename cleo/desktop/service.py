@@ -212,11 +212,13 @@ class DesktopService:
         self._runs = RunSupervisor()
         self._project_paths: dict[str, str] = {}
         self._config = config
-        if isinstance(store, SessionStore) and (store.memory_root / "non_productivity").is_dir():
-            store.migrate_chats(
-                provider=self.settings.productivity.default_provider,
-                workspace=self._general_workspace,
-            )
+        if isinstance(store, SessionStore):
+            if (store.memory_root / "non_productivity").is_dir():
+                store.migrate_chats(
+                    provider=self.settings.productivity.default_provider,
+                    workspace=self._general_workspace,
+                )
+            self._archive.reconcile()
         if config is not None:
             config.subscribe(self._settings_changed)
 
@@ -457,7 +459,7 @@ class DesktopService:
         group = [manifest]
         if manifest["status"] == "archived":
             # The settings entry represents the archived task and its owned sessions.
-            group = self._archive.group([thread_id], self.store.list_sessions(status="archived"))
+            group = self._archive.group([thread_id], self.store.list_sessions())
         if any(self._runs.is_running(item["id"]) or self._runs.is_switching(item["id"])
                or item["id"] in self._archive.changing for item in group):
             raise ValueError(tr("service.a_thread_that_is_running_or_switching_harnesses"))
@@ -536,43 +538,43 @@ class DesktopService:
             raise ValueError(tr("service.the_target_project_value_is_unavailable", p0=target))
         if target == manifest["project"]:
             return manifest
-        target_path = self._target_project_path(memory_space, target)
-        self._archive.check_open(manifest)
-        if (self.runtime.is_project_removed(memory_space, target)
-                or self._archive.project_hidden(memory_space, target)
-                or target_path is None
-                or not Path(target_path).is_dir()):
-            raise ValueError(tr("service.the_target_project_value_is_unavailable", p0=target))
-        # A harness handoff binds the native session to a context snapshot scoped to the
-        # current project; resuming it under another project would fail before the harness
-        # is even reached, so such a task is refused here with the reason.
-        if self._has_context_snapshot(thread_id):
-            raise ValueError(tr("service.a_task_with_a_handoff_context_snapshot_cannot_move"))
-        try:
-            moved = self.store.move_session(thread_id, target)
-        except ValueError as error:
-            if "already been consolidated" in str(error):
-                raise ValueError(
-                    tr("service.a_consolidated_thread_cannot_move_projects"),
-                ) from error
-            raise
-        if thread_id in self._productivity_sessions:
-            await self._adapter().close(thread_id)
-            self._productivity_sessions.pop(thread_id, None)
-        # The undo checkpoint belongs to the previous repository; reverting it from the
-        # new directory would compare the wrong trees, so it is discarded with the move.
-        checkpoint = manifest.get("undo_checkpoint")
-        if isinstance(checkpoint, dict):
+        with self._archive.writing_project(memory_space, target):
+            target_path = self._target_project_path(memory_space, target)
+            self._archive.check_open(manifest)
+            if (self.runtime.is_project_removed(memory_space, target)
+                    or target_path is None
+                    or not Path(target_path).is_dir()):
+                raise ValueError(tr("service.the_target_project_value_is_unavailable", p0=target))
+            # A harness handoff binds the native session to a context snapshot scoped to the
+            # current project; resuming it under another project would fail before the harness
+            # is even reached, so such a task is refused here with the reason.
+            if self._has_context_snapshot(thread_id):
+                raise ValueError(tr("service.a_task_with_a_handoff_context_snapshot_cannot_move"))
             try:
-                await asyncio.to_thread(discard_git_checkpoint, checkpoint)
-            except (OSError, RuntimeError, ValueError):
-                pass
-        moved = self.store.update_manifest(
-            thread_id, cwd=target_path, undo_checkpoint=None, undo_checkpoint_shared=False,
-        )
-        if self.runtime.current_thread_id == thread_id:
-            self._activate(moved)
-        return moved
+                moved = self.store.move_session(thread_id, target)
+            except ValueError as error:
+                if "already been consolidated" in str(error):
+                    raise ValueError(
+                        tr("service.a_consolidated_thread_cannot_move_projects"),
+                    ) from error
+                raise
+            if thread_id in self._productivity_sessions:
+                await self._adapter().close(thread_id)
+                self._productivity_sessions.pop(thread_id, None)
+            # The undo checkpoint belongs to the previous repository; reverting it from the
+            # new directory would compare the wrong trees, so it is discarded with the move.
+            checkpoint = manifest.get("undo_checkpoint")
+            if isinstance(checkpoint, dict):
+                try:
+                    await asyncio.to_thread(discard_git_checkpoint, checkpoint)
+                except (OSError, RuntimeError, ValueError):
+                    pass
+            moved = self.store.update_manifest(
+                thread_id, cwd=target_path, undo_checkpoint=None, undo_checkpoint_shared=False,
+            )
+            if self.runtime.current_thread_id == thread_id:
+                self._activate(moved)
+            return moved
 
     def _has_context_snapshot(self, thread_id: str) -> bool:
         """Whether a harness handoff bound this thread to a durable context snapshot."""
@@ -686,7 +688,12 @@ class DesktopService:
         return await self.load_workspace()
 
     async def restore_chat_backups(self) -> dict[str, Any]:
-        """Copy recoverable chat histories out of memory-reset backups."""
+        """Recover chat histories from memory resets or migration backups."""
+        with self._archive.writing_project("productivity", GENERAL_PROJECT):
+            self._restore_chat_backups()
+        return await self.load_workspace()
+
+    def _restore_chat_backups(self) -> None:
         existing_ids = {str(row["id"]) for row in self.store.list_sessions()}
         first_restored_id: str | None = None
         for candidate in self._chat_backup_candidates():
@@ -695,6 +702,16 @@ class DesktopService:
             if target_id in existing_ids:
                 target_id = f"restored-{source_id}"
             if target_id in existing_ids:
+                continue
+            if candidate["snapshot"]:
+                self.store.restore_chat_snapshot(
+                    candidate["manifest"].parent, target_id,
+                    self.settings.productivity.default_provider, self._general_workspace(),
+                    candidate["events"],
+                )
+                existing_ids.add(target_id)
+                if first_restored_id is None:
+                    first_restored_id = target_id
                 continue
             copied_events = [
                 {
@@ -751,7 +768,6 @@ class DesktopService:
 
         if first_restored_id is not None:
             self._activate(self.store.load_manifest(first_restored_id))
-        return await self.load_workspace()
 
     async def create_thread(
         self,
@@ -785,8 +801,6 @@ class DesktopService:
         if ":" in project_id_value and not project_id_value.startswith("productivity:"):
             raise ValueError(tr("service.invalid_project_id"))
         project = project_name_from_id(project_id_value)
-        if self._archive.project_hidden(space, project):
-            raise ValueError(tr("service.restore_before_opening"))
         selected_path: str | None = None
         if project_path is not None and project != GENERAL_PROJECT:
             path = Path(project_path).expanduser().resolve()
@@ -798,45 +812,47 @@ class DesktopService:
             selected_path = str(path)
             project = project or path_name(selected_path, "workspace")
             project_id_value = project_id(space, project)
-            self.runtime.register_project(space, project, selected_path)
-            self._project_paths[project_id_value] = selected_path
-        adapter = self._adapter()
-        provider_name, project_path, provider_settings, selected_model, launch = (
-            self._task_launch(project_id_value, project, provider, model, effort,
-                              service_tier, permissions))
-        if provider_name not in self.settings.productivity.providers:
-            from cleo.config.settings import HARNESSES_CONFIG_PATH
-            from cleo.desktop.task_harnesses import register_task_provider
+        with self._archive.writing_project(space, project):
+            if selected_path:
+                self.runtime.register_project(space, project, selected_path)
+                self._project_paths[project_id_value] = selected_path
+            adapter = self._adapter()
+            provider_name, project_path, provider_settings, selected_model, launch = (
+                self._task_launch(project_id_value, project, provider, model, effort,
+                                  service_tier, permissions))
+            if provider_name not in self.settings.productivity.providers:
+                from cleo.config.settings import HARNESSES_CONFIG_PATH
+                from cleo.desktop.task_harnesses import register_task_provider
 
-            register_task_provider(
-                HARNESSES_CONFIG_PATH,
+                register_task_provider(
+                    HARNESSES_CONFIG_PATH,
+                    provider_name,
+                    provider_settings,
+                )
+                self.settings.productivity.providers[provider_name] = provider_settings
+            session = await adapter.create_session(
                 provider_name,
-                provider_settings,
+                project_path=project_path,
+                model=selected_model,
+                project=project or path_name(project_path, "general"),
+                **({"options": SessionOptions(model=selected_model, **launch)}
+                   if launch else {}),
             )
-            self.settings.productivity.providers[provider_name] = provider_settings
-        session = await adapter.create_session(
-            provider_name,
-            project_path=project_path,
-            model=selected_model,
-            project=project or path_name(project_path, "general"),
-            **({"options": SessionOptions(model=selected_model, **launch)}
-               if launch else {}),
-        )
-        await self._adopt_productivity_session(
-            session, effort=effort, service_tier=service_tier,
-        )
-        manifest = self.store.load_manifest(session.id)
-        if routing_mode is not None:
-            manifest = self.store.update_manifest(
-                manifest["id"], runtime_options={
-                    **(manifest.get("runtime_options") or {}), "routing_mode": routing_mode,
-                },
+            await self._adopt_productivity_session(
+                session, effort=effort, service_tier=service_tier,
             )
-        if permissions:
-            await self._update_runtime(thread_id=manifest["id"], update=permissions)
-        manifest = self.store.load_manifest(manifest["id"])
-        self._activate(manifest)
-        return await self._thread(manifest)
+            manifest = self.store.load_manifest(session.id)
+            if routing_mode is not None:
+                manifest = self.store.update_manifest(
+                    manifest["id"], runtime_options={
+                        **(manifest.get("runtime_options") or {}), "routing_mode": routing_mode,
+                    },
+                )
+            if permissions:
+                await self._update_runtime(thread_id=manifest["id"], update=permissions)
+            manifest = self.store.load_manifest(manifest["id"])
+            self._activate(manifest)
+            return await self._thread(manifest)
 
     def _task_launch(self, project_id_value, project, provider, model, effort, service_tier,
                      permissions, *, folder=None):
@@ -934,12 +950,13 @@ class DesktopService:
             folder=folder)
         if provider_name not in self.settings.productivity.providers:
             return {"preparing": False}  # Its first task registers it; nothing to open ahead.
-        await self._adapter().prepare_session(
-            provider_name,
-            project_path=folder,
-            model=selected_model,
-            **({"options": SessionOptions(model=selected_model, **launch)} if launch else {}),
-        )
+        with self._archive.writing_project("productivity", project):
+            await self._adapter().prepare_session(
+                provider_name,
+                project_path=folder,
+                model=selected_model,
+                **({"options": SessionOptions(model=selected_model, **launch)} if launch else {}),
+            )
         return {"preparing": True}
 
     async def stream_turn(
@@ -1139,8 +1156,9 @@ class DesktopService:
                     await self._workflow_runs.propose(manifest, emit)
                 await emit(terminal)
         except asyncio.CancelledError:
-            status = "cancelled"
-            self.store.set_status(thread_id, status)
+            # /archive can be cancelled while opening its replacement task.
+            if self.store.load_manifest(thread_id)["status"] != "archived":
+                self.store.set_status(thread_id, "cancelled")
             await emit({"type": "error", "message": tr("service.the_current_run_was_cancelled")})
         finally:
             try:
@@ -1384,13 +1402,15 @@ class DesktopService:
                 "service.harness_value_is_disabled_or_unavailable",
                 p0=repr(provider),
             ))
-        with self._runs.harness_switch(thread_id):
+        with (self._archive.writing_project("productivity", manifest["project"]),
+              self._runs.harness_switch(thread_id)):
             active = self._runs.unfinished(thread_id)
             if active is not None:
                 # Shield keeps cancelling the picker from cancelling the original turn.
                 await asyncio.gather(asyncio.shield(active), return_exceptions=True)
             async with self._runtime_lock(thread_id):
                 manifest = self.store.load_manifest(thread_id)
+                self._archive.check_open(manifest)
                 permissions = {}
                 if access is not None:
                     permissions["access"] = access
@@ -2538,11 +2558,10 @@ class DesktopService:
         if not backup_root.is_dir():
             return []
 
-        pattern = (
-            "memory-reset-*/memory/non_productivity/projects/"
-            "*/sessions/*/events.jsonl"
-        )
-        paths = list(backup_root.glob(pattern))
+        pattern = "non_productivity/projects/*/sessions/*/events.jsonl"
+        paths = list(backup_root.glob(f"memory-reset-*/memory/{pattern}"))
+        paths.extend(backup_root.glob(f"chat-migration*/{pattern}"))
+        paths.extend(backup_root.glob("chat-conflicts/recovered-*/events.jsonl"))
         if not paths:
             return []
         current_history_ids = set()
@@ -2556,19 +2575,32 @@ class DesktopService:
                 continue
             try:
                 manifest = self.store.load_manifest(session_id)
-                if session_id in source_ids and self._has_chat_history(
-                    self.store.read_events(session_id)
-                ):
-                    current_history_ids.add(session_id)
-            except (FileNotFoundError, OSError, ValueError):
+                if session_id in source_ids:
+                    # Avoid decoding every migrated history on each workspace refresh.
+                    size = manifest.get("legacy_chat_event_bytes")
+                    log = Path(row["manifest_path"]).with_name("events.jsonl")
+                    if isinstance(size, int) and log.stat().st_size >= size:
+                        current_history_ids.add(session_id)
+                    else:
+                        # Moves can shorten a complete log by rewriting project names.
+                        events = self.store.read_events(session_id)
+                        if (self._has_chat_history(events)
+                                and events[-1]["seq"] >= row["last_event_seq"]):
+                            current_history_ids.add(session_id)
+            except (OSError, TypeError, ValueError):
                 continue
             for tag in manifest.get("tags") or []:
                 if isinstance(tag, str) and tag.startswith("restored-backup:"):
                     restored_source_ids.add(tag.removeprefix("restored-backup:"))
-        paths.sort(key=lambda path: path.stat().st_mtime_ns, reverse=True)
+        dated = []
+        for path in paths:
+            try:
+                dated.append((path.stat().st_mtime_ns, path))
+            except OSError:
+                continue
         candidates: list[dict[str, Any]] = []
         seen_source_ids: set[str] = set()
-        for path in paths:
+        for _, path in sorted(dated, reverse=True):
             source_id = path.parent.name
             if (
                 source_id in seen_source_ids
@@ -2578,15 +2610,18 @@ class DesktopService:
                 continue
             try:
                 events = load_events(path)
-            except (OSError, ValueError):
-                continue
-            if not self._has_chat_history(events):
+                # A conflict can consist entirely of attachments in an unsent draft.
+                conflict = path.parent.parent == backup_root / "chat-conflicts"
+                if not events or (not conflict and not self._has_chat_history(events)):
+                    continue
+            except (OSError, TypeError, ValueError):
                 continue
             seen_source_ids.add(source_id)
             candidates.append(
                 {
                     "source_id": source_id,
                     "manifest": path.with_name("manifest.json"),
+                    "snapshot": path.relative_to(backup_root).parts[0].startswith("chat-"),
                     "events": events,
                 }
             )
@@ -3200,22 +3235,37 @@ class DesktopService:
         task.add_done_callback(self._background.discard)
 
     async def _open_productivity_session(self, manifest: dict[str, Any]) -> Any:
+        # The shared opening can outlive its caller (asyncio.shield).
+        with self._archive.writing_project("productivity", manifest["project"]):
+            return await self._resume_productivity_session(manifest)
+
+    async def _resume_productivity_session(self, manifest: dict[str, Any]) -> Any:
         from cleo.harnesses.handoff import pending_handoff
 
         events = self.store.read_events(manifest["id"])
         # Imported histories have no native session. Use the same context transfer as a
         # harness switch, only once the user actually starts working with the task.
         imported = manifest.get("legacy_chat") and not manifest.get("native_session_id")
-        if imported or pending_handoff(events, str(manifest["provider"])):
+        # A slash command runs entirely in children. After a restart the parent
+        # can still be an unused native draft (no Claude ID or no Codex rollout).
+        pending = pending_handoff(events, str(manifest["provider"]))
+        messages = [e for e in events if e["type"] == "user_message"]
+        swarm_only = (not pending and bool(messages)
+                      and all((e.get("data") or {}).get("swarm_local") for e in messages))
+        if imported or swarm_only or pending:
+            options = manifest.get("runtime_options") or {}
+
             async def prepare(implementation, session_id):
                 await self._prepare_harness(
                     manifest, str(manifest["provider"]), implementation, session_id,
-                    (manifest.get("runtime_options") or {}).get("effort"),
+                    options.get("effort"), access=options.get("sandbox"),
+                    approval=options.get("approval_mode"),
                 )
 
-            if imported:
+            if imported or swarm_only:
                 session = await self._adapter().switch_session(
-                    manifest["id"], manifest["provider"], prepare=prepare,
+                    manifest["id"], manifest["provider"], model=options.get("model"),
+                    prepare=prepare,
                 )
             else:
                 session = await self._adapter().restore_session(manifest["id"], prepare=prepare)

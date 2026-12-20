@@ -29,7 +29,7 @@ def journal(events: list[dict], manifest: dict, updates: dict) -> list[dict]:
         kind = event["type"]
         data = event.get("data") or {}
         method = data.get("provider_event_type", "")
-        if (kind in _CONTROL or data.get("workflow_local")
+        if (kind in _CONTROL or data.get("workflow_local") or data.get("swarm_local")
                 or (event["actor"] == "system" and str(method).startswith("cleo/"))):
             records.append(event)
             continue
@@ -112,13 +112,17 @@ class NativeHistory:
         groups = {}
         turn = None
         for index, event in enumerate(events):
-            if event["type"] == "user_message":
+            data = event.get("data") or {}
+            # Steering adds a user bubble inside the existing turn. Its event ID
+            # cannot own later chunks, especially before Claude reports its ID.
+            if event["type"] == "user_message" and not data.get("steer_id"):
                 turn = event["id"]
-            ref = (event.get("data") or {}).get("native_message")
+            ref = data.get("native_message")
             if live and (cached := self.live.get((manifest["id"], event["id"]))):
                 events[index] = cached
             elif ref:
-                session = owners.get(turn) or ref["id"] or manifest.get("native_session_id")
+                session = (owners.get(data.get("turn_id") or turn) or ref["id"]
+                           or manifest.get("native_session_id"))
                 role = "user" if event["type"] == "user_message" else "assistant"
                 group = groups.setdefault((ref["family"], session), {})
                 group.setdefault((role, ref["digest"]), []).append(event)

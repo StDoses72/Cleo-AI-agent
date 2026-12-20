@@ -87,6 +87,11 @@ function needsYou(thread: Thread) {
   return Boolean(thread.waitingFor) || thread.status === "attention";
 }
 
+/** A live request comes before an older failure. Keep the first entry on ties. */
+function attentionTarget(current: Thread, candidate?: Thread) {
+  return candidate && (!needsYou(current) || (!current.waitingFor && candidate.waitingFor)) ? candidate : current;
+}
+
 /** What a conversation's folded subtasks add to its row: the first that needs the user, and how many run. */
 interface FoldedSubtasks { waiting?: Thread; running: number }
 
@@ -199,7 +204,7 @@ export function ThreadSidebar({
       for (const child of childrenOf.get(parent.id) ?? []) {
         if (child.workflowSession || seen.has(child.id)) continue;
         seen.add(child.id);
-        if (!into.waiting && needsYou(child)) into.waiting = child;
+        if (needsYou(child)) into.waiting = into.waiting ? attentionTarget(into.waiting, child) : child;
         if (child.status === "running") into.running += 1;
         collect(child, into, seen);
       }
@@ -212,8 +217,7 @@ export function ThreadSidebar({
     return result;
   }, [threads, childrenOf]);
   const needsYouHere = (thread: Thread) => needsYou(thread) || Boolean(folded.get(thread.id)?.waiting);
-  /** Where a row leads: to the subtask waiting on the user, while the conversation itself is not. */
-  const openTarget = (thread: Thread) => needsYou(thread) ? thread.id : folded.get(thread.id)?.waiting?.id ?? thread.id;
+  const openTarget = (thread: Thread) => attentionTarget(thread, folded.get(thread.id)?.waiting).id;
   /** Work under way, or waiting on the user, cannot be put away until it ends. */
   const busy = (thread: Thread) => thread.status === "running" || Boolean(thread.waitingFor);
   const [rowMenu, setRowMenu] = useState<RowMenuState | null>(null);
@@ -442,7 +446,8 @@ export function ThreadSidebar({
         <RowMenu
           menu={rowMenu}
           onArchive={() => onArchiveThread(rowMenu.thread)}
-          archiveBlocked={busy(rowMenu.thread) || folded.has(rowMenu.thread.id)}
+          archiveBlocked={busy(rowMenu.thread) || Boolean(folded.get(rowMenu.thread.id)?.running
+            || folded.get(rowMenu.thread.id)?.waiting?.waitingFor)}
           onClose={() => setRowMenu(null)}
         />
       ) : null}
@@ -626,8 +631,7 @@ function ThreadRow({
   onMenu?: (event: MouseEvent<HTMLElement>) => void;
 }) {
   const harness = harnessLabel(thread.runtime);
-  // The conversation's own wait comes first; otherwise a subtask's, which its row leads to.
-  const state = !needsYou(thread) && subtasks?.waiting ? subtasks.waiting : thread;
+  const state = attentionTarget(thread, subtasks?.waiting);
   const status = state.waitingFor ? "attention" : state.status;
   const identity = thread.swarmRole ? [tr(`swarms.${thread.swarmRole}`), thread.swarmAgentId].filter(Boolean).join(" · ") : "";
   const hint = [identity, thread.summary, thread.runtime?.model

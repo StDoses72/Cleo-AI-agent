@@ -10,7 +10,7 @@ import sqlite3
 import time
 import uuid
 from collections import deque
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from graphlib import TopologicalSorter
 from pathlib import Path
 from typing import Annotated, Literal
@@ -37,12 +37,16 @@ class Task(BaseModel):
     provider: Text | None = None
     model: Text | None = None
     effort: Text | None = None
+    resume_agent_id: str | None = Field(default=None, pattern=r"^agent_[0-9a-f]{32}$")
 
 
 def _graph(tasks: list[Task]) -> TopologicalSorter:
     ids = {task.id for task in tasks}
     if not tasks or len(ids) != len(tasks):
         raise ValueError("Provide at least one task and use unique task IDs")
+    resumes = [task.resume_agent_id for task in tasks if task.resume_agent_id]
+    if len(set(resumes)) != len(resumes):
+        raise ValueError("Give each returning agent a single assignment per swarm")
     graph = TopologicalSorter()
     for task in tasks:
         if len(set(task.after)) != len(task.after) or set(task.after) - ids:
@@ -126,6 +130,10 @@ def _database(root: Path, *, create=False):
         if create:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, state TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS launches (
+                    turn TEXT, signature TEXT, item TEXT UNIQUE, run TEXT UNIQUE
+                );
+                CREATE INDEX IF NOT EXISTS launch_turn ON launches(turn);
                 CREATE TABLE IF NOT EXISTS goals (run TEXT PRIMARY KEY, goal TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS tasks (
                     run TEXT, id TEXT, spec TEXT, state TEXT, reply TEXT,
@@ -133,6 +141,36 @@ def _database(root: Path, *, create=False):
                 );
             """)
         yield db
+
+
+def _launch(db, turn, arguments, *, item=None, run=None):
+    """Join the native tool event and the stdio invocation in either arrival order.
+
+    They share no call ID. Match within a host turn by arguments, without copying
+    prompts into the index. Consume each side once, in order for identical calls.
+    """
+    signature = None
+    if isinstance(arguments, dict) and isinstance(arguments.get("tasks"), list):
+        encoded = json.dumps([arguments["tasks"], arguments.get("concurrency", 4)], sort_keys=True)
+        signature = hashlib.sha256(encoded.encode()).hexdigest()
+    db.execute("BEGIN IMMEDIATE")
+    if item and db.execute("SELECT 1 FROM launches WHERE item=?", (item,)).fetchone():
+        return
+    match = db.execute("""
+        SELECT rowid FROM launches WHERE turn=? AND (signature=? OR signature IS NULL OR ? IS NULL)
+        AND ((item IS NULL AND ? IS NOT NULL) OR (run IS NULL AND ? IS NOT NULL))
+        ORDER BY signature IS NULL, rowid LIMIT 1
+    """, (turn, signature, signature, item, run)).fetchone()
+    if match:
+        db.execute("UPDATE launches SET item=coalesce(item,?), run=coalesce(run,?) WHERE rowid=?",
+                   (item, run, match[0]))
+    else:
+        db.execute("INSERT INTO launches VALUES (?,?,?,?)", (turn, signature, item, run))
+
+
+def record_launch(state_path, parent, turn, item, arguments):
+    with _database(_root(state_path, parent), create=True) as db, db:
+        _launch(db, turn, arguments, item=item)
 
 
 def _save(db, run, rows, specs=None):
@@ -189,7 +227,11 @@ def _cancel(db, run, states):
     _save(db, run, changed)
 
 
-def _view(run, states):
+def _view(db, run, states):
+    if not run["manual"] and run.get("anchorItemId"):
+        launch = db.execute("SELECT item FROM launches WHERE run=?", (run["id"],)).fetchone()
+        if launch and launch[0]:
+            run = {**run, "anchorItemId": launch[0]}
     tasks = []
     for row in states.values():
         task = dict(row)
@@ -211,7 +253,7 @@ def _snapshot(db, root, key, *, service=None):
                 run, states, _ = _load(db, key, replies=service is not None)
                 if run["status"] == "running":
                     _cancel(db, run, states)
-    return _view(run, states)
+    return _view(db, run, states)
 
 
 def list_swarms(state_path: Path, parent_session_id: str) -> list[dict]:
@@ -223,6 +265,70 @@ def list_swarms(state_path: Path, parent_session_id: str) -> list[dict]:
         keys = db.execute("SELECT id FROM runs").fetchall()
         rows = [_snapshot(db, root, key) for (key,) in keys if _ID.fullmatch(key)]
     return sorted(rows, key=lambda row: row["createdAt"], reverse=True)
+
+
+def _previous_agents(db, binding):
+    """Newest assignment per agent, within this coordinator's workspace and goal."""
+    seen = set()
+    for run, state in db.execute("""
+        SELECT runs.state, tasks.state FROM tasks JOIN runs ON tasks.run = runs.id
+        ORDER BY tasks.rowid DESC
+    """):
+        row = json.loads(state)
+        agent = row.get("agentId")
+        if (not agent or agent in seen or not row.get("threadId")
+                or row["status"] == "blocked"):
+            continue
+        seen.add(agent)
+        if row["status"] != "completed":
+            continue
+        run = json.loads(run)
+        if run["binding"] == binding:
+            yield {**row, "swarmId": run["id"]}
+
+
+def recent_agents(service):
+    """Bounded, label-only roster. Neither task prompts nor replies leave the store."""
+    root = _root(service.state_path, service.parent_session_id)
+    if not (root / "runs.sqlite3").is_file():
+        return []
+    roster = []
+    with _database(root) as db:
+        for row in _previous_agents(db, _binding(service)):
+            try:
+                child = service.store.load_manifest(row["threadId"])
+            except (OSError, ValueError):
+                continue
+            if (child.get("status") != "completed" or not child.get("native_session_id")
+                    or child.get("parent_session_id") != service.parent_session_id
+                    or child.get("swarm_agent_id") != row["agentId"]):
+                continue
+            if any(row.get(k) != v for k, v in (service.selection or {}).items() if v):
+                continue
+            fields = ("agentId", "swarmId", "role", "id", "part", "provider", "model")
+            roster.append({k: row[k] for k in fields if k in row})
+            if len(roster) == 32:
+                break
+    return roster
+
+
+def _bind_returning_agents(db, binding, specs, states):
+    wanted = {t.resume_agent_id: t for t in specs if t.resume_agent_id}
+    if not wanted:
+        return
+    for row in _previous_agents(db, binding):
+        task = wanted.pop(row["agentId"], None)
+        if not task:
+            continue
+        if task.role != row["role"] or any(
+            getattr(task, k) and getattr(task, k) != row.get(k) for k in ("provider", "model")
+        ):
+            raise ValueError("Cannot change a returning agent's role or runtime")
+        task.provider, task.model = row.get("provider"), row.get("model")
+        states[task.id].update(agentId=row["agentId"], threadId=row["threadId"])
+        if not wanted:
+            return
+    raise ValueError("No completed agent with that identity in this task")
 
 
 def _location(service, swarm_id):
@@ -284,14 +390,25 @@ async def _execute(service, db, run, specs, states, graph):
             _check(service, run)
             prompt = _prompt(task, states, run.get("goal"))
             identity = {"role": task.role, "agent_id": row["agentId"]}
+            if row.get("threadId"):
+                identity["resume_thread_id"] = row["threadId"]
             selection = run.get("selection") or {}
             if run["manual"] and not run["planned"] and (task.provider or task.model):
                 selection = {k: v for k, v in (("provider", task.provider), ("model", task.model))
                              if v}
-            result = await service.run_worker(
-                prompt, **identity, selection=selection, provider=task.provider, model=task.model,
-                effort=task.effort, part=task.part or task.id, on_start=started,
-            )
+            # Different swarms can refer to the same idle agent. Only one may
+            # reopen it and install a new approval binding at a time.
+            claim = (_lease(_root(service.state_path, service.parent_session_id), row["agentId"])
+                     if row.get("threadId") else nullcontext(True))
+            with claim as acquired:
+                if not acquired:
+                    result = {"status": "failed", "failure_category": "agent_busy"}
+                else:
+                    result = await service.run_worker(
+                        prompt, **identity, selection=selection, provider=task.provider,
+                        model=task.model, effort=task.effort, part=task.part or task.id,
+                        on_start=started,
+                    )
             # Only a planner-selected alternate can fall back. A started worker
             # might have made changes, even when its eventual response was lost.
             if (run.get("goal") and not selection and task.provider
@@ -360,11 +477,11 @@ async def _execute(service, db, run, specs, states, graph):
     run["status"] = ("completed" if all(row["status"] == "completed" for row in states.values())
                      else "failed")
     _save(db, run, [])
-    return _view(run, states)
+    return _view(db, run, states)
 
 
 async def run_swarm(service, tasks: list[dict], concurrency: int = 4, *,
-                    goal: str | None = None) -> dict:
+                    goal: str | None = None, anchor_item_id: str | None = None) -> dict:
     """Run a dependency graph in the parent workspace, with no automatic retries."""
     if (not isinstance(tasks, list) or type(concurrency) is not int or concurrency < 1):
         raise ValueError("Expected a task list and positive integer concurrency")
@@ -393,6 +510,11 @@ async def run_swarm(service, tasks: list[dict], concurrency: int = 4, *,
     with _database(root, create=True) as db, _lease(root, key) as acquired:
         if not acquired:
             raise ValueError("Swarm is already running")
+        _bind_returning_agents(db, run["binding"], specs, states)
+        if anchor_item_id:
+            run["anchorItemId"] = anchor_item_id
+            if not run["manual"]:
+                _launch(db, anchor_item_id, {"tasks": tasks, "concurrency": concurrency}, run=key)
         _save(db, run, states.values(), specs)
         return await _execute(service, db, run, specs, states, graph)
 
@@ -415,7 +537,7 @@ async def retry_swarm(service, swarm_id: str) -> dict:
                 # Checkpoints from before roles were introduced contain only workers.
                 row.setdefault("agentId", "agent_" + uuid.uuid4().hex)
                 row.setdefault("role", "worker")
-                for key in ("threadId", "error", "output", "reply"):
+                for key in ("error", "output", "reply"):
                     row.pop(key, None)
                 changed.append(row)
         run["status"] = "running"

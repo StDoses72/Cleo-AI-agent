@@ -354,6 +354,19 @@ try {
     return { status: response.status, csp: response.headers.get("content-security-policy") };
   });
   assert.deepEqual(served, { status: 200, csp: DEMO_CSP }, "A7: demo responses carry the demo CSP");
+  // The reporter goes after the doctype even when comments come before it: the demo stays in
+  // standards mode. A demo without one is in quirks mode, as it would be on its own.
+  const modes = await application.evaluate(async ({ BrowserWindow }, pages) => {
+    const result = [];
+    for (const html of pages) {
+      const view = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+      await view.loadURL(`cleo-demo://0123456789abcdef/?d=${Buffer.from(html).toString("base64url")}`);
+      result.push(await view.webContents.executeJavaScript("document.compatMode"));
+      view.destroy();
+    }
+    return result;
+  }, ["<!-- demo --><!doctype html><p>Demo</p>", "\n<!-- a -->\n<!-- b --><!DOCTYPE html><p>Demo</p>", "<!doctype html><p>Demo</p>", "<p>Demo</p>"]);
+  assert.deepEqual(modes, ["CSS1Compat", "CSS1Compat", "CSS1Compat", "BackCompat"], "A demo keeps the mode its own HTML asks for");
 
   // A5: a reply streaming in. Open fence: a placeholder and no script; closed: it mounts once; more
   // text afterwards neither reloads it nor resets its state.

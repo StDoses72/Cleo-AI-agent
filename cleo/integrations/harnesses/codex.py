@@ -74,6 +74,22 @@ _TOOL_ITEM_TYPES = {
 }
 
 
+def _missing_rollout(error: JsonRpcError, native_id: str) -> bool:
+    return (error.code == -32600
+            and error.message == f"no rollout found for thread id {native_id}")
+
+
+async def _archive_thread(client: AsyncCodex, native_id: str) -> bool:
+    try:
+        await client.thread_archive(native_id)
+    except JsonRpcError as error:
+        # Codex creates its rollout on the first native turn.
+        if _missing_rollout(error, native_id):
+            return False
+        raise
+    return True
+
+
 def writer_busy(error: BaseException) -> bool:
     """Purpose: Whether a resume failed because another process holds the session's writer.
 
@@ -332,10 +348,7 @@ class CodexProvider:
             )
         except JsonRpcError as error:
             await client.close()
-            if (
-                error.code == -32600
-                and error.message == f"no rollout found for thread id {native_session_id}"
-            ):
+            if _missing_rollout(error, native_session_id):
                 raise NativeSessionNotFoundError(str(error)) from error
             if writer_busy(error):
                 raise NativeSessionBusyError(tr("codex.session_in_use_elsewhere")) from error
@@ -1137,20 +1150,21 @@ class CodexProvider:
         async with runtime.lock:
             await runtime.thread.compact()
 
-    async def archive_session(self, session_id: str) -> None:
+    async def archive_session(self, session_id: str) -> bool:
         """Archive an idle thread. A failed archive leaves its route usable."""
         runtime = self._sessions[session_id]
         async with runtime.lock:
             if runtime.active_turn is not None:
                 raise ValueError(tr("service.archive_busy"))
-            await runtime.client.thread_archive(runtime.thread.id)
+            archived = await _archive_thread(runtime.client, runtime.thread.id)
             self._sessions.pop(session_id)
         await runtime.client.close()
+        return archived
 
-    async def archive_native_session(self, native_id: str) -> None:
+    async def archive_native_session(self, native_id: str) -> bool:
         """Archive after the app or idle release closed the original client."""
         async with self._client() as client:
-            await client.thread_archive(native_id)
+            return await _archive_thread(client, native_id)
 
     async def unarchive_session(self, native_id: str) -> None:
         """Older Codex clients may only support local restoration."""

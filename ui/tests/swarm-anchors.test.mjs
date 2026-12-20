@@ -105,3 +105,32 @@ test("with earlier history not loaded, the newest swarms are the ones in view", 
   const timed = [user("q2", "/swarm 二", "10:02"), reply("a2", "10:10"), user("q3", "/swarm 三", "14:30")];
   assert.deepEqual(places(anchorSwarms(timed, runs.slice(1), true)), { placed: { q2: ["swarm_b"] }, loose: ["swarm_a"] });
 });
+
+test("a swarm that recorded where it started goes there, whatever the clock says", () => {
+  // Two manual swarms: the first is planned until 10:01, and the second request comes in that same
+  // minute, its swarm made at 10:02. By the clock alone the first swarm looks like the second's.
+  const items = [user("first", "/swarm 检查兼容性", "10:00"), user("second", "/swarm 审查权限", "10:01"), reply("answer", "10:03")];
+  const first = { ...swarm("swarm_a", "10:01"), anchorItemId: "first" };
+  const second = { ...swarm("swarm_b", "10:02"), anchorItemId: "second" };
+  assert.deepEqual(places(anchorSwarms(items, [first, second])), { placed: { first: ["swarm_a"], second: ["swarm_b"] }, loose: [] });
+  // Without what they recorded, the old matching is all there is to go by.
+  const { anchorItemId: _a, ...oldFirst } = first;
+  const { anchorItemId: _b, ...oldSecond } = second;
+  assert.deepEqual(places(anchorSwarms(items, [oldFirst, oldSecond])).loose, ["swarm_b"]);
+  // A swarm from before anchors were recorded is matched among the starting points the newer ones leave.
+  const older = [user("old", "/swarm 旧任务", "08:00"), reply("old-answer", "08:05"), ...items];
+  assert.deepEqual(places(anchorSwarms(older, [swarm("swarm_old", "08:01"), first, second])),
+    { placed: { old: ["swarm_old"], first: ["swarm_a"], second: ["swarm_b"] }, loose: [] });
+});
+
+test("an agent's swarm is anchored to its call, or to the call's turn until the call is reported", () => {
+  const items = [user("ask", "做一下", "09:00"), call("tool", "", { turnId: "turn-1", status: "running" }), reply("answer", "09:05")];
+  const run = { ...swarm("swarm_a", "09:01"), manual: false };
+  assert.deepEqual(places(anchorSwarms(items, [{ ...run, anchorItemId: "tool" }])).placed, { tool: ["swarm_a"] });
+  assert.deepEqual(places(anchorSwarms(items, [{ ...run, anchorItemId: "turn-1" }])).placed, { tool: ["swarm_a"] });
+  // Its turn is loaded but the call is not yet: the turn's first item stands for it.
+  assert.deepEqual(places(anchorSwarms([{ ...user("ask", "做一下"), turnId: "turn-2" }], [{ ...run, anchorItemId: "turn-2" }])).placed,
+    { ask: ["swarm_a"] });
+  // Started from history that is not loaded: it is loose, not given to another starting point.
+  assert.deepEqual(places(anchorSwarms(items, [{ ...run, anchorItemId: "earlier" }])), { placed: {}, loose: ["swarm_a"] });
+});

@@ -42,13 +42,21 @@ try {
     if (keep) fixture.projects = fixture.projects.filter(project => project.managed || project.space !== "productivity" || keep.includes(project.id));
     if (variant === "subtasks") {
       const child = id => fixture.threads.find(thread => thread.id === id);
-      // The approval the subtask waits on, as the backend reports it with the thread.
-      Object.assign(child("agent-sidebar-refactor"), { status: "running", pendingApprovals: [{
-        id: "approval-sub", kind: "command", method: "item/commandExecution/requestApproval", threadId: "agent-sidebar-refactor",
+      // The approval the subtask waits on, as the backend reports it: held by the conversation
+      // that answers it, naming the worker that asked.
+      Object.assign(child("desktop-ui"), { status: "running", pendingApprovals: [{
+        id: "approval-sub", kind: "command", method: "item/commandExecution/requestApproval", threadId: "desktop-ui",
+        originThreadId: "agent-sidebar-refactor",
         turnId: "turn-sub", itemId: "item-sub", command: "npm test", cwd: "", reason: "", availableDecisions: ["accept", "decline"],
         commandActions: [], permissions: null, grantRoot: null, startedAtMs: null,
       }] });
+      Object.assign(child("agent-sidebar-refactor"), { status: "running" });
       Object.assign(child("agent-regression-tests"), { status: "running" });
+      // A sibling that failed earlier, listed first and written to last, must not hide the live
+      // approval: the row shows and opens the subtask awaiting it.
+      fixture.threads.unshift({ ...structuredClone(child("agent-sidebar-refactor")), id: "agent-failed-earlier",
+        routingTaskId: "task_failed_earlier", title: "早先失败的子任务", status: "attention", pendingApprovals: [],
+        lastQueryAt: 9e12, items: [], changes: [], changeHistory: [] });
       fixture.threads.push({ ...structuredClone(template), id: "orphan-subtask", parentId: "gone", routingTaskId: "task_gone",
         title: "孤立的子任务", lastQueryAt: 9e12, items: [], changes: [], changeHistory: [] });
     }
@@ -62,6 +70,7 @@ try {
         if (method === "get_productivity_models") return { provider: "codex", source: "sdk", models: [] };
         if (method === "get_model_settings") return { profiles: [], connections: [], activeAgent: "", activeDreamAgent: "" };
         if (method === "stream_turn") return null;
+        if (method === "resolve_approval") { (window.approvalDecisions ??= []).push(params); return null; }
         throw new Error(`Unhandled fixture method: ${method}`);
       },
       confirmHealthy: async () => {}, onStreamEvent: () => () => {},
@@ -173,17 +182,34 @@ try {
   const parent = needsYou.getByRole("button", { name: "完成独立桌面 UI（等待审批 · 2 个子任务运行中）", exact: true });
   await parent.waitFor();
   assert.equal(await folder(cleo).getByText("完成独立桌面 UI", { exact: true }).count(), 0, "Listed once");
-  for (const name of ["侧栏与导航重构", "补充回归测试"]) assert.equal(await sidebar.getByText(name).count(), 0);
+  for (const name of ["侧栏与导航重构", "补充回归测试", "早先失败的子任务"]) assert.equal(await sidebar.getByText(name).count(), 0);
   await sidebar.getByRole("button", { name: /^孤立的子任务/ }).waitFor();
   await parent.click();
   await page.locator(".breadcrumb strong").filter({ hasText: "侧栏与导航重构" }).waitFor();
   assert.equal(await parent.getAttribute("aria-current"), "true", "The parent stands for its open subtask");
+  // The approval is asked in the subtask, so it shows there.
+  await page.getByTestId("approval-prompt").waitFor();
+  assert.match(await page.getByTestId("approval-prompt").innerText(), /npm test/);
   // Search still finds subtasks by name.
   await page.getByTestId("open-search").click();
   await page.getByRole("combobox", { name: "搜索命令" }).fill("补充回归");
   await page.getByRole("option", { name: /补充回归测试/ }).click();
   await page.locator(".breadcrumb strong").filter({ hasText: "补充回归测试" }).waitFor();
   assert.equal(await parent.getAttribute("aria-current"), "true");
+  // The worker asked, but the decision is answered through the conversation that holds it.
+  await parent.click();
+  await page.getByTestId("approval-prompt").waitFor();
+  await page.getByTestId("approval-deny").click();
+  await page.waitForFunction(() => window.approvalDecisions?.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.approvalDecisions),
+    [{ thread_id: "desktop-ui", approval_id: "approval-sub", decision: "decline" }]);
+  await page.getByTestId("approval-prompt").waitFor({ state: "detached" });
+  // With the approval answered, the earlier failure is what is left for the user: the row says so
+  // and now opens that sibling.
+  const failedLeft = needsYou.getByRole("button", { name: "完成独立桌面 UI（需要查看 · 2 个子任务运行中）", exact: true });
+  await failedLeft.waitFor();
+  await failedLeft.click();
+  await page.locator(".breadcrumb strong").filter({ hasText: "早先失败的子任务" }).waitFor();
   await page.close();
 
   // A touch screen has no hover to reveal it: the "+" is always shown there.

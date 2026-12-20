@@ -293,6 +293,9 @@ class AgentService:
         project_path: str = ".",
         model: str | None = None,
         project: str | None = None,
+        *,
+        expected_handle: str | None = None,
+        launch_options: SessionOptions | None = None,
     ) -> AgentSession:
         """Purpose: Resume a task, reconnecting a confirmed missing empty native draft.
 
@@ -309,9 +312,11 @@ class AgentService:
         if stored and stored["status"] == "archived":
             raise ValueError(tr("service.restore_before_opening"))
         stored_handle = (stored or {}).get("id")
+        if expected_handle is not None and stored_handle != expected_handle:
+            raise ValueError("Native session no longer belongs to the requested task")
         if stored_handle in self._sessions:
             raise ValueError(f"Session {stored_handle} is already active.")
-        saved_options = self._saved_session_options(stored_handle)
+        saved_options = launch_options or self._saved_session_options(stored_handle)
         role = stored_swarm_role(stored or {})
         selected_model = model
         if selected_model is None and saved_options is not None:
@@ -351,7 +356,7 @@ class AgentService:
         except NativeSessionNotFoundError:
             # A thread created but never used may not have a rollout on disk. Only
             # reconnect an empty local task; failures to read history stay failures.
-            if not stored_handle:
+            if not stored_handle or expected_handle is not None:
                 raise
             events = self._store.read_events(stored_handle)
             manifest = self._store.load_manifest(stored_handle)
@@ -359,9 +364,11 @@ class AgentService:
                 not events
                 or len(events) != manifest.get("last_event_seq")
                 or any(
-                    # A project move appends its own marker without any conversation.
-                    event.get("type")
-                    not in {"session_created", "session_closed", "session_project_moved"}
+                    # Moving, archiving and restoring a draft add no conversation.
+                    event.get("type") not in {
+                        "session_created", "session_closed", "session_project_moved",
+                        "session_archived", "session_unarchived",
+                    }
                     for event in events
                 )
             ):
@@ -788,6 +795,10 @@ class AgentService:
                     else:
                         if stored is not None:
                             await save(stored)
+                            if bound and event.type == "tool_call":
+                                from cleo.routing.scope import record_swarm_call
+
+                                await record_swarm_call(self._store, session_id, stored["data"])
                             live_events.add(id(event))
                         try:
                             await emit_event(on_event, projected)
@@ -811,6 +822,7 @@ class AgentService:
 
         consumer: asyncio.Task[None] | None = None
         prompt_error: Exception | asyncio.CancelledError | None = None
+        bound = False
 
         try:
             from cleo.runtime.timing import phase
@@ -845,6 +857,8 @@ class AgentService:
                 tag(route.provider_session_id, turn_key)
             from cleo.runtime.timing import mark
 
+            bound = bind_parent(self._store, route.provider, route.provider_session_id, session_id,
+                                turn_id=turn_key)
             mark("handedOff")
             turn = await route.provider.prompt(
                 route.provider_session_id,
@@ -857,6 +871,10 @@ class AgentService:
                 mark("firstEvent")
         except (Exception, asyncio.CancelledError) as exc:
             prompt_error = exc
+        finally:
+            if bound:
+                with suppress(OSError, KeyError):
+                    bind_parent(self._store, route.provider, route.provider_session_id, session_id)
 
         async def finalize() -> AgentResult:
             nonlocal closing
@@ -1476,26 +1494,30 @@ class AgentService:
         )
         self._store.refresh_compact(session_id)
 
-    async def archive_session(self, session_id: str) -> None:
+    async def archive_session(self, session_id: str, *, owner: str | None = None) -> None:
         """Archive a live route or a persisted native thread without resuming it."""
         manifest = self._store.load_manifest(session_id)
         if manifest["status"] == "archived":
             return
         if manifest["status"] == "running":
             raise ValueError(tr("service.archive_busy"))
+        native = False
         route = self._sessions.get(session_id)
         if route is not None:
             if self.pending_questions(session_id):
                 raise ValueError(tr("service.archive_busy"))
             archive = getattr(route.provider, "archive_session", None)
-            await (archive or route.provider.close)(route.provider_session_id)
+            if archive:
+                native = await archive(route.provider_session_id) is not False
+            else:
+                await route.provider.close(route.provider_session_id)
             self._sessions.pop(session_id, None)
         else:
             provider = self._providers.get(manifest["provider"])
             archive_native = getattr(provider, "archive_native_session", None)
             if archive_native and manifest.get("native_session_id"):
-                await archive_native(manifest["native_session_id"])
-        set_archived(self._store, session_id, True)
+                native = await archive_native(manifest["native_session_id"]) is not False
+        set_archived(self._store, session_id, True, owner=owner, native=native)
 
     async def unarchive_session(self, session_id: str) -> None:
         """Restore by native id even after restart. Open the route only on the next turn."""
@@ -1504,7 +1526,7 @@ class AgentService:
             return
         provider = self._providers.get(manifest["provider"])
         restore = getattr(provider, "unarchive_session", None)
-        if restore and manifest.get("native_session_id"):
+        if restore and manifest.get("native_session_id") and manifest.get("native_archived", True):
             await restore(manifest["native_session_id"])
         set_archived(self._store, session_id, False)
 

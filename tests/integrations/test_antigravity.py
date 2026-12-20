@@ -285,6 +285,7 @@ def test_antigravity_swarm_keys_are_session_scoped_and_survive_restart(tmp_path,
                 assert server.name == "cleo"
                 assert key and key not in keys
                 keys.add(key)
+                assert server.args[server.args.index("--protocol-version") + 1] == "2"
                 assert server.args[-2:] == ["--swarm-parent-key", key]
                 assert ("--planner" in server.args) == (role == "planner")
                 if role == "planner":

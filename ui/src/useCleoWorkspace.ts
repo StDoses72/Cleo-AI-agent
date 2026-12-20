@@ -1,7 +1,7 @@
 import { getLanguage } from "../electron/i18n.mjs";
 import { t as tr } from "../electron/i18n.mjs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { requestKey } from "./request-key";
+import { approvalOrigin, requestKey } from "./request-key";
 import { cleoClient } from "./services/cleoClient";
 import { boundTimeline, placeLiveItem } from "./timeline-cache";
 import { useTimelineHistory } from "./useTimelineHistory";
@@ -226,9 +226,13 @@ export function useCleoWorkspace() {
   snapshotRef.current = snapshot;
   const draftKey = activeThreadId ?? `new:${activeSpace}:${activeProjectId}`;
   const startingRun = startingKeys.includes(draftKey);
-  const approvalPendingId = pendingApprovals.find(request => request.threadId === activeThreadId
-    && approvalPending.includes(requestKey(request.threadId, request.id)))?.id ?? null;
-  const approvalError = activeThreadId ? approvalErrors[activeThreadId] ?? null : null;
+  // A worker's approval is answered through the conversation that owns it (`threadId`) but asked
+  // from the worker (`originThreadId`): it shows there first, and in its owner while no worker of its own is open.
+  const activeApproval = activeThreadId ? pendingApprovals.find(request => approvalOrigin(request) === activeThreadId)
+    ?? pendingApprovals.find(request => request.threadId === activeThreadId) ?? null : null;
+  const approvalPendingId = activeApproval && approvalPending.includes(requestKey(activeApproval.threadId, activeApproval.id))
+    ? activeApproval.id : null;
+  const approvalError = activeThreadId ? approvalErrors[activeApproval?.threadId ?? activeThreadId] ?? null : null;
   const draft = drafts[draftKey] ?? emptyDraft;
   const updateDraft = (key: string, update: (draft: ComposerDraft) => ComposerDraft) => {
     setDrafts((current) => ({ ...current, [key]: update(current[key] ?? emptyDraft) }));
@@ -455,6 +459,14 @@ export function useCleoWorkspace() {
       ] };
     });
     return refreshed;
+  };
+  /** What an operation put away leaves the workspace, though a refresh keeps a conversation read
+   * meanwhile: listed before `refreshed` and missing from it. Only one created meanwhile stays, or
+   * one a run still holds (the archiving path itself releases its own lock first). */
+  const forgetRemoved = (listed: Set<string>, refreshed: WorkspaceSnapshot) => {
+    const kept = new Set(refreshed.threads.map(thread => thread.id));
+    setSnapshot(current => current && { ...current, threads: current.threads.filter(thread => kept.has(thread.id)
+      || !listed.has(thread.id) || runLocks.current.has(thread.id)) });
   };
 
   // A node receives its threadId after its first "running" event. Fetch just that
@@ -1038,6 +1050,7 @@ export function useCleoWorkspace() {
       lastListRefresh = Date.now();
       void refreshWorkspace(() => cleoClient.loadWorkspace()).catch(() => {});
     };
+    let removed: { listed: Set<string>; refreshed: WorkspaceSnapshot } | null = null;
     const subtaskPoll = window.setInterval(() => { if (delegating && Date.now() - lastListRefresh > 4000) refreshSubtasks(); }, 4000);
     // The workflow node sessions this run carried live output for.
     const nodeThreads = new Set<string>();
@@ -1117,7 +1130,11 @@ export function useCleoWorkspace() {
             terminal: [...(current.terminal ?? []), event.chunk],
           }));
         } else if (event.type === "refresh") {
+          const listed = new Set(snapshotRef.current?.threads.map(item => item.id));
           const refreshed = await refreshWorkspace(() => cleoClient.loadWorkspace());
+          // The command took this conversation away (`/archive`); this turn's lock still keeps it
+          // listed, so it is put away once the lock is released.
+          removed = refreshed.threads.some(item => item.id === threadId) ? null : { listed, refreshed };
           const next = refreshed.threads.find((item) => item.id === event.activeThreadId);
           if (canNavigate()) {
             setActiveThreadId(event.activeThreadId);
@@ -1126,6 +1143,8 @@ export function useCleoWorkspace() {
         } else if (event.type === "approval-request") {
           approvalVersions.current.set(threadId, (approvalVersions.current.get(threadId) ?? 0) + 1);
           const request = { ...event.request, threadId };
+          // A worker can ask before the subtask poll has listed it.
+          if (request.originThreadId && !snapshotRef.current?.threads.some(thread => thread.id === request.originThreadId)) refreshSubtasks();
           setPendingApprovals((current) => [
             ...current.filter((candidate) => candidate.threadId !== threadId || candidate.id !== request.id),
             request,
@@ -1224,6 +1243,7 @@ export function useCleoWorkspace() {
         }
         runLocks.current.delete(threadId);
         setRuns(current => { const next = { ...current }; if (next[threadId] === token) delete next[threadId]; return next; });
+        if (removed) forgetRemoved(removed.listed, removed.refreshed);
         setPendingApprovals((current) => current.filter(
           (candidate) => candidate.threadId !== threadId,
         ));
@@ -1233,7 +1253,7 @@ export function useCleoWorkspace() {
         // A message whose delivery is unknown waits for the user to send it again, and the
         // messages queued with it wait too: none is sent ahead of it on its own (#210).
         const waiting = queuesRef.current[threadId] ?? [];
-        if (!failed && !cancellingRuns.current.has(token) && waiting.length
+        if (!removed && !failed && !cancellingRuns.current.has(token) && waiting.length
             && !waiting.some(item => item.deliveryId) && !runLocks.current.has(threadId)) {
           setQueues(current => ({ ...current, [threadId]: [] }));
           void sendQueuedMessages(thread, waiting);
@@ -1326,7 +1346,7 @@ export function useCleoWorkspace() {
   };
 
   const resolveApproval = async (decision: ApprovalDecision) => {
-    const request = pendingApprovals.find(candidate => candidate.threadId === activeThreadId);
+    const request = activeApproval;
     if (!request) return;
     const key = requestKey(request.threadId, request.id);
     if (approvalSending.current.has(key)) return;
@@ -1972,10 +1992,7 @@ export function useCleoWorkspace() {
   const archive = async (operation: () => Promise<WorkspaceSnapshot>) => {
     const listed = new Set(snapshot?.threads.map(thread => thread.id));
     const refreshed = await refreshWorkspace(operation);
-    // A conversation read while it was being archived is still put away: only one created meanwhile stays.
-    const kept = new Set(refreshed.threads.map(thread => thread.id));
-    setSnapshot(current => current && { ...current, threads: current.threads.filter(thread => kept.has(thread.id)
-      || !listed.has(thread.id) || runLocks.current.has(thread.id)) });
+    forgetRemoved(listed, refreshed);
     leaveHidden(refreshed);
     return refreshed;
   };
@@ -2020,7 +2037,10 @@ export function useCleoWorkspace() {
       setModelSettingsLoading(false);
     }
   };
-  const waitingFor = (thread: Thread) => pendingApprovals.some(request => request.threadId === thread.id) ? "approval" as const
+  // A worker's approval marks the worker, or its owner while the worker is not listed yet.
+  const listed = new Set(snapshot?.threads.map(thread => thread.id));
+  const waitingAt = (request: ApprovalRequest) => listed.has(approvalOrigin(request)) ? approvalOrigin(request) : request.threadId;
+  const waitingFor = (thread: Thread) => pendingApprovals.some(request => waitingAt(request) === thread.id) ? "approval" as const
     : questions.pending.some(request => request.threadId === thread.id) ? "question" as const : undefined;
 
   return {
@@ -2060,6 +2080,7 @@ export function useCleoWorkspace() {
     runtimeModelsLoading,
     runtimeModelsError,
     pendingApprovals,
+    activeApproval,
     approvalPendingId,
     approvalError,
     retargetDraft,

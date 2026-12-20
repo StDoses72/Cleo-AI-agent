@@ -70,7 +70,7 @@ class CommandRegistry:
         await self.resolve(context.command, context.argument).handler(context)
 
 
-def _refresh(context: CommandContext, thread_id: str, space: str) -> Awaitable[None]:
+def _refresh(context: CommandContext, thread_id: str | None, space: str) -> Awaitable[None]:
     return context.emit({"type": "refresh", "activeThreadId": thread_id, "space": space})
 
 
@@ -192,12 +192,12 @@ async def _task_option(context: CommandContext) -> None:
 async def _task_cd(context: CommandContext) -> None:
     manifest = context.manifest
     target = resolve_productivity_cwd(context.argument, context.session.project_path)
-    next_session = await context.adapter.create_session(
-        manifest["provider"],
-        project_path=target,
-        project=path_name(target, manifest["project"]),
-    )
-    await context.service._adopt_productivity_session(next_session)
+    project = path_name(target, manifest["project"])
+    with context.service._archive.writing_project("productivity", project):
+        next_session = await context.adapter.create_session(
+            manifest["provider"], project_path=target, project=project,
+        )
+        await context.service._adopt_productivity_session(next_session)
     await _refresh(context, next_session.id, "productivity")
 
 
@@ -208,13 +208,20 @@ async def _task_resume(context: CommandContext) -> None:
 
 
 async def _task_resume_native(context: CommandContext) -> None:
-    resumed = await context.adapter.resume_session(
-        context.manifest["provider"],
-        context.argument,
-        project_path=context.session.project_path,
-        project=context.manifest["project"],
+    service, provider = context.service, context.manifest["provider"]
+    # A known native ID reuses its existing handle, possibly in a different project.
+    stored = service.store.find_by_native_session(
+        provider=provider, native_session_id=context.argument, space="productivity",
     )
-    await context.service._adopt_productivity_session(resumed)
+    project = (stored or context.manifest)["project"]
+    with service._archive.writing_project("productivity", project):
+        if stored:
+            service._archive.check_open(stored)
+        resumed = await context.adapter.resume_session(
+            provider, context.argument, project=project,
+            project_path=(stored or {}).get("cwd") or context.session.project_path,
+        )
+        await service._adopt_productivity_session(resumed)
     await _refresh(context, resumed.id, "productivity")
 
 
@@ -247,8 +254,9 @@ async def _task_account(context: CommandContext) -> None:
 
 
 async def _task_fork(context: CommandContext) -> None:
-    forked = await context.adapter.fork_session(context.manifest["id"])
-    await context.service._adopt_productivity_session(forked)
+    with context.service._archive.writing_project("productivity", context.manifest["project"]):
+        forked = await context.adapter.fork_session(context.manifest["id"])
+        await context.service._adopt_productivity_session(forked)
     await _refresh(context, forked.id, "productivity")
 
 
@@ -269,7 +277,12 @@ async def _task_compact(context: CommandContext) -> None:
 
 async def _task_archive(context: CommandContext) -> None:
     await context.service._archive.thread(context.manifest["id"], True, command=True)
-    await _task_new(context)
+    try:
+        await _task_new(context)
+    except (Exception, asyncio.CancelledError):
+        # The archive already committed. Drop its rows even without a replacement.
+        await _refresh(context, None, "productivity")
+        raise
 
 
 async def _task_quit(context: CommandContext) -> None:

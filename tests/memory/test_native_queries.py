@@ -141,3 +141,28 @@ def test_acp_load_replay_is_ephemeral(homes):
     assert [e["content"] for e in reopened.read_events("acp1") if e.get("content")] == [
         "continue", "reply-sentinel"]
     assert "reply-sentinel" not in str(SessionStore(root).read_events("acp1"))
+
+
+def test_steering_does_not_change_snapshot_after_cancel_and_switch(homes):
+    path = transcript(homes, "claude", "review", "after steering")
+    store = SessionStore(homes / "cleo/memory")
+    scope = dict(session_id="main", space="productivity", project="work")
+    store.create_session(**scope, provider="claude", owner_type="user")
+    store.update_manifest("main", native_history="claude")
+    store.append_events(**scope, events=[
+        {"id": "first", "type": "user_message", "actor": "agent", "content": "review"},
+        {"id": "steer", "type": "user_message", "actor": "user", "content": "also check",
+         "data": {"steer_id": "midturn", "turn_id": "first"}},
+        {"type": "assistant_message", "actor": "claude", "content": "after steering",
+         "data": {"turn_id": "first"}},
+        {"type": "session_completed", "actor": "system", "data": {"turn_id": "first"}},
+    ], manifest_updates={"native_session_id": "native1"})
+    store.set_status("main", "cancelled")
+    context = ConversationContext(store)
+    snapshot = context.prepare("main", store.read_events("main"))
+    store.update_manifest("main", provider="codex", native_history="codex",
+                          native_session_id="new-thread")
+    assert "after steering" in str(context.load(snapshot.binding)["records"])
+    path.unlink()
+    with pytest.raises(ValueError, match="source changed"):
+        context.load(snapshot.binding)

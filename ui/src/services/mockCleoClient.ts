@@ -279,7 +279,8 @@ export class MockCleoClient implements CleoClient {
     return ids;
   }
 
-  private async changeArchive(kind: "project" | "thread", id: string, archive: boolean): Promise<WorkspaceSnapshot> {
+  /** `command`: the conversation whose own turn runs `/archive`; that turn does not hold it. */
+  private async changeArchive(kind: "project" | "thread", id: string, archive: boolean, command?: string): Promise<WorkspaceSnapshot> {
     await this.seeded;
     this.syncWorkflowSessions();
     const project = kind === "project";
@@ -294,7 +295,7 @@ export class MockCleoClient implements CleoClient {
     }
     if ((project ? this.archivedProjects : this.archivedThreads).has(id) === archive) return this.visibleWorkspace();
     const ids = this.includeTasks(group);
-    if (archive && group.some(thread => thread.status === "running" || this.activeRuns.has(thread.id)
+    if (archive && group.filter(thread => thread.id !== command).some(thread => thread.status === "running" || this.activeRuns.has(thread.id)
       || thread.waitingFor || thread.pendingApprovals?.length || thread.pendingQuestions?.length
       || this.workflows.run(this.workflowRuns.get(thread.id) ?? "")?.status === "waiting"
       || [...this.questions.values()].some(q => q.request.threadId === thread.id)
@@ -578,7 +579,7 @@ export class MockCleoClient implements CleoClient {
         yield { type: "question-resolved", request: clone(questionItem.request) };
         if (!answers) return;
       }
-      for await (const event of this.mockTurn(threadId, prompt, attachments)) {
+      for await (const event of this.mockTurn(threadId, prompt, attachments, turnId)) {
         if (this.runVersions.get(threadId) !== version) return;
         if (event.type === "upsert-item") {
           event.item = { ...event.item, turnId };
@@ -600,11 +601,45 @@ export class MockCleoClient implements CleoClient {
     }
   }
 
+  /** A worker that asks for approval, as the backend forwards it: the request is the parent's to
+   * answer (`threadId`) and names the worker that asked (`originThreadId`). */
+  private async *workerApproval(threadId: string, run: import("../types").SwarmRun,
+    task: import("../types").SwarmTask): AsyncGenerator<StreamEvent, ApprovalDecision> {
+    const parent = snapshot.threads.find(thread => thread.id === threadId)!;
+    const childId = `${run.id}-${task.id}`;
+    task.threadId = childId;
+    snapshot.threads.push({ ...clone(parent), id: childId, parentId: threadId, routingTaskId: `task_${task.id}`, swarmRole: task.role,
+      title: task.part, summary: task.part, status: "running", items: [], changes: [], changeHistory: [], lastQueryAt: Date.now() });
+    const approvalId = `${childId}-approval`;
+    yield { type: "approval-request", request: {
+      id: approvalId, kind: "command", method: "item/commandExecution/requestApproval",
+      threadId, originThreadId: childId, turnId: `${childId}-turn`, itemId: `${childId}-tool`,
+      command: "git commit -m \"Swarm worker change\"", cwd: "D:\\Projects\\Cleo-AI-agent",
+      reason: "This command writes protected Git metadata on the current branch.",
+      availableDecisions: ["accept", "decline", "cancel"], commandActions: [], permissions: null, grantRoot: null, startedAtMs: Date.now(),
+    } };
+    const decision = await new Promise<ApprovalDecision>(resolve => this.approvalResolvers.set(approvalId, { threadId, resolve }));
+    this.approvalResolvers.delete(approvalId);
+    yield { type: "approval-resolved", response: { id: approvalId, decision } };
+    const child = snapshot.threads.find(thread => thread.id === childId)!;
+    child.status = decision === "accept" || decision === "acceptForSession" ? "completed" : "attention";
+    return decision;
+  }
+
   private async *mockTurn(
     threadId: string,
     prompt: string,
     _attachments: Attachment[] = [],
+    turnId?: string,
   ): AsyncGenerator<StreamEvent> {
+    if (prompt.trim() === "/archive") {
+      // As the backend runs it: the conversation is archived with its subtasks, and a new task opens.
+      const thread = snapshot.threads.find(item => item.id === threadId)!;
+      await this.changeArchive("thread", threadId, true, threadId);
+      const created = await this.createThread(thread.space, thread.projectId);
+      yield { type: "refresh", activeThreadId: created.id, space: thread.space };
+      return;
+    }
     if (prompt.startsWith("/swarm ")) {
       const spec = prompt.slice(7).trim();
       const previous = this.swarms.get(threadId) ?? [];
@@ -615,7 +650,8 @@ export class MockCleoClient implements CleoClient {
       ], concurrency: 4 };
       const run: import("../types").SwarmRun = spec.startsWith("retry ")
         ? previous.find(item => item.id === spec.slice(6))!
-        : { id: crypto.randomUUID(), manual: true, planned: !input.tasks, status: "running", createdAt: Date.now(), updatedAt: Date.now(),
+        // As the backend records it: the user's request that started the swarm.
+        : { id: crypto.randomUUID(), anchorItemId: turnId, manual: true, planned: !input.tasks, status: "running", createdAt: Date.now(), updatedAt: Date.now(),
           concurrency: Math.min(plan.concurrency, plan.tasks.length),
           tasks: plan.tasks.map((t: Partial<import("../types").SwarmTask> & { id: string; prompt: string }) => ({
             id: t.id, part: t.part || t.prompt.slice(0, 80), after: t.after ?? [], status: "queued", attempts: 0,
@@ -624,8 +660,20 @@ export class MockCleoClient implements CleoClient {
       this.swarms.set(threadId, [run, ...previous.filter(item => item.id !== run.id)]);
       for (const task of run.tasks.filter(task => task.status !== "completed")) {
         task.status = "running"; task.attempts++; delete task.error;
-        await delay(400);
+        const asks = /审批|approval/i.test(plan.tasks.find((t: { id: string }) => t.id === task.id)?.prompt ?? "");
+        if (asks) {
+          const decision = yield* this.workerApproval(threadId, run, task);
+          if (decision === "decline" || decision === "cancel") {
+            task.status = "failed"; task.error = "审批被拒绝。";
+            continue;
+          }
+        } else await delay(400);
         task.status = "completed"; task.output = task.part + " · 完成";
+      }
+      if (run.tasks.some(task => task.status === "failed")) {
+        run.status = "failed"; run.updatedAt = Date.now();
+        yield { type: "done", summary: "Swarm" };
+        return;
       }
       run.status = "completed"; run.updatedAt = Date.now();
       yield { type: "upsert-item", item: {id: run.id, type: "message", role: "assistant", time: "",

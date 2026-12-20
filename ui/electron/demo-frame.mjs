@@ -21,14 +21,44 @@ const REPORTER = `<script>(function(){var w=window,p=w.parent,d=document,e=d.doc
   + `RO=w.ResizeObserver;function h(){post({type:"cleo-demo:height",height:ceil(e.scrollHeight)},"*")}`
   + `on.call(w,"DOMContentLoaded",function(){post({type:"cleo-demo:ready"},"*");h();`
   + `try{new RO(h).observe(e)}catch(x){}},true);on.call(w,"load",h,true)})()</script>`;
-// A leading doctype stays first, so the demo keeps standards mode.
-const DOCTYPE = /^\uFEFF?\s*<!doctype[^>]*>/i;
+const DOCTYPE = /<!doctype[^>]*>/iy;
+const SPACE = /[\t\n\f\r ]*/y;
+const COMMENT_END = /--!?>/g;
+
+/** Purpose: Find where the demo's doctype ends, so the reporter goes after it and the demo keeps
+ * standards mode. What the parser lets come before a doctype (a byte-order mark, whitespace,
+ * comments, `<?…>` and `<!…>` bogus comments) is stepped over in one pass, without backtracking.
+ * Input: the demo's HTML. Output: the offset just past the doctype, or 0 when there is none. */
+function afterDoctype(html) {
+  let at = html.startsWith("\uFEFF") ? 1 : 0;
+  for (;;) {
+    SPACE.lastIndex = at;
+    SPACE.exec(html);
+    at = SPACE.lastIndex;
+    DOCTYPE.lastIndex = at;
+    if (DOCTYPE.test(html)) return DOCTYPE.lastIndex;
+    let end;
+    if (html.startsWith("<!-->", at)) end = at + 5;
+    else if (html.startsWith("<!--->", at)) end = at + 6;
+    else if (html.startsWith("<!--", at)) {
+      // A comment ends at the first `-->`, or `--!>`.
+      COMMENT_END.lastIndex = at + 4;
+      if (!COMMENT_END.exec(html)) return 0;
+      end = COMMENT_END.lastIndex;
+    } else if (html.startsWith("<?", at) || html.startsWith("<!", at)) {
+      const close = html.indexOf(">", at + 2);
+      if (close < 0) return 0;
+      end = close + 1;
+    } else return 0;
+    at = end;
+  }
+}
 
 /** Purpose: Put the reporter in front of the demo. Input: the demo's HTML. Output: the served
- * document: after a leading doctype if there is one, otherwise at the very start. */
+ * document: after its doctype (and whatever precedes it) if there is one, otherwise at the very start. */
 function withReporter(html) {
-  const doctype = DOCTYPE.exec(html)?.[0] ?? "";
-  return `${doctype}${REPORTER}${html.slice(doctype.length)}`;
+  const split = afterDoctype(html);
+  return `${html.slice(0, split)}${REPORTER}${html.slice(split)}`;
 }
 
 const headers = { "Content-Security-Policy": DEMO_CSP, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",

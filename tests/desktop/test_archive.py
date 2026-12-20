@@ -232,3 +232,331 @@ def test_delete_archived_parent_does_not_surface_orphan_tasks_or_delete_forks(de
         assert [row["id"] for row in desktop.store.list_sessions()] == ["fork"]
 
     asyncio.run(scenario())
+
+
+def test_codex_no_rollout_is_local_only_across_project_restart(desktop, tmp_path):
+    from openai_codex.errors import JsonRpcError
+
+    from cleo.integrations.harnesses.codex import CodexProvider
+
+    async def scenario():
+        add(desktop, "empty")
+        add(desktop, "used")
+        client = AsyncMock()
+        client.__aenter__.return_value = client
+
+        async def archive(native_id):
+            if native_id == "native-empty":
+                raise JsonRpcError(-32600, f"no rollout found for thread id {native_id}")
+
+        client.thread_archive.side_effect = archive
+        provider = CodexProvider(default_model=None)
+        provider._client = lambda: client
+        adapter = AgentAdapter(tmp_path, session_store=desktop.store)
+        adapter.register(provider)
+        desktop._adapter_instance = adapter
+        project = "productivity:workspace"
+        assert not ids(await desktop.archive_project(project_id_value=project))
+        assert desktop.store.load_manifest("empty")["native_archived"] is False
+        assert desktop.store.load_manifest("used")["native_archived"] is True
+        reopened = DesktopService(settings_model=desktop.settings, runtime=Runtime(),
+                                  store=desktop.store, adapter=adapter)
+        assert ids(await reopened.unarchive_project(project_id_value=project)) == {"empty", "used"}
+        client.thread_unarchive.assert_awaited_once_with("native-used")
+        client.thread_archive.side_effect = JsonRpcError(
+            -32600, "no rollout found for thread id native-other",
+        )
+        with pytest.raises(JsonRpcError):
+            await reopened.archive_thread(thread_id="empty")
+        assert reopened.store.load_manifest("empty")["status"] == "created"
+
+    asyncio.run(scenario())
+
+
+def test_live_codex_without_rollout_releases_route():
+    from openai_codex.errors import JsonRpcError
+
+    from cleo.integrations.harnesses.codex import CodexProvider
+
+    async def scenario():
+        provider = CodexProvider(default_model=None)
+        client = AsyncMock()
+        client.thread_archive.side_effect = JsonRpcError(
+            -32600, "no rollout found for thread id unused",
+        )
+        provider._sessions["live"] = SimpleNamespace(
+            lock=asyncio.Lock(), active_turn=None, thread=SimpleNamespace(id="unused"),
+            client=client,
+        )
+        assert await provider.archive_session("live") is False
+        assert "live" not in provider._sessions
+        client.close.assert_awaited_once()
+
+    asyncio.run(scenario())
+
+
+def test_project_undo_only_restores_members_of_that_archive_after_restart(desktop):
+    async def scenario():
+        add(desktop, "previous")
+        add(desktop, "visible")
+        add(desktop, "other-project-child", parent="visible", project="general",
+            routing_task_id="job")
+        await desktop.archive_thread(thread_id="previous")
+        previous = desktop.store.load_manifest("previous")
+        await desktop.archive_project(project_id_value="productivity:workspace")
+        reopened = DesktopService(settings_model=desktop.settings, runtime=Runtime(),
+                                  adapter=FakeAdapter(desktop.store))
+        restored = await reopened.unarchive_project(project_id_value="productivity:workspace")
+        assert ids(restored) == {"visible", "other-project-child"}
+        assert ids(await reopened.list_archived()) == {"previous"}
+        assert reopened.store.load_manifest("previous") == previous
+
+    asyncio.run(scenario())
+
+
+def test_project_reservation_blocks_creation_and_move_until_archive_finishes(desktop, tmp_path):
+    async def scenario():
+        add(desktop, "root")
+        add(desktop, "neighbor", project="general")
+        entered = asyncio.Event()
+        resume = asyncio.Event()
+
+        async def pause(key):
+            entered.set()
+            await resume.wait()
+
+        desktop._adapter().archive_session = pause
+        project = "productivity:workspace"
+        pending = asyncio.create_task(desktop.archive_project(project_id_value=project))
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        try:
+            with pytest.raises(ValueError, match="请稍后重试"):
+                await desktop.create_thread(space="productivity", project_id_value=project)
+            with pytest.raises(ValueError, match="请稍后重试"):
+                await desktop.move_thread(thread_id="neighbor", project_id_value=project)
+            desktop._productivity_sessions["neighbor"] = SimpleNamespace(project_path=str(tmp_path))
+            with pytest.raises(ValueError, match="请稍后重试"):
+                await desktop.stream_turn(
+                    thread_id="neighbor", prompt="/cd workspace", attachments=[], emit=AsyncMock(),
+                )
+            assert {row["id"] for row in desktop.store.list_sessions()} == {"neighbor", "root"}
+            assert desktop._adapter().created_with is None
+            assert desktop.store.load_manifest("neighbor")["project"] == "general"
+        finally:
+            resume.set()
+            await pending
+        await desktop.unarchive_project(project_id_value=project)
+        await desktop.create_thread(space="productivity", project_id_value=project)
+
+    asyncio.run(scenario())
+
+
+def test_archive_rejects_already_inflight_creation(desktop):
+    async def scenario():
+        entered = asyncio.Event()
+        resume = asyncio.Event()
+        create = desktop._adapter().create_session
+
+        async def pause(*args, **kwargs):
+            entered.set()
+            await resume.wait()
+            return await create(*args, **kwargs)
+
+        desktop._adapter().create_session = pause
+        project = "productivity:general"
+        pending = asyncio.create_task(
+            desktop.create_thread(space="productivity", project_id_value=project),
+        )
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        try:
+            with pytest.raises(ValueError, match="请稍后重试"):
+                await desktop.archive_project(project_id_value=project)
+        finally:
+            resume.set()
+            await pending
+        assert not ids(await desktop.archive_project(project_id_value=project))
+
+    asyncio.run(scenario())
+
+
+def test_legacy_archive_adopts_nested_delegates_and_deletes_mixed_status_group(desktop):
+    async def scenario():
+        add(desktop, "parent", status="archived")
+        add(desktop, "child", parent="parent", routing_task_id="job", status="completed")
+        add(desktop, "node", parent="child", workflow_session={"nodeId": "n"}, status="failed")
+        add(desktop, "fork", parent="parent")
+        reopened = DesktopService(settings_model=desktop.settings, runtime=Runtime(),
+                                  adapter=FakeAdapter(desktop.store))
+        assert ids(await reopened.load_workspace()) == {"fork"}
+        assert ids(await reopened.list_archived()) == {"parent"}
+        for key in ("child", "node"):
+            manifest = reopened.store.load_manifest(key)
+            assert manifest["status"] == "archived"
+            assert manifest["native_archived"] is False
+        assert ids(await reopened.unarchive_thread(thread_id="parent")) == {
+            "parent", "child", "node", "fork",
+        }
+        assert reopened.store.load_manifest("child")["status"] == "completed"
+        assert reopened.store.load_manifest("node")["status"] == "failed"
+        reopened.store.update_manifest("parent", status="archived")
+        await reopened.delete_thread(thread_id="parent")
+        assert [row["id"] for row in reopened.store.list_sessions()] == ["fork"]
+
+    asyncio.run(scenario())
+
+
+def test_project_rollback_preserves_local_only_archive_and_releases_reservation(desktop, tmp_path):
+    async def scenario():
+        add(desktop, "empty")
+        provider = SimpleNamespace(
+            name="codex", archive_native_session=AsyncMock(return_value=False),
+            unarchive_session=AsyncMock(),
+        )
+        adapter = AgentAdapter(tmp_path, session_store=desktop.store)
+        adapter.register(provider)
+        desktop._adapter_instance = adapter
+        project = "productivity:workspace"
+        await desktop.archive_project(project_id_value=project)
+        owner = desktop.store.load_manifest("empty")["archive_owner"]
+        persist = desktop.runtime.set_project_archive
+
+        def fail(*args):
+            raise OSError("failed to save project")
+
+        desktop.runtime.set_project_archive = fail
+        with pytest.raises(OSError, match="failed to save project"):
+            await desktop.unarchive_project(project_id_value=project)
+        desktop.runtime.set_project_archive = persist
+        assert desktop.store.load_manifest("empty")["archive_owner"] == owner
+        assert ids(await desktop.unarchive_project(project_id_value=project)) == {"empty"}
+        provider.archive_native_session.assert_awaited_once_with("native-empty")
+        provider.unarchive_session.assert_not_awaited()
+        desktop._adapter_instance = FakeAdapter(desktop.store)
+        await desktop.create_thread(space="productivity", project_id_value=project)
+
+    asyncio.run(scenario())
+
+
+def test_restored_cold_codex_draft_reopens_with_cwd(desktop, tmp_path):
+    from cleo.integrations.harnesses.codex import CodexProvider
+    from tests.integrations.test_codex_empty_resume import DraftClient
+
+    async def scenario():
+        calls = []
+        provider = CodexProvider("model")
+        provider._client_with_approvals = lambda _broker, **_: DraftClient(calls)
+        provider.archive_native_session = AsyncMock(return_value=False)
+        adapter = AgentAdapter(tmp_path, session_store=desktop.store)
+        adapter.register(provider)
+        desktop._adapter_instance = adapter
+        task = await adapter.create_session(
+            "codex", project="workspace", project_path=str(tmp_path),
+        )
+        await adapter.close(task.id)
+        await desktop.archive_thread(thread_id=task.id)
+        await desktop.unarchive_thread(thread_id=task.id)
+        emit = AsyncMock()
+        await desktop.stream_turn(thread_id=task.id, prompt="/cwd", attachments=[], emit=emit)
+        assert emit.await_args_list[0].args[0]["item"]["detail"] == str(tmp_path)
+        assert calls.count("start") == 2
+        assert desktop.store.load_manifest(task.id)["native_session_id"] != task.native_session_id
+        await adapter.aclose()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_archive_refreshes_even_when_replacement_does_not_open(desktop, cancel):
+    async def scenario():
+        add(desktop, "root")
+        add(desktop, "child", parent="root", routing_task_id="job")
+        entered = asyncio.Event()
+
+        async def fail(**kwargs):
+            entered.set()
+            if cancel:
+                await asyncio.Future()
+            raise RuntimeError("cannot create replacement")
+
+        desktop.create_thread = fail
+        emit = AsyncMock()
+        turn = asyncio.create_task(desktop.stream_turn(
+            thread_id="root", prompt="/archive", attachments=[], emit=emit,
+        ))
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        if cancel:
+            turn.cancel()
+            await turn
+        else:
+            with pytest.raises(RuntimeError, match="cannot create replacement"):
+                await turn
+        for key in ("root", "child"):
+            assert desktop.store.load_manifest(key)["status"] == "archived"
+        assert any(call.args[0]["type"] == "refresh" and not call.args[0]["activeThreadId"]
+                   for call in emit.await_args_list)
+        assert not ids(await desktop.load_workspace())
+        assert ids(await desktop.list_archived()) == {"root"}
+
+    asyncio.run(scenario())
+
+
+def test_child_project_restore_waits_for_archived_parent(desktop):
+    async def scenario():
+        add(desktop, "parent")
+        add(desktop, "child", project="general", parent="parent", routing_task_id="job")
+        add(desktop, "node", project="general", parent="child", workflow_session={"nodeId": "n"})
+        add(desktop, "independent", project="general")
+        await desktop.archive_project(project_id_value="productivity:general")
+        await desktop.archive_project(project_id_value="productivity:workspace")
+        restored = await desktop.unarchive_project(project_id_value="productivity:general")
+        assert ids(restored) == {"independent"}
+        with pytest.raises(ValueError):
+            await desktop.load_thread(thread_id="child")
+        reopened = DesktopService(settings_model=desktop.settings, runtime=Runtime(),
+                                  adapter=FakeAdapter(desktop.store))
+        assert ids(await reopened.load_workspace()) == {"independent"}
+        restored = await reopened.unarchive_project(project_id_value="productivity:workspace")
+        assert ids(restored) == {"parent", "child", "node", "independent"}
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("action", ["prepare", "switch", "open", "resume-native"])
+def test_reserved_project_blocks_harness_opening(desktop, action, tmp_path):
+    async def scenario():
+        add(desktop, "target", cwd=str(tmp_path))
+        adapter = desktop._adapter()
+        adapter.prepare_session = adapter.resume_session = adapter.switch_session = AsyncMock(
+            side_effect=AssertionError("opened a reserved project"))
+        with desktop._archive._reserve_project("productivity", "workspace"):
+            with pytest.raises(ValueError, match="请稍后重试"):
+                if action == "prepare":
+                    await desktop.prepare_draft(project_id_value="productivity:workspace")
+                elif action == "switch":
+                    await desktop.switch_harness(thread_id="target", provider="codex")
+                elif action == "open":
+                    manifest = desktop.store.load_manifest("target")
+                    await desktop._ensure_productivity_session(manifest)
+                else:
+                    add(desktop, "other", project="general")
+                    session = SimpleNamespace(project_path=str(tmp_path))
+                    desktop._productivity_sessions["other"] = session
+                    await desktop.stream_turn(
+                        thread_id="other", prompt="/resume-native native-target",
+                        attachments=[], emit=AsyncMock(),
+                    )
+
+    asyncio.run(scenario())
+
+
+def test_child_waits_for_its_project_after_parent_thread_restore(desktop):
+    async def scenario():
+        add(desktop, "parent")
+        add(desktop, "child", project="general", parent="parent", routing_task_id="job")
+        await desktop.archive_thread(thread_id="parent")
+        await desktop.archive_project(project_id_value="productivity:general")
+        assert ids(await desktop.unarchive_thread(thread_id="parent")) == {"parent"}
+        restored = await desktop.unarchive_project(project_id_value="productivity:general")
+        assert ids(restored) == {"parent", "child"}
+
+    asyncio.run(scenario())

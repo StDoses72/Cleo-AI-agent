@@ -5,7 +5,10 @@ from datetime import UTC, datetime
 from cleo.sessions.ports import SessionRepository
 
 
-def set_archived(store: SessionRepository, session_id: str, archived: bool) -> None:
+def set_archived(
+    store: SessionRepository, session_id: str, archived: bool, *,
+    owner: str | None = None, native: bool = False,
+) -> None:
     """Keep the previous outcome, error and sidebar ordering through archive and undo."""
     manifest = store.load_manifest(session_id)
     previous = manifest["status"]
@@ -21,6 +24,8 @@ def set_archived(store: SessionRepository, session_id: str, archived: bool) -> N
             # Older /archive records have no saved status.
             "status": "archived" if archived else manifest.get("pre_archive_status") or "closed",
             "pre_archive_status": previous if archived else None,
+            "archive_owner": owner if archived else None,
+            "native_archived": native if archived else None,
             "archived_at": datetime.now(UTC).isoformat() if archived else None,
         },
     )

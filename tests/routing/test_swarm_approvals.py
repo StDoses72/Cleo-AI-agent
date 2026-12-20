@@ -49,7 +49,7 @@ def test_nested_approval_uses_root_ui_and_resolves_only_the_original_worker(tree
             if event["type"] != "approval-request":
                 return
             item = event["request"]
-            seen.append(item["threadId"])
+            seen.append((item["threadId"], item["originThreadId"]))
             assert resolve_worker_approval(tree, "subplan", item["id"], "accept") is None
             if stale:
                 tree.update_manifest("plan", routing_permission_run_id="next-run")
@@ -62,7 +62,7 @@ def test_nested_approval_uses_root_ui_and_resolves_only_the_original_worker(tree
             await asyncio.wait_for(worker_approval(
                 tree, adapter, "subplan", "worker", "task_" + "3" * 32, request, run_id="run",
             ), timeout=5)
-        assert seen == ["root"]
+        assert seen == [("root", "worker")]
         adapter.resolve_approval.assert_awaited_once_with(
             "worker", "native-request", "cancel" if stale else "accept")
         assert not list((tree.memory_root / ".routing" / "approvals").glob("*.json"))

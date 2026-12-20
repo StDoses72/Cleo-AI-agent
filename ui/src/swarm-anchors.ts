@@ -44,10 +44,12 @@ export function swarmLaunches(items: TimelineItem[]): Launch[] {
 }
 
 /** Purpose: Put each swarm where the conversation started it.
- * A swarm does not record the turn it came from, so the place is worked out: a `cleo.swarm_start` call
- * whose result names the swarm is that swarm's; the others go to the remaining starting points in
- * order, oldest to oldest, skipping a pair the clock rules out (a swarm from before the turn began
- * or after the next one did).
+ * A swarm records the item it was started from (`anchorItemId`): the user's `/swarm` message, or the
+ * agent's `cleo.swarm_start` call, named by its turn until the call is reported. One whose item is
+ * not loaded is loose. Swarms from before that was recorded are placed by working it out: a
+ * `cleo.swarm_start` call whose result names the swarm is that swarm's; the others go to the
+ * remaining starting points in order, oldest to oldest, skipping a pair the clock rules out (a swarm
+ * from before the turn began or after the next one did).
  * Input: the loaded items, the conversation's swarms, and whether history before the items is not
  * loaded: then the newest swarms are the ones in view, and pairing runs from the end.
  * Output: `placed` maps an item id to the swarms started there, oldest first; `loose` are the
@@ -61,18 +63,33 @@ export function anchorSwarms(items: TimelineItem[], runs: SwarmRun[], fromEnd = 
     taken.add(run.id);
   };
   const oldestFirst = [...runs].sort((a, b) => a.createdAt - b.createdAt);
+  const launches = swarmLaunches(items);
+  const used = new Set<string>();
+  for (const run of oldestFirst) {
+    const anchor = run.anchorItemId;
+    if (!anchor) continue;
+    // Its turn, until the call is reported: the call in that turn, or else where the turn begins.
+    const launch = launches.find(({ item }) => item.id === anchor)
+      ?? launches.find(({ item }) => item.turnId === anchor && !used.has(item.id));
+    const item = launch?.item ?? items.find(candidate => candidate.id === anchor || candidate.turnId === anchor);
+    if (!item) continue;
+    used.add(item.id);
+    placed.set(item.id, [...placed.get(item.id) ?? [], run]);
+    taken.add(run.id);
+  }
   const open: Launch[] = [];
-  for (const launch of swarmLaunches(items)) {
+  for (const launch of launches) {
     const { item } = launch;
+    if (used.has(item.id)) continue;
     if (item.type === "tool" && item.output) {
-      const named = oldestFirst.find(run => !taken.has(run.id) && item.output!.includes(run.id));
+      const named = oldestFirst.find(run => !taken.has(run.id) && !run.anchorItemId && item.output!.includes(run.id));
       if (named) { put(launch, named); continue; }
       // A finished call whose whole result names no swarm of this conversation started none.
       if (item.status !== "running" && !item.more?.output) continue;
     }
     open.push(launch);
   }
-  const rest = oldestFirst.filter(run => !taken.has(run.id));
+  const rest = oldestFirst.filter(run => !taken.has(run.id) && !run.anchorItemId);
   /** Negative: the swarm is older than the launch's turn. Positive: newer. Zero: it may be its swarm. */
   const side = (run: SwarmRun, launch: Launch) => {
     const created = new Date(run.createdAt);

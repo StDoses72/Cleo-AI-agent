@@ -67,6 +67,19 @@ try {
   await row("修正 Codex 用量显示").waitFor({ state: "detached" });
   assert.equal(await found("用量显示"), false, "Search leaves archived conversations out");
 
+  // `/archive` puts the conversation away like the menu does, though its own turn was running
+  // while the workspace was read again; a new task opens in its place.
+  await row("把导出的 CSV 合并成一张表").click();
+  await page.locator(".breadcrumb strong").filter({ hasText: "把导出的 CSV 合并成一张表" }).waitFor();
+  await page.getByTestId("composer-input").fill("/archive");
+  await page.getByTestId("send-button").click();
+  await page.locator(".breadcrumb strong").filter({ hasText: "新任务" }).waitFor();
+  // Once the turn is over and its lock released.
+  await page.waitForFunction(async () => !(await import("/src/services/cleoClient.ts")).cleoClient.activeRuns.has("merge-exports"));
+  await page.waitForTimeout(300);
+  assert.equal(await row("把导出的 CSV 合并成一张表").count(), 0, "The archived conversation stays out of the sidebar");
+  assert.equal(await found("CSV 合并"), false, "And out of search");
+
   // Work under way cannot be archived, nor can its project: the next refresh shows it running.
   const setRunning = running => page.evaluate(async running => {
     const { snapshot } = await import("/src/services/mockData.ts");
@@ -104,13 +117,23 @@ try {
   const conversations = settings.getByRole("region", { name: "任务", exact: true });
   await setRunning(false);
   await openArchived();
-  assert.deepEqual(await conversations.locator(".settings-row strong").allTextContents(), ["修正 Codex 用量显示"],
+  assert.deepEqual(await conversations.locator(".settings-row strong").allTextContents(), ["把导出的 CSV 合并成一张表", "修正 Codex 用量显示"],
     "Only what is still archived is listed; restored subtasks are not");
-  page.once("dialog", dialog => dialog.accept());
-  await conversations.getByRole("button", { name: "删除 修正 Codex 用量显示" }).click();
+  for (const title of ["把导出的 CSV 合并成一张表", "修正 Codex 用量显示"]) {
+    page.once("dialog", dialog => dialog.accept());
+    await conversations.getByRole("button", { name: `删除 ${title}` }).click();
+    await conversations.getByRole("button", { name: `删除 ${title}` }).waitFor({ state: "detached" });
+  }
   await settings.getByText("没有已归档的项目或任务。").waitFor();
   await settings.getByRole("button", { name: "关闭设置" }).click();
   assert.equal(await row("修正 Codex 用量显示").count(), 0, "A deleted conversation stays gone");
+
+  // A subtask that once failed is history, not work under way: it does not hold its conversation.
+  // Restoring the project below reads the workspace again, so the sidebar knows it by then.
+  await page.evaluate(async () => {
+    const { snapshot } = await import("/src/services/mockData.ts");
+    snapshot.threads.find(thread => thread.id === "agent-packaging-check").status = "attention";
+  });
 
   // A project goes with its conversations, and comes back with them.
   const cleo = list.getByRole("region", { name: "Cleo AI agent" });
@@ -126,7 +149,10 @@ try {
   await settings.getByText("没有已归档的项目或任务。").waitFor();
   await settings.getByRole("button", { name: "关闭设置" }).click();
   await cleo.waitFor();
-  await row("完成独立桌面 UI").waitFor();
+  await row("完成独立桌面 UI（需要查看）").waitFor();
+  await row("完成独立桌面 UI").click({ button: "right" });
+  assert.equal(await menu.getByRole("menuitem", { name: "归档" }).isDisabled(), false, "A failed subtask does not block archiving");
+  await page.keyboard.press("Escape");
   assert.deepEqual(errors, []);
   console.log("archive smoke passed");
 } finally {

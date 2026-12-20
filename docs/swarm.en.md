@@ -12,7 +12,7 @@ Send a goal with `/swarm` in a task. A swarm has no panel of its own. Its tasks 
 
 A read-only planner gets the goal and recent visible dialogue. It chooses a dependency graph and can assign configured providers. If the planner is unavailable, cannot run read-only, or produces an invalid graph, Cleo uses a worker followed by a verifier. A stop ends the run.
 
-Each worker has its own model session and shares the working directory. The planner is asked to assign one writer per file and order overlapping edits. This is a convention. For isolation start in a separate worktree. Ready tasks run concurrently. An independent verifier checks the artifacts and evidence, can fix defects within scope, and gives the final answer. A completed status records execution. Read the verdict for any remaining issues.
+Each new worker has its own model session and shares the working directory. The planner is asked to assign one writer per file and order overlapping edits. This is a convention. For isolation start in a separate worktree. Ready tasks run concurrently. An independent verifier checks the artifacts and evidence, can fix defects within scope, and gives the final answer. A completed status records execution. Read the verdict for any remaining issues.
 
 Each swarm is a **Subtasks** card at the turn that started it. Earlier swarms keep their own cards in place. The heading shows the count done and the state. The card is open while tasks run or remain unfinished, and folds once all are done. Each row has the state, part, role, runtime and model. A failed task shows the reason under its row. Select a row to open that task's conversation. While a swarm runs, one line above the composer shows its progress and leads back to the card.
 
@@ -35,7 +35,7 @@ Name a harness and model in the command to pin the entire team, including the in
 
 - A **planner** can call `swarm_start` to break its assignment down further and report combined evidence. There is no fixed depth limit.
 - **Workers** carry out assignments. **Verifiers** check artifacts. Neither receives delegation tools.
-- Every task has its own agent ID and conversation. A planner's own swarm is a card in the planner's conversation. Open it to go down a level.
+- Each agent has a stable ID and conversation. A planner's own swarm is a card in the planner's conversation. Open it to go down a level.
 
 ## Specify a graph
 
@@ -45,7 +45,7 @@ Supply the graph as JSON. Cleo runs it as given, including any review or synthes
 /swarm {"tasks":[{"id":"api","role":"planner","prompt":"Check API compatibility."},{"id":"ui","prompt":"Review error handling in clients."},{"id":"review","role":"verifier","after":["api","ui"],"prompt":"Verify both reports and rank findings."}],"concurrency":2}
 ```
 
-Each task requires a unique `id` and a `prompt`. Optional fields are `role` (defaults to `worker`), `part`, `after`, `provider`, `model`, and `effort`. Manual graphs default to four slots. Set any positive concurrency up to the number of tasks. Automatic plans use the host CPU count. Provider rates, usage and local resources apply.
+Each task requires a unique `id` and a `prompt`. Optional fields are `role` (defaults to `worker`), `part`, `after`, `provider`, `model`, `effort`, and `resume_agent_id`. Manual graphs default to four slots. Set any positive concurrency up to the number of tasks. Automatic plans use the host CPU count. Provider rates, usage and local resources apply.
 
 Whether agents may start swarms on their own is set per task under **Details → Run settings**, with the default in **Settings → Swarm**. The command works either way.
 
@@ -53,7 +53,11 @@ Tool-capable coordinators call `swarm_start`, `swarm_status` and `swarm_retry` o
 
 ## Resume and reuse
 
-Local checkpoints live under `.routing/swarms/` in the memory directory, scoped to the parent conversation. Reopening the conversation detects a crashed coordinator. A failed task blocks its dependents while independent branches finish. A planner-selected alternate can fall back to the parent provider before work starts. Inspect partial edits or external effects first, then choose **Retry** at the end of the card's heading. It appears when the conversation is idle, and completed outputs at this level are kept. Retrying a failed planner starts a new session, so check its conversation for partial work first. Changes are never rolled back by the scheduler.
+For a second review, ask the coordinator to return to the original reviewer. For related work it can send a new assignment to the previous owner. When a plan returns work to a team with one matching verifier, Cleo also resumes that verifier unless the plan specifies another reviewer or a fresh review.
+
+For an explicit graph, copy an `agentId` from a previous result into the new task's `resume_agent_id` and keep its `role`. The task `id` can change. The coordinator can look up recent agents in `swarm_runtime_options`. Each agent can take one assignment per graph within the same conversation, project, directory and tracked goal. A requested continuation requires the original session and runtime. Each turn uses the parent's current permissions. Workflow drafts leave session bindings behind.
+
+Local checkpoints live under `.routing/swarms/` in the memory directory, scoped to the parent conversation. Reopening the conversation detects a crashed coordinator. A failed task blocks its dependents while independent branches finish. A planner-selected alternate can fall back to the parent provider before work starts. Inspect partial edits or external effects first, then choose **Retry** at the end of the card's heading. It appears when the conversation is idle, and completed outputs at this level are kept. Retry resumes an existing child thread when one was started. Check for partial work first. Changes are never rolled back by the scheduler.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/swarm/retry-dark-en.png">

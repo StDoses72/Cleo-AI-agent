@@ -353,6 +353,10 @@ export interface SwarmTask {
 }
 
 export interface SwarmRun {
+  /** Match TimelineItem.id directly. The initiating user turn for /swarm, or the
+   * swarm_start tool item (its parent turn until reported). Retries keep the anchor.
+   * Use legacy matching only when this field is absent. */
+  anchorItemId?: string;
   planned?: boolean;
   id: string; status: string; manual: boolean; createdAt: number; updatedAt: number;
   concurrency: number; tasks: SwarmTask[];
@@ -429,6 +433,8 @@ export interface QueuedMessage {
 export type ApprovalDecision = "accept" | "acceptForSession" | "decline" | "cancel";
 
 export interface ApprovalRequest {
+  /** Navigate to this worker when present. Submit decisions using threadId (the root owner). */
+  originThreadId?: string;
   title?: string;
   decisionLabels?: Partial<Record<ApprovalDecision, string>>;
   id: string;

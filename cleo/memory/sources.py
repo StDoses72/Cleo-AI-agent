@@ -45,13 +45,14 @@ def _native_reference(root: Path, path: Path) -> bool:
 
 
 class MemorySources:
-    def __init__(self, memory_root: str | Path):
+    def __init__(self, memory_root: str | Path, *, instructions: str = SOURCE_INSTRUCTIONS):
+        self._instructions = instructions
         self.config_dir = Path(memory_root).resolve().parent / "config"
 
     def instructions(self) -> str:
         # Startup must not walk histories or read memory bodies.
         available = [item["id"] for item in self._sources() if Path(item["root"]).is_dir()]
-        return f"Native sources detected: {', '.join(available) or 'none'}. {SOURCE_INSTRUCTIONS}"
+        return f"Native sources detected: {', '.join(available) or 'none'}. {self._instructions}"
 
     def _sources(self) -> list[dict]:
         sources = [{"id": kind, "kind": kind, "root": str(harness_home(kind, create=False))}
@@ -155,7 +156,7 @@ class MemorySources:
         try:
             sources = self._sources()
         except (OSError, ValueError, TypeError) as error:
-            return {"sources": [], "instructions": SOURCE_INSTRUCTIONS,
+            return {"sources": [], "instructions": self._instructions,
                     "errors": [*errors, str(error)]}
         for source in sources:
             installed = bool(shutil.which(source.get("harness", source["kind"])))
@@ -199,7 +200,7 @@ class MemorySources:
                                 "detected": False, "readable_memory": False, **discovery,
                                 "status": "unsupported",
                                 "error": "No native reader for this harness."})
-        return {"sources": results, "instructions": SOURCE_INSTRUCTIONS, "errors": errors}
+        return {"sources": results, "instructions": self._instructions, "errors": errors}
 
     @staticmethod
     def _patterns(kind: str) -> list[tuple[str, str]]:

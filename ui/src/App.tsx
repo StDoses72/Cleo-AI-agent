@@ -893,7 +893,7 @@ export function App() {
           onOpenWorkflow={workflowClient ? openWorkflow : undefined}
           history={workspace.history}
           questionUI={<QuestionDialog questions={workspace.questions} />}
-          approvalRequest={workspace.pendingApprovals.find(q => q.threadId === workspace.activeThreadId) ?? null}
+          approvalRequest={workspace.activeApproval}
           approvalPending={workspace.approvalPendingId !== null}
           approvalError={workspace.approvalError}
           onResolveApproval={(decision) => void workspace.resolveApproval(decision)}

@@ -38,7 +38,7 @@ const home = suppliedHome || join(root, "home");
 const SWITCH_LIMIT_SECONDS = 90;
 // Each log is larger than what the backend still indexes while listing (DEFER_REBUILD_BYTES, 64 KiB).
 const HISTORY = ["cleo_upgrade_history_1", "cleo_upgrade_history_2", "cleo_upgrade_history_3", "cleo_upgrade_history_4"];
-const sessionDirectory = id => join(home, "memory", "non_productivity", "projects", "general", "sessions", id);
+const sessionDirectory = (id, space = "non_productivity") => join(home, "memory", space, "projects", "general", "sessions", id);
 let application;
 
 /** Purpose: Give the data home conversations the way an earlier version left them, minus indexes.
@@ -77,7 +77,7 @@ function builtIndexes() {
   for (const id of HISTORY) {
     let database;
     try {
-      database = new DatabaseSync(join(sessionDirectory(id), ".desktop-timeline-v1.sqlite3"), { readOnly: true });
+      database = new DatabaseSync(join(sessionDirectory(id, "productivity"), ".desktop-timeline-v1.sqlite3"), { readOnly: true });
       if (database.prepare("SELECT count(*) AS rows FROM metadata").get().rows) built += 1;
     } catch { /* No index file, or none of its tables yet. */ }
     finally { database?.close(); }
@@ -232,6 +232,10 @@ try {
       await new Promise(done => setTimeout(done, 100));
     } while (Date.now() < deadline);
     confirmedSeconds = (Date.now() - launchedAt) / 1000;
+    if (state.transaction && !suppliedHome) {
+      console.error("Seeded upgrade screen:", await window.locator("body").innerText({ timeout: 3000 })
+        .then(text => text.slice(0, 500)).catch(error => error.message));
+    }
     assert.equal(state.transaction, null,
       `Startup was not confirmed within the ${SWITCH_LIMIT_SECONDS} seconds a version switch allows`);
     assert.equal(state.lastApplication?.id, transactionId, "Health acknowledgment must match the handoff");
@@ -247,6 +251,10 @@ try {
     // most the one the workspace opened had its index built. The others wait until they are opened.
     const listed = new Set(workspace.threads.map(thread => thread.id));
     assert.deepEqual(HISTORY.filter(id => !listed.has(id)), [], "Earlier conversations must be listed");
+    for (const id of HISTORY) {
+      const migrated = JSON.parse(await readFile(join(sessionDirectory(id, "productivity"), "manifest.json"), "utf8"));
+      assert.equal(migrated.legacy_chat?.source_id, id, "Startup should migrate the original conversation");
+    }
     built = builtIndexes();
     assert.ok(built <= 1, `Startup indexed ${built} of ${HISTORY.length} earlier conversations; only the open one may be`);
   }

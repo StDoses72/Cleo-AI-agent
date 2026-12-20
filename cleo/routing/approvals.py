@@ -101,7 +101,8 @@ async def worker_approval(store, adapter, parent_id, child_id, task_id, request,
     path = _path(store, parent_id, request["id"])
     item = {"parent_id": parent_id, "owner_id": owner_id, "child_id": child_id, "task_id": task_id,
             "run_id": run_id, "expires_at": time.time() + min(timeout_seconds, 3600),
-            "request": {**request, "threadId": parent_id}, "status": "pending"}
+            "request": {**request, "threadId": parent_id, "originThreadId": child_id},
+            "status": "pending"}
     atomic_json(path, item)
     try:
         while True:

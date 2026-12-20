@@ -1,6 +1,8 @@
 """Host-bound parent identity for process-local harness MCP tools."""
 
+import asyncio
 import hashlib
+import json
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -47,12 +49,42 @@ def parent_binding_path(memory_root: Path, key: str):
     )
 
 
-def bind_parent(store, provider, provider_session_id, session_id):
-    """Purpose: Bind MCP after session creation. Input: host route. Output: local file."""
+async def record_swarm_call(store, session_id, data):
+    """Publish the parent timeline ID before native history drops tool payloads."""
+    from cleo.mcp.legacy_names import tool_name
+
+    payload = data["payload"]
+    if not isinstance(payload, dict) or not data.get("timeline_id"):
+        return
+    source = payload.get("item") if isinstance(payload.get("item"), dict) else payload
+    name = source.get("tool") or source.get("name") or source.get("title")
+    if not isinstance(name, str) or tool_name(name, source.get("server")) not in {
+        "cleo.swarm_start", "mcp__cleo__swarm_start",
+    }:
+        return
+    from cleo.routing.swarm import record_launch
+
+    arguments = source.get("arguments") or source.get("input") or source.get("rawInput")
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except ValueError:
+            arguments = None
+    await asyncio.to_thread(record_launch, Path(store.memory_root) / ".routing", session_id,
+                            data["turn_id"], data["timeline_id"], arguments)
+
+
+def bind_parent(store, provider, provider_session_id, session_id, *, turn_id=None) -> bool:
+    """Publish the host session and, before prompting, the exact turn owning MCP calls."""
     from cleo.routing.catalog import atomic_json
 
     method = getattr(provider, "delegation_parent_key", None)
     if callable(method) and hasattr(store, "memory_root"):
         key = method(provider_session_id)
         if key:
-            atomic_json(parent_binding_path(store.memory_root, key), {"session_id": session_id})
+            binding = {"session_id": session_id}
+            if turn_id:
+                binding["turn_id"] = turn_id
+            atomic_json(parent_binding_path(store.memory_root, key), binding)
+            return True
+    return False

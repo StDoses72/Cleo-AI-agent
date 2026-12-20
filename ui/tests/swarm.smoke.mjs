@@ -249,8 +249,25 @@ try {
   const sidebar = page.getByTestId("thread-list");
   await sidebar.getByRole("button", { name: /^完成独立桌面 UI（.*1 个子任务运行中/ }).waitFor();
   assert.equal(await sidebar.getByText(/^第 \d+ 层$/).count(), 0, "Subtasks are listed in their conversation, not the sidebar");
+
+  // A worker's approval comes through its conversation's turn, as the backend forwards it: the
+  // conversation's row waits on the user and opens the worker; the answer goes to the conversation.
+  await sidebar.getByRole("button", { name: /^完成独立桌面 UI（/ }).click();
+  await page.locator(".breadcrumb strong").filter({ hasText: "完成独立桌面 UI" }).waitFor();
+  await send(`/swarm ${JSON.stringify({ tasks: [{ id: "gate", part: "提交前确认", prompt: "提交前需要审批" }] })}`);
+  const waiting = page.getByRole("region", { name: "需要你处理", exact: true })
+    .getByRole("button", { name: /^完成独立桌面 UI（等待审批/ });
+  // Asked before the subtask poll lists the worker, the turn's own refresh brings it in: two run now.
+  await waiting.and(page.getByRole("button", { name: /2 个子任务运行中/ })).waitFor();
+  await waiting.click();
+  await page.locator(".breadcrumb strong").filter({ hasText: "提交前确认" }).waitFor();
+  await page.getByTestId("approval-prompt").waitFor();
+  await page.getByTestId("approval-once").click();
+  await page.getByTestId("approval-prompt").waitFor({ state: "detached" });
+  await waiting.waitFor({ state: "detached" });
+  await page.waitForFunction(() => window.currentSwarm().status === "completed");
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ status: "passed", swarm: true, goal: true, plan: true, nested: true, modelOverride: true, retry: true, savedDraft: true, paidModelTurns: 0 }));
+  console.log(JSON.stringify({ status: "passed", swarm: true, goal: true, plan: true, nested: true, modelOverride: true, retry: true, savedDraft: true, workerApproval: true, paidModelTurns: 0 }));
 } finally {
   await browser?.close();
   await server.close();

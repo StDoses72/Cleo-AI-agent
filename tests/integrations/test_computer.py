@@ -98,6 +98,7 @@ def test_server_configuration_carries_the_session_key_and_descriptor_path(
     descriptor = str(tmp_path / descriptor_name)
     monkeypatch.setenv(computer.bridge.ENVIRONMENT, descriptor)
     args = computer.server_configuration(path, "ab" * 16)["cleo_computer"]["args"]
+    assert args[args.index("--protocol-version") + 1] == "2"
     assert args[args.index("--client-key") + 1] == "ab" * 16
     assert args[args.index("--bridge") + 1] == descriptor
     monkeypatch.delenv(computer.bridge.ENVIRONMENT)
@@ -288,3 +289,27 @@ def test_each_harness_session_records_its_computer_client_key(tmp_path, monkeypa
         other._sessions = {"session": SimpleNamespace(computer_client="k" * 32)}
         assert other.computer_session("k" * 32) == "session"
         assert other.computer_session("x" * 32) is None
+
+
+def test_v0171_computer_reconnect(tmp_path, monkeypatch):
+    from fastmcp import FastMCP
+
+    from cleo.mcp import computer_server
+
+    path = configure(tmp_path, monkeypatch)
+    launched = []
+    monkeypatch.setattr(sys, "argv", ["server", "--config", str(path), "--client-key", "ab" * 16])
+    monkeypatch.setattr(FastMCP, "run", lambda server, **kwargs: launched.append(server))
+    computer_server.main()
+    server, = launched
+    assert server.name == "cleo-computer" and "computer_call" in server.instructions
+
+    async def reconnect():
+        async with Client(server) as client:
+            assert {tool.name for tool in await client.list_tools()} == {
+                "computer_tools", "computer_call"}
+            assert "Snapshot" in (await client.call_tool("computer_tools", {})).content[0].text
+            result = await client.call_tool("computer_call", {"name": "Snapshot", "arguments": {}})
+            assert result.content[1].type == "image"
+
+    asyncio.run(reconnect())

@@ -20,6 +20,11 @@ another if unavailable. Otherwise consult swarm_runtime_options once before choo
 Artificial Analysis data is optional evidence. Decide by fit, tools, quality, cost and latency.
 Prefer the current runtime when data is missing. Do not invent model IDs.
 Give each task an id, a self-contained prompt and a short responsibility (part).
+For re-review, always return to the original reviewer session. For related follow-ups,
+prefer the previous owner. Use resume_agent_id with that agentId and the same role, even
+when the task id changes. Find agents in earlier results or swarm_runtime_options.recent_agents.
+Omit provider and model to keep their runtime. Use fresh agents for unrelated work or when
+the user requests independent review. Never silently replace an unavailable reviewer.
 Use role "planner" for smaller problems that benefit from further decomposition. Planners
 can call swarm_start recursively. Workers (default) and verifiers are leaves. Do not delegate
 the same problem unchanged. Workers share files. Order conflicting edits via after.
@@ -43,12 +48,17 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
     """The host binds the caller. Task arguments can assign roles only to new children."""
 
     async def invoke(operation, **kwargs):
-        from cleo.routing.swarm import coordinator_error
+        from cleo.routing.swarm import coordinator_error, run_swarm
 
         service = None
         try:
             try:
                 parent = parent_resolver()
+                if isinstance(parent, dict):
+                    # MCP request ids are independent of the provider's timeline ids.
+                    if operation is run_swarm:
+                        kwargs["anchor_item_id"] = parent.get("turn_id")
+                    parent = parent["session_id"]
             except (OSError, ValueError, KeyError):
                 parent = None
             if not parent:
@@ -76,14 +86,17 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
                 await service.adapter.aclose()
 
     async def reference(service):
-        if service.selection:
-            return {"user_selection": service.selection, "guidance": "Use the requested runtime."}
+        from cleo.routing.swarm import recent_agents
         from cleo.routing.swarm_reference import swarm_reference
 
-        return await asyncio.to_thread(swarm_reference, service)
+        if service.selection:
+            result = {"user_selection": service.selection, "guidance": "Use the requested runtime."}
+        else:
+            result = await asyncio.to_thread(swarm_reference, service)
+        return {**result, "recent_agents": await asyncio.to_thread(recent_agents, service)}
 
     async def swarm_runtime_options() -> dict:
-        """Read the user's runtime selection or local model options and advisory AA data."""
+        """Read recent agents for follow-ups, runtime selection and local model options."""
         return await invoke(reference)
 
     async def swarm_start(tasks: list[dict], concurrency: int = 4) -> dict:
@@ -93,6 +106,8 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
         worker (default), planner (can launch further Swarms), or verifier. Optional after
         lists predecessor IDs whose results are passed on success. Optional provider,
         model and effort select a runtime. Optional part labels the work (≤80 characters).
+        For re-review and follow-ups set resume_agent_id to an earlier agentId with the
+        same role. This reopens its original conversation. Each agent may appear once.
         Use positive concurrency. Failures block dependants only. No automatic retries.
         """
         from cleo.routing.swarm import run_swarm
@@ -130,10 +145,10 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
 def register_swarm_tools(server, memory_root, parent_key, index_path=None, *, role="swarm"):
     """Register tools only on the host's bound MCP server."""
     def resolve():
-        payload = json.loads(
+        binding = json.loads(
             parent_binding_path(Path(memory_root), parent_key).read_text(encoding="utf-8")
         )
-        return payload["session_id"]
+        return binding if isinstance(binding, dict) else None
 
     for function in tool_functions(
         resolve,

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cleo.harnesses.context import ContextBinding
+from cleo.mcp import PROTOCOL_ARGS
 from cleo.routing.scope import can_delegate, current_swarm_role
 
 if TYPE_CHECKING:
@@ -35,7 +36,8 @@ class MemoryMcp:
             f"import sys; sys.path.insert(0, {source_root!r}); "
             "from cleo.mcp.memory_server import main; main()"
         )
-        args = ["-I", "-c", bootstrap, "--memory-root", str(self.root.expanduser().resolve())]
+        args = ["-I", "-c", bootstrap, *PROTOCOL_ARGS,
+                "--memory-root", str(self.root.expanduser().resolve())]
         if self.index_path is not None:
             args.extend(["--session-index-path", str(self.index_path.expanduser().resolve())])
         # MCP hosts may filter inherited environment variables. Forward only custom
