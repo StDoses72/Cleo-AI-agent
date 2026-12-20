@@ -5,8 +5,8 @@ import type {
   LocalSkill,
   Attachment,
   ApprovalDecision,
-  AgentInstructions,
   CleoClient,
+  ArchivedItems,
   CreateThreadOptions,
   ModelProfileInput,
   ModelSettings,
@@ -134,10 +134,29 @@ export class IpcCleoClient implements CleoClient {
       effort: options.effort,
       service_tier: options.serviceTier,
       routing_mode: options.routingMode,
-      profile_id: options.profileId,
       access: options.access,
       approval: options.approval,
     });
+  }
+
+  listArchived(): Promise<ArchivedItems> {
+    return this.bridge.request("list_archived");
+  }
+
+  archiveThread(threadId: string): Promise<WorkspaceSnapshot> {
+    return this.bridge.request("archive_thread", { thread_id: threadId });
+  }
+
+  unarchiveThread(threadId: string): Promise<WorkspaceSnapshot> {
+    return this.bridge.request("unarchive_thread", { thread_id: threadId });
+  }
+
+  archiveProject(projectId: string): Promise<WorkspaceSnapshot> {
+    return this.bridge.request("archive_project", { project_id_value: projectId });
+  }
+
+  unarchiveProject(projectId: string): Promise<WorkspaceSnapshot> {
+    return this.bridge.request("unarchive_project", { project_id_value: projectId });
   }
 
   async deleteThread(threadId: string): Promise<WorkspaceSnapshot> {
@@ -311,10 +330,6 @@ export class IpcCleoClient implements CleoClient {
     return this.bridge.request("get_config_templates");
   }
 
-  getAgentInstructions(): Promise<AgentInstructions> {
-    return this.bridge.request("get_agent_instructions");
-  }
-
   getModelSettings(): Promise<ModelSettings> {
     return this.bridge.request("get_model_settings");
   }
@@ -347,9 +362,6 @@ export class IpcCleoClient implements CleoClient {
   createModelConnection(connection: ModelConnectionInput): Promise<ModelSettings> {
     return this.bridge.request("create_model_connection", { connection });
   }
-  selectChatModel(profileId: string, model: string): Promise<ModelSettings> {
-    return this.bridge.request("select_chat_model", { profile_id: profileId, model });
-  }
   renameModelConnection(profileId: string, label: string): Promise<ModelSettings> {
     return this.bridge.request("rename_model_connection", { profile_id: profileId, label });
   }
@@ -370,10 +382,6 @@ export class IpcCleoClient implements CleoClient {
   }
   cancelSubscriptionLogin(loginId: string): Promise<SubscriptionLogin> {
     return this.bridge.request("cancel_subscription_login", { login_id: loginId });
-  }
-
-  saveAgentInstructions(content: string): Promise<AgentInstructions> {
-    return this.bridge.request("save_agent_instructions", { content });
   }
 
   undoChanges(threadId: string): Promise<UndoChangesResult> {

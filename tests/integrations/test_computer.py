@@ -98,6 +98,7 @@ def test_server_configuration_carries_the_session_key_and_descriptor_path(
     descriptor = str(tmp_path / descriptor_name)
     monkeypatch.setenv(computer.bridge.ENVIRONMENT, descriptor)
     args = computer.server_configuration(path, "ab" * 16)["cleo_computer"]["args"]
+    assert args[args.index("--protocol-version") + 1] == "2"
     assert args[args.index("--client-key") + 1] == "ab" * 16
     assert args[args.index("--bridge") + 1] == descriptor
     monkeypatch.delenv(computer.bridge.ENVIRONMENT)
@@ -186,15 +187,15 @@ def test_bridge_retains_snapshot_state_and_native_images(tmp_path, monkeypatch):
 
     async def run():
         async with Client(create_server(path)) as client:
-            discovery = await client.call_tool("computer_tools", {})
+            discovery = await client.call_tool("list_tools", {})
             assert "Snapshot" in discovery.content[0].text
             snapshot = await client.call_tool(
-                "computer_call", {"name": "Snapshot", "arguments": {}}
+                "call", {"name": "Snapshot", "arguments": {}}
             )
             assert snapshot.content[1].type == "image"
             assert snapshot.content[1].data == "aW1hZ2U="
             click = await client.call_tool(
-                "computer_call", {"name": "Click", "arguments": {"label": 7}}
+                "call", {"name": "Click", "arguments": {"label": 7}}
             )
             assert click.content[0].text == "clicked label 7"
         assert not computer._connections.get(asyncio.get_running_loop())
@@ -235,11 +236,11 @@ def test_each_task_has_its_own_snapshot(tmp_path, monkeypatch):
 def test_all_harness_configs_include_lazy_bridge_without_configuration_or_losing_memory(tmp_path):
     path = tmp_path / "computer-use.json"
     memory = MemoryMcp(tmp_path / "memory", computer_config_path=path)
-    assert set(memory.claude_servers()) == {"cleo_memory", "cleo_computer"}
-    assert {item.name for item in memory.acp_servers()} == {"cleo_memory", "cleo_computer"}
+    assert set(memory.claude_servers()) == {"cleo", "cleo_computer"}
+    assert {item.name for item in memory.acp_servers()} == {"cleo", "cleo_computer"}
     overrides = memory.codex_config().config_overrides
     assert any("cleo_computer.command=" in item for item in overrides)
-    assert any("cleo_memory.command=" in item for item in overrides)
+    assert any("cleo.command=" in item for item in overrides)
     assert not path.exists()
 
 
@@ -248,51 +249,6 @@ def test_unsupported_platform_explains_limitation(tmp_path, monkeypatch):
     monkeypatch.setattr(computer, "sys", SimpleNamespace(platform="darwin"))
     result = asyncio.run(computer.invoke("task", path=path))
     assert "仅支持 Windows" in result[0]["text"]
-
-
-def test_bad_optional_configuration_does_not_block_ordinary_chat(tmp_path, monkeypatch):
-    from cleo.agents.tools.computer_tools import get_computer_tools
-    path = tmp_path / "computer-use.json"
-    path.write_text("broken json")
-    monkeypatch.setattr(computer, "config_path", lambda: path)
-    assert get_computer_tools() == []
-    assert computer.server_configuration(path) == {}
-    assert path.read_text() == "broken json"
-
-
-def test_api_tool_node_keeps_image_blocks_and_current_task_context(tmp_path, monkeypatch):
-    from langchain_core.messages import AIMessage
-    from langgraph.graph import END, START, MessagesState, StateGraph
-    from langgraph.prebuilt import ToolNode
-
-    from cleo.agents.tools.computer_tools import get_computer_tools
-
-    path = configure(tmp_path, monkeypatch)
-    monkeypatch.setattr(computer, "config_path", lambda: path)
-    tools = get_computer_tools()
-    assert "runtime" not in tools[1].tool_call_schema.model_json_schema()["properties"]
-    builder = StateGraph(MessagesState)
-    builder.add_node("tools", ToolNode(tools))
-    builder.add_edge(START, "tools")
-    builder.add_edge("tools", END)
-    graph = builder.compile()
-
-    async def run():
-        try:
-            result = await graph.ainvoke({"messages": [AIMessage(content="", tool_calls=[
-                {"name": "computer_call", "args": {"name": "Snapshot", "arguments": {}},
-                 "id": "snapshot", "type": "tool_call"}])]},
-                config={"configurable": {"thread_id": "chosen-task"}})
-            message = result["messages"][-1]
-            assert message.status == "success"
-            assert message.content[1]["type"] == "image"
-            assert message.content[1]["base64"] == "aW1hZ2U="
-            assert (str(path.resolve()), "chosen-task") in computer._connections[
-                asyncio.get_running_loop()]
-        finally:
-            await computer.close_connections()
-
-    asyncio.run(run())
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows desktop integration")
@@ -304,8 +260,8 @@ def test_harness_launches_bridge_from_an_unrelated_directory(tmp_path, monkeypat
     async def run():
         async with Client(transport) as client:
             tools = await client.list_tools()
-            assert {item.name for item in tools} == {"computer_tools", "computer_call"}
-            result = await client.call_tool("computer_call", {"name": "Snapshot", "arguments": {}})
+            assert {item.name for item in tools} == {"list_tools", "call"}
+            result = await client.call_tool("call", {"name": "Snapshot", "arguments": {}})
             assert any(block.type == "image" for block in result.content)
         assert transport._connect_task is None
 
@@ -333,3 +289,27 @@ def test_each_harness_session_records_its_computer_client_key(tmp_path, monkeypa
         other._sessions = {"session": SimpleNamespace(computer_client="k" * 32)}
         assert other.computer_session("k" * 32) == "session"
         assert other.computer_session("x" * 32) is None
+
+
+def test_v0171_computer_reconnect(tmp_path, monkeypatch):
+    from fastmcp import FastMCP
+
+    from cleo.mcp import computer_server
+
+    path = configure(tmp_path, monkeypatch)
+    launched = []
+    monkeypatch.setattr(sys, "argv", ["server", "--config", str(path), "--client-key", "ab" * 16])
+    monkeypatch.setattr(FastMCP, "run", lambda server, **kwargs: launched.append(server))
+    computer_server.main()
+    server, = launched
+    assert server.name == "cleo-computer" and "computer_call" in server.instructions
+
+    async def reconnect():
+        async with Client(server) as client:
+            assert {tool.name for tool in await client.list_tools()} == {
+                "computer_tools", "computer_call"}
+            assert "Snapshot" in (await client.call_tool("computer_tools", {})).content[0].text
+            result = await client.call_tool("computer_call", {"name": "Snapshot", "arguments": {}})
+            assert result.content[1].type == "image"
+
+    asyncio.run(reconnect())

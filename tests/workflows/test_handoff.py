@@ -28,7 +28,7 @@ def test_a_session_that_goes_on_is_told_only_what_is_new() -> None:
     judge = replace(TASK, judge=True, sent_back=False, news=(("Fixer", "done"),))
     assert node_prompt(judge, continued=True) == "\n\n".join([
         "This is round 2 of 3.", "From Fixer:\ndone",
-        "Call submit_workflow_verdict with your pass or revise decision and feedback."])
+        "Call cleo.workflow_submit_verdict with your pass or revise decision and feedback."])
 
 
 def test_a_judge_is_told_when_the_round_is_the_last() -> None:

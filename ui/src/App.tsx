@@ -77,15 +77,13 @@ export function App() {
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
   const [examples, setExamples] = useState<{projectId: string; prompt: string} | null>(null);
   useEffect(() => {
-    if (!examples || showWorkflows || workspace.activeThreadId || workspace.activeSpace !== "productivity"
-      || workspace.activeProjectId !== examples.projectId) return;
+    if (!examples || showWorkflows || workspace.activeThreadId || workspace.activeProjectId !== examples.projectId) return;
     setExamples(null);
     // The selection is a complete request. Leave the project's unsent composer draft alone.
     void workspace.sendPrompt(examples.prompt, undefined, { attachments: [], preserveDraft: true });
-  }, [examples, showWorkflows, workspace.activeThreadId, workspace.activeSpace, workspace.activeProjectId]);
+  }, [examples, showWorkflows, workspace.activeThreadId, workspace.activeProjectId]);
   const startTaskWith = (prompt: string, projectId?: string) => {
     setWorkflowsOpen(false);
-    workspace.selectSpace("productivity");
     void workspace.createThread(projectId);
     setPendingPrompt(prompt);
   };
@@ -94,25 +92,15 @@ export function App() {
   // skill called, in the user's language, and waits for what they need.
   const askForWorkflow = () => startTaskWith(`${CREATE_WORKFLOW_SKILL} ${tr("workflows.ask_prompt")}`);
   useEffect(() => {
-    if (!pendingPrompt || workspace.activeSpace !== "productivity" || workspace.activeThreadId !== null || showWorkflows) return;
+    if (!pendingPrompt || workspace.activeThreadId !== null || showWorkflows) return;
     workspace.setPrompt(pendingPrompt);
     setPendingPrompt(null);
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer [data-testid="composer-input"]')?.focus());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingPrompt, workspace.activeSpace, workspace.activeThreadId, workspace.activeProjectId, showWorkflows]);
+  }, [pendingPrompt, workspace.activeThreadId, workspace.activeProjectId, showWorkflows]);
+  /** New task, ⌘N and the development section's "+": an empty task where the user is. */
   const newTask = () => {
     setWorkflowsOpen(false);
-    void workspace.createThread();
-  };
-  const newChat = () => {
-    setWorkflowsOpen(false);
-    workspace.selectSpace("chat");
-    void workspace.createThread();
-  };
-  // The "+" on the development section always starts a development task, even while a chat is open.
-  const newDevTask = () => {
-    setWorkflowsOpen(false);
-    workspace.selectSpace("productivity");
     void workspace.createThread();
   };
   /** Open a conversation from anywhere, leaving the workflows page if it is on screen. */
@@ -133,27 +121,25 @@ export function App() {
     media.addEventListener("change", changed);
     return () => media.removeEventListener("change", changed);
   }, []);
-  // The details panel's open/closed choice is remembered per kind of conversation.
-  const [inspectorBySpace, setInspectorBySpace] = useState(() => {
-    const fallback = { chat: false, productivity: true };
-    try { return { ...fallback, ...JSON.parse(localStorage.getItem("cleo-inspector") ?? "{}") } as typeof fallback; } catch { return fallback; }
+  // The details panel's open/closed choice is remembered (kept in the shape earlier versions wrote).
+  const [savedInspectorOpen, setSavedInspectorOpen] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("cleo-inspector") ?? "{}")?.productivity !== false; } catch { return true; }
   });
-  const inspectorSpace = workspace.activeSpace === "chat" ? "chat" : "productivity";
   // An unsent draft has nothing to inspect, so it starts with the panel closed; opening it there
   // does not change the remembered choice for saved tasks.
   const drafting = Boolean(workspace.snapshot) && !workspace.activeThread;
   const [draftInspectorOpen, setDraftInspectorOpen] = useState(false);
   useEffect(() => { if (drafting) setDraftInspectorOpen(false); }, [drafting, workspace.activeProjectId]);
-  const inspectorOpen = drafting ? draftInspectorOpen : inspectorBySpace[inspectorSpace];
+  const inspectorOpen = drafting ? draftInspectorOpen : savedInspectorOpen;
   const setInspectorOpen = (value: boolean | ((open: boolean) => boolean)) => {
     if (drafting) {
       setDraftInspectorOpen((current) => typeof value === "function" ? value(current) : value);
       return;
     }
-    setInspectorBySpace((current) => {
-      const next = { ...current, [inspectorSpace]: typeof value === "function" ? value(current[inspectorSpace]) : value };
+    setSavedInspectorOpen((current) => {
+      const next = typeof value === "function" ? value(current) : value;
       // Only the user's own open/close is remembered; automatic changes (compact windows) are not.
-      try { localStorage.setItem("cleo-inspector", JSON.stringify(next)); } catch { /* per-viewer convenience */ }
+      try { localStorage.setItem("cleo-inspector", JSON.stringify({ productivity: next })); } catch { /* per-viewer convenience */ }
       return next;
     });
   };
@@ -191,10 +177,10 @@ export function App() {
       if (cancelled) return;
       previewOpenedFor.current = computerRun;
       setInspectorTab("computer");
-      setInspectorBySpace(current => ({ ...current, [inspectorSpace]: true }));
+      setSavedInspectorOpen(true);
     }).catch(() => { /* The task timeline reports connection failures. */ });
     return () => { cancelled = true; };
-  }, [computerRun, inspectorSpace]);
+  }, [computerRun]);
   const showInspector = inspectorOpen && !showWorkflows;
   // A conversation's workflow run brings its graph forward once: a run that is going opens the
   // pane beside the conversation; one that has ended takes the tab unless the user picked another.
@@ -217,7 +203,7 @@ export function App() {
     shownRun.current = activeRun.id;
     tabChosenFor.current = inspectedThreadId;
     setInspectorTab("workflow");
-    if (activeRun.status === "running") setInspectorBySpace(current => ({ ...current, productivity: true }));
+    if (activeRun.status === "running") setSavedInspectorOpen(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeRun?.id, activeRun?.status]);
   const sidebarHidden = sidebarCollapsed || (compactColumns && showInspector);
@@ -250,7 +236,7 @@ export function App() {
     void cleoClient.setUiTheme?.(value).catch(() => {});
   };
   const [motionEnabled, setMotionEnabled] = useState(() => localStorage.getItem("cleo-motion") !== "reduced");
-  const [toast, setToast] = useState<{ message: string; tone: "success" | "error" } | null>(null);
+  const [toast, setToast] = useState<{ message: string; tone: "success" | "error"; action?: { label: string; run: () => void } } | null>(null);
   // Review notes per conversation, kept until they are sent to the agent or discarded.
   // Review notes survive a restart on this device (they are the reviewer's drafts, not shared data).
   const [reviewComments, setReviewComments] = useState<Record<string, ReviewComment[]>>(() => {
@@ -297,10 +283,33 @@ export function App() {
     return () => window.removeEventListener("focus", refresh);
   }, [hotReload]);
 
-  const notify = (message: string, tone: "success" | "error" = "success") => {
-    setToast({ message, tone });
+  const notify = (message: string, tone: "success" | "error" = "success", action?: { label: string; run: () => void }) => {
+    setToast({ message, tone, action });
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+    // An offer to undo stays long enough to be taken.
+    toastTimerRef.current = window.setTimeout(() => setToast(null), action ? 6000 : 2600);
+  };
+  // A conversation brought back by "Undo" opens again once the refreshed list holds it.
+  const [reopenThreadId, setReopenThreadId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!reopenThreadId || !workspace.snapshot?.threads.some(thread => thread.id === reopenThreadId)) return;
+    setReopenThreadId(null);
+    openThread(reopenThreadId);
+  }, [reopenThreadId, workspace.snapshot]);
+  const failed = (error: unknown) => notify(error instanceof Error ? error.message : tr("app.operation_failed"), "error");
+  /** Archive a conversation or project: it leaves the sidebar at once, and the notice can bring it back. */
+  const archive = (kind: "project" | "thread", id: string, title: string) => {
+    const wasOpen = kind === "thread" ? workspace.activeThreadId === id : workspace.activeProjectId === id;
+    const done = kind === "thread" ? workspace.archiveThread(id) : workspace.archiveProject(id);
+    void done.then(() => notify(tr("sidebar.archived_value", { p0: title }), "success", {
+      label: tr("sidebar.undo"),
+      run: () => {
+        setToast(null);
+        void (kind === "thread" ? workspace.unarchiveThread(id) : workspace.unarchiveProject(id))
+          .then(() => { if (wasOpen && kind === "thread") setReopenThreadId(id); })
+          .catch(failed);
+      },
+    })).catch(failed);
   };
 
 
@@ -358,7 +367,7 @@ export function App() {
     // Start compact windows with space for the conversation, but let an opened
     // inspector stay available when resizing the window or dragging its boundary.
     if (window.matchMedia("(max-width: 1180px)").matches)
-      setInspectorBySpace({ chat: false, productivity: false });
+      setSavedInspectorOpen(false);
   }, []);
 
   useEffect(() => {
@@ -421,7 +430,6 @@ export function App() {
   shortcuts.current = {
     palette: () => setCommandOpen((open) => !open),
     task: newTask,
-    chat: newChat,
     sidebar: toggleSidebar,
     details: () => setInspectorOpen((open) => !open),
     settings: () => setSettingsOpen(true),
@@ -441,7 +449,7 @@ export function App() {
       const key = event.key.toLocaleLowerCase();
       const action = key === "k" && !event.shiftKey ? "palette"
         : key === "/" && !event.shiftKey ? "shortcuts"
-        : key === "n" ? (event.shiftKey ? "chat" : "task")
+        : key === "n" && !event.shiftKey ? "task"
         : key === "b" && !event.shiftKey ? "sidebar"
         : key === "d" && event.shiftKey ? "details"
         : key === "m" && event.shiftKey ? "model"
@@ -490,14 +498,6 @@ export function App() {
         icon: commandIcons.plus,
         shortcut: `${modifierKey} N`,
         run: newTask,
-      },
-      {
-        id: "new-chat",
-        label: tr("app.new_chat"),
-        hint: tr("app.everyday_conversation"),
-        icon: commandIcons.chat,
-        shortcut: `${modifierKey} Shift N`,
-        run: newChat,
       },
       {
         id: "workspace",
@@ -628,9 +628,8 @@ export function App() {
         id: `thread-${thread.id}`,
         label: thread.title,
         hint: thread.summary,
-        detail: [projectLabel(project) || (thread.space === "chat" ? tr("app.chat") : ""), harnessLabel(thread.runtime, thread.space)]
-          .filter(Boolean).join(" · "),
-        icon: thread.space === "chat" ? commandIcons.chat : commandIcons.code,
+        detail: [projectLabel(project), harnessLabel(thread.runtime)].filter(Boolean).join(" · "),
+        icon: commandIcons.code,
         run: () => openThread(thread.id),
       };
     });
@@ -695,11 +694,9 @@ export function App() {
     if (workspace.running) clearSent(workspace.queueMessage(text, { fromDraft: false }));
     else void workspace.sendPrompt(text, conversationThread, { preserveDraft: true }).then(clearSent, () => clearSent(false));
   };
-  const selectedRuntimeModel = workspace.activeSpace === "productivity"
-    ? workspace.productivityModels[activeRuntime.provider]?.models.find(
-        (model) => model.id === activeRuntime.model,
-      )
-    : undefined;
+  const selectedRuntimeModel = workspace.productivityModels[activeRuntime.provider]?.models.find(
+    (model) => model.id === activeRuntime.model,
+  );
   const supportedEfforts = selectedRuntimeModel?.supportedEfforts ?? [];
   const settingsRuntime = activeRuntime.effort || !selectedRuntimeModel?.defaultEffort
     ? activeRuntime
@@ -731,14 +728,13 @@ export function App() {
       </div>}
       <DependencySetup />
       <ThreadSidebar
-        view={showWorkflows ? "workflows" : workspace.activeSpace}
+        view={showWorkflows ? "workflows" : "tasks"}
         projects={workspace.snapshot.projects}
         threads={workspace.snapshot.threads}
         activeProjectId={workspace.activeProjectId}
         activeThreadId={workspace.activeThreadId}
         onStartThread={(projectId) => {
           setWorkflowsOpen(false);
-          if (workspace.activeSpace !== "productivity") workspace.selectSpace("productivity");
           void workspace.createThread(projectId);
         }}
         onRemoveProject={project => { setRemoveError(null); setProjectPendingRemoval(project); }}
@@ -756,16 +752,14 @@ export function App() {
         }}
         onSelectThread={openThread}
         onDeleteThread={thread => { setDeleteError(null); setThreadPendingDeletion(thread); }}
+        onArchiveThread={thread => archive("thread", thread.id, thread.title)}
+        onArchiveProject={project => archive("project", project.id, projectLabel(project))}
         onCreateThread={newTask}
-        onCreateDevTask={newDevTask}
-        onCreateChat={newChat}
         onOpenSearch={() => setCommandOpen(true)}
         onOpenWorkflows={workflowClient ? () => setWorkflowsOpen(true) : undefined}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenGitHub={githubClient ? openGitHub : undefined}
         onOpenUsage={usageClient ? () => setUsageOpen(true) : undefined}
-        recoverableChatBackups={workspace.snapshot.backend?.recoverableChatBackups ?? 0}
-        onRestoreChatHistory={() => void workspace.restoreChatHistory().catch((error: unknown) => notify(error instanceof Error ? error.message : tr("app.could_not_restore_previous_chats"), "error"))}
         backendMode={workspace.snapshot.backend?.mode ?? "mock"}
         unreadThreadIds={workspace.unreadThreadIds}
       />
@@ -777,7 +771,6 @@ export function App() {
           activeProjectId={workspace.activeProjectId}
           onLearn={(projectId, ids, intent) => {
             setWorkflowsOpen(false);
-            workspace.selectSpace("productivity");
             workspace.createThread(projectId);
             setExamples({ projectId, prompt: `${CREATE_WORKFLOW_SKILL} @examples ${ids.join(",")} ${intent}`.trim() });
           }}
@@ -810,7 +803,6 @@ export function App() {
           onSelectProject={workspace.retargetDraft}
           onChooseWorkspace={() => void workspace.chooseWorkspace().catch((error: unknown) => notify(error instanceof Error ? error.message : tr("app.could_not_open_the_working_directory"), "error"))}
           choosingWorkspace={workspace.choosingWorkspace}
-          space={workspace.activeSpace === "chat" ? "chat" : "productivity"}
           runtime={activeRuntime}
           runtimeCatalog={workspace.runtimeCatalog}
           productivityModels={workspace.productivityModels}
@@ -833,9 +825,9 @@ export function App() {
               notify(error instanceof Error ? error.message : tr("app.operation_failed"), "error");
             })
             : workspace.sendPrompt(prompt))}
-          worktree={drafting && gitProject && workspace.activeSpace === "productivity"
+          worktree={drafting && gitProject
             ? { enabled: isolateDraft, onToggle: () => setIsolateDraft((value) => !value) } : undefined}
-          onListFiles={gitProject && workspace.activeSpace === "productivity"
+          onListFiles={gitProject
             ? () => workspace.runSourceControl<RepositoryFiles>("listFiles").then((result) => result.files) : undefined}
           onSteerDraft={(text) => void workspace.steerDraft(text)}
           // Delegated subtasks carry a routing task id; a fork records its parent too but is not a subtask.
@@ -856,12 +848,8 @@ export function App() {
           onRestoreSteer={workspace.restoreSteer}
           steeringBusy={workspace.steeringBusy}
           onCancel={workspace.cancelRun}
+          onCancelBackground={workspace.cancelBackground}
           onUndo={undoLatestTurn}
-          onSelectNonProductivityProfile={(profileId) => {
-            void workspace.selectNonProductivityProfile(profileId).catch(
-              (error: unknown) => notify(error instanceof Error ? error.message : tr("app.could_not_switch_models"), "error"),
-            );
-          }}
           onLoadProductivityModels={(provider, refresh, background) => workspace.loadProductivityModels(
             provider, conversationProject?.path, refresh, background,
           )}
@@ -900,13 +888,13 @@ export function App() {
           onLinkMenu={workspace.showLinkMenu && ((href, workspacePath) => void workspace.showLinkMenu!(href, workspacePath)
             .catch((error: unknown) => notify(error instanceof Error ? error.message : tr("app.could_not_open_the_local_file"), "error")))}
           onThreadCommand={(command) => void workspace.sendPrompt(command, undefined, { preserveDraft: true })}
-          commands={workspace.snapshot.backend?.commands[workspace.activeSpace === "chat" ? "chat" : "productivity"] ?? []}
+          commands={workspace.snapshot.backend?.commands.productivity ?? []}
           workflows={workflowChoices}
           onShowWorkflow={id => { setSelectedRun(id); showInspectorTab("workflow"); }}
           onOpenWorkflow={workflowClient ? openWorkflow : undefined}
           history={workspace.history}
           questionUI={<QuestionDialog questions={workspace.questions} />}
-          approvalRequest={workspace.pendingApprovals.find(q => q.threadId === workspace.activeThreadId) ?? null}
+          approvalRequest={workspace.activeApproval}
           approvalPending={workspace.approvalPendingId !== null}
           approvalError={workspace.approvalError}
           onResolveApproval={(decision) => void workspace.resolveApproval(decision)}
@@ -974,17 +962,12 @@ export function App() {
         modelSettings={workspace.modelSettings}
         modelSettingsLoading={workspace.modelSettingsLoading}
         modelSettingsError={workspace.modelSettingsError}
-        agentInstructions={workspace.agentInstructions}
-        agentInstructionsLoading={workspace.agentInstructionsLoading}
-        agentInstructionsError={workspace.agentInstructionsError}
         updateState={displayedUpdateState}
         onThemeChange={chooseTheme}
         onRuntimeChange={workspace.updateRuntime}
         onLoadModelSettings={workspace.loadModelSettings}
         onApplyModelSettings={workspace.applyModelSettings}
         onSwarmSettingsSaved={workspace.refreshSwarmMode}
-        onLoadAgentInstructions={workspace.loadAgentInstructions}
-        onSaveAgentInstructions={workspace.saveAgentInstructions}
         onCheckForUpdates={async (tag) => {
           return window.cleoDesktop?.checkForUpdates(tag);
         }}
@@ -998,10 +981,25 @@ export function App() {
         onCopyConfigTemplate={(kind) => {
           void workspace.copyConfigTemplate(kind).then(() => notify(tr("app.configuration_template_copied")));
         }}
+        recoverableChatBackups={workspace.snapshot.backend?.recoverableChatBackups ?? 0}
+        onRestoreChatHistory={() => void workspace.restoreChatHistory().then(() => setSettingsOpen(false))
+          .catch((error: unknown) => notify(error instanceof Error ? error.message : tr("app.could_not_restore_previous_chats"), "error"))}
         onResetWorkspace={() => {
           void workspace.resetWorkspace()
             .then(() => notify(tr("app.workspace_reset_to_main")))
             .catch((error) => notify(error instanceof Error ? error.message : tr("app.reset_failed_try_again"), "error"));
+        }}
+        archive={{
+          list: workspace.listArchived,
+          restore: (kind, item) => kind === "project" ? workspace.unarchiveProject(item.id) : workspace.unarchiveThread(item.id),
+          remove: (kind, item) => workspace.deleteArchived(kind, item.id).then(() => {
+            if (kind === "thread") setReviewComments((current) => {
+              if (!(item.id in current)) return current;
+              const rest = { ...current };
+              delete rest[item.id];
+              return rest;
+            });
+          }),
         }}
         onClose={() => setSettingsOpen(false)}
       />
@@ -1096,7 +1094,7 @@ export function App() {
         onDownload={() => runUpdateAction("download")}
         onInstall={() => runUpdateAction("install")}
       />
-      {toast ? <Toast message={toast.message} tone={toast.tone} /> : null}
+      {toast ? <Toast message={toast.message} tone={toast.tone} action={toast.action} /> : null}
     </div>
   );
 }

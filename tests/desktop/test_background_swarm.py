@@ -1,0 +1,133 @@
+"""Exercise native foreground turns and real persisted graphs with offline providers."""
+
+import asyncio
+import json
+from unittest.mock import AsyncMock
+
+import pytest
+
+from cleo.config.settings import CodexHarnessSettings, ProductivitySettings
+from cleo.desktop.projection import timeline_from_events
+from cleo.harnesses.adapter import AgentAdapter
+from cleo.harnesses.capabilities import Capability
+from cleo.harnesses.models import AgentEvent
+from cleo.harnesses.provider import ProviderTurn
+from cleo.routing.execution import create_service
+from cleo.routing.scope import parent_binding_path
+from cleo.routing.tools import tool_functions
+from tests.desktop.test_task_questions import QuestionProvider, _service
+
+
+@pytest.mark.parametrize("automatic", [False, True])
+@pytest.mark.parametrize("stop", ["foreground", "background", "neither"])
+def test_original_conversation_and_worker_steer_and_stop_independently(
+    tmp_path, monkeypatch, automatic, stop,
+):
+    desk, root, workspace = _service(tmp_path)
+    desk.settings.PROFILE_DIR = tmp_path / "config" / "profiles"
+    desk.settings.productivity = ProductivitySettings(providers={"codex": CodexHarnessSettings()})
+    key = "c" * 32
+    root.delegation_parent_key = lambda _: key
+    started, chatting, finish, answer = (asyncio.Event() for _ in range(4))
+    worker = QuestionProvider()
+    worker.capabilities = root.capabilities = frozenset({Capability.NATIVE_STEER})
+    worker.steer, root.steer = AsyncMock(return_value=None), AsyncMock(return_value=None)
+    tasks = [{"id": "check", "prompt": "verify the change", "role": "verifier"}]
+
+    def build(path, settings, session_store, **kwargs):
+        adapter = AgentAdapter(path, session_store=session_store)
+        adapter.register(worker)
+        return adapter
+
+    monkeypatch.setattr("cleo.integrations.harnesses.factory.build_agent_adapter", build)
+
+    def routing(parent):
+        return create_service(parent, settings_model=desk.settings)
+
+    async def worker_prompt(sid, text, on_event):
+        await on_event(AgentEvent(provider="codex", type="runtime_turn_started",
+                                  data={"native_turn_id": "worker-turn"}))
+        started.set()
+        await finish.wait()
+        return ProviderTurn("worker-native", "worker-turn", "completed", response="verified")
+
+    async def parent_prompt(sid, text, on_event):
+        if text == "delegate":
+            def binding():
+                path = parent_binding_path(desk.store.memory_root, key)
+                return json.loads(path.read_text())
+            tools = {f.__name__: f for f in tool_functions(binding, routing)}
+            result = await tools["swarm_start"](tasks)
+            assert result["status"] == "queued", result
+            assert not started.is_set()
+            return ProviderTurn("main-native", "dispatch", "completed", response="delegated")
+        await on_event(AgentEvent(provider="codex", type="runtime_turn_started",
+                                  data={"native_turn_id": "chat-turn"}))
+        chatting.set()
+        await answer.wait()
+        return ProviderTurn("main-native", "chat-turn", "completed", response="chat answer")
+
+    root.prompt, worker.prompt = parent_prompt, worker_prompt
+
+    async def scenario():
+        session = await desk._adapter().create_session(
+            "codex", project_path=str(workspace), project="project")
+        await desk._adopt_productivity_session(session)
+        parent = session.id
+        events = {"chat": [], "team": []}
+
+        async def send(token, text):
+            async def emit(event):
+                events[token].append(event)
+            await desk.stream_turn(thread_id=parent, prompt=text, attachments=[],
+                                   emit=emit, run_id=token)
+
+        team = asyncio.create_task(send(
+            "team", "delegate" if automatic else "/swarm " + json.dumps({"tasks": tasks})))
+        await asyncio.wait([team, asyncio.create_task(started.wait())],
+                           return_when=asyncio.FIRST_COMPLETED, timeout=5)
+        if team.done():
+            await team
+        assert started.is_set(), events
+        snapshot = await desk.load_thread(thread_id=parent, activate=False)
+        assert snapshot["backgroundRunId"] == "team" and not snapshot["activeRunId"]
+        run, = await desk.list_swarms(thread_id=parent)
+        child = run["tasks"][0]["threadId"]
+        view = await desk.load_thread(thread_id=child, activate=False)
+        assert view["activeRunId"] and view["steerReady"]
+        chat = asyncio.create_task(send("chat", "how is it going?"))
+        await asyncio.wait_for(chatting.wait(), 5)
+        assert not team.done()
+        assert desk._runs.workspace_in_use(desk._workspace_root(desk.store.load_manifest(parent)))
+        assert desk.store.load_manifest(parent)["undo_checkpoint_shared"]
+        for target, token, text in [(parent, "chat", "parent only"),
+                                    (child, view["activeRunId"], "worker only")]:
+            await desk.steer_run(thread_id=target, run_id=token, request_id=target, text=text)
+        for _ in range(100):
+            if root.steer.await_count and worker.steer.await_count:
+                break
+            await asyncio.sleep(.01)
+        assert root.steer.await_args.args[1:] == ("parent only", "chat-turn")
+        assert worker.steer.await_args.args[1:] == ("worker only", "worker-turn")
+        if stop == "foreground":
+            await desk.cancel_run(thread_id=parent, run_id="chat")
+            assert not team.done()
+        elif stop == "background":
+            await desk.cancel_run(thread_id=parent, run_id="team")
+            assert not chat.done() and desk._runs.run_id(parent) == "chat"
+        finish.set()
+        await team
+        answer.set()
+        await chat
+        assert not desk._runs.any_running()
+        assert not desk.store.load_manifest(parent).get("swarm_background_run_id")
+        run, = await desk.list_swarms(thread_id=parent)
+        assert run["status"] == ("cancelled" if stop == "background" else "completed")
+        if stop == "neither":
+            items = timeline_from_events(desk.store.read_events(parent))
+            messages = {i["content"]: i["turnId"] for i in items if i["type"] == "message"}
+            assert messages["verified"] == run["anchorItemId"]
+            assert messages["chat answer"] == messages["how is it going?"]
+            assert messages["verified"] != messages["chat answer"]
+
+    asyncio.run(asyncio.wait_for(scenario(), 12))

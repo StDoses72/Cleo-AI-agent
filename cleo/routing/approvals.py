@@ -46,7 +46,9 @@ def _live_root(store, session_id, run_id, *, state_path=None):
         while session_id and session_id not in seen:
             seen.add(session_id)
             session = store.load_manifest(session_id)
-            if (session.get("routing_permission_run_id") != run_id
+            background = (run_id and not session.get("parent_session_id")
+                          and session.get("swarm_background_run_id") == run_id)
+            if ((session.get("routing_permission_run_id") != run_id and not background)
                     or session.get("workflow_session")):
                 return None
             task_id = session.get("routing_task_id")
@@ -101,7 +103,8 @@ async def worker_approval(store, adapter, parent_id, child_id, task_id, request,
     path = _path(store, parent_id, request["id"])
     item = {"parent_id": parent_id, "owner_id": owner_id, "child_id": child_id, "task_id": task_id,
             "run_id": run_id, "expires_at": time.time() + min(timeout_seconds, 3600),
-            "request": {**request, "threadId": parent_id}, "status": "pending"}
+            "request": {**request, "threadId": parent_id, "originThreadId": child_id},
+            "status": "pending"}
     atomic_json(path, item)
     try:
         while True:
@@ -141,7 +144,7 @@ def resolve_worker_approval(store, parent_id, approval_id, decision):
 
 
 @asynccontextmanager
-async def watch_worker_approvals(store, parent_id, emit):
+async def watch_worker_approvals(store, parent_id, emit, *, run_id=None):
     """Purpose: Project subprocess worker requests through the parent's normal event stream.
 
     Input: Store, host parent and desktop event sink. Output: A cancellable local polling scope.
@@ -157,6 +160,8 @@ async def watch_worker_approvals(store, parent_id, emit):
                     if path.stat().st_size > 128_000:
                         continue
                     item = json.loads(path.read_text(encoding="utf-8"))
+                    if run_id is not None and item.get("run_id") != run_id:
+                        continue
                     if item.get("status") == "pending" and _active(store, parent_id, item):
                         pending[item["request"]["id"]] = item
                 except (OSError, ValueError, KeyError, TypeError):

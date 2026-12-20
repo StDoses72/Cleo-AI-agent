@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from cleo.desktop.service import CHAT_COMMANDS, PRODUCTIVITY_COMMANDS, DesktopService
+from cleo.desktop.service import PRODUCTIVITY_COMMANDS, DesktopService
 
 
 def test_legacy_computer_messages_are_concise_without_changing_saved_content():
@@ -30,11 +30,11 @@ def test_computeruse_dispatches_without_switch_or_configuration_write(tmp_path, 
     manifest = {"id": "chat", "runtime_options": {"model": "original"}}
 
     async def run():
-        for commands in (CHAT_COMMANDS, PRODUCTIVITY_COMMANDS):
-            assert "/computeruse" in commands
-            assert not {"/computer", "/computer on", "/computer off"} & set(commands)
+        commands = PRODUCTIVITY_COMMANDS
+        assert "/computeruse" in commands
+        assert not {"/computer", "/computer on", "/computer off"} & set(commands)
         prompt = await service._computer_command(manifest, "/computeruse 打开记事本", AsyncMock())
-        assert prompt.endswith("用户任务：打开记事本") and "computer_call" in prompt
+        assert prompt.endswith("用户任务：打开记事本") and "cleo_computer.call" in prompt
         assert await service._computer_command(manifest, "/computeruse", AsyncMock()) is None
         assert "on" not in service._notice.call_args.args[2]
 

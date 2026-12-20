@@ -16,6 +16,7 @@ from typing import NamedTuple
 from cleo.desktop.projection import timeline_from_events
 from cleo.harnesses.handoff import DELIVERED_EVENT, SWITCH_EVENT
 from cleo.i18n import get_language, language_context, tr
+from cleo.mcp.legacy_names import tool_name
 from cleo.memory.paths import events_path
 from cleo.sessions.rewind import REWIND_EVENT
 
@@ -277,7 +278,7 @@ class TimelineIndex:
                             item["id"] = f"{item['turnId']}:{item['id']}"
                         if (item["type"] == "message" and item["role"] == "assistant"
                                 and item["content"].strip()):
-                            db.execute("UPDATE turns SET answered=1 WHERE id=?", (turn_id,))
+                            db.execute("UPDATE turns SET answered=1 WHERE id=?", (item["turnId"],))
                         saved = db.execute(
                             "SELECT position FROM items WHERE id=?", (item["id"],)
                         ).fetchone()
@@ -445,6 +446,9 @@ class TimelineIndex:
                     if size and size + length > PAGE_BYTES:
                         return
                     item = json.loads(row["preview"])
+                    # Normalize names from both previous layouts without rebuilding logs.
+                    if item.get("type") == "tool" and isinstance(item.get("name"), str):
+                        item["name"] = tool_name(item["name"])
                     item["turnHasAnswer"] = bool(row["answered"])
                     into.append((row["position"], item))
                     size += length

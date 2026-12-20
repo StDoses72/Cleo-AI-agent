@@ -9,7 +9,6 @@ import pytest
 from cleo.config.settings import AgentProfile
 from cleo.integrations import claude_cli, harness_home, subscriptions
 from cleo.integrations.harnesses.claude import ClaudeProvider
-from cleo.integrations.subscriptions import AgentMcp
 
 SESSION = "0f8c1a52-5c1e-4d7b-9a55-3f4b2c1d9e10"
 
@@ -137,7 +136,7 @@ def test_login_check_models_and_cli_turns_use_the_same_directory(homes, monkeypa
     async def run():
         with pytest.raises(Stop):
             await claude_cli.auth_status(profile)
-        provider = claude_cli.ClaudeCliProvider(profile, AgentMcp(profile, homes.project, ""))
+        provider = claude_cli.ClaudeCliProvider(profile)
         new = await provider.create_session(str(homes.project))
         with pytest.raises(Stop):
             await provider.prompt(new.id, "hi")

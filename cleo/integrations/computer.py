@@ -24,6 +24,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from cleo.computer import bridge
 from cleo.i18n import tr
+from cleo.mcp import PROTOCOL_ARGS
+
+COMPUTER_TOOLS = ("list_tools", "call")
 
 
 class ComputerSettings(BaseModel):
@@ -79,7 +82,7 @@ def server_configuration(path: Path | None, client_key: str | None = None) -> di
         f"import sys; sys.path.insert(0, {root!r}); "
         "from cleo.mcp.computer_server import main; main()"
     )
-    args = ["-I", "-c", bootstrap, "--config", str(path)]
+    args = ["-I", "-c", bootstrap, *PROTOCOL_ARGS, "--config", str(path)]
     if client_key:
         args.extend(["--client-key", client_key])
     if descriptor := os.environ.get(bridge.ENVIRONMENT):

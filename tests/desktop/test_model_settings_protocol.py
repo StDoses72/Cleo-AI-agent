@@ -92,9 +92,6 @@ def test_model_connection_lifecycle_over_desktop_protocol(tmp_path):
         added = next(p for p in result["profiles"] if p["displayName"] == "测试连接")
         identifier = added["name"]
         assert added["models"] == ["model-a", "model-b"]
-        request("select_chat_model", profile_id=identifier, model="model-b")
-        result = request("get_model_settings")["result"]
-        assert next(p for p in result["profiles"] if p["name"] == identifier)["model"] == "model-b"
         result = request("rename_model_connection", profile_id=identifier, label="新的显示名称")[
             "result"
         ]
@@ -102,8 +99,7 @@ def test_model_connection_lifecycle_over_desktop_protocol(tmp_path):
             next(p for p in result["profiles"] if p["name"] == identifier)["displayName"]
             == "新的显示名称"
         )
-        assert request("remove_model_connection", profile_id=identifier)["type"] == "error"
-        request("select_chat_model", profile_id="original", model="original-model")
+        assert request("remove_model_connection", profile_id="original")["type"] == "error"
         result = request("remove_model_connection", profile_id=identifier)["result"]
         assert [p["name"] for p in result["profiles"]] == ["original"]
         assert "test-added-key" not in config.read_text(encoding="utf-8")

@@ -1,17 +1,8 @@
-"""The agent system a session runs its turns through (multi-agent milestone M0).
-
-A session is bound to an *agent system* rather than to one agent. Until M1 the only system
-is ``SingleAgentSystem``: one member per session, chosen by the session's space, which is
-exactly the behaviour before this interface existed. ``RouterAgentSystem`` (a main agent
-that delegates to member harnesses) will implement the same ``AgentSystem`` protocol.
-
-Members run through an ``AgentRuntime``: the built-in LangGraph chat agent for chat
-sessions, or the selected harness (Codex, Claude, ACP) for development tasks.
-"""
+"""Run a development task through its selected harness."""
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -56,13 +47,13 @@ def agent_system_spec(manifest: dict[str, Any]) -> dict[str, Any]:
 
 
 class SingleAgentSystem:
-    """One member per session: the chat agent or the session's harness."""
+    """One harness per task."""
 
-    def __init__(self, runtimes: Mapping[str, AgentRuntime]) -> None:
-        self._runtimes = runtimes
+    def __init__(self, runtime: AgentRuntime) -> None:
+        self._runtime = runtime
 
     async def run_turn(self, turn: TurnInput, emit: Emit) -> None:
-        await self._runtimes[turn.manifest["space"]].stream(turn, emit)
+        await self._runtime.stream(turn, emit)
 
 
 class CallableRuntime:

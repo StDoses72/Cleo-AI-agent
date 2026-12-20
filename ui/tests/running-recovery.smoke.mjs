@@ -33,7 +33,7 @@ try {
   await page.exposeFunction("recoveryRequest", async (method, params = {}) => {
     if (method === "load_workspace") return data;
     if (method === "load_memory") return { memories: data.memories, memoryOverview: data.memoryOverview };
-    if (method === "get_runtime_catalog") return { nonProductivityProfiles: [], defaultNonProductivityProfile: "", defaultProductivityProvider: "codex", productivityProviders: [{ id: "codex", type: "codex_sdk", defaultModel: "test" }] };
+    if (method === "get_runtime_catalog") return { defaultProductivityProvider: "codex", productivityProviders: [{ id: "codex", type: "codex_sdk", defaultModel: "test" }] };
     if (method === "get_productivity_models") return { provider: "codex", source: "sdk", models: [] };
     if (method === "get_pending_questions") return [];
     if (method === "load_thread") {

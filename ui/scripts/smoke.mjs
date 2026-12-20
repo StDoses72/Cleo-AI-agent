@@ -69,7 +69,7 @@ try {
 
   await window.getByTestId("thread-list").waitFor();
 
-  // One list holds tasks and chats; leaving for workflows and coming back through it keeps every selection and draft.
+  // One list holds every task; leaving for workflows and coming back through it keeps every selection and draft.
   await window.getByRole("button", { name: /^统一 managed 与 native sessions/ }).click();
   await window.getByTestId("open-workflows").click();
   await window.getByTestId("workflow-view").waitFor();
@@ -79,7 +79,7 @@ try {
     "Returning from workflows lost the selected productivity thread");
   await window.getByRole("button", { name: /^Cleo 的产品语气/ }).click();
   assert((await window.locator(".thread-row.active").innerText()).includes("Cleo 的产品语气"),
-    "A chat could not be opened from the shared list");
+    "A migrated chat could not be opened from the shared list");
   await window.getByRole("button", { name: "在 Orbit Notes 中新建任务" }).click();
   await window.getByTestId("composer-input").fill("Keep this workspace draft");
   await window.getByTestId("open-workflows").click();
@@ -100,12 +100,6 @@ try {
     "Returning to a new task lost its draft");
   await window.getByTestId("composer-input").fill("");
   await window.getByRole("button", { name: /^完成独立桌面 UI/ }).click();
-
-  await window.getByTestId("new-chat").click();
-  await window.getByText("今天想聊些什么？").waitFor();
-  await window.getByTestId("runtime-selector").click();
-  await window.getByText("gpt-5.6-sol", { exact: true }).click();
-  await window.getByTestId("runtime-selector").getByText("gpt-5.6-sol", { exact: true }).waitFor();
 
 
   await window.getByTestId("new-thread").click();
@@ -279,7 +273,7 @@ try {
   await window.getByRole("button", { name: /浅色/ }).click();
   await window.screenshot({ path: join(outputDir, "06-settings-light.png") });
   await window.getByRole("button", { name: "模型连接", exact: true }).click();
-  await window.getByRole("button", { name: "切换模型", exact: true }).waitFor();
+  await window.getByTestId("model-settings").waitFor();
   await window.locator(".settings-heading").getByRole("button", { name: "新增连接", exact: true }).click();
   await window.getByRole("tab", { name: "API 密钥", exact: true }).waitFor();
   await window.getByRole("button", { name: "O OpenAI", exact: true }).click();
@@ -341,22 +335,12 @@ try {
   await window.getByTestId("composer-input").waitFor({ state: "visible" });
   await window.screenshot({ path: join(outputDir, "08-recoverable-error.png") });
 
-  const chatRows = '[data-section="section:chat"] .thread-row';
-  const chatRowsBeforeDelete = await window.locator(chatRows).count();
-  await window.locator(chatRows).first().hover();
-  await window.locator(chatRows).first().getByTestId("delete-thread").click();
-  await window.getByRole("alertdialog").waitFor();
-  await window.screenshot({ path: join(outputDir, "09-delete-chat-confirmation.png") });
-  await window.getByRole("button", { name: "永久删除", exact: true }).click();
-  await window.waitForFunction(
-    ([selector, count]) => document.querySelectorAll(selector).length === count - 1,
-    [chatRows, chatRowsBeforeDelete],
-  );
-
   const productivityRows = '[data-section="section:productivity"] .thread-row:not([data-status="running"])';
   const productivityRowsBeforeDelete = await window.locator(productivityRows).count();
   await window.locator(productivityRows).first().hover();
   await window.locator(productivityRows).first().getByTestId("delete-thread").click();
+  await window.getByRole("alertdialog").waitFor();
+  await window.screenshot({ path: join(outputDir, "09-delete-confirmation.png") });
   await window.getByRole("button", { name: "永久删除", exact: true }).click();
   await window.waitForFunction(
     ([selector, count]) => document.querySelectorAll(selector).length === count - 1,

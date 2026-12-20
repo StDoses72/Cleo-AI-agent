@@ -8,7 +8,6 @@ export function ShortcutsDialog({ open, modifierKey, onClose }: { open: boolean;
     { title: tr("shortcuts.group_app"), rows: [
       [`${modifierKey} K`, tr("shortcuts.palette")],
       [`${modifierKey} N`, tr("app.new_task")],
-      [`${modifierKey} Shift N`, tr("app.new_chat")],
       [`${modifierKey} Tab`, tr("app.next_conversation")],
       [`${modifierKey} Shift Tab`, tr("shortcuts.previous_conversation")],
       [`${modifierKey} B`, tr("app.toggle_sidebar_hint")],

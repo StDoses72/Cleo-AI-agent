@@ -1,6 +1,6 @@
 """Opt-in real harness probes using temporary Cleo data and the existing vendor login.
 
-Run with the installed Cleo Python: tests/manual/probe_non_codex.py cli|sdk|mcp.
+Run with the installed Cleo Python: tests/manual/probe_non_codex.py cli|sdk.
 These backend probes do not mark desktop/manual acceptance cases as passed.
 """
 
@@ -31,34 +31,18 @@ async def probe(mode, root, profile_data):
     Output: Status evidence; no Cleo thread or live data is created or changed.
     """
     from cleo.config.settings import AgentProfile
-    from cleo.integrations.subscriptions import AgentMcp, inspect_connection
+    from cleo.integrations.subscriptions import inspect_connection
 
     profile = AgentProfile(**profile_data)
     project = root / "project"
     project.mkdir()
-    (project / "probe.txt").write_text("CLEO_MCP_OK", encoding="utf-8")
-    mcp = AgentMcp(profile, project, "Use only the requested read-only tools.")
-    if mode == "mcp":
-        from fastmcp import Client
-        from fastmcp.client.transports import StdioTransport
-
-        # This transport supplies the same inherited environment as the actual CLI.
-        transport = StdioTransport(command=sys.executable, args=mcp.args,
-                                   env=dict(os.environ), cwd=str(project), keep_alive=False)
-        async with asyncio.timeout(25), Client(transport) as client:
-            tools = await client.list_tools()
-            result = await client.call_tool("read_file", {"path": "probe.txt"})
-            report(stage="mcp", tool_count=len(tools),
-                   read_fixture_ok="CLEO_MCP_OK" in str(result))
-        return
-
     if mode == "cli":
         from cleo.integrations.claude_cli import ClaudeCliProvider
 
         connection = await inspect_connection(profile)
         report(stage="connection", status=connection["status"],
                model_count=len(connection["models"]), model_turn_checked=False)
-        provider = ClaudeCliProvider(profile, mcp)
+        provider = ClaudeCliProvider(profile)
         original_spawn = asyncio.create_subprocess_exec
 
         class ObservedOutput:
@@ -72,11 +56,7 @@ async def probe(mode, root, profile_data):
                     except ValueError:
                         payload = {}
                     if payload.get("type") == "system":
-                        if payload.get("subtype") == "init":
-                            for server in payload.get("mcp_servers", []):
-                                if server.get("name") == "cleo-tools":
-                                    report(stage="cli_mcp", status=server.get("status"))
-                        elif payload.get("subtype") == "api_retry":
+                        if payload.get("subtype") == "api_retry":
                             report(stage="api_retry", error=str(payload.get("error")),
                                    status=str(payload.get("error_status")))
                     yield line
@@ -102,8 +82,7 @@ async def probe(mode, root, profile_data):
         report(stage="session", status="created", provider=provider.name)
         prompts = [
             "Reply exactly CLEO_OK. Do not use tools. Remember the word amber.",
-            ("Use mcp__cleo-tools__read_file to read probe.txt and report its content."
-             if mode == "cli" else "Use Cleo memory list_threads to list the fixture threads."),
+            ("Reply OK without tools." if mode == "cli" else "Use cleo.memory_list_sources."),
             "Which word did I ask you to remember? Do not use tools.",
         ]
         native_id = None
@@ -134,12 +113,12 @@ async def probe(mode, root, profile_data):
 
 def main():
     """Purpose: Isolate all Cleo storage before importing runtime modules.
-    Input: cli, sdk or mcp argument; public fields from the current Claude profile.
+    Input: cli or sdk argument; public fields from the current Claude profile.
     Output: Probe evidence; temporary data is removed on exit.
     """
     mode = sys.argv[1] if len(sys.argv) == 2 else ""
-    if mode not in {"cli", "sdk", "mcp"}:
-        raise SystemExit("usage: probe_non_codex.py cli|sdk|mcp")
+    if mode not in {"cli", "sdk"}:
+        raise SystemExit("usage: probe_non_codex.py cli|sdk")
     config_path = os.environ.get("CLEO_CONFIG_PATH")
     raw = json.loads(Path(config_path).read_text(encoding="utf-8")) if config_path else {}
     selected = next((p for p in raw.get("profiles", {}).get("agents", {}).values()

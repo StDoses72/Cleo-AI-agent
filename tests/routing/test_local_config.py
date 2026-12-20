@@ -38,7 +38,7 @@ def test_preview_shares_routing_controls_and_cannot_execute(
             with pytest.raises(ValueError, match="unsupported"):
                 await registry.dispatch(preview, method, {}, None)
         assert all(not provider.prompts and not provider.sessions for provider in providers)
-        assert service.store.load_manifest("parent")["runtime_options"]["model"] == "main-model"
+        assert service.store.load_manifest("parent")["runtime_options"]["model"] == "fixture-model"
         await preview.shutdown()
 
     asyncio.run(scenario())
@@ -79,7 +79,7 @@ def test_preview_reads_current_task_only_without_inference_or_event_writes(
         store.create_session(session_id="worker", space="productivity", project="project",
                              provider="codex", owner_type="agent", parent_session_id="parent")
         store.update_manifest("worker", usage_task_id="current")
-        store.append_events(session_id="parent", space="non_productivity", project="project",
+        store.append_events(session_id="parent", space="productivity", project="project",
             events=[{"type": "task_boundary", "actor": "system", "data": {
                 "task_id": "old", "number": 1, "decision": "new", "status": "initial",
                 "model": "fixture", "abstract": "Archived task"}},

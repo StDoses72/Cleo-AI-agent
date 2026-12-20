@@ -8,7 +8,6 @@ import pytest
 
 from cleo.config.settings import AgentProfile
 from cleo.integrations import claude_cli, subscriptions
-from cleo.integrations.subscriptions import AgentMcp
 
 
 class InputPipe:
@@ -29,7 +28,6 @@ def test_claude_stream_resume_errors_and_temporary_cleanup(tmp_path, monkeypatch
         PROFILE_DIR=tmp_path / "config" / "cleo.json",
     ))
     profile = AgentProfile(backend="claude_code", provider="claude_code", model="default")
-    mcp = AgentMcp(profile, tmp_path, "Cleo persona")
     captured = {}
     events = []
     monkeypatch.setattr(subscriptions, "executable", lambda _: "claude")
@@ -46,7 +44,8 @@ def test_claude_stream_resume_errors_and_temporary_cleanup(tmp_path, monkeypatch
         captured["args"] = args
         captured["mcp_path"] = args[args.index("--mcp-config") + 1]
         config = json.loads(Path(captured["mcp_path"]).read_text(encoding="utf-8"))
-        assert set(config["mcpServers"]) == {"cleo-tools"}
+        assert config["mcpServers"] == {}
+        assert "--allowedTools" not in args
         stdout = asyncio.StreamReader()
         stderr = asyncio.StreamReader()
         messages = [
@@ -91,7 +90,7 @@ def test_claude_stream_resume_errors_and_temporary_cleanup(tmp_path, monkeypatch
     monkeypatch.setattr(claude_cli.asyncio, "create_subprocess_exec", spawn)
 
     async def exercise():
-        provider = claude_cli.ClaudeCliProvider(profile, mcp)
+        provider = claude_cli.ClaudeCliProvider(profile, "Cleo persona")
         session = await provider.resume_session("native", str(tmp_path))
         try:
             if fails:
@@ -115,7 +114,7 @@ def test_claude_stream_resume_errors_and_temporary_cleanup(tmp_path, monkeypatch
 
 def test_codex_default_defers_to_runtime(tmp_path):
     profile = AgentProfile(backend="codex", provider="codex", model="default")
-    provider = subscriptions.create_runtime(profile, AgentMcp(profile, tmp_path, ""))
+    provider = subscriptions.create_runtime(profile)
     assert provider._default_model is None
 
 
@@ -123,6 +122,6 @@ def test_codex_default_defers_to_runtime(tmp_path):
 def test_acp_model_is_selected_even_without_config_options(tmp_path, monkeypatch, backend):
     monkeypatch.setattr(subscriptions, "executable", lambda _: "official-cli")
     profile = AgentProfile(backend=backend, provider=backend, model="chosen-model")
-    provider = subscriptions.create_runtime(profile, AgentMcp(profile, tmp_path, ""))
+    provider = subscriptions.create_runtime(profile)
     assert provider._spec.args[:2] == ("--model", "chosen-model")
     assert provider._spec.auto_approve is False

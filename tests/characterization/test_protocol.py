@@ -38,7 +38,8 @@ def test_malformed_lines_are_ignored_and_non_object_params_mean_no_params(
 def test_requests_are_served_concurrently_and_cancel_is_task_scoped(
     backend: Backend,
 ) -> None:
-    thread = backend.call("create_thread", space="chat", project_id_value="chat:general")
+    thread = backend.call("create_thread", space="productivity",
+                          project_id_value="productivity:general")
     slow = backend.stream_turn(thread["id"], "please wait [[slow]]", run_id="run-1")
     slow.wait_for(lambda event: event["type"] == "upsert-item"
                   and event["item"].get("role") == "assistant")
@@ -47,7 +48,7 @@ def test_requests_are_served_concurrently_and_cancel_is_task_scoped(
     wrong_run = backend.call("cancel_run", thread_id=thread["id"], run_id="other-run")
     cancelled = backend.call("cancel_run", thread_id=thread["id"], run_id="run-1")
     final = slow.finish()
-    assert_golden("protocol/cancel_chat_run", {
+    assert_golden("protocol/cancel_task_run", {
         "status_while_running": while_running["status"],
         "active_run_id_while_running": while_running["activeRunId"],
         "cancel_with_wrong_run_id": wrong_run,

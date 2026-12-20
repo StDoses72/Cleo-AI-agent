@@ -74,6 +74,22 @@ _TOOL_ITEM_TYPES = {
 }
 
 
+def _missing_rollout(error: JsonRpcError, native_id: str) -> bool:
+    return (error.code == -32600
+            and error.message == f"no rollout found for thread id {native_id}")
+
+
+async def _archive_thread(client: AsyncCodex, native_id: str) -> bool:
+    try:
+        await client.thread_archive(native_id)
+    except JsonRpcError as error:
+        # Codex creates its rollout on the first native turn.
+        if _missing_rollout(error, native_id):
+            return False
+        raise
+    return True
+
+
 def writer_busy(error: BaseException) -> bool:
     """Purpose: Whether a resume failed because another process holds the session's writer.
 
@@ -332,10 +348,7 @@ class CodexProvider:
             )
         except JsonRpcError as error:
             await client.close()
-            if (
-                error.code == -32600
-                and error.message == f"no rollout found for thread id {native_session_id}"
-            ):
+            if _missing_rollout(error, native_session_id):
                 raise NativeSessionNotFoundError(str(error)) from error
             if writer_busy(error):
                 raise NativeSessionBusyError(tr("codex.session_in_use_elsewhere")) from error
@@ -561,9 +574,17 @@ class CodexProvider:
             != await self._context_config(runtime.client, runtime.cwd, runtime.options.model)
         )
         mcp_changed = False
+        client_key = getattr(runtime.client, "_cleo_computer_client", None)
         if self._memory_mcp is not None:
-            before = self._memory_mcp.codex_config(approval_mode=runtime.options.approval_mode)
-            after = self._memory_mcp.codex_config(approval_mode=options.approval_mode)
+            # Compare the same session bindings the replacement will launch.
+            memory = self._memory_mcp
+            if runtime.context_binding:
+                memory = memory.for_context(runtime.context_binding)
+            with swarm_role(runtime.swarm_role):
+                before = memory.codex_config(approval_mode=runtime.options.approval_mode,
+                                             computer_client=client_key)
+                after = memory.codex_config(approval_mode=options.approval_mode,
+                                            computer_client=client_key)
             mcp_changed = before.config_overrides != after.config_overrides
         if not context_changed and not mcp_changed:
             return
@@ -575,7 +596,7 @@ class CodexProvider:
                 return self._client_with_approvals(
                     broker, context=runtime.context_binding, legacy=runtime.legacy_home,
                     approval_mode=mode,
-                    computer_client=getattr(runtime.client, "_cleo_computer_client", None),
+                    computer_client=client_key,
                 )
 
         broker = CodexApprovalBroker(self.name)
@@ -1129,24 +1150,28 @@ class CodexProvider:
         async with runtime.lock:
             await runtime.thread.compact()
 
-    async def archive_session(self, session_id: str) -> None:
-        """归档 thread 并释放本地运行时(先中断进行中的 turn)。
+    async def archive_session(self, session_id: str) -> bool:
+        """Archive an idle thread. A failed archive leaves its route usable."""
+        runtime = self._sessions[session_id]
+        async with runtime.lock:
+            if runtime.active_turn is not None:
+                raise ValueError(tr("service.archive_busy"))
+            archived = await _archive_thread(runtime.client, runtime.thread.id)
+            self._sessions.pop(session_id)
+        await runtime.client.close()
+        return archived
 
-        由 ``AgentAdapter.archive_session`` 调用, CLI productivity 界面
-        (cleo/cli/productivity.py:493)触发。
-        参数:
-            session_id: 目标 session id; 归档后该 session 从 ``_sessions``
-                移除, 其 client 被关闭。
-        """
-        runtime = self._sessions.pop(session_id)
-        try:
-            runtime.approvals.cancel_all()
-            async with runtime.lock:
-                if runtime.active_turn is not None:
-                    await runtime.active_turn.interrupt()
-                await runtime.client.thread_archive(runtime.thread.id)
-        finally:
-            await runtime.client.close()
+    async def archive_native_session(self, native_id: str) -> bool:
+        """Archive after the app or idle release closed the original client."""
+        async with self._client() as client:
+            return await _archive_thread(client, native_id)
+
+    async def unarchive_session(self, native_id: str) -> None:
+        """Older Codex clients may only support local restoration."""
+        async with self._client() as client:
+            restore = getattr(client, "thread_unarchive", None)
+            if restore:
+                await restore(native_id)
 
     async def cancel(self, session_id: str) -> None:
         """中断 session 中正在运行的 turn。
@@ -1305,7 +1330,7 @@ class CodexProvider:
             if context and self._memory_mcp
             else self._memory_mcp
         )
-        # A per-client key lets the desktop broker attribute computer tool calls to this session.
+        # The computer broker and the bound Cleo tools share this session identity.
         computer_client = computer_client or secrets.token_hex(16)
         config = (memory.codex_config(approval_mode=approval_mode or self._approval_mode,
                                       computer_client=computer_client)

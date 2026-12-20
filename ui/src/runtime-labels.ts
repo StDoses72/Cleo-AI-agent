@@ -25,16 +25,13 @@ export function projectPathLabel(project: Pick<Project, "name" | "path" | "manag
  * Input: every project and the space on screen. Output: a new, ordered array; the backend's
  * name order is kept for the rest. Projects without a space are legacy mock entries. */
 export function projectsInSpace(projects: readonly Project[], space: ThreadSpace): Project[] {
-  const own = projects.filter((project) => project.space
-    ? project.space === space
-    : space === "chat" ? isGeneralProject(project) : !isGeneralProject(project));
+  const own = projects.filter((project) => project.space ? project.space === space : !isGeneralProject(project));
   return [...own.filter(isGeneralProject), ...own.filter((project) => !isGeneralProject(project))];
 }
 
-/** Purpose: The short harness name a thread card shows: coding harness for tasks, model for chats. */
-export function harnessLabel(runtime: Pick<RuntimeProfile, "provider" | "model"> | undefined, space: ThreadSpace) {
+/** Purpose: The short harness name a thread card shows (Codex, Claude, an ACP agent). */
+export function harnessLabel(runtime: Pick<RuntimeProfile, "provider" | "model"> | undefined) {
   if (!runtime) return "";
-  if (space === "chat") return runtime.model || runtime.provider || "";
   const provider = (runtime.provider || "").toLowerCase();
   if (provider.startsWith("codex")) return "Codex";
   if (provider.startsWith("claude")) return "Claude";

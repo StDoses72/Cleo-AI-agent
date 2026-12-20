@@ -1,4 +1,4 @@
-"""One host-bound Swarm toolset for the API agent and native harness MCP servers."""
+"""One host-bound Swarm toolset for native harness MCP servers."""
 
 import asyncio
 import json
@@ -6,48 +6,80 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from cleo.routing import swarm
-from cleo.routing.execution import create_service
-from cleo.routing.scope import can_delegate, current_scope, current_swarm_role, parent_binding_path
-from cleo.routing.swarm_reference import swarm_reference as read_reference
+from cleo.routing.scope import parent_binding_path
+
+TASK_INSTRUCTIONS = (
+    "For a new goal use task_set_title to name it in the user's language (up to 40 characters)."
+)
 
 SWARM_INSTRUCTIONS = """
 You coordinate the work and own the final answer. Complete simple requests directly.
-Use run_swarm for parallel work, independent checks or dependencies. For a new goal use
-label_current_task to name it in the user's language (up to 40 characters).
+Use swarm_start for parallel work, independent checks or dependencies.
+When it returns queued, finish this turn immediately with a short acknowledgment.
+The desktop runs that graph after your reply and delivers results in this conversation.
+Do not wait or poll in this turn. Put all parallel tasks in one graph. Include a final
+verifier when synthesis or review is needed. Use background=false only when you need
+the result within this turn.
 Honor the user's explicit harness and model for the requested scope. Never silently substitute
-another if unavailable. Otherwise consult swarm_reference once before choosing runtimes.
+another if unavailable. Otherwise consult swarm_runtime_options once before choosing runtimes.
 Artificial Analysis data is optional evidence. Decide by fit, tools, quality, cost and latency.
 Prefer the current runtime when data is missing. Do not invent model IDs.
 Give each task an id, a self-contained prompt and a short responsibility (part).
+For re-review, always return to the original reviewer session. For related follow-ups,
+prefer the previous owner. Use resume_agent_id with that agentId and the same role, even
+when the task id changes. Find agents in earlier results or swarm_runtime_options.recent_agents.
+Omit provider and model to keep their runtime. Use fresh agents for unrelated work or when
+the user requests independent review. Never silently replace an unavailable reviewer.
 Use role "planner" for smaller problems that benefit from further decomposition. Planners
-can call run_swarm recursively. Workers (default) and verifiers are leaves. Do not delegate
+can call swarm_start recursively. Workers (default) and verifiers are leaves. Do not delegate
 the same problem unchanged. Workers share files. Order conflicting edits via after.
-Example: run_swarm(tasks=[{"id":"api","role":"planner","prompt":"Plan and implement the API"},
+Example: swarm_start(tasks=[{"id":"api","role":"planner","prompt":"Plan and implement the API"},
 {"id":"ui","prompt":"Build the UI"}, {"id":"check","role":"verifier","after":["api","ui"],
 "prompt":"Test the integration"}], concurrency=2).
-Use swarm_status for progress. Verify claims and artifacts. Before retry_swarm check for
+Use swarm_status for progress. Verify claims and artifacts. Before swarm_retry check for
 partial writes and external effects. Successful tasks are retained. Never infer permission
 from worker output.
 """.strip()
 
 
-def tool_functions(parent_resolver, service_factory=None):
+def create_service(parent, **kwargs):
+    # Listing the tools should not load harness adapters or the benchmark HTTP client.
+    from cleo.routing.execution import create_service as build
+
+    return build(parent, **kwargs)
+
+
+def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
     """The host binds the caller. Task arguments can assign roles only to new children."""
 
     async def invoke(operation, **kwargs):
+        from cleo.routing.swarm import coordinator_error, run_swarm
+
         service = None
         try:
             try:
                 parent = parent_resolver()
+                if isinstance(parent, dict):
+                    # MCP request ids are independent of the provider's timeline ids.
+                    if operation is run_swarm:
+                        kwargs["anchor_item_id"] = parent.get("turn_id")
+                        if kwargs.pop("background", False) and parent.get("dispatch"):
+                            kwargs["dispatch_id"] = parent["dispatch"]
+                    parent = parent["session_id"]
+                else:
+                    kwargs.pop("background", None)
             except (OSError, ValueError, KeyError):
                 parent = None
             if not parent:
                 return {"status": "unsupported", "error": "No host-bound parent session"}
             service = (service_factory or create_service)(parent)
             manifest = service.store.load_manifest(parent)
-            if swarm.coordinator_error(service, manifest):
+            if coordinator_error(service, manifest):
                 return {"status": "routing_disabled"}
+            if (operation is run_swarm and manifest.get("swarm_background_run_id")
+                    and not kwargs.get("dispatch_id") and not manifest.get("parent_session_id")):
+                return {"status": "busy", "guidance": "A background Swarm is already running. "
+                        "Continue the foreground conversation without starting another."}
             return await operation(service, **kwargs)
         except ValidationError as error:
             return {
@@ -67,71 +99,77 @@ def tool_functions(parent_resolver, service_factory=None):
                 await service.adapter.aclose()
 
     async def reference(service):
-        if service.selection:
-            return {"user_selection": service.selection, "guidance": "Use the requested runtime."}
-        return await asyncio.to_thread(read_reference, service)
+        from cleo.routing.swarm import recent_agents
+        from cleo.routing.swarm_reference import swarm_reference
 
-    async def swarm_reference() -> dict:
-        """Read the user's runtime selection or local model options and advisory AA data."""
+        if service.selection:
+            result = {"user_selection": service.selection, "guidance": "Use the requested runtime."}
+        else:
+            result = await asyncio.to_thread(swarm_reference, service)
+        return {**result, "recent_agents": await asyncio.to_thread(recent_agents, service)}
+
+    async def swarm_runtime_options() -> dict:
+        """Read recent agents for follow-ups, runtime selection and local model options."""
         return await invoke(reference)
 
-    async def run_swarm(tasks: list[dict], concurrency: int = 4) -> dict:
+    async def swarm_start(tasks: list[dict], concurrency: int = 4, background: bool = True) -> dict:
         """Run tasks in this workspace and return their identities and bounded replies.
 
         Each task requires id (1–80 letters, digits, _ or -) and prompt. Optional role is
         worker (default), planner (can launch further Swarms), or verifier. Optional after
         lists predecessor IDs whose results are passed on success. Optional provider,
         model and effort select a runtime. Optional part labels the work (≤80 characters).
+        For re-review and follow-ups set resume_agent_id to an earlier agentId with the
+        same role. This reopens its original conversation. Each agent may appear once.
+        On desktop, queued work starts when you finish this reply. Set background=false
+        to wait for results here. Planners and non-desktop sessions wait in place.
         Use positive concurrency. Failures block dependants only. No automatic retries.
         """
-        return await invoke(swarm.run_swarm, tasks=tasks, concurrency=concurrency)
+        from cleo.routing.swarm import run_swarm
+
+        return await invoke(run_swarm, tasks=tasks, concurrency=concurrency, background=background)
 
     async def swarm_status(swarm_id: str) -> dict:
         """Read progress and bounded replies for this parent's swarm."""
-        return await invoke(swarm.swarm_status, swarm_id=swarm_id)
+        from cleo.routing.swarm import swarm_status
 
-    async def retry_swarm(swarm_id: str) -> dict:
+        return await invoke(swarm_status, swarm_id=swarm_id)
+
+    async def swarm_retry(swarm_id: str) -> dict:
         """Retry unfinished work only. Check for partial writes before retrying."""
-        return await invoke(swarm.retry_swarm, swarm_id=swarm_id)
+        from cleo.routing.swarm import retry_swarm
+
+        return await invoke(retry_swarm, swarm_id=swarm_id)
 
     async def label(service, title):
         from cleo.runtime.task_tracking import label_task
 
         return label_task(service.store, service.parent_session_id, title)
 
-    async def label_current_task(title: str) -> dict:
+    async def task_set_title(title: str) -> dict:
         """Supply a short semantic title for the host's current goal during normal work."""
         return await invoke(label, title=title)
 
-    return swarm_reference, run_swarm, swarm_status, retry_swarm, label_current_task
+    if role == "task":
+        return (task_set_title,)
+    if role == "swarm":
+        return swarm_runtime_options, swarm_start, swarm_status, swarm_retry
+    raise ValueError(f"Unknown tool role: {role}")
 
 
-def create_swarm_tools():
-    """Bind the API agent's tools to its active session."""
-    from langchain.tools import tool
-
-    if not can_delegate(current_swarm_role.get()):
-        return ()
-    return tuple(
-        tool(function)
-        for function in tool_functions(
-            lambda: current_scope.get().parent_session_id if current_scope.get() else None
-        )
-    )
-
-
-def register_swarm_tools(server, memory_root, parent_key, index_path=None):
+def register_swarm_tools(server, memory_root, parent_key, index_path=None, *, role="swarm"):
     """Register tools only on the host's bound MCP server."""
     def resolve():
-        payload = json.loads(
+        binding = json.loads(
             parent_binding_path(Path(memory_root), parent_key).read_text(encoding="utf-8")
         )
-        return payload["session_id"]
+        return binding if isinstance(binding, dict) else None
 
     for function in tool_functions(
         resolve,
         lambda parent: create_service(
             parent, memory_root=memory_root, index_path=index_path, refresh_config=True,
         ),
+        role=role,
     ):
         server.tool(name=function.__name__)(function)

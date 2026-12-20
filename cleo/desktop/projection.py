@@ -13,6 +13,7 @@ from typing import Any
 from cleo.harnesses.events import event_payload
 from cleo.harnesses.models import AgentEvent
 from cleo.i18n import get_language, tr
+from cleo.mcp.legacy_names import tool_name
 
 _DIFF_HEADER = re.compile(r'^diff --git ("(?:\\.|[^"])*"|a/.+?) ("(?:\\.|[^"])*"|b/.+)$')
 _INCOMPLETE_TOOL_OUTPUT_KEY = "projection.the_task_ended_without_a_completion_event_for_th"
@@ -97,6 +98,8 @@ def visible_user_prompt(content: str, data: dict | None = None) -> str:
     if isinstance(display, str) and display:
         return display
     if content.startswith((
+        "使用 cleo_computer.list_tools 和 cleo_computer.call 完成下面的电脑操作任务。",
+        "Use cleo_computer.list_tools and cleo_computer.call to complete the computer task below.",
         "使用 computer_tools 和 computer_call 完成下面的电脑操作任务。",
         "Use computer_tools and computer_call to complete the computer task below.",
     )):
@@ -226,6 +229,8 @@ def timeline_from_events(
             answer = answers.get(identifier)
             if answer is None:
                 answer = _message(identifier, "assistant", "", event.get("created_at"))
+                if data.get("swarm_local") and data.get("turn_id"):
+                    answer["turnId"] = data["turn_id"]
                 answers[identifier] = answer
                 items.append(answer)
             answer["content"] = (
@@ -280,7 +285,7 @@ def timeline_from_events(
                 item = {
                     "id": f"tool-result-{event_id}",
                     "type": "tool",
-                    "name": str(source.get("tool") or source.get("title") or "tool"),
+                    "name": _tool_name(source),
                     "command": "",
                     "status": "done",
                 }
@@ -291,7 +296,9 @@ def timeline_from_events(
             _apply_tool_outcome(item, source)
             if source.get("permission"):
                 item["permission"] = source["permission"]
-            output = _content_text(source.get("output") or source.get("aggregatedOutput") or content)
+            output = _content_text(
+                source.get("output") or source.get("aggregatedOutput") or content
+            )
             if output:
                 item["output"] = output
         elif event_type == "workflow_run" and isinstance(data.get("run"), dict):
@@ -684,7 +691,7 @@ def stream_event_item(event: AgentEvent, state: dict[str, Any]) -> list[dict[str
             tool = {
                 "id": f"live-tool-{event_key}",
                 "type": "tool",
-                "name": str(item.get("tool") or item.get("title") or "tool"),
+                "name": _tool_name(item),
                 "command": "",
             }
         tool = dict(tool)
@@ -838,7 +845,8 @@ def steer_item(receipt: dict[str, Any]) -> dict[str, Any]:
 
 def _tool_name(source: dict[str, Any]) -> str:
     """Purpose: Tool label; ACP sends a readable ``title`` instead of a tool name (Q4)."""
-    return str(source.get("tool") or source.get("name") or source.get("title") or "tool")
+    name = str(source.get("tool") or source.get("name") or source.get("title") or "tool")
+    return tool_name(name, source.get("server"))
 
 
 def _apply_tool_outcome(tool: dict[str, Any], source: dict[str, Any]) -> None:
@@ -943,7 +951,7 @@ def _event_diff(event: dict[str, Any]) -> str | None:
 
 
 def project_id(space: str, project: str) -> str:
-    return f"{'chat' if space == 'non_productivity' else 'productivity'}:{project}"
+    return f"{space}:{project}"
 
 
 def project_name_from_id(value: str) -> str:

@@ -6,7 +6,7 @@ from cleo.integrations.harnesses.codex import CodexProvider
 def test_desktop_cli_override_preserves_memory_configuration(monkeypatch, tmp_path):
     monkeypatch.setattr("cleo.config.settings.APP_HOME", tmp_path)
     executable = str(tmp_path / "codex.exe")
-    config = CodexConfig(config_overrides=("mcp_servers.cleo_memory.enabled=true",))
+    config = CodexConfig(config_overrides=("mcp_servers.cleo.enabled=true",))
     monkeypatch.setenv("CLEO_CODEX_BIN", executable)
     monkeypatch.setattr("cleo.integrations.harnesses.codex.AsyncCodex", lambda **kwargs: kwargs)
     result = CodexProvider._client(config)

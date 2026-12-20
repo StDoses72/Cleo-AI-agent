@@ -63,31 +63,28 @@ def worker_permissions(providers, parent, provider):
     """Carry the live parent permissions across harnesses, independent of route selection.
 
     A worker can choose a different model. It cannot choose its own permission preset.
-    A chat without a native sandbox asks for approval.
     """
     source = providers.get(parent["provider"])
     target = providers[provider]
     kind = target.type
     current = parent.get("runtime_options") or {}
-    if source is None and parent["provider"] != "cleo":
+    if source is None:
         raise ValueError("Parent permissions unavailable")
-    native = _configured_permissions(source) if source else {}
+    native = _configured_permissions(source)
     native.update({key: current[key] for key in ("approval_mode", "sandbox") if current.get(key)})
-    if (_read_only(source.type if source else None, native)
+    if (_read_only(source.type, native)
             or (parent["provider"] != provider
                 and _read_only(kind, _configured_permissions(target)))):
         if kind not in READ_ONLY:
             raise ValueError("The requested harness cannot enforce read-only access")
         return dict(READ_ONLY[kind])
-    if source and source.type == kind:
+    if source.type == kind:
         return native
 
-    preset = "ask"
-    if source:
-        preset = next((name for name, options in NATIVE_PRESETS.get(source.type, {}).items()
-                       if options == native), "ask")
-        if native["approval_mode"] == "auto_allow":
-            preset = "full"
+    preset = next((name for name, options in NATIVE_PRESETS.get(source.type, {}).items()
+                   if options == native), "ask")
+    if native["approval_mode"] == "auto_allow":
+        preset = "full"
     if kind == "acp":
         return {"approval_mode": "auto_allow" if preset == "full" else "user"}
     presets = NATIVE_PRESETS[kind]

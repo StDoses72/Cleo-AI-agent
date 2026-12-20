@@ -2,36 +2,36 @@
   "index": [
     {
       "created_at": "<time>",
-      "cwd": "<HOME>",
+      "cwd": "<HOME>/workspaces/general",
       "id": "<thread:2>",
       "last_event_seq": 9,
       "last_query_at": "<time>",
-      "manifest_path": "<HOME>/memory/non_productivity/projects/general/sessions/<thread:2>/manifest.json",
+      "manifest_path": "<HOME>/memory/productivity/projects/general/sessions/<thread:2>/manifest.json",
       "native_session_id": null,
       "owner_id": null,
       "owner_type": "user",
       "parent_session_id": null,
       "project": "general",
-      "provider": "cleo",
-      "space": "non_productivity",
+      "provider": "scripted",
+      "space": "productivity",
       "status": "completed",
       "title": "Weekly plan",
       "updated_at": "<time>"
     },
     {
       "created_at": "<time>",
-      "cwd": "<RESEARCH>",
+      "cwd": "<HOME>/workspaces/general",
       "id": "<thread:1>",
       "last_event_seq": 4,
       "last_query_at": "<time>",
-      "manifest_path": "<HOME>/memory/non_productivity/projects/research/sessions/<thread:1>/manifest.json",
+      "manifest_path": "<HOME>/memory/productivity/projects/general/sessions/<thread:1>/manifest.json",
       "native_session_id": null,
       "owner_id": null,
       "owner_type": "user",
       "parent_session_id": null,
-      "project": "research",
-      "provider": "cleo",
-      "space": "non_productivity",
+      "project": "general",
+      "provider": "scripted",
+      "space": "productivity",
       "status": "completed",
       "title": "Collect reading notes",
       "updated_at": "<time>"
@@ -61,10 +61,7 @@
       "canUndo": false,
       "changeHistory": [],
       "changes": [],
-      "editableTurnIds": [
-        "<turn:1>",
-        "<turn:2>"
-      ],
+      "editableTurnIds": [],
       "history": {
         "after": "<after:3>",
         "before": "<before:3>",
@@ -129,26 +126,51 @@
       "parentId": null,
       "pendingApprovals": [],
       "pendingQuestions": [],
-      "projectId": "chat:general",
+      "projectId": "productivity:general",
       "routingTaskId": null,
       "runtime": {
-        "access": ".",
-        "approval": "Cleo 工具策略",
+        "access": "default",
+        "approval": "user",
         "contextWindow": 0,
-        "editable": false,
-        "effort": "high",
-        "model": "fake-chat",
+        "editable": true,
+        "effort": null,
+        "handoffStatus": null,
+        "model": "default",
         "models": [
-          "fake-chat"
+          "default"
         ],
-        "profileId": "fake_chat",
-        "provider": "openai",
+        "pendingPermissions": null,
+        "permissionOptions": {
+          "access": [],
+          "approval": [
+            {
+              "description": "由你选择服务提供的允许或拒绝选项。",
+              "label": "人工审批",
+              "value": "user"
+            },
+            {
+              "description": "自动选择服务提供的允许选项；不改变服务自身的文件访问限制。",
+              "label": "自动允许请求",
+              "value": "auto_allow"
+            },
+            {
+              "description": "自动选择拒绝选项；服务没有提供拒绝选项时取消请求。",
+              "label": "自动拒绝请求",
+              "value": "deny_all"
+            }
+          ],
+          "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
+        },
+        "provider": "scripted",
         "routingMode": "auto",
+        "serviceTier": null,
+        "settingsRevision": 0,
         "steerMode": "boundary",
+        "supportsFastMode": false,
         "supportsQuestions": false
       },
       "skills": [],
-      "space": "chat",
+      "space": "productivity",
       "status": "completed",
       "steerReady": false,
       "summary": "Echo: Add a gym session on Saturday",
@@ -169,9 +191,7 @@
       "canUndo": false,
       "changeHistory": [],
       "changes": [],
-      "editableTurnIds": [
-        "<turn:3>"
-      ],
+      "editableTurnIds": [],
       "history": {
         "after": "<after:2>",
         "before": "<before:4>",
@@ -212,26 +232,51 @@
       "parentId": null,
       "pendingApprovals": [],
       "pendingQuestions": [],
-      "projectId": "chat:research",
+      "projectId": "productivity:general",
       "routingTaskId": null,
       "runtime": {
-        "access": ".",
-        "approval": "Cleo 工具策略",
+        "access": "default",
+        "approval": "user",
         "contextWindow": 0,
-        "editable": false,
-        "effort": "high",
-        "model": "fake-chat",
+        "editable": true,
+        "effort": null,
+        "handoffStatus": null,
+        "model": "default",
         "models": [
-          "fake-chat"
+          "default"
         ],
-        "profileId": "fake_chat",
-        "provider": "openai",
+        "pendingPermissions": null,
+        "permissionOptions": {
+          "access": [],
+          "approval": [
+            {
+              "description": "由你选择服务提供的允许或拒绝选项。",
+              "label": "人工审批",
+              "value": "user"
+            },
+            {
+              "description": "自动选择服务提供的允许选项；不改变服务自身的文件访问限制。",
+              "label": "自动允许请求",
+              "value": "auto_allow"
+            },
+            {
+              "description": "自动选择拒绝选项；服务没有提供拒绝选项时取消请求。",
+              "label": "自动拒绝请求",
+              "value": "deny_all"
+            }
+          ],
+          "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
+        },
+        "provider": "scripted",
         "routingMode": "auto",
+        "serviceTier": null,
+        "settingsRevision": 0,
         "steerMode": "boundary",
+        "supportsFastMode": false,
         "supportsQuestions": false
       },
       "skills": [],
-      "space": "chat",
+      "space": "productivity",
       "status": "completed",
       "steerReady": false,
       "summary": "Echo: Collect reading notes",
@@ -460,23 +505,10 @@
     }
   },
   "workspace": {
-    "activeSpace": "chat",
+    "activeSpace": "productivity",
     "activeThreadId": "<thread:2>",
     "backend": {
       "commands": {
-        "chat": [
-          "/help",
-          "/computeruse",
-          "/new",
-          "/project",
-          "/project move",
-          "/sessions",
-          "/resume",
-          "/rename",
-          "/attach",
-          "/productivity",
-          "/quit"
-        ],
         "productivity": [
           "/help",
           "/computeruse",
@@ -501,7 +533,6 @@
           "/rename",
           "/compact",
           "/archive",
-          "/back",
           "/quit"
         ]
       },
@@ -516,28 +547,6 @@
       "recoverableChatBackups": 0
     },
     "projects": [
-      {
-        "accent": "#72d69c",
-        "branch": null,
-        "dirtyFiles": 0,
-        "id": "chat:general",
-        "managed": false,
-        "name": "general",
-        "path": "<HOME>",
-        "removable": false,
-        "space": "chat"
-      },
-      {
-        "accent": "#ef7ea8",
-        "branch": null,
-        "dirtyFiles": 0,
-        "id": "chat:research",
-        "managed": false,
-        "name": "research",
-        "path": "<RESEARCH>",
-        "removable": true,
-        "space": "chat"
-      },
       {
         "accent": "#a78bfa",
         "branch": null,
@@ -562,19 +571,44 @@
       }
     ],
     "runtime": {
-      "access": ".",
-      "approval": "Cleo 工具策略",
+      "access": "default",
+      "approval": "user",
       "contextWindow": 0,
-      "editable": false,
-      "effort": "high",
-      "model": "fake-chat",
+      "editable": true,
+      "effort": null,
+      "handoffStatus": null,
+      "model": "default",
       "models": [
-        "fake-chat"
+        "default"
       ],
-      "profileId": "fake_chat",
-      "provider": "openai",
+      "pendingPermissions": null,
+      "permissionOptions": {
+        "access": [],
+        "approval": [
+          {
+            "description": "由你选择服务提供的允许或拒绝选项。",
+            "label": "人工审批",
+            "value": "user"
+          },
+          {
+            "description": "自动选择服务提供的允许选项；不改变服务自身的文件访问限制。",
+            "label": "自动允许请求",
+            "value": "auto_allow"
+          },
+          {
+            "description": "自动选择拒绝选项；服务没有提供拒绝选项时取消请求。",
+            "label": "自动拒绝请求",
+            "value": "deny_all"
+          }
+        ],
+        "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
+      },
+      "provider": "scripted",
       "routingMode": "auto",
+      "serviceTier": null,
+      "settingsRevision": 0,
       "steerMode": "boundary",
+      "supportsFastMode": false,
       "supportsQuestions": false
     },
     "threads": [
@@ -680,26 +714,51 @@
         "parentId": null,
         "pendingApprovals": [],
         "pendingQuestions": [],
-        "projectId": "chat:research",
+        "projectId": "productivity:general",
         "routingTaskId": null,
         "runtime": {
-          "access": ".",
-          "approval": "Cleo 工具策略",
+          "access": "default",
+          "approval": "user",
           "contextWindow": 0,
-          "editable": false,
-          "effort": "high",
-          "model": "fake-chat",
+          "editable": true,
+          "effort": null,
+          "handoffStatus": null,
+          "model": "default",
           "models": [
-            "fake-chat"
+            "default"
           ],
-          "profileId": "fake_chat",
-          "provider": "openai",
+          "pendingPermissions": null,
+          "permissionOptions": {
+            "access": [],
+            "approval": [
+              {
+                "description": "由你选择服务提供的允许或拒绝选项。",
+                "label": "人工审批",
+                "value": "user"
+              },
+              {
+                "description": "自动选择服务提供的允许选项；不改变服务自身的文件访问限制。",
+                "label": "自动允许请求",
+                "value": "auto_allow"
+              },
+              {
+                "description": "自动选择拒绝选项；服务没有提供拒绝选项时取消请求。",
+                "label": "自动拒绝请求",
+                "value": "deny_all"
+              }
+            ],
+            "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
+          },
+          "provider": "scripted",
           "routingMode": "auto",
+          "serviceTier": null,
+          "settingsRevision": 0,
           "steerMode": "boundary",
+          "supportsFastMode": false,
           "supportsQuestions": false
         },
         "skills": null,
-        "space": "chat",
+        "space": "productivity",
         "status": "completed",
         "steerReady": false,
         "summary": "Echo: Collect reading notes",
@@ -720,10 +779,7 @@
         "canUndo": false,
         "changeHistory": [],
         "changes": [],
-        "editableTurnIds": [
-          "<turn:1>",
-          "<turn:2>"
-        ],
+        "editableTurnIds": [],
         "history": {
           "after": "<after:3>",
           "before": "<before:3>",
@@ -788,26 +844,51 @@
         "parentId": null,
         "pendingApprovals": [],
         "pendingQuestions": [],
-        "projectId": "chat:general",
+        "projectId": "productivity:general",
         "routingTaskId": null,
         "runtime": {
-          "access": ".",
-          "approval": "Cleo 工具策略",
+          "access": "default",
+          "approval": "user",
           "contextWindow": 0,
-          "editable": false,
-          "effort": "high",
-          "model": "fake-chat",
+          "editable": true,
+          "effort": null,
+          "handoffStatus": null,
+          "model": "default",
           "models": [
-            "fake-chat"
+            "default"
           ],
-          "profileId": "fake_chat",
-          "provider": "openai",
+          "pendingPermissions": null,
+          "permissionOptions": {
+            "access": [],
+            "approval": [
+              {
+                "description": "由你选择服务提供的允许或拒绝选项。",
+                "label": "人工审批",
+                "value": "user"
+              },
+              {
+                "description": "自动选择服务提供的允许选项；不改变服务自身的文件访问限制。",
+                "label": "自动允许请求",
+                "value": "auto_allow"
+              },
+              {
+                "description": "自动选择拒绝选项；服务没有提供拒绝选项时取消请求。",
+                "label": "自动拒绝请求",
+                "value": "deny_all"
+              }
+            ],
+            "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
+          },
+          "provider": "scripted",
           "routingMode": "auto",
+          "serviceTier": null,
+          "settingsRevision": 0,
           "steerMode": "boundary",
+          "supportsFastMode": false,
           "supportsQuestions": false
         },
         "skills": [],
-        "space": "chat",
+        "space": "productivity",
         "status": "completed",
         "steerReady": false,
         "summary": "Echo: Add a gym session on Saturday",

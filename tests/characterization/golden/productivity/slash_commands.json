@@ -20,16 +20,6 @@
       ],
       "reply": "result"
     },
-    "/back": {
-      "error": null,
-      "events": [
-        {
-          "space": "chat",
-          "type": "navigate-space"
-        }
-      ],
-      "reply": "result"
-    },
     "/cwd": {
       "error": null,
       "events": [
@@ -191,7 +181,7 @@
       "events": [
         {
           "item": {
-            "detail": "/new · /cwd · /project · /project move <name> · /git · /diff · /model · /effort · /access · /approval · /cd · /resume · /resume-native · /native · /sessions · /account · /fork · /rename · /compact · /archive · /back · /quit",
+            "detail": "/new · /cwd · /project · /project move <name> · /git · /diff · /model · /effort · /access · /approval · /cd · /resume · /resume-native · /native · /sessions · /account · /fork · /rename · /compact · /archive · /quit",
             "id": "<notice:1>",
             "title": "开发任务命令",
             "tone": "info",
@@ -251,7 +241,7 @@
       "events": [
         {
           "item": {
-            "detail": "可以切换空间或直接关闭窗口。",
+            "detail": "可以直接关闭窗口。",
             "id": "<notice:10>",
             "title": "桌面应用保持运行",
             "tone": "info",

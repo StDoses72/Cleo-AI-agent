@@ -5,12 +5,13 @@ import {
   AppWindow, ArrowLeft, ArrowRight, Check, CircleAlert, Download, Expand, Globe, Hand, Loader2, Minimize, Monitor, MoonStar, Play,
   Plus, RefreshCw, RotateCw, ShieldAlert, Square, X,
 } from "lucide-react";
+import { cleoToolGroup } from "../cleo-tools.mjs";
 import type { Thread, TimelineItem } from "../types";
 import type { BrowserTabState, ComputerMode, ComputerSegment, ComputerState, ComputerThreadState, UserBrowserTab } from "../computer-types";
 import "./computer-panel.css";
 
 export function isComputerTool(item: TimelineItem): item is Extract<TimelineItem, { type: "tool" }> {
-  return item.type === "tool" && /(?:^|__)computer_(?:tools|call)$/.test(item.name);
+  return item.type === "tool" && cleoToolGroup(item.name) === "computer";
 }
 
 type ComputerAction = Parameters<NonNullable<NonNullable<Window["cleoDesktop"]>["computer"]>>[0];

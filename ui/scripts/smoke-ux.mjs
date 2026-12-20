@@ -76,13 +76,12 @@ try {
     await rail("深色").click();
     await page.keyboard.press("Escape");
   });
-  await check("chat-welcome", async () => {
-    await page.getByTestId("new-chat").click();
-    await page.getByRole("heading", { name: "今天想聊些什么？" }).waitFor();
+  await check("task-welcome", async () => {
+    await page.getByTestId("new-thread").click();
+    await page.getByRole("heading", { name: "开始新任务" }).waitFor();
     await page.locator(".suggestion-list button").first().click();
     assert.ok((await input.inputValue()).length > 0, "Suggestion should populate an editable draft");
     assert.equal(await page.getByTestId("stop-button").count(), 0);
-    assert.equal(await page.getByTestId("runtime-selector").getAttribute("data-effort"), null, "Chat has no reasoning effort");
     await page.getByRole("button", { name: "打开检查器", exact: true }).click();
     await page.getByTestId("inspector").getByText("尚未运行", { exact: true }).waitFor();
   });
@@ -95,10 +94,9 @@ try {
     await page.getByRole("dialog", { name: "设置", exact: true }).waitFor();
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+k");
-    await search.fill("新建");
-    await search.press("ArrowDown");
+    await search.fill("新建任务");
     await search.press("Enter");
-    await page.getByTestId("draft-row").filter({ hasText: "对话" }).waitFor();
+    await page.getByTestId("draft-row").filter({ hasText: "任务" }).waitFor();
   });
   await check("rename-dialog", async () => {
     await page.locator(".thread-actions-wrap > button").click();
@@ -121,13 +119,14 @@ try {
       element.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: transfer }));
     });
     await composerChips.first().waitFor();
-    await page.getByTestId("new-chat").click();
+    // Each project keeps its own draft.
+    await page.getByRole("button", { name: "在 Orbit Notes 中新建任务" }).click();
     assert.equal(await input.inputValue(), "");
     assert.equal(await composerChips.count(), 0);
-    await input.fill("只属于对话的草稿");
+    await input.fill("只属于 Orbit Notes 的草稿");
     await page.getByTestId("open-workflows").click();
-    await page.getByTestId("new-chat").click();
-    assert.equal(await input.inputValue(), "只属于对话的草稿");
+    await page.getByTestId("new-thread").click();
+    assert.equal(await input.inputValue(), "只属于 Orbit Notes 的草稿");
     await page.getByRole("button", { name: /^完成独立桌面 UI/ }).click();
     assert.equal(await input.inputValue(), "只属于开发任务的草稿");
     assert.equal(await composerChips.count(), 1);
@@ -185,7 +184,7 @@ try {
   // Exercise the production IPC client with a controllable create boundary.
   await page.addInitScript((fixture) => {
     const listeners = new Set();
-    const workspace = { ...fixture, threads: [], activeThreadId: null, activeSpace: "chat" };
+    const workspace = { ...fixture, threads: [], activeThreadId: null, activeSpace: "productivity" };
     const ux = window.__ux = { creates: 0, sent: [], failCreate: false, releaseCreate: null };
     window.cleoDesktop = {
       confirmHealthy: async () => {},
@@ -195,16 +194,13 @@ try {
       request: async (method, params, streamId) => {
         if (method === "load_workspace") return structuredClone(workspace);
         if (method === "get_pending_questions") return [];
-        if (method === "get_runtime_catalog") return {
-          nonProductivityProfiles: [{ id: "test", provider: "openai", model: "test", maxTokens: 100000, active: true }],
-          productivityProviders: [], defaultNonProductivityProfile: "test", defaultProductivityProvider: "",
-        };
+        if (method === "get_runtime_catalog") return { productivityProviders: [], defaultProductivityProvider: "" };
         if (method === "create_thread") {
           ux.creates += 1;
           await new Promise((resolve) => { ux.releaseCreate = resolve; });
           if (ux.failCreate) throw new Error("模拟创建失败");
           const thread = {
-            id: "created-chat", space: "chat", projectId: "general", title: "新对话", summary: "", updatedAt: "刚刚", status: "idle", items: [], changes: [],
+            id: "created-task", space: "productivity", projectId: "productivity:general", title: "新任务", summary: "", updatedAt: "刚刚", status: "idle", items: [], changes: [],
             usage: { used: 0, limit: 100000, input: 0, output: 0 }, runtime: workspace.runtime,
           };
           workspace.threads.push(thread);

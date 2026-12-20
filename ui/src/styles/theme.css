@@ -188,7 +188,6 @@
 :root .update-actions button:first-child:not(:disabled),
 :root .update-notice button,
 :root .rename-dialog button.primary,
-:root .agent-instructions-page footer button.primary,
 :root .question-dialog button[type="submit"],
 :root .message-edit button.primary { border-radius: var(--radius-sm); box-shadow: none; }
 :root .theme-options > button { border-radius: var(--radius-md); }

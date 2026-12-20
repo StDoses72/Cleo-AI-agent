@@ -130,17 +130,15 @@ if (process.argv.includes("--serve")) {
       const { context, page, errors } = await open();
       const shown = () => page.locator(".scene:visible").evaluateAll((scenes) => scenes.map((scene) => scene.id));
       assert.deepEqual(await shown(), ["scene-code"]);
-      await page.locator('#scenes [data-scene="chat"]').click();
-      assert.deepEqual(await shown(), ["scene-chat"]);
-      assert.equal(await page.locator('#scenes [aria-selected="true"]').getAttribute("data-scene"), "chat");
-      await page.keyboard.press("ArrowRight");
+      await page.locator('#scenes [data-scene="workflows"]').click();
       assert.deepEqual(await shown(), ["scene-workflows"]);
+      assert.equal(await page.locator('#scenes [aria-selected="true"]').getAttribute("data-scene"), "workflows");
       await page.keyboard.press("ArrowRight");
       assert.deepEqual(await shown(), ["scene-code"]);
-      await page.locator('.sidebar [data-scene="chat"]').click();
-      assert.deepEqual(await shown(), ["scene-chat"]);
-      assert.equal(await page.locator('#scenes [aria-selected="true"]').getAttribute("data-scene"), "chat");
-      assert.equal(await page.locator(".sidebar .on").getAttribute("data-scene"), "chat");
+      await page.locator('.sidebar [data-scene="workflows"]').click();
+      assert.deepEqual(await shown(), ["scene-workflows"]);
+      assert.equal(await page.locator('#scenes [aria-selected="true"]').getAttribute("data-scene"), "workflows");
+      assert.equal(await page.locator(".sidebar .on").getAttribute("data-scene"), "workflows");
       assert.deepEqual(errors, []);
       await context.close();
     }
@@ -150,7 +148,7 @@ if (process.argv.includes("--serve")) {
       const { context, page, errors } = await open({ platform: "iPhone", viewport: { width: 390, height: 844 } });
       assert.deepEqual(await heroLinks(page, ["#download"]), ["#download"]);
       assert.equal(await page.locator(".sidebar").isVisible(), false);
-      for (const scene of ["code", "chat", "workflows"]) {
+      for (const scene of ["code", "workflows"]) {
         await page.locator(`#scenes [data-scene="${scene}"]`).click();
         assert.equal(await fits(page), true, scene);
         assert.equal(await page.locator(`#scene-${scene}`).evaluate((node) => node.scrollWidth <= node.clientWidth), true, scene);

@@ -87,7 +87,7 @@ try {
         if (method === "load_thread") return structuredClone(threadOf(params.thread_id));
         if (method === "load_timeline") return pageOf(params.thread_id, params.direction, params.cursor);
         if (method === "get_pending_questions" || method === "get_local_skills") return [];
-        if (method === "get_runtime_catalog") return { nonProductivityProfiles: [], defaultNonProductivityProfile: "", defaultProductivityProvider: "codex", productivityProviders: [] };
+        if (method === "get_runtime_catalog") return { defaultProductivityProvider: "codex", productivityProviders: [] };
         if (method === "get_productivity_models") return { provider: "codex", source: "sdk", models: [] };
         if (method === "stream_turn") return new Promise(resolve => {
           const thread = threadOf(params.thread_id);

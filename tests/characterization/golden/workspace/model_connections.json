@@ -1,27 +1,8 @@
 {
   "after_restart": {
     "catalog": {
-      "defaultNonProductivityProfile": "connection_<hex:1>",
       "defaultProductivityProvider": "scripted",
       "defaultRoutingMode": "auto",
-      "nonProductivityProfiles": [
-        {
-          "active": true,
-          "id": "connection_<hex:1>",
-          "label": "Renamed",
-          "maxTokens": 100000,
-          "model": "fake-chat-mini",
-          "provider": "openai"
-        },
-        {
-          "active": false,
-          "id": "fake_chat",
-          "label": "fake_chat",
-          "maxTokens": 64000,
-          "model": "fake-chat",
-          "provider": "openai"
-        }
-      ],
       "productivityProviders": [
         {
           "defaultModel": null,
@@ -347,20 +328,44 @@
       ]
     },
     "runtime": {
-      "access": ".",
-      "approval": "Cleo 工具策略",
+      "access": "default",
+      "approval": "user",
       "contextWindow": 0,
-      "editable": false,
-      "effort": "high",
-      "model": "fake-chat-mini",
+      "editable": true,
+      "effort": null,
+      "handoffStatus": null,
+      "model": "default",
       "models": [
-        "fake-chat",
-        "fake-chat-mini"
+        "default"
       ],
-      "profileId": "connection_<hex:1>",
-      "provider": "openai",
+      "pendingPermissions": null,
+      "permissionOptions": {
+        "access": [],
+        "approval": [
+          {
+            "description": "由你选择服务提供的允许或拒绝选项。",
+            "label": "人工审批",
+            "value": "user"
+          },
+          {
+            "description": "自动选择服务提供的允许选项；不改变服务自身的文件访问限制。",
+            "label": "自动允许请求",
+            "value": "auto_allow"
+          },
+          {
+            "description": "自动选择拒绝选项；服务没有提供拒绝选项时取消请求。",
+            "label": "自动拒绝请求",
+            "value": "deny_all"
+          }
+        ],
+        "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
+      },
+      "provider": "scripted",
       "routingMode": "auto",
+      "serviceTier": null,
+      "settingsRevision": 0,
       "steerMode": "boundary",
+      "supportsFastMode": false,
       "supportsQuestions": false
     }
   },
@@ -373,7 +378,7 @@
   },
   "config_on_disk": {
     "active_profiles": {
-      "agent": "connection_<hex:1>",
+      "agent": "fake_chat",
       "directory": "default",
       "dream_agent": null,
       "shell": "default",
@@ -388,7 +393,7 @@
           "display_name": "Renamed",
           "executable": null,
           "max_tokens": 100000,
-          "model": "fake-chat-mini",
+          "model": "fake-chat",
           "models": [
             "fake-chat",
             "fake-chat-mini"
@@ -488,25 +493,23 @@
   "errors": {
     "duplicate": "这个连接名称已被使用。",
     "in_use": "这个连接正在被使用。切换所用模型后，才可移除。",
-    "no_models": "请至少选择或填写一个模型。",
-    "wrong_model": "模型不属于所选连接。"
+    "no_models": "请至少选择或填写一个模型。"
   },
-  "removed_original": {
-    "activeAgent": "connection_<hex:1>",
+  "removed": {
+    "activeAgent": "fake_chat",
     "profiles": [
       {
         "backend": "api",
         "baseUrl": "<LLM_URL>",
-        "displayName": "Renamed",
+        "displayName": "fake_chat",
         "executable": "",
         "hasApiKey": true,
-        "maxTokens": 100000,
-        "model": "fake-chat-mini",
+        "maxTokens": 64000,
+        "model": "fake-chat",
         "models": [
-          "fake-chat-mini",
           "fake-chat"
         ],
-        "name": "connection_<hex:1>",
+        "name": "fake_chat",
         "provider": "openai"
       }
     ]
@@ -525,40 +528,6 @@
         "models": [
           "fake-chat",
           "fake-chat-mini"
-        ],
-        "name": "connection_<hex:1>",
-        "provider": "openai"
-      },
-      {
-        "backend": "api",
-        "baseUrl": "<LLM_URL>",
-        "displayName": "fake_chat",
-        "executable": "",
-        "hasApiKey": true,
-        "maxTokens": 64000,
-        "model": "fake-chat",
-        "models": [
-          "fake-chat"
-        ],
-        "name": "fake_chat",
-        "provider": "openai"
-      }
-    ]
-  },
-  "selected": {
-    "activeAgent": "connection_<hex:1>",
-    "profiles": [
-      {
-        "backend": "api",
-        "baseUrl": "<LLM_URL>",
-        "displayName": "Renamed",
-        "executable": "",
-        "hasApiKey": true,
-        "maxTokens": 100000,
-        "model": "fake-chat-mini",
-        "models": [
-          "fake-chat-mini",
-          "fake-chat"
         ],
         "name": "connection_<hex:1>",
         "provider": "openai"

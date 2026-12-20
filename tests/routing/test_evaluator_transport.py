@@ -9,7 +9,7 @@ import pytest
 from cleo.config.settings import AgentProfile
 from cleo.harnesses.provider import ProviderTurn
 from cleo.integrations.harnesses.codex import CodexProvider
-from cleo.integrations.subscriptions import AgentMcp
+from cleo.integrations.subscriptions import SubscriptionConfig
 from cleo.routing.models import RoutingSettings
 from cleo.runtime.task_tracking import begin_task_turn
 from cleo.sessions.store import SessionStore
@@ -19,8 +19,8 @@ from cleo.sessions.store import SessionStore
 def test_boundary_uses_real_subscription_configuration(tmp_path, monkeypatch, decision):
     """Purpose: Catch provider protocol drift before any paid turn. Output: confirmed boundary."""
     store = SessionStore(tmp_path / "memory")
-    store.create_session(session_id="root", space="non_productivity", project="general",
-                         provider="cleo", owner_type="user")
+    store.create_session(session_id="root", space="productivity", project="general",
+                         provider="codex", owner_type="user")
     store.update_manifest("root", runtime_options={"model": "keep-main"})
     settings = SimpleNamespace(active_agent_profile=AgentProfile(
         provider="codex", backend="codex", model="fixture-default"))
@@ -60,7 +60,7 @@ def test_boundary_uses_real_subscription_configuration(tmp_path, monkeypatch, de
     client.close.assert_awaited_once()
     assert configs[0].codex_bin == "fake-cli"
     overrides = " ".join(configs[0].config_overrides)
-    assert "tool_free" in overrides and "forced_login_method" in overrides
+    assert "mcp_servers" not in overrides and "forced_login_method" in overrides
     assert "cleo_computer" not in overrides
 
 
@@ -69,5 +69,5 @@ def test_readonly_adapter_rejects_permission_expansion(tmp_path, monkeypatch):
     profile = AgentProfile(provider="codex", backend="codex", model="fixture")
     monkeypatch.setattr("cleo.integrations.subscriptions.executable", lambda profile: "fake-cli")
     with pytest.raises(ValueError):
-        AgentMcp(profile, tmp_path, "readonly", mode="tool_free").codex_config(
+        SubscriptionConfig(profile, "readonly").codex_config(
             approval_mode="user", computer_client="ignored")

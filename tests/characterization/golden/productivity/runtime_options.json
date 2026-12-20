@@ -40,22 +40,6 @@
     "supportsFastMode": false,
     "supportsQuestions": false
   },
-  "chat_ignores_task_options": {
-    "access": ".",
-    "approval": "Cleo 工具策略",
-    "contextWindow": 0,
-    "editable": false,
-    "effort": "high",
-    "model": "fake-chat",
-    "models": [
-      "fake-chat"
-    ],
-    "profileId": "fake_chat",
-    "provider": "openai",
-    "routingMode": "auto",
-    "steerMode": "boundary",
-    "supportsQuestions": false
-  },
   "created_runtime": {
     "access": "default",
     "approval": "user",

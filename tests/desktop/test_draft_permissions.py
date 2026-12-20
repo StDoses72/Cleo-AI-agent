@@ -48,7 +48,7 @@ def test_invalid_draft_permissions_create_no_session(tmp_path: Path) -> None:
                 approval="bypassPermissions",
             )
         assert provider.brokers == {}, "validation must happen before the session exists"
-        with pytest.raises(ValueError, match="只有开发任务"):
+        with pytest.raises(ValueError):
             await service.create_thread(
                 space="chat", project_id_value="chat:general", approval="user",
             )

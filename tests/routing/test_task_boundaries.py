@@ -41,8 +41,8 @@ def test_task_reference_usd_is_aggregated_from_current_model_usage(ledger):
 @pytest.fixture
 def ledger(tmp_path):
     store = SessionStore(tmp_path / "memory")
-    store.create_session(session_id="root", space="non_productivity", project="general",
-                         provider="cleo", owner_type="user")
+    store.create_session(session_id="root", space="productivity", project="general",
+                         provider="codex", owner_type="user")
     store.update_manifest("root", runtime_options={"model": "main-one"})
     settings = SimpleNamespace(active_agent_profile=AgentProfile(
         provider="offline", model="fixture-evaluator", api_key="offline-fixture"))
@@ -51,7 +51,7 @@ def ledger(tmp_path):
 
 def append(store, kind, data=None, **kwargs):
     """Purpose: Persist one production-format event. Output: append-only event."""
-    return store.append_event(session_id="root", space="non_productivity", project="general",
+    return store.append_event(session_id="root", space="productivity", project="general",
                               event_type=kind, actor="system", data=data, **kwargs)
 
 

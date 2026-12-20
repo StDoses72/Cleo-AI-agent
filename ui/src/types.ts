@@ -1,4 +1,4 @@
-export type WorkspaceSpace = "chat" | "productivity";
+export type WorkspaceSpace = "productivity";
 export type ThreadSpace = WorkspaceSpace;
 export type ThreadStatus = "idle" | "running" | "completed" | "attention";
 
@@ -353,6 +353,10 @@ export interface SwarmTask {
 }
 
 export interface SwarmRun {
+  /** Match TimelineItem.id directly. The initiating user turn for /swarm, or the
+   * swarm_start tool item (its parent turn until reported). Retries keep the anchor.
+   * Use legacy matching only when this field is absent. */
+  anchorItemId?: string;
   planned?: boolean;
   id: string; status: string; manual: boolean; createdAt: number; updatedAt: number;
   concurrency: number; tasks: SwarmTask[];
@@ -366,6 +370,7 @@ export interface Thread {
   timingError?: string | null;
   steerReady?: boolean;
   activeRunId?: string | null;
+  backgroundRunId?: string | null;
   pendingApprovals?: ApprovalRequest[];
   waitingFor?: "approval" | "question";
   skills?: LocalSkill[];
@@ -429,6 +434,8 @@ export interface QueuedMessage {
 export type ApprovalDecision = "accept" | "acceptForSession" | "decline" | "cancel";
 
 export interface ApprovalRequest {
+  /** Navigate to this worker when present. Submit decisions using threadId (the root owner). */
+  originThreadId?: string;
   title?: string;
   decisionLabels?: Partial<Record<ApprovalDecision, string>>;
   id: string;
@@ -486,7 +493,6 @@ export interface RuntimeProfile {
   pendingPermissions?: { provider: string; access?: string | null; approval?: string | null } | null;
   handoffStatus?: "prepared" | "submitted" | "completed" | null;
   supportsQuestions?: boolean;
-  profileId?: string;
   provider: string;
   model: string;
   models?: string[];
@@ -499,7 +505,7 @@ export interface RuntimeProfile {
   editable?: boolean;
 }
 
-export type RuntimeUpdate = Partial<Pick<RuntimeProfile, "model" | "effort" | "serviceTier" | "access" | "approval" | "profileId" | "routingMode">> & {
+export type RuntimeUpdate = Partial<Pick<RuntimeProfile, "model" | "effort" | "serviceTier" | "access" | "approval" | "routingMode">> & {
   discardPendingPermissions?: boolean;
   permissionProvider?: string;
 };
@@ -513,15 +519,6 @@ export interface RuntimeModelOption {
   supportedEfforts: ReasoningEffort[];
   /** Speeds beyond standard; absent when the harness catalog does not say. */
   serviceTiers?: ServiceTierOption[];
-}
-
-export interface NonProductivityProfileOption {
-  id: string;
-  label?: string;
-  provider: string;
-  model: string;
-  maxTokens: number;
-  active: boolean;
 }
 
 export type ProductivityProviderType = "codex_sdk" | "claude_sdk" | "acp" | "antigravity_sdk";
@@ -538,9 +535,7 @@ export interface ProductivityProviderOption {
 
 export interface RuntimeCatalog {
   defaultRoutingMode?: "manual" | "auto";
-  nonProductivityProfiles: NonProductivityProfileOption[];
   productivityProviders: ProductivityProviderOption[];
-  defaultNonProductivityProfile: string;
   defaultProductivityProvider: string;
 }
 
@@ -557,7 +552,6 @@ export interface CreateThreadOptions {
   model?: string;
   effort?: ReasoningEffort;
   serviceTier?: ServiceTier;
-  profileId?: string;
   /** Permission preset chosen in the draft; applied to the new session before its first turn. */
   access?: string;
   approval?: string;
@@ -579,12 +573,6 @@ export interface ModelProfileSummary {
 export interface ModelSettings {
   profiles: ModelProfileSummary[];
   activeAgent: string;
-}
-
-export interface AgentInstructions {
-  path: string;
-  content: string;
-  exists: boolean;
 }
 
 export interface ModelProfileInput {
@@ -633,6 +621,21 @@ export interface ModelConnectionProbe {
 
 export type ApplyModelSettings = (operation: () => Promise<ModelSettings>) => Promise<ModelSettings>;
 
+/** A recoverable project or conversation. Its children are restored with it. */
+export interface ArchivedItem {
+  id: string;
+  space: ThreadSpace;
+  title: string;
+  project: string;
+  projectId: string;
+  archivedAt: string;
+}
+
+export interface ArchivedItems {
+  projects: ArchivedItem[];
+  threads: ArchivedItem[];
+}
+
 export interface WorkspaceSnapshot {
   selectedProjectId?: string;
   projects: Project[];
@@ -665,7 +668,8 @@ export interface UndoChangesResult {
 export type StreamEvent =
   | { type: "timing"; timing: TimingSummary }
   | { type: "upsert-item"; item: TimelineItem }
-  | { type: "turn-started"; item: TimelineItem }
+  | { type: "turn-started"; item: TimelineItem; backgroundRunId?: string }
+  | { type: "swarm-background"; backgroundRunId: string }
   | { type: "question-request"; request: QuestionRequest }
   | { type: "question-resolved"; request: Pick<QuestionRequest, "id" | "status" | "answers"> }
   | { type: "changes"; changes: ChangeFile[] }
@@ -675,8 +679,6 @@ export type StreamEvent =
   | { type: "runtime"; runtime: RuntimeProfile }
   | { type: "terminal"; chunk: string }
   | { type: "refresh"; activeThreadId: string; space: ThreadSpace }
-  | { type: "navigate-space"; space: ThreadSpace }
-  | { type: "request-attachment" }
   | { type: "approval-request"; request: ApprovalRequest }
   | { type: "approval-resolved"; response: { id: string; decision: ApprovalDecision } }
   /** What a workflow node says and does, carried by the run of the conversation the workflow
@@ -717,6 +719,11 @@ export interface CleoClient {
   getPendingQuestions(threadId: string): Promise<QuestionRequest[]>;
   resolveQuestion(threadId: string, questionId: string, answers: Record<string, string[]>): Promise<void>;
   createThread(space: ThreadSpace, projectId: string, options?: CreateThreadOptions): Promise<Thread>;
+  listArchived(): Promise<ArchivedItems>;
+  archiveThread(threadId: string): Promise<WorkspaceSnapshot>;
+  unarchiveThread(threadId: string): Promise<WorkspaceSnapshot>;
+  archiveProject(projectId: string): Promise<WorkspaceSnapshot>;
+  unarchiveProject(projectId: string): Promise<WorkspaceSnapshot>;
   deleteThread(threadId: string): Promise<WorkspaceSnapshot>;
   /** Move an existing thread into another project of the same space, keeping its history. */
   moveThread(threadId: string, projectId: string): Promise<WorkspaceSnapshot>;
@@ -739,7 +746,6 @@ export interface CleoClient {
   /** The system menu for a right-clicked message link (#216); absent outside the desktop app. */
   showLinkMenu?(href: string, workspacePath: string): Promise<void>;
   getConfigTemplates(): Promise<{ cleo: string; harnesses: string }>;
-  getAgentInstructions(): Promise<AgentInstructions>;
   getModelSettings(): Promise<ModelSettings>;
   getRoutingSettings(refresh?: boolean): Promise<import("./routing-types").RoutingSettings>;
   saveRoutingSettings(update: import("./routing-types").RoutingSettingsUpdate): Promise<import("./routing-types").RoutingSettings>;
@@ -755,7 +761,6 @@ export interface CleoClient {
   saveModelProfile(profile: ModelProfileInput): Promise<ModelSettings>;
   checkModelConnection(connection: Partial<ModelConnectionInput> & { profileId?: string }): Promise<ModelConnectionProbe>;
   createModelConnection(connection: ModelConnectionInput): Promise<ModelSettings>;
-  selectChatModel(profileId: string, model: string): Promise<ModelSettings>;
   renameModelConnection(profileId: string, label: string): Promise<ModelSettings>;
   removeModelConnection(profileId: string): Promise<ModelSettings>;
   getSubscriptionCatalog(): Promise<SubscriptionRuntime[]>;
@@ -763,7 +768,6 @@ export interface CleoClient {
   startSubscriptionLogin(profile: ModelProfileInput): Promise<SubscriptionLogin>;
   readSubscriptionLogin(loginId: string): Promise<SubscriptionLogin>;
   cancelSubscriptionLogin(loginId: string): Promise<SubscriptionLogin>;
-  saveAgentInstructions(content: string): Promise<AgentInstructions>;
   undoChanges(threadId: string): Promise<UndoChangesResult>;
   /** Git actions on a task's folder (status, revert a file, commit, push, pull request, worktree). */
   sourceControl<T = unknown>(op: SourceControlOp, params: Record<string, unknown>): Promise<T>;

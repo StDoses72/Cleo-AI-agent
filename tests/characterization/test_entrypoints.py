@@ -8,7 +8,6 @@ script is a public command. Their surfaces are contracts independent of internal
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import subprocess
 import sys
@@ -80,19 +79,6 @@ def test_codex_mcp_server_catalog(cleo_home: CleoHome, replacements: dict) -> No
     catalog = _tool_catalog(sys.executable, ["-m", "cleo.mcp.codex_server"],
                             _isolated_env(cleo_home), str(REPO_ROOT))
     assert_golden("entrypoints/codex_mcp", catalog, replacements)
-
-
-def test_agent_tool_server_catalogs(cleo_home: CleoHome, replacements: dict) -> None:
-    catalogs = {
-        mode: _tool_catalog(sys.executable,
-                            ["-m", "cleo.mcp.agent_server", "--mode", mode,
-                             "--project-path", str(cleo_home.workspace),
-                             "--scope", json.dumps({"space": "non_productivity",
-                                                    "project": "general"})],
-                            _isolated_env(cleo_home), str(REPO_ROOT))
-        for mode in ("chat", "tool_free")
-    }
-    assert_golden("entrypoints/agent_tool_servers", catalogs, replacements)
 
 
 def test_backend_process_entrypoints(cleo_home: CleoHome, replacements: dict) -> None:

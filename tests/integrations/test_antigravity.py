@@ -282,20 +282,24 @@ def test_antigravity_swarm_keys_are_session_scoped_and_survive_restart(tmp_path,
             assert provider.delegation_parent_key(session.id) == key
             if role in {"root", "planner"}:
                 server, = servers
+                assert server.name == "cleo"
                 assert key and key not in keys
                 keys.add(key)
-                assert server.args[-3:] == ["--swarm-only", "--swarm-parent-key", key]
+                assert server.args[server.args.index("--protocol-version") + 1] == "2"
+                assert server.args[-2:] == ["--swarm-parent-key", key]
+                assert ("--planner" in server.args) == (role == "planner")
                 if role == "planner":
                     async with Client(StdioTransport(
                         command=server.command, args=server.args, cwd=str(tmp_path),
                         keep_alive=False,
                     )) as client:
                         assert {tool.name for tool in await client.list_tools()} == {
-                            "swarm_reference", "run_swarm", "swarm_status", "retry_swarm",
-                            "label_current_task",
+                            "memory_list_sources", "memory_read_source", "memory_browse_source",
+                            "memory_search_history", "swarm_runtime_options", "swarm_start",
+                            "swarm_status", "swarm_retry",
                         }
             else:
-                assert key is None and not servers
+                assert key is None and [s.name for s in servers] == ["cleo"]
             await provider.close(session.id)
 
     asyncio.run(scenario())

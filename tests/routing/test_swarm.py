@@ -11,7 +11,7 @@ from fastmcp import Client
 
 from cleo.mcp.memory_server import create_server
 from cleo.routing import swarm, tools
-from cleo.routing.scope import delegation_scope, parent_binding_path
+from cleo.routing.scope import parent_binding_path
 from cleo.routing.swarm import list_swarms, retry_swarm, run_swarm, swarm_status
 
 
@@ -132,6 +132,7 @@ def test_board_keeps_long_identifiers_and_redacts_compound_secret_names(service_
            'MY_REFRESH_TOKEN_SUFFIX=hidden name.abc+alias@example.org')
     service.run_worker = AsyncMock(return_value={"status": "completed", "response": raw})
     asyncio.run(run_swarm(service, [task("work")]))
+    assert "anchorItemId" not in board(service)[0]
     assert board(service)[0]["tasks"][0]["output"] == (
         opaque + ' {"x-App-API_KEY-123":<redacted>} MY_REFRESH_TOKEN_SUFFIX=<redacted> <email>'
     )
@@ -273,15 +274,15 @@ def test_bound_mcp_swarms_with_or_without_legacy_routing(service_factory, monkey
         server = create_server(str(service.store.memory_root), **config)
         async with Client(server) as client:
             names = {item.name for item in await client.list_tools()}
-            assert {"run_swarm", "retry_swarm", "swarm_status"} <= names
-            assert "swarm_reference" in names
+            assert {"swarm_start", "swarm_retry", "swarm_status"} <= names
+            assert "swarm_runtime_options" in names
             assert not names.intersection({"delegate_subtask", "route_subtask",
                                            "list_execution_candidates", "subtask_status",
                                            "flag_subtask_feedback"})
             payload = {"tasks": [task("worker"), task("check", "worker", provider="strong")]}
-            assert (await client.call_tool("run_swarm", payload)).data["status"] == "unsupported"
+            assert (await client.call_tool("swarm_start", payload)).data["status"] == "unsupported"
             path.write_text(json.dumps({"session_id": "parent"}))
-            result = (await client.call_tool("run_swarm", payload)).data
+            result = (await client.call_tool("swarm_start", payload)).data
             assert result["status"] == "completed"
             for row in result["tasks"]:
                 child = service.store.load_manifest(row["threadId"])
@@ -290,50 +291,14 @@ def test_bound_mcp_swarms_with_or_without_legacy_routing(service_factory, monkey
                 assert row["output"] == "Agent claims done"
             assert "[worker] Agent claims done" in providers[1].prompts[0][1]
             service.store.update_manifest("parent", runtime_options={"routing_mode": "manual"})
-            denied = (await client.call_tool("run_swarm", payload)).data
+            denied = (await client.call_tool("swarm_start", payload)).data
             assert denied["status"] == "routing_disabled"
             service.store.update_manifest("parent", runtime_options={}, parent_session_id="other")
-            denied = (await client.call_tool("run_swarm", payload)).data
+            denied = (await client.call_tool("swarm_start", payload)).data
             assert denied["status"] == "routing_disabled"
             assert [len(provider.prompts) for provider in providers] == [1, 1]
 
     asyncio.run(scenario())
-
-
-def test_langchain_tools_take_their_parent_from_the_host(service_factory, monkeypatch, tmp_path):
-    service, _ = service_factory(policy={"enabled": False})
-    service.run_worker = AsyncMock(return_value={"status": "completed", "response": "ok"})
-    monkeypatch.setattr(tools, "create_service", lambda parent: service)
-    function = next(tool for tool in tools.create_swarm_tools() if tool.name == "run_swarm")
-    with delegation_scope("parent", tmp_path):
-        assert asyncio.run(function.ainvoke({"tasks": [task("one")]}))["status"] == "completed"
-    service.run_worker.assert_awaited_once()
-
-
-def test_subscription_chat_mcp_restores_the_host_scope(service_factory, monkeypatch, tmp_path):
-    from cleo.mcp import agent_server
-    from cleo.routing.scope import current_scope
-
-    service, _ = service_factory(policy={"enabled": False})
-    service.run_worker = AsyncMock(return_value={"status": "completed", "response": "done"})
-
-    def resolve(parent):
-        assert parent == "parent" and current_scope.get().project_path == tmp_path.resolve()
-        return service
-
-    monkeypatch.setattr(tools, "create_service", resolve)
-    monkeypatch.setattr(agent_server, "agent_tools", lambda *_: tools.create_swarm_tools())
-
-    async def call(scope):
-        server = agent_server.create_server("chat", str(tmp_path), scope)
-        async with Client(server) as client:
-            response = await client.call_tool("run_swarm", {"tasks": [task("work")]})
-            return json.loads(response.content[0].text)
-
-    assert asyncio.run(call({}))["status"] == "unsupported"
-    assert asyncio.run(call({"session_id": "parent"}))["status"] == "completed"
-    assert current_scope.get() is None
-    service.run_worker.assert_awaited_once()
 
 
 def test_goal_is_shared_and_retained_on_retry_without_replaying_started_work(service_factory):
@@ -411,3 +376,138 @@ def test_export_preserves_large_work_plans_and_requires_completion(service_facto
     failed = asyncio.run(run_swarm(service, tasks[:1]))
     with pytest.raises(ValueError):
         swarm_draft(service.state_path, "parent", failed["id"])
+
+
+@pytest.mark.parametrize("event_first", [True, False])
+def test_mcp_run_anchors_to_parent_tool_in_either_delivery_order(
+    service_factory, monkeypatch, tmp_path, event_first,
+):
+    from cleo.harnesses.models import AgentEvent
+    from cleo.harnesses.provider import ProviderTurn
+
+    host, (provider, _) = service_factory()
+    worker, _ = service_factory()
+    key = "c" * 32
+    provider.delegation_parent_key = lambda _: key
+    worker.state_path = host.store.memory_root / ".routing"
+    worker.run_worker = AsyncMock(return_value={"status": "completed", "response": "done"})
+    monkeypatch.setattr(tools, "create_service", lambda *args, **kwargs: worker)
+    launched, shown, turn_ids = {}, [], []
+
+    async def prompt(identifier, text, on_event):
+        server = create_server(str(host.store.memory_root), swarm_parent_key=key)
+        inputs = {name: {"tasks": [task(name)]} for name in ("api", "ui")}
+
+        async def events():
+            for name, arguments in inputs.items():
+                await on_event(AgentEvent(provider=provider.name, type="tool_call", data={
+                    "payload": {"item": {"id": name, "tool": "swarm_start",
+                                         "server": "cleo", "arguments": arguments}}}))
+
+        if event_first:
+            await events()
+        async with Client(server) as client:
+            # Two concurrent native calls may reach the subprocess in reverse order.
+            for name in reversed(inputs):
+                run = (await client.call_tool("swarm_start", inputs[name])).data
+                launched[name] = run["id"]
+                if event_first:
+                    assert run["anchorItemId"].endswith(":tool:" + name)
+                else:
+                    assert run["anchorItemId"] == turn_ids[0]
+        if not event_first:
+            await events()
+        return ProviderTurn(identifier, "native", "completed", response="done")
+
+    provider.prompt = prompt
+
+    async def scenario():
+        session = await host.adapter.create_session(provider.name, project_path=str(tmp_path))
+        worker.parent_session_id = session.id
+
+        async def capture(event):
+            if event.type == "turn_started":
+                turn_ids.append(event.data["turnId"])
+            if event.type == "tool_call":
+                shown.append(event.data["timeline_id"])
+
+        await host.adapter.prompt(session.id, "launch both", on_event=capture)
+        assert len(shown) == 2
+        assert {row["id"]: row["anchorItemId"] for row in board(worker)} == {
+            launched["api"]: shown[0], launched["ui"]: shown[1]}
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("role", ["worker", "verifier", "planner"])
+def test_follow_up_resumes_native_session_after_restart_with_current_access(service_factory, role):
+    service, _ = service_factory()
+    service.store.update_manifest("parent", runtime_options={
+        "sandbox": "full-access", "approval_mode": "deny_all"})
+    original, = asyncio.run(run_swarm(service, [
+        task("original", role=role, part="API", provider="strong", model="review-model"),
+    ]))["tasks"]
+    before = service.store.load_manifest(original["threadId"])
+    service.store.update_manifest("parent", runtime_options={"sandbox": "read-only"},
+                                  routing_permission_run_id="new-run")
+    reopened, providers = service_factory()
+    functions = {f.__name__: f for f in tools.tool_functions(
+        lambda: "parent", lambda parent: reopened)}
+    roster = asyncio.run(functions["swarm_runtime_options"]())["recent_agents"]
+    assert roster == [{"agentId": original["agentId"], "swarmId": board(service)[0]["id"],
+                       "role": role, "id": "original",
+                       "part": "API", "provider": "strong", "model": "review-model"}]
+    result = asyncio.run(functions["swarm_start"]([
+        task("recheck", role=role, resume_agent_id=original["agentId"])]))
+    follow, = result["tasks"]
+    assert result["status"] == "completed", result
+    assert follow["agentId"] == original["agentId"] and follow["threadId"] == original["threadId"]
+    after = reopened.store.load_manifest(follow["threadId"])
+    assert before["routing_task_id"] != after["routing_task_id"]
+    assert after["routing_permission_run_id"] is None
+    assert after["title"] == before["title"]
+    assert not providers[0].prompts
+    (native, prompt, options), = providers[1].prompts
+    assert native == before["native_session_id"] == after["native_session_id"]
+    assert "recheck" in prompt and options.model == "review-model"
+    assert options.sandbox == "read-only" and options.approval_mode == "deny_all"
+    assert [e["type"] for e in reopened.store.read_events(after["id"])].count("user_message") == 2
+    assert len(reopened.store.list_sessions()) == 2
+    assert len(swarm.recent_agents(reopened)) == 1
+
+
+def test_returning_agent_cannot_cross_scope_or_be_silently_replaced(service_factory):
+    service, providers = service_factory()
+    first, = asyncio.run(run_swarm(service, [task("one")]))["tasks"]
+    agent = first["agentId"]
+    again = task("next", resume_agent_id=agent)
+    for graph in ([again, task("two", resume_agent_id=agent)],
+                  [{**again, "role": "planner"}], [{**again, "provider": "strong"}],
+                  [{**again, "resume_agent_id": "agent_" + "f" * 32}]):
+        with pytest.raises(ValueError):
+            asyncio.run(run_swarm(service, graph))
+    service.store.update_manifest("parent", usage_task_id="new")
+    assert swarm.recent_agents(service) == []
+    with pytest.raises(ValueError):
+        asyncio.run(run_swarm(service, [again]))
+    service.store.update_manifest("parent", usage_task_id=None)
+    service.store.update_manifest(first["threadId"], parent_session_id="unrelated")
+    assert swarm.recent_agents(service) == []
+    rejected, = asyncio.run(run_swarm(service, [again], goal="follow-up"))["tasks"]
+    assert rejected["error"] == "agent_session_unavailable"
+    assert len(providers[0].prompts) == 1 and not providers[1].prompts
+
+
+def test_retry_uses_same_native_session_and_keeps_completed_outputs(service_factory):
+    service, providers = service_factory()
+    providers[1].behavior = "failure"
+    run = asyncio.run(run_swarm(service, [
+        task("api"), task("verify", "api", role="verifier", provider="strong")]))
+    original = run["tasks"][1]
+    assert original["status"] == "failed"
+    reopened, providers = service_factory()
+    result = asyncio.run(retry_swarm(reopened, run["id"]))
+    assert result["status"] == "completed", result
+    assert result["tasks"][1]["threadId"] == original["threadId"]
+    assert not providers[0].prompts
+    assert "[api] Agent claims done" in providers[1].prompts[0][1]

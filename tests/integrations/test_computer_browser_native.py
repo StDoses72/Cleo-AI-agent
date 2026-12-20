@@ -327,7 +327,7 @@ def test_built_in_browser_end_to_end(tmp_path):
 
                 async def call(name, **arguments):
                     result = await client.call_tool(
-                        "computer_call", {"name": name, "arguments": arguments}
+                        "call", {"name": name, "arguments": arguments}
                     )
                     texts = [block.text for block in result.content if block.type == "text"]
                     images = [
@@ -338,7 +338,7 @@ def test_built_in_browser_end_to_end(tmp_path):
                 def payload(texts):
                     return json.loads(texts[0])
 
-                catalog = await client.call_tool("computer_tools", {})
+                catalog = await client.call_tool("list_tools", {})
                 assert (
                     "browser_screenshot" in catalog.content[0].text
                     and "内置浏览器" in catalog.content[1].text
@@ -674,7 +674,7 @@ def test_built_in_browser_end_to_end(tmp_path):
             )
             async with Client(transport, timeout=120) as client:
                 await client.call_tool(
-                    "computer_call",
+                    "call",
                     {"name": "browser_tabs", "arguments": {"action": "new", "url": f"{base}/app"}},
                 )
                 await asyncio.sleep(1.0)

@@ -31,7 +31,8 @@ def test_desktop_cancel_waits_for_cleanup_without_interrupting_twice():
                 await release_cleanup.wait()
 
         service = object.__new__(DesktopService)
-        service.store = SimpleNamespace(load_manifest=lambda _: {"space": "productivity"})
+        service.store = SimpleNamespace(load_manifest=lambda _: {
+            "id": "thread", "space": "productivity", "project": "default"})
         service._productivity_sessions = {"thread": object()}
         service._runs = RunSupervisor()
         service._adapter = lambda: SimpleNamespace(cancel=interrupt)
@@ -58,7 +59,8 @@ def test_desktop_cancel_waits_for_cleanup_without_interrupting_twice():
 def test_new_turn_cannot_replace_a_stream_still_cancelling():
     async def scenario():
         service = object.__new__(DesktopService)
-        service.store = SimpleNamespace(load_manifest=lambda _: {"space": "productivity"})
+        service.store = SimpleNamespace(load_manifest=lambda _: {
+            "id": "thread", "space": "productivity", "project": "default"})
         service._activate = lambda _: None
         ready = asyncio.Event()
         release = asyncio.Event()

@@ -76,7 +76,7 @@ try {
         if (method === "rewind_thread") { (window.__edits ??= []).push({ rewind: params.item_id }); return load(); }
         if (method === "stream_turn") { (window.__edits ??= []).push({ prompt: params.prompt }); return null; }
         if (method === "get_pending_questions") return [];
-        if (method === "get_runtime_catalog") return { nonProductivityProfiles: [], defaultNonProductivityProfile: "", defaultProductivityProvider: "codex",
+        if (method === "get_runtime_catalog") return { defaultProductivityProvider: "codex",
           productivityProviders: [{ id: "codex", type: "codex_sdk", defaultModel: runtime.model, modelSource: "config" }] };
         if (method === "get_productivity_models") return { provider: "codex", source: "sdk", models: Array.from({ length: 30 }, (_, index) => ({
           id: index === 29 ? runtime.model : `test-${index}`, label: index === 29 ? runtime.model : `模型 ${index}`,

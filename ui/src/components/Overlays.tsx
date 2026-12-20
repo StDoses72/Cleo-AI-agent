@@ -8,6 +8,7 @@ import { handleDialogKeyDown, Modal } from "./Modal";
 import { PermissionSelector } from "./PermissionSelector";
 import { accessLabel, approvalLabel, projectLabel, projectPathLabel } from "../runtime-labels";
 import {
+  Archive,
   ArrowDownToLine,
   ArrowRight,
   Bell,
@@ -20,18 +21,14 @@ import {
   Code2,
   Command,
   Database,
-  FileText,
   FolderOpen,
   GitPullRequest,
-  MessageCircle,
   Moon,
   PanelLeft,
   PanelRight,
   Plus,
   Search,
-  RotateCcw,
   RefreshCw,
-  Save,
   Settings2,
   Keyboard,
   Network,
@@ -44,7 +41,8 @@ import {
   MonitorSmartphone,
 } from "lucide-react";
 import type {
-  AgentInstructions,
+  ArchivedItem,
+  ArchivedItems,
   ApplyModelSettings,
   ModelSettings,
   Thread,
@@ -57,7 +55,6 @@ import type {
   StorageInventory,
   StorageReclaimResult,
   ConfigStatus,
-  WorkspaceSpace,
 } from "../types";
 import { ModelSettingsPanel, type ModelsPage } from "./model-settings/ModelSettingsPanel";
 import { HarnessImportPage } from "./HarnessImportPage";
@@ -413,17 +410,12 @@ interface SettingsModalProps {
   modelSettings: ModelSettings | null;
   modelSettingsLoading: boolean;
   modelSettingsError?: string | null;
-  agentInstructions: AgentInstructions | null;
-  agentInstructionsLoading: boolean;
-  agentInstructionsError?: string | null;
   updateState: UpdateState;
   onThemeChange: (theme: "dark" | "light") => void;
   onRuntimeChange: (update: RuntimeUpdate) => void;
   onLoadModelSettings: () => Promise<ModelSettings>;
   onApplyModelSettings: ApplyModelSettings;
   onSwarmSettingsSaved: (mode: "manual" | "auto") => void;
-  onLoadAgentInstructions: () => Promise<AgentInstructions>;
-  onSaveAgentInstructions: (content: string) => Promise<AgentInstructions>;
   onCheckForUpdates: (tag?: string) => Promise<UpdateState | undefined>;
   onDownloadUpdate: () => void;
   onInstallUpdate: () => void;
@@ -434,22 +426,35 @@ interface SettingsModalProps {
   storageBlocked?: string | null;
   onRevealPath: (path: string) => void;
   onCopyConfigTemplate: (kind: "cleo" | "harnesses") => void;
+  /** Conversations kept by an earlier reset that can come back as standalone tasks. */
+  recoverableChatBackups?: number;
+  onRestoreChatHistory?: () => void;
   onResetWorkspace: () => void;
+  /** Archived projects and conversations, restored or deleted from settings; absent where none are kept. */
+  archive?: ArchiveActions;
   onClose: () => void;
 }
 
+export interface ArchiveActions {
+  list: () => Promise<ArchivedItems>;
+  restore: (kind: "project" | "thread", item: ArchivedItem) => Promise<unknown>;
+  remove: (kind: "project" | "thread", item: ArchivedItem) => Promise<unknown>;
+}
+
 /* Settings hold application defaults only; per-task model, effort and permissions live in the composer. */
-type SettingsPage = "appearance" | "instructions" | "models" | "models-add" | "routing" | "import" | "computer" | "updates" | "data";
+type SettingsPage = "appearance" | "models" | "models-add" | "routing" | "import" | "computer" | "updates" | "archived" | "data";
 const settingsTitles: Record<SettingsPage, string> = {
-  get appearance() { return tr("overlays.appearance"); }, get instructions() { return tr("overlays.chat_instructions"); }, get models() { return tr("settings.models_nav"); },
+  get appearance() { return tr("overlays.appearance"); }, get models() { return tr("settings.models_nav"); },
   get "models-add"() { return tr("overlays.new_connection"); }, get import() { return tr("settings.import_nav"); }, get updates() { return tr("settings.updates_nav"); }, get data() { return tr("settings.storage_nav"); },
+  get archived() { return tr("settings.archived_nav"); },
   get routing() { return tr("routing.swarm"); }, get computer() { return tr("computersettings.nav"); },
 };
 const settingsGroups: { label: () => string; pages: { id: SettingsPage; icon: typeof Command; also?: SettingsPage[]; available?: () => boolean }[] }[] = [
-  { label: () => tr("settings.group_general"), pages: [{ id: "appearance", icon: Sparkles }, { id: "updates", icon: RefreshCw }, { id: "data", icon: Database }] },
+  { label: () => tr("settings.group_general"), pages: [{ id: "appearance", icon: Sparkles }, { id: "updates", icon: RefreshCw },
+    { id: "archived", icon: Archive }, { id: "data", icon: Database }] },
   { label: () => tr("settings.group_agent"), pages: [
     { id: "models", icon: Boxes, also: ["models-add"] }, { id: "routing", icon: Network },
-    { id: "instructions", icon: FileText }, { id: "import", icon: ArrowDownToLine }, { id: "computer", icon: MonitorSmartphone, available: () => Boolean(window.cleoDesktop?.computer) },
+    { id: "import", icon: ArrowDownToLine }, { id: "computer", icon: MonitorSmartphone, available: () => Boolean(window.cleoDesktop?.computer) },
   ] },
 ];
 
@@ -469,17 +474,12 @@ export function SettingsModal({
   modelSettings,
   modelSettingsLoading,
   modelSettingsError,
-  agentInstructions,
-  agentInstructionsLoading,
-  agentInstructionsError,
   updateState,
   onThemeChange,
   onRuntimeChange,
   onLoadModelSettings,
   onApplyModelSettings,
   onSwarmSettingsSaved,
-  onLoadAgentInstructions,
-  onSaveAgentInstructions,
   onCheckForUpdates,
   onDownloadUpdate,
   onInstallUpdate,
@@ -489,7 +489,10 @@ export function SettingsModal({
   storageBlocked = null,
   onRevealPath,
   onCopyConfigTemplate,
+  recoverableChatBackups = 0,
+  onRestoreChatHistory,
   onResetWorkspace,
+  archive,
   onClose,
 }: SettingsModalProps) {
   const [languageSaving, setLanguageSaving] = useState(false);
@@ -504,10 +507,7 @@ export function SettingsModal({
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => { scrollRef.current?.scrollTo(0, 0); }, [open, page]);
   useEffect(() => {
-    if (open) {
-      void onLoadModelSettings().catch(() => {});
-      void onLoadAgentInstructions().catch(() => {});
-    }
+    if (open) void onLoadModelSettings().catch(() => {});
   }, [open]);
   const isModels = page === "models" || page === "models-add";
   const modelPage: ModelsPage = page === "models-add" ? "add" : "current";
@@ -521,7 +521,7 @@ export function SettingsModal({
             {settingsGroups.map(group => (
               <div className="settings-nav-group" key={group.label()}>
                 <span className="settings-nav-label">{group.label()}</span>
-                {group.pages.filter(({ id, available }) => available?.() !== false || page === id).map(({ id, icon: Icon, also = [] }) => {
+                {group.pages.filter(({ id, available }) => (id !== "archived" || archive) && (available?.() !== false || page === id)).map(({ id, icon: Icon, also = [] }) => {
                   const current = page === id || also.includes(page);
                   return <button key={id} className={current ? "active" : ""} aria-current={current ? "page" : undefined} type="button"
                     onClick={() => setPage(id)}><Icon size={15} />{settingsTitles[id]}</button>;
@@ -539,19 +539,14 @@ export function SettingsModal({
           <div className="settings-scroll" ref={scrollRef}>
           {page === "routing" && <RoutingSettingsPanel active={open} onSaved={onSwarmSettingsSaved} />}
           {page === "computer" && <ComputerSettingsPage />}
-          <div hidden={page !== "instructions"} className="settings-instructions-container">
-            {agentInstructionsError && <p className="settings-error" role="alert">{agentInstructionsError}
-              <button type="button" onClick={() => void onLoadAgentInstructions().catch(() => {})}>{tr("app.retry")}</button></p>}
-            <AgentInstructionsPage instructions={agentInstructions} loading={agentInstructionsLoading}
-              onSave={onSaveAgentInstructions} onRevealPath={onRevealPath} />
-          </div>
+          {page === "archived" && archive && <ArchivedSettings active={open} actions={archive} />}
           <div hidden={page !== "import"}>
             <HarnessImportPage active={open && page === "import"} onRevealPath={onRevealPath} />
           </div>
           <div hidden={!isModels}>
             <ModelSettingsPanel page={modelPage} settings={modelSettings} busy={modelSettingsLoading}
               loadError={modelSettingsError} onRetry={() => void onLoadModelSettings().catch(() => {})}
-              active={open && isModels} activeProfileId={runtime.profileId} onApply={onApplyModelSettings}
+              active={open && isModels} onApply={onApplyModelSettings}
               onNavigate={next => setPage(next === "current" ? "models" : "models-add")} />
           </div>
           {page === "appearance" ? (
@@ -573,7 +568,7 @@ export function SettingsModal({
               </SettingsRow> : null}
               <SettingsRow title={tr("overlays.motion_effects")}><label className="switch"><input type="checkbox" aria-label={tr("overlays.motion_effects")} checked={motionEnabled} onChange={(event) => onMotionChange(event.target.checked)} /><span /></label></SettingsRow>
             </div>
-          ) : page === "instructions" || page === "import" || page === "routing" || page === "computer" || isModels ? null : page === "updates" ? (
+          ) : page === "import" || page === "routing" || page === "computer" || page === "archived" || isModels ? null : page === "updates" ? (
             <UpdateSettingsPage
               active={open}
               state={updateState}
@@ -591,6 +586,12 @@ export function SettingsModal({
               {/* Maintenance actions are listed, not hidden behind a disclosure: this page exists for them. */}
               <h3 className="settings-subheading">{tr("overlays.maintenance")}</h3>
               <SettingsRow title={tr("overlays.configuration_templates")}><div className="settings-actions"><button type="button" onClick={() => onCopyConfigTemplate("cleo")}>{tr("overlays.copy_cleo_configuration")}</button><button type="button" onClick={() => onCopyConfigTemplate("harnesses")}>{tr("overlays.copy_runtime_configuration")}</button></div></SettingsRow>
+              {recoverableChatBackups > 0 && onRestoreChatHistory ? (
+                <SettingsRow title={tr("threadsidebar.restore_previous_chats")}
+                  description={tr("settings.restore_chats_value", { p0: recoverableChatBackups })}>
+                  <button type="button" className="settings-action" onClick={onRestoreChatHistory}>{tr("settings.archived_restore")}</button>
+                </SettingsRow>
+              ) : null}
               <SettingsRow title={tr("overlays.reset_workspace")}><button className="settings-action danger" type="button" onClick={() => { if (window.confirm(tr("overlays.reset_the_repository_to_local_main_and_remove_untracked_files_this_action_cannot_be_u"))) onResetWorkspace(); }}>{tr("overlays.reset")}</button></SettingsRow>
             </div>
           )}
@@ -598,6 +599,51 @@ export function SettingsModal({
         </section>
       </div>
     </Modal>
+  );
+}
+
+/** Purpose: What was archived, newest first, each with a way back and a way to let it go.
+ * Projects bring their conversations back with them; a conversation, its subtasks. */
+function ArchivedSettings({ active, actions }: { active: boolean; actions: ArchiveActions }) {
+  const [items, setItems] = useState<ArchivedItems | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const load = () => actions.list().then(setItems, (cause: unknown) => setError(cause instanceof Error ? cause.message : tr("app.operation_failed")));
+  // Settings stay mounted while closed: what was archived meanwhile is read on each opening.
+  useEffect(() => { if (active) void load(); }, [active]);
+  const act = async (kind: "project" | "thread", item: ArchivedItem, remove: boolean) => {
+    if (remove && !window.confirm(kind === "project" ? tr("settings.archived_remove_project_confirm", { p0: item.title })
+      : tr("settings.archived_delete_confirm", { p0: item.title }))) return;
+    setBusy(item.id); setError("");
+    try { await (remove ? actions.remove : actions.restore)(kind, item); await load(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : tr("app.operation_failed")); }
+    finally { setBusy(null); }
+  };
+  const when = (value: string) => new Date(value).toLocaleDateString(getLanguage(), { year: "numeric", month: "short", day: "numeric" });
+  const groups = items ? ([["project", tr("settings.archived_projects"), items.projects], ["thread", tr("overlays.conversations"), items.threads]] as const)
+    .filter(([, , list]) => list.length) : [];
+  return (
+    <div className="settings-page archived-settings">
+      {error && <p className="settings-error" role="alert">{error}</p>}
+      {items && !groups.length ? <p className="settings-scope">{tr("settings.archived_empty")}</p> : null}
+      {groups.map(([kind, label, list]) => (
+        <section key={kind} aria-label={label}>
+          <h3 className="settings-subheading">{label}</h3>
+          {list.map(item => (
+            <SettingsRow key={item.id} title={item.title}
+              description={[kind === "thread" ? item.project : "", when(item.archivedAt)].filter(Boolean).join(" · ")}>
+              <div className="settings-actions">
+                <button type="button" disabled={busy !== null} aria-label={tr("settings.archived_restore_value", { p0: item.title })}
+                  onClick={() => void act(kind, item, false)}>{tr("settings.archived_restore")}</button>
+                <button type="button" className="danger" disabled={busy !== null}
+                  aria-label={kind === "project" ? tr("threadsidebar.remove_project_value", { p0: item.title }) : tr("threadsidebar.delete_value", { p0: item.title })}
+                  onClick={() => void act(kind, item, true)}>{kind === "project" ? tr("settings.archived_remove") : tr("settings.archived_delete")}</button>
+              </div>
+            </SettingsRow>
+          ))}
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -1006,74 +1052,6 @@ export function UpdateNotice({
   );
 }
 
-function AgentInstructionsPage({
-  instructions,
-  loading,
-  onSave,
-  onRevealPath,
-}: {
-  instructions: AgentInstructions | null;
-  loading: boolean;
-  onSave: (content: string) => Promise<AgentInstructions>;
-  onRevealPath: (path: string) => void;
-}) {
-  const [draft, setDraft] = useState("");
-  const [baseline, setBaseline] = useState("");
-  const baselineRef = useRef("");
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-  useEffect(() => {
-    if (!instructions) return;
-    const previousBaseline = baselineRef.current;
-    setDraft(current => current === previousBaseline ? instructions.content : current);
-    baselineRef.current = instructions.content;
-    setBaseline(instructions.content);
-    setError(null);
-  }, [instructions]);
-  const dirty = draft !== baseline;
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!dirty || loading) return;
-    setError(null);
-    try {
-      const result = await onSave(draft);
-      setBaseline(result.content);
-      setSaved(true);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : tr("overlays.could_not_save_chat_instructions"));
-    }
-  };
-  return (
-    <form className="settings-page agent-instructions-page" onSubmit={submit}>
-      <div className="agent-instructions-intro">
-        <code className="agent-instructions-path">{instructions?.path ?? (loading ? tr("overlays.loading") : tr("overlays.instructions_have_not_loaded"))}</code>
-        <button type="button" disabled={!instructions?.path} onClick={() => instructions?.path && onRevealPath(instructions.path)}><FolderOpen size={14} />{tr("overlays.open_location")}</button>
-      </div>
-      <textarea
-        aria-label={tr("overlays.chat_instruction_content")}
-        spellCheck={false}
-        value={draft}
-        disabled={!instructions && loading}
-        placeholder={loading ? tr("overlays.loading") : tr("overlays.write_agents_md_instructions_here")}
-        onChange={(event) => { setDraft(event.target.value); setSaved(false); }}
-        onKeyDown={(event) => {
-          if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-            event.preventDefault();
-            event.currentTarget.form?.requestSubmit();
-          }
-        }}
-      />
-      <footer>
-        <span className={error ? "error" : ""}>{error ?? (saved ? tr("overlays.saved") : dirty ? tr("overlays.unsaved_changes") : "")}</span>
-        <div>
-          <button type="button" disabled={!dirty || loading} onClick={() => { setDraft(baseline); setError(null); setSaved(false); }}><RotateCcw size={14} />{tr("overlays.discard_edits")}</button>
-          <button className="primary" type="submit" disabled={!dirty || loading}><Save size={14} />{loading ? tr("backgroundmemorysettingspanel.saving") : tr("computerpanel.save")}</button>
-        </div>
-      </footer>
-    </form>
-  );
-}
-
 function SettingsRow({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return <div className="settings-row"><div><strong>{title}</strong>{description && <p>{description}</p>}</div><div className="settings-control">{children}</div></div>;
 }
@@ -1115,18 +1093,23 @@ export function LoadingScreen({ error, onRetry }: { error: string | null; onRetr
   );
 }
 
-export function Toast({ message, tone = "success" }: { message: string; tone?: "success" | "error" }) {
+/** A passing notice; `action` offers one way back, such as undoing what it reports. */
+export function Toast({ message, tone = "success", action }: {
+  message: string;
+  tone?: "success" | "error";
+  action?: { label: string; run: () => void };
+}) {
   return (
     <div className={`toast ${tone}`} role={tone === "error" ? "alert" : "status"}>
       {tone === "error" ? <CircleAlert size={14} /> : <Check size={14} />}
       <span>{message}</span>
+      {action ? <button type="button" className="toast-action" onClick={action.run}>{action.label}</button> : null}
     </div>
   );
 }
 
 export const commandIcons = {
   plus: Plus,
-  chat: MessageCircle,
   code: Code2,
   folder: FolderOpen,
   workflow: Workflow,
@@ -1141,9 +1124,4 @@ export const commandIcons = {
   issues: CircleDot,
   usage: ChartNoAxesColumn,
   keyboard: Keyboard,
-};
-
-export const spaceLabels: Record<WorkspaceSpace, string> = {
-  get chat() { return tr("app.chat"); },
-  get productivity() { return tr("app.development"); },
 };

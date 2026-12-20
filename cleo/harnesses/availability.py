@@ -177,7 +177,7 @@ def availability_store(adapter, fallback: Path) -> ModelAvailability:
 
 
 def profile_scope(profile) -> str:
-    """Purpose: Share subscription-chat/evaluator evidence with the same harness account."""
+    """Purpose: Share subscription evaluator evidence with the same harness account."""
     family = {"codex": "codex", "claude_code": "claude"}.get(profile.backend)
     executable = None
     if family == "claude":
@@ -187,7 +187,7 @@ def profile_scope(profile) -> str:
             executable = resolve_executable(profile)
         except FileNotFoundError:
             executable = "unavailable-runtime"
-    # Codex's provider transport uses the bundled/override CLI even for chat profiles.
+    # Codex's provider transport uses the bundled/override CLI even for evaluator profiles.
     return provider_scope(SimpleNamespace(
         name=profile.provider,
         provider_type={"codex": "codex_sdk", "claude_code": "claude_sdk"}.get(

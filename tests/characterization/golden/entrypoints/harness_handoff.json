@@ -1,40 +1,6 @@
 {
   "mcp_tool_catalogs": {
-    "cleo_computer": [
-      {
-        "annotations": null,
-        "description": "Execute one tool returned by computer_tools, for example browser_screenshot,\nuser_browser_click with tab_id and screenshot_id, or computer_mode to switch targets.\nTake a screenshot before acting.",
-        "input_schema": {
-          "additionalProperties": false,
-          "properties": {
-            "arguments": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "name": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "name",
-            "arguments"
-          ],
-          "type": "object"
-        },
-        "name": "computer_call"
-      },
-      {
-        "annotations": null,
-        "description": "List the current computer target (built-in browser, the user's connected browser or the\nauthorized local desktop) and its tools with input schemas. No action is performed.",
-        "input_schema": {
-          "additionalProperties": false,
-          "properties": {},
-          "type": "object"
-        },
-        "name": "computer_tools"
-      }
-    ],
-    "cleo_memory": [
+    "cleo": [
       {
         "annotations": {
           "open_world_hint": false,
@@ -72,24 +38,7 @@
           ],
           "type": "object"
         },
-        "name": "browse_memory_source"
-      },
-      {
-        "annotations": null,
-        "description": "Supply a short semantic title for the host's current goal during normal work.",
-        "input_schema": {
-          "additionalProperties": false,
-          "properties": {
-            "title": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "title"
-          ],
-          "type": "object"
-        },
-        "name": "label_current_task"
+        "name": "memory_browse_source"
       },
       {
         "annotations": {
@@ -102,7 +51,7 @@
           "properties": {},
           "type": "object"
         },
-        "name": "list_memory_sources"
+        "name": "memory_list_sources"
       },
       {
         "annotations": {
@@ -145,56 +94,14 @@
           ],
           "type": "object"
         },
-        "name": "read_memory_source"
-      },
-      {
-        "annotations": null,
-        "description": "Retry unfinished work only. Check for partial writes before retrying.",
-        "input_schema": {
-          "additionalProperties": false,
-          "properties": {
-            "swarm_id": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "swarm_id"
-          ],
-          "type": "object"
-        },
-        "name": "retry_swarm"
-      },
-      {
-        "annotations": null,
-        "description": "Run tasks in this workspace and return their identities and bounded replies.\n\nEach task requires id (1–80 letters, digits, _ or -) and prompt. Optional role is\nworker (default), planner (can launch further Swarms), or verifier. Optional after\nlists predecessor IDs whose results are passed on success. Optional provider,\nmodel and effort select a runtime. Optional part labels the work (≤80 characters).\nUse positive concurrency. Failures block dependants only. No automatic retries.",
-        "input_schema": {
-          "additionalProperties": false,
-          "properties": {
-            "concurrency": {
-              "default": 4,
-              "type": "integer"
-            },
-            "tasks": {
-              "items": {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "tasks"
-          ],
-          "type": "object"
-        },
-        "name": "run_swarm"
+        "name": "memory_read_source"
       },
       {
         "annotations": {
           "open_world_hint": false,
           "read_only_hint": true
         },
-        "description": "Find literal text in native Codex/Claude messages, newest files first.\n\nUse project_path for an exact workspace match. Read more via read_memory_source\nwith the returned source, entry, version and byte offset. Follow next_offset for more.",
+        "description": "Find literal text in native Codex/Claude messages, newest files first.\n\nUse project_path for an exact workspace match. Read more via memory_read_source\nwith the returned source, entry, version and byte offset. Follow next_offset for more.",
         "input_schema": {
           "additionalProperties": false,
           "properties": {
@@ -237,17 +144,63 @@
           ],
           "type": "object"
         },
-        "name": "search_conversation_history"
+        "name": "memory_search_history"
       },
       {
         "annotations": null,
-        "description": "Read the user's runtime selection or local model options and advisory AA data.",
+        "description": "Retry unfinished work only. Check for partial writes before retrying.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "swarm_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "swarm_id"
+          ],
+          "type": "object"
+        },
+        "name": "swarm_retry"
+      },
+      {
+        "annotations": null,
+        "description": "Read recent agents for follow-ups, runtime selection and local model options.",
         "input_schema": {
           "additionalProperties": false,
           "properties": {},
           "type": "object"
         },
-        "name": "swarm_reference"
+        "name": "swarm_runtime_options"
+      },
+      {
+        "annotations": null,
+        "description": "Run tasks in this workspace and return their identities and bounded replies.\n\nEach task requires id (1–80 letters, digits, _ or -) and prompt. Optional role is\nworker (default), planner (can launch further Swarms), or verifier. Optional after\nlists predecessor IDs whose results are passed on success. Optional provider,\nmodel and effort select a runtime. Optional part labels the work (≤80 characters).\nFor re-review and follow-ups set resume_agent_id to an earlier agentId with the\nsame role. This reopens its original conversation. Each agent may appear once.\nOn desktop, queued work starts when you finish this reply. Set background=false\nto wait for results here. Planners and non-desktop sessions wait in place.\nUse positive concurrency. Failures block dependants only. No automatic retries.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "background": {
+              "default": true,
+              "type": "boolean"
+            },
+            "concurrency": {
+              "default": 4,
+              "type": "integer"
+            },
+            "tasks": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "tasks"
+          ],
+          "type": "object"
+        },
+        "name": "swarm_start"
       },
       {
         "annotations": null,
@@ -265,6 +218,57 @@
           "type": "object"
         },
         "name": "swarm_status"
+      },
+      {
+        "annotations": null,
+        "description": "Supply a short semantic title for the host's current goal during normal work.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "type": "object"
+        },
+        "name": "task_set_title"
+      }
+    ],
+    "cleo_computer": [
+      {
+        "annotations": null,
+        "description": "Execute one tool returned by list_tools, for example browser_screenshot,\nuser_browser_click with tab_id and screenshot_id, or computer_mode to switch targets.\nTake a screenshot before acting.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "arguments": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "arguments"
+          ],
+          "type": "object"
+        },
+        "name": "call"
+      },
+      {
+        "annotations": null,
+        "description": "List the current computer target (built-in browser, the user's connected browser or the\nauthorized local desktop) and its tools with input schemas. No action is performed.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "name": "list_tools"
       }
     ]
   },
@@ -277,6 +281,8 @@
             "-I",
             "-c",
             "import sys; sys.path.insert(0, '<REPO>'); from cleo.mcp.memory_server import main; main()",
+            "--protocol-version",
+            "2",
             "--memory-root",
             "<HOME>/memory",
             "--session-index-path",
@@ -286,13 +292,15 @@
           ],
           "command": "<PYTHON>",
           "env": [],
-          "name": "cleo_memory"
+          "name": "cleo"
         },
         {
           "args": [
             "-I",
             "-c",
             "import sys; sys.path.insert(0, '<REPO>'); from cleo.mcp.computer_server import main; main()",
+            "--protocol-version",
+            "2",
             "--config",
             "<HOME>/config/computer-use.json",
             "--client-key",

@@ -156,6 +156,12 @@
   opacity: 1;
 }
 
+/* Without hover (touch), the header actions are always shown. */
+@media (pointer: coarse) {
+  .sidebar-section-actions,
+  .folder-group-actions { opacity: 1; }
+}
+
 .sidebar-section-actions button {
   display: grid;
   width: 22px;
@@ -206,12 +212,23 @@
 .thread-row.two-line .thread-context { max-width: none; flex: 0 1 auto; }
 .thread-row.two-line .thread-subline .thread-state { visibility: visible; }
 
-/* Let deep planner trees keep enough width for the task name. */
+/* A workflow's node sessions, once unfolded; deep trees keep enough width for the name. */
 .thread-children { display: flex; flex-direction: column; padding-left: clamp(0px, 100% - 150px, 14px); }
 .thread-row.child-row .thread-row-select { min-height: 26px; }
 .thread-row.child-row .thread-title-line strong { color: var(--muted); font-size: 12px; }
 .thread-row.child-row.active .thread-title-line strong { color: var(--text); }
 .thread-meta .thread-child-mark { color: var(--muted-2); }
+/* Subtasks still running under a conversation, counted after its title. */
+.thread-subtasks {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
 /* On the selected row's darker background, metadata steps up a shade to keep its contrast. */
 .thread-row.active .thread-context,
 .thread-row.active .thread-harness,
@@ -265,52 +282,36 @@
   letter-spacing: -0.02em;
 }
 
-.sidebar-actions-wrap {
-  position: relative;
-}
-
-.sidebar-actions-menu {
-  position: absolute;
-  z-index: 50;
-  top: 36px;
-  right: 0;
-  width: 232px;
-  padding: 6px;
+/* A row's context menu opens at the pointer, above everything in the sidebar. */
+.sidebar-context-menu {
+  position: fixed;
+  z-index: 900;
+  width: max-content;
+  min-width: 148px;
+  max-width: 248px;
+  padding: 5px;
   animation: pop-in 140ms ease both;
 }
 
-.sidebar-actions-menu button {
+.sidebar-context-menu button {
   display: flex;
   width: 100%;
+  height: 26px;
   align-items: center;
-  gap: 10px;
-  padding: 9px 10px;
+  gap: 6px;
+  padding: 0 10px 0 6px;
   border-radius: var(--radius-sm);
-  color: var(--accent);
+  color: var(--text);
+  font-size: var(--font-size-control);
   text-align: left;
 }
 
-.sidebar-actions-menu button:hover {
-  background: var(--surface-hover);
-}
-
-.sidebar-actions-menu button > span {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.sidebar-actions-menu strong {
-  color: var(--text-soft);
-  font-size: var(--font-size-caption);
-  font-weight: 600;
-}
-
-.sidebar-actions-menu small {
-  color: var(--muted);
-  font-size: var(--font-size-caption);
-}
+.sidebar-context-menu button:hover,
+.sidebar-context-menu button:focus-visible { outline: 0; background: var(--surface-hover); }
+.sidebar-context-menu button svg { width: 13px; flex: 0 0 13px; }
+.sidebar-context-menu button:disabled { cursor: default; opacity: 0.4; background: none; }
+.sidebar-context-menu button.danger:not(:disabled):hover,
+.sidebar-context-menu button.danger:not(:disabled):focus-visible { color: var(--danger); }
 
 /* ----- Project glyph (shared with the inspector and composer) ----- */
 .project-glyph {
@@ -432,6 +433,8 @@
   color: var(--text);
   background: var(--surface-active);
 }
+
+.folder-group-actions button:disabled { cursor: default; opacity: 0.35; background: none; }
 
 .folder-group-actions .folder-group-remove:hover {
   color: var(--danger);

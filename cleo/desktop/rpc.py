@@ -40,9 +40,11 @@ def _methods(audience: Audience, *names: str) -> tuple[RpcMethod, ...]:
 DESKTOP_METHODS: tuple[RpcMethod, ...] = (
     # Workspace and projects.
     *_methods("renderer", "load_workspace", "load_usage_report", "add_project",
+              "archive_project", "unarchive_project", "list_archived",
               "remove_project", "restore_chat_backups", "reset_workspace"),
     # Threads.
     *_methods("renderer", "load_thread", "load_task_usage", "create_thread", "delete_thread",
+              "archive_thread", "unarchive_thread",
               "move_thread", "prepare_thread", "prepare_draft", "sync_native_history",
               "release_idle_sessions"),
     # Turns and runs.
@@ -52,9 +54,9 @@ DESKTOP_METHODS: tuple[RpcMethod, ...] = (
               "switch_harness"),
     # Timeline.
     *_methods("renderer", "load_timeline", "read_timeline_content", "get_timing"),
-    # Settings, catalogs and instructions.
-    *_methods("renderer", "get_config_status", "get_config_templates", "get_agent_instructions",
-              "save_agent_instructions", "get_model_settings", "get_runtime_catalog",
+    # Settings and catalogs.
+    *_methods("renderer", "get_config_status", "get_config_templates",
+              "get_model_settings", "get_runtime_catalog",
               "get_productivity_models", "get_harness_usage", "get_local_skills",
               "get_harness_sync", "sync_harness_items", "get_ui_language", "set_ui_language",
               "set_ui_theme"),
@@ -67,7 +69,7 @@ DESKTOP_METHODS: tuple[RpcMethod, ...] = (
               "forget_workflow_lesson", "plan_workflow_fork", "workflow_from_swarm"),
     # Model connections (configuration writes).
     *_methods("renderer", "save_model_profile", "check_model_connection",
-              "create_model_connection", "select_chat_model", "rename_model_connection",
+              "create_model_connection", "rename_model_connection",
               "remove_model_connection"),
     # Subscriptions.
     *_methods("renderer", "get_subscription_catalog", "check_subscription",

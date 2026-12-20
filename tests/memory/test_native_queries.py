@@ -54,20 +54,20 @@ def test_discovery_only_then_search_external_files(homes):
         transcript(homes, name, "选第二套方案", "OK")
     hint = sources.instructions()
     assert "codex" in hint and "claude" in hint and "第二" not in hint
-    assert {s["id"] for s in sources.list_memory_sources()["sources"]} == {"claude", "codex"}
+    assert {s["id"] for s in sources.list_sources()["sources"]} == {"claude", "codex"}
     with pytest.raises(ValueError):
-        sources.browse_memory_source("cleo")
-    first = sources.search_conversation_history("第二", limit=1)
+        sources.browse_source("cleo")
+    first = sources.search_history("第二", limit=1)
     assert first["next_offset"] == 1
-    second = sources.search_conversation_history("第二", offset=first["next_offset"])
+    second = sources.search_history("第二", offset=first["next_offset"])
     matches = first["matches"] + second["matches"]
     assert {m["source"] for m in matches} == {"codex", "claude"}
     for m in matches:
         assert m["excerpt"] == "选第二套方案"
-        assert sources.read_memory_source(m["source"], m["entry"], m["version"],
+        assert sources.read_source(m["source"], m["entry"], m["version"],
                                          m["offset"])["status"] == "ok"
-    assert not sources.search_conversation_history("第二", project_path=str(homes / "x"))["matches"]
-    assert not sources.search_conversation_history("private reasoning")["matches"]
+    assert not sources.search_history("第二", project_path=str(homes / "x"))["matches"]
+    assert not sources.search_history("private reasoning")["matches"]
     assert not root.exists()
 
 
@@ -141,3 +141,28 @@ def test_acp_load_replay_is_ephemeral(homes):
     assert [e["content"] for e in reopened.read_events("acp1") if e.get("content")] == [
         "continue", "reply-sentinel"]
     assert "reply-sentinel" not in str(SessionStore(root).read_events("acp1"))
+
+
+def test_steering_does_not_change_snapshot_after_cancel_and_switch(homes):
+    path = transcript(homes, "claude", "review", "after steering")
+    store = SessionStore(homes / "cleo/memory")
+    scope = dict(session_id="main", space="productivity", project="work")
+    store.create_session(**scope, provider="claude", owner_type="user")
+    store.update_manifest("main", native_history="claude")
+    store.append_events(**scope, events=[
+        {"id": "first", "type": "user_message", "actor": "agent", "content": "review"},
+        {"id": "steer", "type": "user_message", "actor": "user", "content": "also check",
+         "data": {"steer_id": "midturn", "turn_id": "first"}},
+        {"type": "assistant_message", "actor": "claude", "content": "after steering",
+         "data": {"turn_id": "first"}},
+        {"type": "session_completed", "actor": "system", "data": {"turn_id": "first"}},
+    ], manifest_updates={"native_session_id": "native1"})
+    store.set_status("main", "cancelled")
+    context = ConversationContext(store)
+    snapshot = context.prepare("main", store.read_events("main"))
+    store.update_manifest("main", provider="codex", native_history="codex",
+                          native_session_id="new-thread")
+    assert "after steering" in str(context.load(snapshot.binding)["records"])
+    path.unlink()
+    with pytest.raises(ValueError, match="source changed"):
+        context.load(snapshot.binding)

@@ -84,94 +84,19 @@ def _harnesses_config_path() -> Path:
 
 HARNESSES_CONFIG_PATH = _harnesses_config_path()
 
-DEFAULT_ALLOWED_COMMANDS = ["python", "git"]
-PLATFORM_ALLOWED_COMMANDS = {
-    "nt": ["python", "python.exe", "py", "py.exe", "powershell", "powershell.exe", "git"],
-    "posix": ["python", "python3", "sh", "bash", "git"],
-}
-DEFAULT_DENIED_PATTERNS = [
-    "&&",
-    "||",
-    ";",
-    "|",
-    ">",
-    "<",
-    "`",
-    "$(",
-    "../",
-    "..\\",
-    " rm ",
-    " rmdir ",
-    " del ",
-    " erase ",
-    " format ",
-    " shutdown ",
-    " restart-computer ",
-    " powershell -enc",
-    " certutil -decode",
-]
-
-
 def _resolve_path(
     path: Path | str | None,
     default: Path,
     base: Path | None = None,
 ) -> Path:
-    """把可选的相对/绝对路径解析为绝对路径。
-
-    参数:
-        path: 配置中给出的路径,可为 None;来源: 各 profile 字段(如
-            ShellProfile.sandbox_root),由 SettingsModel 的 SHELL_* property
-            与 DirectoryProfile.root_path 传入。
-        default: path 为 None 时使用的默认路径;来源: 调用方字面量。
-        base: 相对路径的解析基准,缺省为 APP_HOME;来源: 调用方传入的
-            DirectoryProfile.root_path 或 None。
-
-    返回:
-        解析后的绝对路径 Path;消费方: DirectoryProfile.root_path 及
-        SettingsModel.SHELL_SANDBOX_ROOT / SHELL_AUDIT_LOG_PATH。
-    """
     candidate = Path(path) if path is not None else default
     if candidate.is_absolute():
         return candidate.resolve()
     return ((base or APP_HOME) / candidate).resolve()
 
 
-def _effective_allowed_commands(
-    configured: list[str],
-    *,
-    platform: str | None = None,
-) -> list[str]:
-    """合并用户配置的 shell allowlist 与平台默认命令并去重(保序)。
-
-    参数:
-        configured: cleo.json 中 profiles.shell.allowed_commands 的配置值;
-            来源: SettingsModel.SHELL_ALLOWED_COMMANDS 传入。
-        platform: 目标平台名(os.name 语义),缺省取当前 os.name;仅供测试
-            注入。
-
-    返回:
-        去重后的命令名列表 list[str];消费方: SettingsModel.SHELL_ALLOWED_COMMANDS
-        (本文件第 432 行),最终由 cleo/agents/tools/shell_tools.py:215 用于
-        命令白名单校验。
-    """
-    platform_name = platform or os.name
-    platform_defaults = PLATFORM_ALLOWED_COMMANDS.get(platform_name, ["python", "git"])
-    return list(dict.fromkeys([*configured, *platform_defaults]))
-
-
 class AgentProfile(BaseModel):
-    """单个 LLM agent profile(cleo.json 中 profiles.agents.<name>)。
-
-    字段(均来自 cleo.json 的 profiles.agents 配置):
-        provider: API provider 标识(如 "openai");消费方: cleo/agents/cleo.py:80
-            与 cleo/agents/dream.py:62 构建 chat model。
-        model: 模型名(如 "kimi-k2.6");同上消费。
-        api_key: 密钥,以 SecretStr 存储避免泄露;同上消费。
-        base_url: 可选的 OpenAI-compatible endpoint;同上消费。
-        max_tokens: 单次生成最大 token 数(>0);同上消费。
-        temperature: 采样温度 [0, 2];同上消费。
-    """
+    """模型连接配置，供任务边界评估和连接检查使用。"""
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
@@ -204,8 +129,7 @@ class DirectoryProfile(BaseModel):
 
     字段(均来自 cleo.json 的 profiles.directories 配置,相对路径基于
     root_dir 解析):
-        root_dir: 项目根目录;经 root_path 暴露,消费方: cleo/cli/chat.py:422、
-            cleo/cli/productivity.py:545、cleo/agents/cleo.py:107 等。
+        root_dir: 项目根目录。
         data_dir / skills_dir / workspace_dir / memory_dir: 各功能子目录;
             经对应 *_path property 暴露给 SettingsModel 的 DATA_DIR 等。
         memory_policy_path: memory 抽取策略文件;经 MEMORY_POLICY_PATH 暴露。
@@ -252,10 +176,7 @@ class DirectoryProfile(BaseModel):
 
     @property
     def root_path(self) -> Path:
-        """项目根目录绝对路径。
-
-        来源: root_dir 字段; 消费方: cleo/agents/cleo.py:107、cleo/cli/chat.py:422 等。
-        """
+        """项目根目录绝对路径。"""
         return _resolve_path(self.root_dir, Path("."))
 
     @property
@@ -311,70 +232,18 @@ class DirectoryProfile(BaseModel):
         return self.project_path(self.runtime_state_path)
 
 
-class ShellProfile(BaseModel):
-    """shell 工具安全策略 profile(cleo.json 中 profiles.shell.<name>)。
-
-    字段(均来自 cleo.json 的 profiles.shell 配置):
-        sandbox_root: 沙箱根目录;经 SettingsModel.SHELL_SANDBOX_ROOT 暴露,
-            消费方: cleo/agents/tools/shell_tools.py(路径映射与沙箱校验)。
-        audit_log_path: 审计日志路径;经 SHELL_AUDIT_LOG_PATH 暴露,
-            消费方: shell_tools.py:25-26 追加审计记录。
-        require_allowlist / enforce_sandbox / require_approval: 三个安全开关;
-            消费方: shell_tools.py:199/214/223 的执行前校验。
-        timeout_seconds: 命令超时(>0);消费方: shell_tools.py:262。
-        max_output_chars: 输出截断长度;消费方: shell_tools.py:105。
-        allowed_commands: 用户配置的白名单命令;经 SHELL_ALLOWED_COMMANDS
-            与平台默认合并后供 shell_tools.py:215 使用。
-        include_platform_defaults: 是否并入 PLATFORM_ALLOWED_COMMANDS。
-        denied_patterns: 拒绝匹配的子串模式;消费方: shell_tools.py:133。
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    sandbox_root: Path | None = None
-    audit_log_path: Path | None = None
-    require_allowlist: bool = False
-    enforce_sandbox: bool = False
-    require_approval: bool = False
-    timeout_seconds: int = Field(default=30, gt=0)
-    max_output_chars: int = Field(default=12000, ge=0)
-    allowed_commands: list[str] = Field(default_factory=lambda: DEFAULT_ALLOWED_COMMANDS.copy())
-    include_platform_defaults: bool = True
-    denied_patterns: list[str] = Field(default_factory=list)
-
-
-class BrowserToolSettings(BaseModel):
-    """Configuration for Cleo's dedicated agent-browser adapter."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool = True
-    command: str = Field(default="agent-browser", min_length=1)
-    headless: bool = True
-    allow_private_network: bool = False
-    allowed_domains: list[str] = Field(default_factory=list)
-    timeout_seconds: int = Field(default=45, gt=0, le=300)
-    operation_timeout_ms: int = Field(default=25000, gt=0, le=120000)
-    idle_timeout_seconds: int = Field(default=900, ge=0, le=86400)
-    max_output_chars: int = Field(default=12000, ge=1000, le=200000)
-
-
 class ToolsProfile(BaseModel):
-    """工具 profile(cleo.json 中 profiles.tools.<name>)。
-
-    字段(均来自 cleo.json 的 profiles.tools 配置):
-        tavily_api_key: Tavily 搜索密钥(SecretStr);经 SettingsModel.TAVILY_API_KEY
-            暴露给前台 web_search 工具。
-        codex_model: codex 工具默认模型;消费方: cleo/agents/tools/codex_tools.py:7
-            与 cleo/mcp/codex_server.py:10。
-        browser: 专用 agent-browser 适配器的启用状态、命令、网络边界、超时与输出上限。
-    """
+    """Settings for the standalone Codex MCP."""
 
     model_config = ConfigDict(extra="forbid")
-
-    tavily_api_key: SecretStr | None = None
     codex_model: str = Field(default="gpt-5.5", min_length=1)
-    browser: BrowserToolSettings = Field(default_factory=BrowserToolSettings)
+
+    @model_validator(mode="before")
+    @classmethod
+    def ignore_retired_tools(cls, value):
+        if isinstance(value, dict):
+            return {k: v for k, v in value.items() if k not in {"browser", "tavily_api_key"}}
+        return value
 
 
 class HarnessProviderSettings(BaseModel):
@@ -599,24 +468,24 @@ class ActiveProfiles(BaseModel):
     字段(来自 cleo.json 的 active_profiles;消费方:
     SettingsModel.validate_active_profiles 校验存在性,各
     active_*_profile property 据此查 ProfileRegistry):
-        agent: 前台 Cleo 使用的 agent profile 名。
-        directory / shell / tools: 其余 profile 名,默认 "default"。
+        agent: 任务评估器的默认模型配置名。
+        directory / tools: 其余 profile 名,默认 "default"。
     """
 
     model_config = ConfigDict(extra="forbid")
 
     @model_validator(mode="before")
     @classmethod
-    def ignore_retired_memory_settings(cls, value):
+    def ignore_retired_settings(cls, value):
         if not isinstance(value, dict):
             return value
-        retired = {"dream_agent", "dream_model", "dream_enabled", "background_memory_enabled",
+        retired = {"shell", "dream_agent", "dream_model", "dream_enabled",
+                   "background_memory_enabled",
                    "background_memory_interval_minutes", "background_memory_pending_threshold"}
         return {key: item for key, item in value.items() if key not in retired}
 
     agent: str
     directory: str = "default"
-    shell: str = "default"
     tools: str = "default"
 
 
@@ -626,7 +495,7 @@ class ProfileRegistry(BaseModel):
     字段(来自 cleo.json 的 profiles;消费方: SettingsModel 的
     active_*_profile property 按 active_profiles 中的名字索引):
         agents: 名称 -> AgentProfile(必填,至少要有 active 的那个)。
-        directories / shell / tools: 名称 -> 对应 profile,默认各含一个
+        directories / tools: 名称 -> 对应 profile,默认各含一个
             "default" 项。
     """
 
@@ -636,8 +505,14 @@ class ProfileRegistry(BaseModel):
     directories: dict[str, DirectoryProfile] = Field(
         default_factory=lambda: {"default": DirectoryProfile()}
     )
-    shell: dict[str, ShellProfile] = Field(default_factory=lambda: {"default": ShellProfile()})
     tools: dict[str, ToolsProfile] = Field(default_factory=lambda: {"default": ToolsProfile()})
+
+    @model_validator(mode="before")
+    @classmethod
+    def ignore_retired_shell(cls, value):
+        if isinstance(value, dict):
+            return {k: v for k, v in value.items() if k != "shell"}
+        return value
 
 
 class SettingsModel(BaseModel):
@@ -649,9 +524,6 @@ class SettingsModel(BaseModel):
         productivity: productivity harness 配置;来源: config/harnesses.json,
             由 load_settings 合并进 cleo.json 数据后统一 validate。
 
-    消费方: cleo/agents/cleo.py、cleo/agents/dream.py、cleo/cli/*、
-    cleo/agents/tools/*、cleo/runtime/state.py、cleo/memory/* 等通过
-    `from cleo.config.settings import settings` 读取下方各 property。
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -677,8 +549,6 @@ class SettingsModel(BaseModel):
             missing.append(f"agent:{self.active_profiles.agent}")
         if self.active_profiles.directory not in self.profiles.directories:
             missing.append(f"directory:{self.active_profiles.directory}")
-        if self.active_profiles.shell not in self.profiles.shell:
-            missing.append(f"shell:{self.active_profiles.shell}")
         if self.active_profiles.tools not in self.profiles.tools:
             missing.append(f"tools:{self.active_profiles.tools}")
         if missing:
@@ -687,40 +557,23 @@ class SettingsModel(BaseModel):
 
     @property
     def active_agent_profile(self) -> AgentProfile:
-        """前台 Cleo 激活的 AgentProfile。
-
-        来源: active_profiles.agent 索引 profiles.agents; 消费方: cleo/agents/cleo.py:80。
-        """
+        """任务边界评估器的默认模型配置。"""
         return self.profiles.agents[self.active_profiles.agent]
 
     @property
     def active_directory_profile(self) -> DirectoryProfile:
-        """激活的 DirectoryProfile;消费方: cleo/cli/chat.py:422、cleo/mcp/codex_server.py:11 等。"""
+        """激活的 DirectoryProfile;消费方: cleo/mcp/codex_server.py:11 等。"""
         return self.profiles.directories[self.active_profiles.directory]
 
     @property
-    def active_shell_profile(self) -> ShellProfile:
-        """激活的 ShellProfile;消费方: 下方 SHELL_* property,最终由 shell_tools.py 使用。"""
-        return self.profiles.shell[self.active_profiles.shell]
-
-    @property
     def active_tools_profile(self) -> ToolsProfile:
-        """激活的 ToolsProfile;消费方: codex_tools.py:7、mcp/codex_server.py:10。"""
+        """激活的 ToolsProfile;消费方: mcp/codex_server.py:10。"""
         return self.profiles.tools[self.active_profiles.tools]
 
     @property
     def PROFILE_DIR(self) -> Path:
         """主配置文件 cleo.json 的路径(历史命名,实为文件而非目录);来源: 模块常量 CONFIG_PATH。"""
         return CONFIG_PATH
-
-    @property
-    def TAVILY_API_KEY(self) -> str | None:
-        """明文 Tavily API key 或 None。
-
-        来源: active tools profile 的 tavily_api_key; 由前台 web_search 工具消费。
-        """
-        key = self.active_tools_profile.tavily_api_key
-        return key.get_secret_value() if key else None
 
     @property
     def DATA_DIR(self) -> Path:
@@ -739,11 +592,7 @@ class SettingsModel(BaseModel):
 
     @property
     def MEMORY_DIR(self) -> Path:
-        """memory 目录绝对路径。
-
-        来源: active directory profile; 消费方: cleo/cli/application.py:172、
-        cleo/memory/store.py:564、cleo/agents/tools/dream_agent_tools.py 等。
-        """
+        """memory 目录绝对路径。"""
         return self.active_directory_profile.memory_path
 
     @property
@@ -753,11 +602,7 @@ class SettingsModel(BaseModel):
 
     @property
     def SESSION_INDEX_PATH(self) -> Path:
-        """会话索引 SQLite 路径。
-
-        来源: active directory profile; 消费方: cleo/cli/application.py:172、
-        chat.py:89、lifecycle.py:32。
-        """
+        """会话索引 SQLite 路径。"""
         return self.active_directory_profile.session_index_file
 
     @property
@@ -769,73 +614,6 @@ class SettingsModel(BaseModel):
     def RUNTIME_STATE_PATH(self) -> Path:
         """运行时状态 JSON 路径;来源: active directory profile;消费方: cleo/runtime/state.py:96。"""
         return self.active_directory_profile.runtime_state_file
-
-    @property
-    def SHELL_SANDBOX_ROOT(self) -> Path:
-        """shell 沙箱根目录绝对路径。
-
-        来源: active shell profile.sandbox_root(相对路径基于 directory root);
-        消费方: shell_tools.py:50/96/100/183。
-        """
-        return _resolve_path(
-            self.active_shell_profile.sandbox_root,
-            Path("."),
-            self.active_directory_profile.root_path,
-        )
-
-    @property
-    def SHELL_AUDIT_LOG_PATH(self) -> Path:
-        """shell 审计日志绝对路径。
-
-        来源: active shell profile.audit_log_path; 消费方: shell_tools.py:25-26。
-        """
-        return _resolve_path(
-            self.active_shell_profile.audit_log_path,
-            Path("data/shell_audit.log"),
-            self.active_directory_profile.root_path,
-        )
-
-    @property
-    def SHELL_REQUIRE_ALLOWLIST(self) -> bool:
-        """是否强制命令白名单;来源: active shell profile;消费方: shell_tools.py:214。"""
-        return self.active_shell_profile.require_allowlist
-
-    @property
-    def SHELL_ENFORCE_SANDBOX(self) -> bool:
-        """是否强制沙箱路径限制;来源: active shell profile;消费方: shell_tools.py:223。"""
-        return self.active_shell_profile.enforce_sandbox
-
-    @property
-    def SHELL_REQUIRE_APPROVAL(self) -> bool:
-        """是否执行前需要人工批准;来源: active shell profile;消费方: shell_tools.py:199。"""
-        return self.active_shell_profile.require_approval
-
-    @property
-    def SHELL_TIMEOUT_SECONDS(self) -> int:
-        """命令超时秒数;来源: active shell profile;消费方: shell_tools.py:262/283/286。"""
-        return self.active_shell_profile.timeout_seconds
-
-    @property
-    def SHELL_MAX_OUTPUT_CHARS(self) -> int:
-        """命令输出最大字符数;来源: active shell profile;消费方: shell_tools.py:105。"""
-        return self.active_shell_profile.max_output_chars
-
-    @property
-    def SHELL_ALLOWED_COMMANDS(self) -> list[str]:
-        """有效命令白名单(按 include_platform_defaults 决定是否并入平台默认)。
-
-        来源: active shell profile; 消费方: shell_tools.py:215。
-        """
-        configured = self.active_shell_profile.allowed_commands
-        if not self.active_shell_profile.include_platform_defaults:
-            return configured
-        return _effective_allowed_commands(configured)
-
-    @property
-    def SHELL_DENIED_PATTERNS(self) -> list[str]:
-        """拒绝匹配的子串模式列表;来源: active shell profile;消费方: shell_tools.py:133。"""
-        return self.active_shell_profile.denied_patterns
-
 
 def _default_config() -> dict[str, Any]:
     """生成首次运行时写入 cleo.json 的默认配置字典。
@@ -850,7 +628,6 @@ def _default_config() -> dict[str, Any]:
         "active_profiles": {
             "agent": "moonshot_openai_compatible",
             "directory": "default",
-            "shell": "default",
             "tools": "default",
         },
         "profiles": {
@@ -877,37 +654,7 @@ def _default_config() -> dict[str, Any]:
                     "runtime_state_path": "data/runtime.json",
                 }
             },
-            "shell": {
-                "default": {
-                    "sandbox_root": ".",
-                    "audit_log_path": "data/shell_audit.log",
-                    "require_allowlist": True,
-                    "enforce_sandbox": True,
-                    "require_approval": False,
-                    "timeout_seconds": 30,
-                    "max_output_chars": 12000,
-                    "allowed_commands": DEFAULT_ALLOWED_COMMANDS,
-                    "include_platform_defaults": True,
-                    "denied_patterns": DEFAULT_DENIED_PATTERNS,
-                }
-            },
-            "tools": {
-                "default": {
-                    "tavily_api_key": None,
-                    "codex_model": "gpt-5.5",
-                    "browser": {
-                        "enabled": True,
-                        "command": "agent-browser",
-                        "headless": True,
-                        "allow_private_network": False,
-                        "allowed_domains": [],
-                        "timeout_seconds": 45,
-                        "operation_timeout_ms": 25000,
-                        "idle_timeout_seconds": 900,
-                        "max_output_chars": 12000,
-                    },
-                }
-            },
+            "tools": {"default": {"codex_model": "gpt-5.5"}},
         },
     }
 

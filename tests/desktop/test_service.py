@@ -1,5 +1,4 @@
 import asyncio
-import base64
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,9 +7,8 @@ from unittest.mock import AsyncMock
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
-from cleo.desktop.agent_system import CallableRuntime, TurnInput
 from cleo.desktop.presenters import usage_from_events, usage_view
-from cleo.desktop.service import CHAT_COMMANDS, PRODUCTIVITY_COMMANDS, DesktopService
+from cleo.desktop.service import DesktopService
 from cleo.harnesses.control import HarnessModel, SessionOptions
 from cleo.harnesses.models import AgentEvent
 from cleo.memory.paths import memory_state_path
@@ -21,7 +19,6 @@ from cleo.sessions.store import SessionStore
 
 
 @pytest.mark.parametrize("space,mode", [
-    ("non_productivity", "manual"), ("non_productivity", "auto"),
     ("productivity", "manual"), ("productivity", "auto"),
 ])
 def test_task_boundaries_run_at_real_turn_entry_without_switching_main(
@@ -37,7 +34,7 @@ def test_task_boundaries_run_at_real_turn_entry_without_switching_main(
         service = _service(tmp_path)
         service.settings.PROFILE_DIR = tmp_path / "config" / "profiles"
         service.store.create_session(session_id="task-root", space=space, project="general",
-                                     provider="cleo", owner_type="user")
+                                     provider="codex", owner_type="user")
         options = {"model": "fixed-main", "routing_mode": mode}
         service.store.update_manifest("task-root", runtime_options=options)
         policy = RoutingSettings(enabled=True, task_tracking_enabled=True)
@@ -81,46 +78,22 @@ def test_task_boundaries_run_at_real_turn_entry_without_switching_main(
     asyncio.run(scenario())
 
 
-def test_chat_attachment_reads_document_from_local_path(tmp_path) -> None:
-    document = tmp_path / "brief.pdf"
-    document.write_bytes(b"%PDF-test")
-
-    attachment = asyncio.run(
-        DesktopService._chat_attachment(
-            {
-                "name": "brief.pdf",
-                "path": str(document),
-                "mimeType": "application/pdf",
-            }
-        )
-    )
-
-    assert attachment == {
-        "name": "brief.pdf",
-        "base64": base64.b64encode(b"%PDF-test").decode("ascii"),
-        "mime_type": "application/pdf",
-    }
-
-
 class FakeRuntime:
     def __init__(self) -> None:
         self.current_thread_id = None
-        self.current_space = "non_productivity"
+        self.current_space = "productivity"
         self.current_project = None
         self.projects = {
-            "non_productivity": ["general"],
             "productivity": ["workspace"],
         }
         self.recent_threads = {
-            "non_productivity": [],
             "productivity": [],
         }
         self.project_paths = {
-            "non_productivity": {},
             "productivity": {},
         }
+        self.archived_projects = {}
         self.removed_projects = {
-            "non_productivity": [],
             "productivity": [],
         }
 
@@ -158,7 +131,14 @@ class FakeRuntime:
             project for project in self.removed_projects[space] if project != name
         ]
 
+    def set_project_archive(self, space: str, name: str, archived_at: str | None) -> None:
+        if archived_at:
+            self.archived_projects.setdefault(space, {})[name] = archived_at
+        else:
+            self.archived_projects.get(space, {}).pop(name, None)
+
     def remove_project(self, space: str, name: str) -> None:
+        self.archived_projects.get(space, {}).pop(name, None)
         self.projects[space] = [project for project in self.projects[space] if project != name]
         self.project_paths[space].pop(name, None)
         if name not in self.removed_projects[space]:
@@ -305,7 +285,6 @@ def _service(tmp_path: Path) -> DesktopService:
         profiles=SimpleNamespace(
             agents={"primary": primary_profile, "secondary": secondary_profile}
         ),
-        active_shell_profile=SimpleNamespace(sandbox_root=workspace),
         productivity=FakeProductivity(),
     )
     store = SessionStore(settings.MEMORY_DIR, settings.SESSION_INDEX_PATH)
@@ -441,80 +420,17 @@ def test_live_provider_rejects_replacement_only_runtime_options(tmp_path, monkey
     asyncio.run(scenario())
 
 
-def test_chat_computer_prompt_keeps_instructions_out_of_live_and_saved_display(tmp_path):
-    from cleo.desktop.projection import timeline_from_events
-
-    async def scenario():
-        service = _service(tmp_path)
-        manifest = service.store.create_session(
-            session_id="computer-chat", space="non_productivity", project="general",
-            provider="cleo", owner_type="user",
-        )
-        prompts = []
-
-        async def stream(prompt, *args, **kwargs):
-            prompts.append(prompt)
-            yield "done"
-
-        service._chat.agents[manifest["id"]] = SimpleNamespace(
-            stream_text=stream, context_usage=SimpleNamespace(
-                used_tokens=None, window_tokens=64000, input_tokens=None, output_tokens=None,
-            ),
-        )
-        service._sync_chat = AsyncMock()
-        events = []
-        await service._chat.stream(TurnInput(
-            manifest, "internal instructions", display_prompt="Computer use：打开浏览器",
-        ), AsyncMock(side_effect=events.append))
-        assert prompts == ["internal instructions"]
-        assert events[0]["item"]["content"] == "Computer use：打开浏览器"
-        assert timeline_from_events(service.store.read_events(manifest["id"]))[0]["content"] == (
-            "Computer use：打开浏览器"
-        )
-
-    asyncio.run(scenario())
-
-
-def test_chat_error_detail_survives_history_reload(tmp_path):
-    from cleo.desktop.projection import timeline_from_events
-
-    async def fail(*args, **kwargs):
-        raise ValueError("Image input rejected")
-        yield
-
-    async def scenario():
-        service = _service(tmp_path)
-        manifest = service.store.create_session(
-            session_id="failed-chat", space="non_productivity", project="general",
-            provider="cleo", owner_type="user",
-        )
-        service._chat.agents["failed-chat"] = SimpleNamespace(stream_text=fail)
-        service._sync_chat = AsyncMock()
-        emit = AsyncMock()
-        await service._chat.stream(TurnInput(manifest, "describe"), emit)
-        # Q10: the failure ends the turn with an error event, the same text as after reload.
-        assert emit.await_args_list[-1].args[0] == {
-            "type": "error", "message": "Image input rejected"}
-        service._sync_chat.assert_awaited_once()
-        assert service._sync_chat.await_args.args[2] == "interrupted"
-        items = timeline_from_events(service.store.read_events("failed-chat"))
-        assert items[-1]["type"] == "notice"
-        assert items[-1]["detail"] == "Image input rejected"
-
-    asyncio.run(scenario())
-
-
 @pytest.mark.parametrize("outcome", ["completed", "failed", "cancelled"])
 def test_reply_timing_survives_reload_and_tracks_tools_and_waits(tmp_path, outcome):
     async def scenario():
         service = _service(tmp_path)
         service.store.create_session(
-            session_id="measured", space="non_productivity", project="general",
-            provider="cleo", owner_type="user",
+            session_id="measured", space="productivity", project="general",
+            provider="codex", owner_type="user",
         )
         async def stream(manifest, prompt, attachments, emit):
             service.store.append_events(
-                session_id="measured", space="non_productivity", project="general", events=[
+                session_id="measured", space="productivity", project="general", events=[
                     {"id": "timed-turn", "type": "user_message", "actor": "user",
                      "content": prompt},
                     {"id": "answer", "type": "assistant_message", "actor": "assistant",
@@ -535,7 +451,7 @@ def test_reply_timing_survives_reload_and_tracks_tools_and_waits(tmp_path, outco
                 raise asyncio.CancelledError()
             await emit({"type": "error", "message": "test failure"} if outcome == "failed"
                        else {"type": "done", "summary": "finished"})
-        service._chat = CallableRuntime(stream)
+        service._stream_productivity = stream
         events = []
         await service.stream_turn(
             thread_id="measured", prompt="test", attachments=[],
@@ -600,7 +516,7 @@ def _permission_service(tmp_path):
 
 
 @pytest.mark.parametrize("space,provider_type", [
-    ("productivity", "antigravity_sdk"), ("productivity", "acp"), ("non_productivity", "api"),
+    ("productivity", "antigravity_sdk"), ("productivity", "acp"),
 ])
 def test_steer_boundary_runs_serially_and_keeps_all_instructions(tmp_path, space, provider_type):
     async def scenario():
@@ -640,7 +556,6 @@ def test_steer_boundary_runs_serially_and_keeps_all_instructions(tmp_path, space
             }})
             await emit({"type": "done", "summary": "response"})
 
-        service._chat = CallableRuntime(stream)
         service._stream_productivity = stream
         task = asyncio.create_task(service.stream_turn(
             thread_id=manifest["id"], run_id="original-run", prompt="original goal",
@@ -1007,27 +922,27 @@ def test_parallel_workspace_edits_do_not_create_a_cross_task_undo(tmp_path):
     asyncio.run(scenario())
 
 
-def test_workspace_restores_an_active_empty_chat_beyond_the_recent_limit(tmp_path):
+def test_workspace_restores_an_active_empty_task_beyond_the_recent_limit(tmp_path):
     async def scenario():
         service = _service(tmp_path)
         service.store.create_session(
-            session_id="running-chat", space="non_productivity", project="general",
-            provider="openai", owner_type="user",
+            session_id="running-task", space="productivity", project="general",
+            provider="codex", owner_type="user",
         )
         for index in range(100):
             service.store.create_session(
                 session_id=f"recent-{index}", space="productivity", project="workspace",
                 provider="codex", owner_type="user", cwd=str(tmp_path / "workspace"),
             )
-        service._runs.tasks["running-chat"] = asyncio.current_task()
-        service._runs.run_ids["running-chat"] = "still-running"
+        service._runs.tasks["running-task"] = asyncio.current_task()
+        service._runs.run_ids["running-task"] = "still-running"
         service.runtime.current_thread_id = "recent-99"
         snapshot = await service.load_workspace()
-        thread = next(thread for thread in snapshot["threads"] if thread["id"] == "running-chat")
+        thread = next(thread for thread in snapshot["threads"] if thread["id"] == "running-task")
         assert thread["activeRunId"] == "still-running"
         assert thread["status"] == "running"
         assert thread["items"] == []
-        await service.load_thread(thread_id="running-chat", activate=False)
+        await service.load_thread(thread_id="running-task", activate=False)
         assert service.runtime.current_thread_id == "recent-99"
 
     asyncio.run(scenario())
@@ -1037,26 +952,29 @@ def test_sidebar_lists_the_conversation_last_written_to_first(tmp_path):
     """#248: sending a message moves a conversation up; opening, replies and renames do not."""
     async def scenario():
         service = _service(tmp_path)
+        service._adapter_instance = FakeAdapter(service.store)
+        service._adapter_instance.rename_session = AsyncMock()
+        service._productivity_sessions["older"] = SimpleNamespace(id="older")
         for name in ("older", "newer"):
             service.store.create_session(
-                session_id=name, space="non_productivity", project="general",
-                provider="cleo", owner_type="user",
+                session_id=name, space="productivity", project="general",
+                provider="codex", owner_type="user",
             )
             service.store.append_event(
-                space="non_productivity", project="general", session_id=name,
+                space="productivity", project="general", session_id=name,
                 event_type="assistant_message", actor="assistant", content="welcome",
             )
             await asyncio.sleep(0.002)
 
         async def stream(manifest, prompt, attachments, emit):
             service.store.append_events(
-                session_id=manifest["id"], space="non_productivity", project="general", events=[
+                session_id=manifest["id"], space="productivity", project="general", events=[
                     {"type": "user_message", "actor": "user", "content": prompt},
                     {"type": "assistant_message", "actor": "assistant", "content": "ok"},
                 ],
             )
             await emit({"type": "done", "summary": "ok"})
-        service._chat = CallableRuntime(stream)
+        service._stream_productivity = stream
 
         async def order():
             snapshot = await service.load_workspace()
@@ -1068,7 +986,7 @@ def test_sidebar_lists_the_conversation_last_written_to_first(tmp_path):
         # Opening it, a reply arriving later and a rename leave it where it is.
         await service.load_thread(thread_id="older")
         service.store.append_event(
-            space="non_productivity", project="general", session_id="older",
+            space="productivity", project="general", session_id="older",
             event_type="assistant_message", actor="assistant", content="late reply",
         )
         service.store.update_manifest("older", title="renamed")
@@ -1128,17 +1046,6 @@ def test_conversations_from_before_248_are_dated_by_their_last_message(tmp_path)
     assert store.backfill_last_query() == 0
 
 
-def test_deleted_connection_does_not_hide_saved_conversation(tmp_path):
-    service = _service(tmp_path)
-    snapshot = {"provider": "openai", "model": "original-model", "max_tokens": 64000}
-    runtime = service._runtime_profile({
-        "space": "non_productivity",
-        "runtime_options": {"agent_profile": "removed", "chat_profile": snapshot},
-    })
-    assert runtime["model"] == "original-model"
-    assert runtime["provider"] == "openai"
-
-
 def test_model_connection_mutations_refuse_to_restart_an_active_task(tmp_path):
     service = _service(tmp_path)
     service._runs.tasks["active"] = object()
@@ -1146,152 +1053,8 @@ def test_model_connection_mutations_refuse_to_restart_an_active_task(tmp_path):
     async def exercise():
         with pytest.raises(ValueError, match="任务完成"):
             await service.remove_model_connection(profile_id="secondary")
-        with pytest.raises(ValueError, match="任务完成"):
-            await service.select_chat_model(profile_id="secondary", model="chat-secondary")
 
     asyncio.run(exercise())
-
-
-def test_remove_connection_blocks_the_current_conversation(tmp_path):
-    service = _service(tmp_path)
-    service.store.create_session(
-        session_id="current-chat", space="non_productivity", project="general",
-        provider="cleo", owner_type="user",
-    )
-    service.store.update_manifest("current-chat", runtime_options={"agent_profile": "secondary"})
-    service.runtime.current_thread_id = "current-chat"
-
-    async def exercise():
-        with pytest.raises(ValueError, match="当前对话"):
-            await service.remove_model_connection(profile_id="secondary")
-
-    asyncio.run(exercise())
-
-
-def test_agent_instructions_use_active_non_productivity_root(tmp_path: Path) -> None:
-    async def scenario() -> None:
-        service = _service(tmp_path)
-        path = service.settings.active_directory_profile.root_path / "AGENTS.md"
-        path.write_text("# Existing instructions\n", encoding="utf-8")
-
-        loaded = await service.get_agent_instructions()
-        assert loaded == {
-            "path": str(path),
-            "content": "# Existing instructions\n",
-            "exists": True,
-        }
-
-        service._chat.agents["chat-thread"] = object()
-        service._chat.restored.add("chat-thread")
-        saved = await service.save_agent_instructions(content="# Updated instructions\n")
-
-        assert saved == {
-            "path": str(path),
-            "content": "# Updated instructions\n",
-            "exists": True,
-        }
-        assert path.read_bytes() == b"# Updated instructions\n"
-        assert path.read_text(encoding="utf-8") == "# Updated instructions\n"
-        assert service._chat.agents == {}
-        assert service._chat.restored == set()
-
-    asyncio.run(scenario())
-
-
-def test_workspace_snapshot_and_chat_commands_use_real_session_store(tmp_path: Path) -> None:
-    async def scenario() -> None:
-        service = _service(tmp_path)
-        initial = await service.load_workspace()
-        assert initial["backend"]["mode"] == "local"
-        assert initial["backend"]["commands"] == {
-            "chat": list(CHAT_COMMANDS),
-            "productivity": list(PRODUCTIVITY_COMMANDS),
-        }
-        assert initial["threads"] == []
-
-        thread = await service.create_thread(
-            space="chat",
-            project_id_value="chat:general",
-        )
-        assert thread["projectId"] == "chat:general"
-        assert service.store.load_manifest(thread["id"])["provider"] == "cleo"
-
-        events = []
-
-        async def emit(event):
-            events.append(event)
-
-        await service.stream_turn(
-            thread_id=thread["id"],
-            prompt="/rename Desktop session",
-            attachments=[],
-            emit=emit,
-        )
-        assert service.store.load_manifest(thread["id"])["title"] == "Desktop session"
-        assert any(event["type"] == "refresh" for event in events)
-
-        events.clear()
-        await service.stream_turn(
-            thread_id=thread["id"],
-            prompt="/project move desktop",
-            attachments=[],
-            emit=emit,
-        )
-        assert service.store.load_manifest(thread["id"])["project"] == "desktop"
-        assert any(event["type"] == "done" for event in events)
-
-        service.store.append_event(
-            space="non_productivity",
-            project="desktop",
-            session_id=thread["id"],
-            event_type="user_message",
-            actor="user",
-            content="Keep this renamed session in desktop history",
-        )
-
-        snapshot = await service.load_workspace()
-        assert snapshot["threads"][0]["title"] == "Desktop session"
-        assert snapshot["threads"][0]["projectId"] == "chat:desktop"
-
-    asyncio.run(scenario())
-
-
-def test_workspace_hides_empty_chat_sessions_and_loads_saved_history(tmp_path: Path) -> None:
-    async def scenario() -> None:
-        service = _service(tmp_path)
-        empty = await service.create_thread(
-            space="chat",
-            project_id_value="chat:general",
-        )
-        history = await service.create_thread(
-            space="chat",
-            project_id_value="chat:general",
-        )
-        service.store.sync_langchain_messages(
-            session_id=history["id"],
-            space="non_productivity",
-            project="general",
-            messages=[
-                HumanMessage(content="Remember the saved question", id="human-saved"),
-                AIMessage(content="The saved answer is available", id="ai-saved"),
-            ],
-            status="completed",
-        )
-
-        snapshot = await service.load_workspace()
-
-        assert [thread["id"] for thread in snapshot["threads"]] == [history["id"]]
-        assert empty["id"] not in {thread["id"] for thread in snapshot["threads"]}
-
-        loaded = await service.load_thread(thread_id=history["id"])
-
-        assert [item["content"] for item in loaded["items"] if item["type"] == "message"] == [
-            "Remember the saved question",
-            "The saved answer is available",
-        ]
-        assert service.runtime.current_thread_id == history["id"]
-
-    asyncio.run(scenario())
 
 
 def test_productivity_thread_restores_nested_repo_diff_from_latest_turn(tmp_path: Path) -> None:
@@ -1651,6 +1414,7 @@ def test_restore_chat_backups_copies_recoverable_history_without_deleting_backup
             ],
             status="completed",
         )
+        backup_store.rename_session("local-saved-backup", "Original title")
         backup_events = (
             backup_memory
             / "non_productivity"
@@ -1670,6 +1434,9 @@ def test_restore_chat_backups_copies_recoverable_history_without_deleting_backup
         assert backup_events.is_file()
         assert restored["backend"]["recoverableChatBackups"] == 0
         assert len(restored["threads"]) == 1
+        assert restored["threads"][0]["projectId"] == "productivity:general"
+        assert restored["threads"][0]["title"] == "Original title"
+        assert len((await service.restore_chat_backups())["threads"]) == 1
         assert [
             item["content"]
             for item in restored["threads"][0]["items"]
@@ -1786,92 +1553,6 @@ def test_desktop_forwards_approval_decisions_to_active_codex_session(tmp_path: P
     asyncio.run(scenario())
 
 
-def test_registered_project_directories_drive_both_agent_spaces(tmp_path: Path) -> None:
-    async def scenario() -> None:
-        service = _service(tmp_path)
-        productivity_path = tmp_path / "mapped-productivity"
-        chat_path = tmp_path / "mapped-chat"
-        productivity_path.mkdir()
-        chat_path.mkdir()
-
-        productivity_snapshot = await service.add_project(
-            space="productivity", project_path=str(productivity_path)
-        )
-        chat_snapshot = await service.add_project(space="chat", project_path=str(chat_path))
-
-        assert productivity_snapshot["selectedProjectId"] == "productivity:mapped-productivity"
-        assert chat_snapshot["selectedProjectId"] == "chat:mapped-chat"
-
-        assert next(
-            project
-            for project in productivity_snapshot["projects"]
-            if project["id"] == "productivity:mapped-productivity"
-        )["path"] == str(productivity_path.resolve())
-        assert next(
-            project
-            for project in chat_snapshot["projects"]
-            if project["id"] == "chat:mapped-chat"
-        )["path"] == str(chat_path.resolve())
-
-        adapter = FakeAdapter(service.store)
-        service._adapter_instance = adapter
-        productivity_thread = await service.create_thread(
-            space="productivity",
-            project_id_value="productivity:mapped-productivity",
-        )
-        chat_thread = await service.create_thread(
-            space="chat",
-            project_id_value="chat:mapped-chat",
-        )
-
-        assert adapter.created_with["project_path"] == str(productivity_path.resolve())
-        assert service.store.load_manifest(productivity_thread["id"])["cwd"] == str(
-            productivity_path.resolve()
-        )
-        assert service.store.load_manifest(chat_thread["id"])["cwd"] == str(
-            chat_path.resolve()
-        )
-
-        captured_agent_options = {}
-
-        class FakeGraph:
-            async def aget_state(self, _config):
-                return SimpleNamespace(values={"messages": []})
-
-        class FakeChatAgent:
-            deepagent = FakeGraph()
-            context_usage = SimpleNamespace(
-                used_tokens=0,
-                window_tokens=64_000,
-                input_tokens=0,
-                output_tokens=0,
-            )
-
-            async def stream_text(self, *_args, **_kwargs):
-                yield "done"
-
-        def create_chat_agent(**options):
-            captured_agent_options.update(options)
-            return FakeChatAgent()
-
-        service._agent_factory = create_chat_agent
-
-        async def emit(_event):
-            return None
-
-        await service.stream_turn(
-            thread_id=chat_thread["id"],
-            prompt="work in this project",
-            attachments=[],
-            emit=emit,
-        )
-
-        assert captured_agent_options["project_path"] == str(chat_path.resolve())
-        assert captured_agent_options["session_store"] is service.store
-
-    asyncio.run(scenario())
-
-
 def test_remove_project_hides_history_without_deleting_it_and_reopen_restores_it(
     tmp_path: Path,
 ) -> None:
@@ -1908,27 +1589,29 @@ def test_remove_project_hides_history_without_deleting_it_and_reopen_restores_it
     asyncio.run(scenario())
 
 
-def test_delete_thread_handles_chat_and_productivity_sessions(tmp_path: Path) -> None:
+def test_delete_thread_handles_saved_and_live_tasks(tmp_path: Path) -> None:
     async def scenario() -> None:
         service = _service(tmp_path)
-        first = await service.create_thread(
-            space="chat",
-            project_id_value="chat:general",
+        first = service.store.create_session(
+            session_id="first", space="productivity", project="general",
+            provider="codex", owner_type="user",
         )
+        service._activate(first)
         service.store.append_event(
-            space="non_productivity",
+            space="productivity",
             project="general",
             session_id=first["id"],
             event_type="user_message",
             actor="user",
             content="Keep this thread as the replacement",
         )
-        second = await service.create_thread(
-            space="chat",
-            project_id_value="chat:general",
+        second = service.store.create_session(
+            session_id="second", space="productivity", project="general",
+            provider="codex", owner_type="user",
         )
+        service._activate(second)
         service.store.append_event(
-            space="non_productivity",
+            space="productivity",
             project="general",
             session_id=second["id"],
             event_type="user_message",
@@ -1942,10 +1625,10 @@ def test_delete_thread_handles_chat_and_productivity_sessions(tmp_path: Path) ->
         service._runs.tasks.pop(second["id"])
         assert service.store.load_manifest(second["id"])["id"] == second["id"]
 
-        chat_snapshot = await service.delete_thread(thread_id=second["id"])
+        snapshot = await service.delete_thread(thread_id=second["id"])
 
-        assert [thread["id"] for thread in chat_snapshot["threads"]] == [first["id"]]
-        assert chat_snapshot["activeThreadId"] == first["id"]
+        assert [thread["id"] for thread in snapshot["threads"]] == [first["id"]]
+        assert snapshot["activeThreadId"] == first["id"]
         assert service.runtime.current_thread_id == first["id"]
         with pytest.raises(FileNotFoundError):
             service.store.load_manifest(second["id"])
@@ -1990,10 +1673,11 @@ def test_usage_report_sums_recent_conversations_by_where_their_calls_ran(
                 "threadId": "native", "tokenUsage": {"total": {
                     "totalTokens": 120, "inputTokens": 100, "outputTokens": 20}}}}},
         ])
-        # A chat conversation without a connection snapshot runs on the active profile: an API.
-        store.create_session(session_id="chat", space="non_productivity", project="general",
-                             provider="cleo", owner_type="user")
-        store.append_events(session_id="chat", space="non_productivity", project="general",
+        # A migrated history keeps its original usage source until a harness takes over.
+        store.create_session(session_id="chat", space="productivity", project="general",
+                             provider="codex", owner_type="user")
+        store.update_manifest("chat", legacy_chat={"backend": "api"})
+        store.append_events(session_id="chat", space="productivity", project="general",
                             events=[{"type": "assistant_message", "actor": "assistant", "message": {
                                 "type": "ai", "data": {"id": "reply", "usage_metadata": {
                                     "input_tokens": 30, "output_tokens": 5, "total_tokens": 35}}}}])
@@ -2007,7 +1691,7 @@ def test_usage_report_sums_recent_conversations_by_where_their_calls_ran(
                 for task in report["tasks"]] == [
             ("task", "Fix the build", "demo", "codex"),
             # An untitled conversation is named as the sidebar names it.
-            ("chat", tr("presenters.new_chat"), "", "api")]
+            ("chat", tr("presenters.new_task"), "", "api")]
         # Asking again, over any period, opens no log: nothing was written since.
         monkeypatch.setattr("cleo.runtime.usage_report._read_events", None)
         assert (await service.load_usage_report(days=90))["totals"]["tokens"] == 155
@@ -2063,10 +1747,8 @@ def test_runtime_catalog_and_profile_selection_use_configured_models(tmp_path: P
         service._adapter_instance = FakeAdapter(service.store)
 
         catalog = await service.get_runtime_catalog()
-        assert [profile["id"] for profile in catalog["nonProductivityProfiles"]] == [
-            "primary",
-            "secondary",
-        ]
+        assert "nonProductivityProfiles" not in catalog
+        assert "defaultNonProductivityProfile" not in catalog
         from cleo.desktop.runtime_permissions import permission_choices
 
         # Every enabled harness, built-ins included, as the adapter registers them.
@@ -2085,24 +1767,6 @@ def test_runtime_catalog_and_profile_selection_use_configured_models(tmp_path: P
         models = await service.get_productivity_models(provider="codex")
         assert models["source"] == "sdk"
         assert models["models"][0]["id"] == "gpt-test"
-
-        thread = await service.create_thread(
-            space="chat",
-            project_id_value="chat:general",
-            profile_id="secondary",
-        )
-        assert thread["runtime"]["profileId"] == "secondary"
-        assert thread["runtime"]["model"] == "chat-secondary"
-
-        service._chat.agents[thread["id"]] = object()
-        service._chat.restored.add(thread["id"])
-        runtime = await service.update_runtime(
-            thread_id=thread["id"],
-            update={"profileId": "primary"},
-        )
-        assert runtime["profileId"] == "primary"
-        assert thread["id"] not in service._chat.agents
-        assert thread["id"] not in service._chat.restored
 
     asyncio.run(scenario())
 
@@ -2247,30 +1911,6 @@ def test_stale_permission_selection_does_not_apply_to_new_harness(tmp_path):
     asyncio.run(scenario())
 
 
-def test_chat_rewind_rebuilds_the_agent_without_later_messages(tmp_path):
-    service = _service(tmp_path)
-    service.store.create_session(session_id="chat", space="non_productivity", project="general",
-                                 provider="cleo", owner_type="user")
-    events = []
-    for turn, question, reply in (("a", "one", "r1"), ("b", "two", "r2")):
-        events.append({"id": turn, "type": "user_message", "actor": "user", "content": question,
-                       "message": {"type": "human", "data": {"content": question, "id": turn}}})
-        events.append({"id": f"{turn}:ai", "type": "ai", "actor": "cleo", "content": reply,
-                       "message": {"type": "ai", "data": {"content": reply, "id": f"{turn}:ai"}}})
-    service.store.append_events(session_id="chat", space="non_productivity", project="general",
-                                events=events)
-    service._chat.agents["chat"] = object()
-    service._chat.restored.add("chat")
-    before = asyncio.run(service.load_thread(thread_id="chat"))
-    assert before["editableTurnIds"] == ["a", "b"]
-    thread = asyncio.run(service.rewind_thread(thread_id="chat", item_id="b"))
-    assert "chat" not in service._chat.agents and "chat" not in service._chat.restored
-    assert [message.content for message in service.store.load_langchain_messages("chat")] == [
-        "one", "r1"]
-    assert [item["content"] for item in thread["items"]] == ["one", "r1"]
-    assert thread["editableTurnIds"] == ["a"]
-
-
 def test_productivity_rewind_passes_prompts_and_native_turn_then_hides_them(tmp_path):
     service = _service(tmp_path)
     service.store.create_session(
@@ -2366,15 +2006,19 @@ def test_productivity_attachments_reach_the_agent_as_paths_but_show_as_chips(
     asyncio.run(scenario())
 
 
-def test_move_thread_moves_general_chat_into_project_and_keeps_history(tmp_path: Path) -> None:
+def test_move_thread_moves_general_task_into_project_and_keeps_history(tmp_path: Path) -> None:
     async def scenario() -> None:
         service = _service(tmp_path)
         desktop = tmp_path / "desktop"
         desktop.mkdir()
-        service.runtime.register_project("non_productivity", "desktop", str(desktop))
-        thread = await service.create_thread(space="chat", project_id_value="chat:general")
+        service.runtime.register_project("productivity", "desktop", str(desktop))
+        thread = service.store.create_session(
+            session_id="thread", space="productivity", project="general",
+            provider="codex", owner_type="user",
+        )
+        service._activate(thread)
         service.store.append_event(
-            space="non_productivity", project="general", session_id=thread["id"],
+            space="productivity", project="general", session_id=thread["id"],
             event_type="user_message", actor="user", content="Move me into desktop",
         )
         service.store.update_manifest(thread["id"], title="Desktop plans")
@@ -2382,18 +2026,22 @@ def test_move_thread_moves_general_chat_into_project_and_keeps_history(tmp_path:
 
         service._runs.tasks[thread["id"]] = asyncio.current_task()
         with pytest.raises(ValueError, match="正在运行"):
-            await service.move_thread(thread_id=thread["id"], project_id_value="chat:desktop")
-        service._runs.tasks.pop(thread["id"])
-        with pytest.raises(ValueError, match="同一空间"):
             await service.move_thread(
                 thread_id=thread["id"], project_id_value="productivity:desktop",
             )
+        service._runs.tasks.pop(thread["id"])
+        with pytest.raises(ValueError, match="同一空间"):
+            await service.move_thread(
+                thread_id=thread["id"], project_id_value="other:desktop",
+            )
         with pytest.raises(ValueError, match="不可用"):
-            await service.move_thread(thread_id=thread["id"], project_id_value="chat:missing")
+            await service.move_thread(
+                thread_id=thread["id"], project_id_value="productivity:missing",
+            )
         assert service.store.load_manifest(thread["id"])["project"] == "general"
 
         snapshot = await service.move_thread(
-            thread_id=thread["id"], project_id_value="chat:desktop",
+            thread_id=thread["id"], project_id_value="productivity:desktop",
         )
         manifest = service.store.load_manifest(thread["id"])
         assert manifest["project"] == "desktop" and manifest["title"] == "Desktop plans"
@@ -2405,36 +2053,40 @@ def test_move_thread_moves_general_chat_into_project_and_keeps_history(tmp_path:
         assert snapshot["activeThreadId"] == thread["id"]
         assert service.runtime.current_thread_id == thread["id"]
         moved = next(item for item in snapshot["threads"] if item["id"] == thread["id"])
-        assert moved["projectId"] == "chat:desktop" and moved["title"] == "Desktop plans"
+        assert moved["projectId"] == "productivity:desktop" and moved["title"] == "Desktop plans"
         # A second service instance (restart) reads the same ownership.
         reloaded = DesktopService(
             settings_model=service.settings,
             store=SessionStore(service.settings.MEMORY_DIR, service.settings.SESSION_INDEX_PATH),
             runtime=FakeRuntime(), adapter=SimpleNamespace(aclose=_async_none),
         )
-        reloaded.runtime.register_project("non_productivity", "desktop", str(desktop))
+        reloaded.runtime.register_project("productivity", "desktop", str(desktop))
         after = await reloaded.load_workspace()
         assert next(item for item in after["threads"] if item["id"] == thread["id"])[
-            "projectId"] == "chat:desktop"
+            "projectId"] == "productivity:desktop"
 
-        consolidated = await service.create_thread(space="chat", project_id_value="chat:general")
+        consolidated = service.store.create_session(
+            session_id="consolidated", space="productivity", project="general",
+            provider="codex", owner_type="user",
+        )
+        service._activate(consolidated)
         service.store.append_event(
-            space="non_productivity", project="general", session_id=consolidated["id"],
+            space="productivity", project="general", session_id=consolidated["id"],
             event_type="user_message", actor="user", content="Already remembered",
         )
         from cleo.memory.state import mark_consolidated
-        state_path = memory_state_path(service.settings.MEMORY_DIR, "non_productivity")
+        state_path = memory_state_path(service.settings.MEMORY_DIR, "productivity")
         service.store.refresh_compact(consolidated["id"])
-        source = get_session_source("non_productivity", "general", consolidated["id"],
+        source = get_session_source("productivity", "general", consolidated["id"],
                                     path=state_path)
         mark_consolidated(
-            "non_productivity", "general", consolidated["id"], str(source["source_hash"]),
+            "productivity", "general", consolidated["id"], str(source["source_hash"]),
             durable_memory_count=0, no_durable_memory_reason="nothing durable",
             path=state_path,
         )
         with pytest.raises(ValueError, match="已整理"):
             await service.move_thread(
-                thread_id=consolidated["id"], project_id_value="chat:desktop",
+                thread_id=consolidated["id"], project_id_value="productivity:desktop",
             )
         assert service.store.load_manifest(consolidated["id"])["project"] == "general"
 

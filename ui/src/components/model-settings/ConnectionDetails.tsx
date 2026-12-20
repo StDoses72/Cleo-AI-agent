@@ -8,11 +8,10 @@ import { ModelDialog } from "./ModelDialog";
 
 export type ConnectionStatus = { state: "connected" | "manual" | "error" | "checking"; message?: string };
 
-export function ConnectionDetails({ profile, settings, busy, activeProfileId, status, onStatus, onApply, onReconnect, onClose }: {
+export function ConnectionDetails({ profile, settings, busy, status, onStatus, onApply, onReconnect, onClose }: {
   profile: ModelProfileSummary; settings: ModelSettings; busy: boolean; status?: ConnectionStatus;
   onStatus: (status: ConnectionStatus) => void; onApply: ApplyModelSettings;
   onReconnect: () => void; onClose: () => void;
-  activeProfileId?: string;
 }) {
   const [name, setName] = useState(profileLabel(profile));
   const [error, setError] = useState("");
@@ -20,7 +19,7 @@ export function ConnectionDetails({ profile, settings, busy, activeProfileId, st
   const anchor = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const generation = useRef(0);
-  const used = settings.activeAgent === profile.name || activeProfileId === profile.name;
+  const used = settings.activeAgent === profile.name;
   // Hovering an unused connection has nothing to say; its popover opens only for the confirmation.
   const popoverShown = popover === "pinned" || (popover === "hint" && used);
   useEffect(() => {

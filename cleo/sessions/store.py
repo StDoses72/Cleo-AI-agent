@@ -15,8 +15,12 @@ checks, and when projections are refreshed.
 
 from __future__ import annotations
 
+import logging
+import os
 import shutil
+from collections.abc import Callable
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Event, RLock
 from typing import TYPE_CHECKING, Any
 from weakref import WeakValueDictionary
@@ -482,6 +486,274 @@ class SessionStore:
             self._events.forget(session_id)
             self._native.forget(session_id)
             return manifest
+
+    def migrate_chats(self, *, provider: str, workspace: Callable[[], str]) -> None:
+        """Publish legacy histories under general without opening a harness.
+
+        Scan the original folders, so a missing or stale index cannot hide a chat.
+        Keep the original until its backup, replacement and index are all complete.
+        A restart after publication can finish indexing without copying a second time.
+        """
+        with self._lock:
+            paths = self.memory_root.glob("non_productivity/projects/*/sessions/*/manifest.json")
+            for path in paths:
+                try:
+                    self._migrate_chat(path.parent, provider, workspace)
+                except Exception:
+                    logging.getLogger(__name__).exception(
+                        "Could not migrate chat %s, will retry on next startup", path.parent,
+                    )
+
+    def _migrate_chat(self, source: Path, provider: str, workspace: Callable[[], str]) -> None:
+        key, project = source.name, source.parent.parent.name
+        if source.resolve() != source or any(
+            (source / name).is_symlink() or not (source / name).is_file()
+            for name in ("manifest.json", "events.jsonl")
+        ):
+            raise ValueError(f"Invalid chat directory: {source}")
+        backup = self._chat_backup(source)
+        original = self._manifests.read(backup / "manifest.json", key)
+        if (original["id"], original["space"], original["project"]) != (
+            key, "non_productivity", project,
+        ):
+            raise ValueError(f"Invalid chat identity: {source}")
+
+        target = self._manifests.path("productivity", "general", key)
+        origin = {"source_id": key, "project": project, "created_at": original["created_at"]}
+        options = original.get("runtime_options")
+        profile = options.get("chat_profile") if isinstance(options, dict) else None
+        if isinstance(profile, dict):
+            origin["backend"] = profile.get("backend", "api")
+            origin["model"] = profile.get("model")
+
+        events = self._events.read(backup / "events.jsonl")
+        if not events or events[-1]["seq"] < original["last_event_seq"]:
+            raise ValueError(f"Incomplete chat history: {backup}")
+        for event in events:
+            event.update(space="productivity", project="general")
+        log = target.with_name("events.jsonl")
+        replacement = None
+        task = None
+        if target.exists():
+            task = self._manifests.read(target, key)
+            if (task["id"], task["space"], task["project"], task.get("legacy_chat")) != (
+                key, "productivity", "general", origin,
+            ):
+                raise ValueError(f"Conflicting migration target: {target}")
+            replacement = self._migration_replacement(
+                source, backup, target.parent, original, task, events,
+            )
+        if replacement is not None or task is None:
+            task = self._chat_task(original, key, provider, workspace(), events, origin)
+            root = self.memory_root.parent / "backups"
+            task["legacy_chat_backup"] = backup.relative_to(root).parts[0]
+            self._publish_chat_task(backup, target, task, events, replacement=replacement)
+            if (self._events.read(log) != events
+                    or not self._same_chat(backup, target.parent, attachments=True)):
+                raise ValueError(f"Incomplete migration target: {target}")
+        del events  # Compact refresh decodes the published log again.
+        self._events.forget(key)
+        self._native.forget(key)
+        self._index.upsert(task, target)
+        self.refresh_compact(key, preserve_updated_at=True, materialize=False)
+        # Compact refresh replaces the manifest again. Persist that rename too.
+        fsync_file(target)
+        fsync_file(log)
+        fsync_directory(target.parent)
+        fsync_directory(target.parent.parent)
+        if not self._same_chat(source, backup):
+            raise ValueError(f"Chat changed during migration: {source}")
+        self._compact.discard("non_productivity", project, key)
+        shutil.rmtree(source)
+        fsync_directory(source.parent)
+
+    def _migration_replacement(self, source: Path, backup: Path, target: Path,
+                               original: dict, task: dict, events: list) -> Path | None:
+        """Return the durable copy to check before replacing a task, or keep it in place."""
+        try:
+            published = self._events.read(target / "events.jsonl")
+        except (ValueError, TypeError):
+            published = None
+        version = task.get("legacy_chat_backup", "chat-migration")
+        base = (self.memory_root.parent / "backups" / validate_name(version, "backup")
+                / source.relative_to(self.memory_root))
+        same_files = self._same_chat(backup, target, attachments=True)
+        if published == events and same_files and base == backup:
+            return None
+
+        # A length comparison alone loses one side of two equal-length branches.
+        # Compare against the snapshot used for the interrupted publication.
+        continued = (task.get("native_session_id")
+                     or task["last_event_seq"] > events[-1]["seq"]
+                     or (published and len(published) > len(events)))
+        if base != backup and published and not continued:
+            before = self._events.read(base / "events.jsonl")
+            for event in before:
+                event.update(space="productivity", project="general")
+            previous = self._manifests.read(base / "manifest.json", source.name)
+            continued = (published != before or not self._same_chat(base, target, attachments=True)
+                         or task.get("title") != previous.get("title"))
+        if continued:
+            # Keep the task's handle and native binding. A separate recovery ID prevents
+            # the normal same-ID deduplication from suppressing the other branch.
+            if (not published or published[:len(events)] != events or not same_files
+                    or task.get("title") != original.get("title")):
+                self._chat_backup(source, conflict=True)
+            return None
+
+        # Even a seemingly damaged publication may contain unique data.
+        divergent = bool(published and published != events[:len(published)])
+        return self._chat_backup(target, conflict=divergent or (base == backup and not same_files))
+
+    @staticmethod
+    def _chat_task(original: dict, key: str, provider: str, cwd: str,
+                   events: list, origin: dict) -> dict:
+        task = dict(original, id=key, space="productivity", project="general",
+                    cwd=cwd, provider=provider, native_session_id=None,
+                    owner_type="user", owner_id=None, parent_session_id=None,
+                    source_version=0, source_hash=None, last_compacted_seq=0,
+                    last_event_seq=events[-1]["seq"], legacy_chat=origin)
+        for field in ("runtime_options", "routing_task_id", "swarm_agent_id", "swarm_role",
+                      "workflow_session", "workflow_run_id", "native_history",
+                      "undo_checkpoint", "pending_runtime_permissions",
+                      "routing_permission_run_id", "swarm_selection"):
+            task.pop(field, None)
+        if task["status"] in ("running", "waiting_for_approval", "waiting_for_question"):
+            task["status"] = "interrupted"
+        return task
+
+    def restore_chat_snapshot(self, source: Path, key: str, provider: str, cwd: str,
+                              events: list[dict]) -> None:
+        """Publish a recovery copy with all event fields and attachments in one rename."""
+        with self._lock:
+            target = self._manifests.path("productivity", "general", key)
+            tag = f"restored-backup:{source.name}"
+            if self._index.row(key) is not None:
+                raise ValueError(f"session already exists: {key}")
+            if target.exists():
+                # Recovery itself can stop after the atomic rename, before indexing.
+                task = self._manifests.read(target, key)
+                if task["id"] != key or tag not in (task.get("tags") or []):
+                    raise ValueError(f"session already exists: {key}")
+            else:
+                saved = self._manifests.read(source / "manifest.json", source.name)
+                records = [dict(event, session_id=key, space="productivity", project="general")
+                           for event in events]
+                task = self._chat_task(saved, key, provider, cwd, records,
+                                       {"source_id": source.name})
+                task.update(status="completed", tags=[tag])
+                self._publish_chat_task(source, target, task, records)
+            self._index.upsert(task, target)
+            self.refresh_compact(key, preserve_updated_at=True, materialize=False)
+
+    @staticmethod
+    def _chat_files(directory: Path, attachments: bool) -> set[str]:
+        names = {entry.name for entry in directory.iterdir()}
+        if not attachments:
+            return names
+        generated = {"events.jsonl", "manifest.json", "compact.json", "events.jsonl.tmp",
+                     "manifest.json.tmp", "compact.json.tmp"}
+        return {name for name in names - generated if not name.startswith(".desktop-timeline-")}
+
+    @classmethod
+    def _same_chat(cls, source: Path, backup: Path, *, attachments: bool = False) -> bool:
+        if any(path.is_symlink() or not path.is_dir() for path in (source, backup)):
+            return False
+        names = cls._chat_files(source, attachments)
+        if names != cls._chat_files(backup, attachments):
+            return False
+        for name in names:
+            entry, saved = source / name, backup / name
+            if entry.is_symlink() or saved.is_symlink():
+                if not (entry.is_symlink() and saved.is_symlink()
+                        and entry.readlink() == saved.readlink()):
+                    return False
+            elif entry.is_dir():
+                if not cls._same_chat(entry, saved):
+                    return False
+            elif not (entry.is_file() and saved.is_file()):
+                return False
+            else:
+                # File sizes and mtimes can survive an in-place attachment edit.
+                with entry.open("rb") as left, saved.open("rb") as right:
+                    while block := left.read(1024 * 1024):
+                        if block != right.read(len(block)):
+                            return False
+                    if right.read(1):
+                        return False
+        return True
+
+    def _chat_backup(self, source: Path, *, conflict: bool = False) -> Path:
+        root = self.memory_root.parent / "backups"
+        relative = source.relative_to(self.memory_root)
+        version = 1
+        while True:
+            if conflict:
+                # A distinct recovery ID keeps the ordinary same-ID deduplication
+                # from suppressing this branch when the primary task is healthy.
+                backup = root / "chat-conflicts" / f"recovered-{source.name}-v{version}"
+                if not backup.exists() and self._index.row(backup.name) is not None:
+                    version += 1
+                    continue
+            else:
+                name = "chat-migration" if version == 1 else f"chat-migration-v{version}"
+                backup = root / name / relative
+            if not backup.exists():
+                break
+            if self._same_chat(source, backup):
+                return backup
+            version += 1
+
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=backup.parent) as temp:
+            copy = Path(temp) / "original"
+            shutil.copytree(source, copy, symlinks=True)
+            if not self._same_chat(source, copy):
+                raise ValueError(f"Incomplete chat backup: {source}")
+            self._publish_directory(copy, backup)
+        return backup
+
+    def _publish_directory(self, staged: Path, destination: Path, *,
+                           replacement: Path | None = None) -> None:
+        for directory, _, files in os.walk(staged, topdown=False):
+            for name in files:
+                path = Path(directory) / name
+                if not path.is_symlink():
+                    fsync_file(path)
+            fsync_directory(Path(directory))
+        fsync_directory(staged.parent)
+        if replacement is not None:
+            # Staging may take time. Never displace edits made after the backup.
+            if not self._same_chat(destination, replacement):
+                raise ValueError(f"Task changed during migration: {destination}")
+            destination.rename(staged.parent / "previous")
+            fsync_directory(destination.parent)
+            fsync_directory(staged.parent)
+        staged.rename(destination)
+        fsync_directory(staged.parent)
+        # Parent directories for a new project or backup version may also be new.
+        for parent in destination.parents:
+            fsync_directory(parent)
+            if parent == self.memory_root.parent:
+                break
+
+    def _publish_chat_task(self, source: Path, target: Path, task: dict, events: list,
+                           *, replacement: Path | None = None) -> None:
+        target.parent.parent.mkdir(parents=True, exist_ok=True)
+        # Stage outside sessions/* so an index rebuild never sees half a task.
+        with TemporaryDirectory(dir=target.parent.parent) as temp:
+            staged = Path(temp) / "task"
+            staged.mkdir()
+            for name in self._chat_files(source, attachments=True):
+                item = source / name
+                if item.is_dir() and not item.is_symlink():
+                    shutil.copytree(item, staged / item.name, symlinks=True)
+                else:
+                    shutil.copy2(item, staged / item.name, follow_symlinks=False)
+            self._events.rewrite(staged / "events.jsonl", events)
+            task["legacy_chat_event_bytes"] = (staged / "events.jsonl").stat().st_size
+            self._manifests.write(staged / "manifest.json", task)
+            self._publish_directory(staged, target.parent, replacement=replacement)
 
     def move_session(self, session_id: str, target_project: str) -> dict[str, Any]:
         """Purpose: Move a session to another project of the same space.

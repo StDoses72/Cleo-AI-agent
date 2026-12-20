@@ -14,16 +14,15 @@ User
  └── MCP client ── stdio ─────────────────────────┤
                                                    ▼
                                          Python application core
-                                           ├── Cleo Chat → LLM API / subscription runtime
-                                           └── Productivity → external harness
+                                           └── Development tasks → external harness
                                                    │
                                                    ▼
                                          local session + memory data
 ```
 
 - The desktop app is the only graphical surface. The terminal CLI/TUI and the Docker runtime were removed in v0.8; the backend runs only as the desktop app's local service and as stdio MCP entry points. `tests/test_boundaries.py` keeps terminal UI code out of the backend.
-- Cleo Chat uses a configured chat model or an official subscription runtime. Productivity connects to Codex, Claude SDK, Antigravity SDK (Gemini), or ACP agents through adapters.
-- Cleo does not provide hosted accounts, a remote database, or an HTTP service. External network traffic comes from user-selected model, search, browser, or harness providers.
+- Development tasks connect to Codex, Claude SDK, Antigravity SDK (Gemini), or ACP agents through adapters. The standalone Chat agent was removed; its conversations were migrated to standalone tasks.
+- Cleo does not provide hosted accounts, a remote database, or an HTTP service. External network traffic comes from user-selected model or harness providers.
 
 ## Component Boundaries
 
@@ -35,25 +34,24 @@ Electron main ── JSONL over stdio ── cleo.desktop.server
                                           │ turn hooks → RunSupervisor
                                           ▼
                                      AgentSystem
-                          ┌───────────────┴────────────────┐
-                built-in LangGraph chat agent     AgentAdapter ── Codex / Claude / Antigravity / ACP
-                          └───────────────┬────────────────┘
+                                          │
+                                     AgentAdapter ── Codex / Claude / Antigravity / ACP
+                                          │
                                           ▼
                                     SessionStore
                      manifest.json · events.jsonl · compact.json · sessions.sqlite3
                                           │
                                           ▼
-                              DreamAgent / history retrieval
+                                  history retrieval
 ```
 
 - `cleo/bootstrap/container.py`: the composition root. Entry points load the configuration here and assemble `ConfigService`, `SessionStore`, `Runtime` and `DesktopService` explicitly instead of relying on import-time globals.
 - `cleo/config/`: settings models, loading, and packaged templates. `config/service.py` provides versioned configuration snapshots with hot reload; a run is bound to the snapshot it started with.
 - `cleo/desktop/server.py`: the JSONL stdio protocol server used by the Electron main process. `desktop/rpc.py` is the explicit method table of that protocol; `tests/desktop/test_rpc_registry.py` checks it against the service and the Electron sources.
 - `cleo/desktop/service.py`: the desktop use-case service (workspace, threads, turns, settings). Runs in progress are registered in `desktop/runs.py::RunSupervisor` (at most one per thread, with its steering, approvals and workspace claim); the steps around a turn are `TurnHook`s in `desktop/turn_hooks.py`; slash commands live in `desktop/commands.py`.
-- `cleo/desktop/agent_system.py`: a session is bound to an agent system, not to one agent. The only system today is `SingleAgentSystem`: chat sessions run the built-in LangGraph agent in `desktop/chat_runtime.py`, development tasks run the selected harness.
+- `cleo/desktop/agent_system.py`: a session is bound to an agent system, not to one agent. The only system today is `SingleAgentSystem`, which runs a development task on its selected harness.
 - `cleo/workflows/` with `cleo/desktop/workflows.py` and `workflow_runs.py`: custom workflows. `workflows/engine.py` is a deterministic orchestrator that follows the edges of the definition a run started with and knows nothing of harnesses. `WorkflowLibrary` stores and validates definitions; `WorkflowRuns` executes a run inside one turn of the conversation that started it, and each node is a child session created through `AgentAdapter` (see [Multi-agent work](#multi-agent-work)).
 - `cleo/desktop/projection.py`, `presenters.py`, `timeline.py`: project persisted state into the renderer contract; the timeline index is a rebuildable SQLite projection.
-- `cleo/agents/cleo.py` assembles the foreground agent and tools.
 - `cleo/harnesses/`: the provider-neutral harness API, capability declarations, control plane, approvals and questions, and the session adapter.
 - `cleo/integrations/harnesses/`: Codex, Claude, ACP, and Antigravity SDK providers plus their composition factory. The rest of `cleo/integrations/` covers native home resolution and migration, subscription runtimes, model catalogs, Git and workspaces.
 - `cleo/sessions/`: `store.py` composes manifests (`manifests.py`), the append-only event log (`event_log.py`), the global index (`index.py`), the incremental compact cache (`compact.py`) and rewinds (`rewind.py`).
@@ -61,9 +59,9 @@ Electron main ── JSONL over stdio ── cleo.desktop.server
 - `cleo/runtime/`: `state.py` stores UI navigation state; `usage.py` and `context_capacity.py` handle context readings; `task_*.py` keep the task usage ledger; `timing.py` measures replies.
 - `cleo/routing/` runs [Swarm](swarm.en.md), tracks agent identities and prepares local model references. Maintainers can inspect candidates and benchmarks with `python -m cleo.routing`.
 - `cleo/computer/` and `cleo/integrations/computer.py` provide the built-in browser and local computer control (see [computer use](computer-use.md), Chinese).
-- `cleo/mcp/` contains the stdio entry points `codex_server`, `memory_server`, `agent_server` and `computer_server`. The first two also ship as `cleo-codex-mcp` and `cleo-memory-mcp`. The host scopes Swarm tools and workflow receipts separately when it starts `memory_server`.
+- `cleo/mcp/` contains the stdio entry points `codex_server`, `memory_server` and `computer_server`. The first two also ship as `cleo-codex-mcp` and `cleo-memory-mcp`. `memory_server` is the one server, named `cleo`, that the host starts per harness session. It mounts tool groups by prefix only where they apply: `memory_*` always, `swarm_*` and `task_*` with a parent binding, `workflow_*` in workflow steps, `handoff_*` after a harness switch. `computer_server` stays separate as `cleo_computer` (`list_tools`, `call`). `legacy_names.py` maps the names recorded in earlier timelines to the current ones.
 
-Dependencies flow from `desktop` into `agents`, `harnesses`, `sessions`, `runtime`, and `integrations`. Session persistence may depend on memory projections, but sessions, memory and integrations do not depend back on the desktop entry point, and provider SDK types do not leak into `SessionStore` or the renderer.
+Dependencies flow from `desktop` into `harnesses`, `sessions`, `runtime`, and `integrations`. Session persistence may depend on memory projections, but sessions, memory and integrations do not depend back on the desktop entry point, and provider SDK types do not leak into `SessionStore` or the renderer.
 
 ## Domain, Application, And Infrastructure
 
@@ -112,8 +110,8 @@ space + project + session_id
 
 The implemented spaces are:
 
-- `non_productivity`: Cleo chat.
 - `productivity`: engineering work performed by Codex, Claude, or ACP harnesses.
+- `non_productivity`: the retired Chat space. At startup its sessions are migrated to standalone tasks under `productivity`, with the original files kept in a backup.
 
 Cleo groups tasks by project and space. Native queries match project directories by `cwd`.
 
@@ -125,10 +123,10 @@ Development task manifests and the SQLite registry support navigation. The journ
 
 Cleo supports two ways to organize work. Both create child sessions through `AgentAdapter` and record their `parent_session_id`.
 
-- In a [Swarm](swarm.en.md), the coordinator or a planner can submit a dependency graph with `run_swarm`. The desktop goal command adds a separate verification step. Each child has a `swarm_agent_id` and a `swarm_role`. Only the root and active planners can start swarms. The host checks a planner’s chain of running parent tasks before accepting a new graph or forwarding an approval. Workers and verifiers receive no Swarm tools.
-- In a [workflow](workflows.en.md), `workflows/engine.py` runs the saved graph. Steps have no Swarm tools. The backend validates review decisions and lists from `submit_workflow_verdict` and `submit_workflow_items`. Session events support resuming interrupted runs ([ADR 0021](adr/0021-workflow-execution-semantics.md)).
+- In a [Swarm](swarm.en.md), the coordinator or a planner can submit a dependency graph with `swarm_start`. The desktop goal command adds a separate verification step. Each child has a `swarm_agent_id` and a `swarm_role`. Only the root and active planners can start swarms. The host checks a planner’s chain of running parent tasks before accepting a new graph or forwarding an approval. Workers and verifiers receive no Swarm tools.
+- In a [workflow](workflows.en.md), `workflows/engine.py` runs the saved graph. Steps have no Swarm tools. The backend validates review decisions and lists from `workflow_submit_verdict` and `workflow_submit_items`. Session events support resuming interrupted runs ([ADR 0021](adr/0021-workflow-execution-semantics.md)).
 
-An explicit team selection follows the planner’s descendants. Otherwise `swarm_reference` offers configured models, recent catalog checks and cached Artificial Analysis results to the agent choosing a runtime. Reading that reference makes no external request. The scheduler saves each graph and its task states under `.routing/swarms/`. Exporting a completed run copies its task instructions and dependencies into a workflow draft.
+An explicit team selection follows the planner’s descendants. Otherwise `swarm_runtime_options` offers configured models, recent catalog checks and cached Artificial Analysis results to the agent choosing a runtime. Reading that reference makes no external request. The scheduler saves each graph and its task states under `.routing/swarms/`. Exporting a completed run copies its task instructions and dependencies into a workflow draft.
 
 [ADR 0007](adr/0007-orchestration-layer-and-in-node-delegation.md) describes the earlier delegation design. Sessions currently hold separate runtimes. [ADR 0026](adr/0026-root-task-harness-lifecycle.md) proposes sharing compatible runtimes within a root task.
 
@@ -163,23 +161,6 @@ native provider event
 Canonical semantics include assistant messages, tool calls and results, permission requests and responses, question requests and responses, file changes, terminal output, plan updates, status, and errors. Events that cannot be normalized safely become `provider_event` records with provider identity, native event type, and a sanitized payload in `data`. SessionStore does not depend on any harness's SDK types.
 
 A native result does not necessarily end a turn. Claude Code can keep running background tasks (`Bash(run_in_background=true)`, background agents) after the foreground turn ends and, when they finish, wakes the model on the same stream for another round. `ClaudeProvider.prompt` decides that the turn is really over from the set of background tasks plus a count of wake-ups still owed after each `task_notification`: stage boundaries are recorded as the `status` event `claude/stage_completed`, a wait timeout or cancellation writes `claude/background_abandoned` and ends with a `failed` / `cancelled` terminal status, and tasks marked `ambient: true` never belong to the current turn. The service, projections, and UI do not need to know these harness-specific semantics. The native question, approval, turn-end, and background-task protocols of each harness and how Cleo adapts them are documented in [Harness questions and turn lifecycle](harness/interactive-lifecycle.md) (Chinese) and [ADR 0004](adr/0004-claude-turn-and-background-task-lifecycle.md).
-
-## Cleo Chat Flow
-
-```text
-user message
-  → Agent.stream_text
-  → LangGraph state
-  → synchronize newly completed messages
-  → append events.jsonl
-  → atomically update manifest
-  → incrementally update compact.json
-  → update space-bound history chunks
-```
-
-Resuming a chat uses the global registry to locate the manifest, then reconstructs LangChain messages from message events. This is not durable LangGraph checkpoint recovery.
-
-A chat on a subscription connection is executed by the official runtime (`cleo/agents/runtime.py`, `cleo/integrations/subscriptions.py`); credentials stay in each vendor's own login store. See [subscription connections and DreamAgent](SUBSCRIPTION_CHAT.md) (Chinese).
 
 ## Harness Flow
 

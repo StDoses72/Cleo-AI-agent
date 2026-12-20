@@ -2,7 +2,7 @@
 
 [English](CONFIGURATION.en.md)
 
-Cleo 使用两个经过 Pydantic 校验的 JSON 文件：`cleo.json` 管理通用 agent、目录和工具，`harnesses.json` 管理 Productivity provider。配置应被视为本机私有数据。
+Cleo 使用两个经过 Pydantic 校验的 JSON 文件：`cleo.json` 管理模型连接、目录和工具，`harnesses.json` 管理开发任务的 harness。配置应被视为本机私有数据。
 
 ## 配置位置
 
@@ -36,13 +36,11 @@ Cleo 与原生客户端共用登录和配置；登录或退出会影响使用相
   "active_profiles": {
     "agent": "primary",
     "directory": "default",
-    "shell": "default",
     "tools": "default"
   },
   "profiles": {
     "agents": {},
     "directories": {},
-    "shell": {},
     "tools": {}
   }
 }
@@ -63,13 +61,13 @@ Cleo 与原生客户端共用登录和配置；登录或退出会影响使用相
 }
 ```
 
-- `agent` 用于前台 Cleo。
+- `agent` 是默认的模型连接，供 Cleo 自己的调用使用，例如按任务统计用量。开发任务使用 harness 自己的登录。
 - 旧的记忆整理、模型选择和同步配置不再生效。
 - `api_key` 在内存中使用 secret 类型，但配置文件本身仍是明文，必须保护文件权限。
 - `max_tokens` 是传给模型的生成上限，应填写 provider 实际支持的值；上下文窗口取自模型元数据，不由它决定。
 
-Chat 也支持通过官方 CLI 登录的订阅连接，DreamAgent 可跟随会话或指定已配置的模型。
-连接配置、登录步骤和各家限制见 [订阅登录与 DreamAgent](SUBSCRIPTION_CHAT.md)。
+模型连接也可以是通过官方 CLI 登录的订阅。
+连接配置、登录步骤和各家限制见[订阅登录](SUBSCRIPTION_CHAT.md)。
 
 ### Directory profile
 
@@ -77,56 +75,23 @@ Directory profile 定义产品数据布局。相对路径基于 `root_dir`：
 
 | 字段 | 默认值 | 用途 |
 | --- | --- | --- |
-| `data_dir` | `data` | runtime state、工具审计和 session artifacts |
+| `data_dir` | `data` | runtime state 和 session artifacts |
 | `skills_dir` | `skills` | Cleo 可加载的本地 skills |
 | `workspace_dir` | `workspace` | 可选工作区输入/输出 |
 | `memory_dir` | `memory` | 任务信息和本地状态 |
 | `session_index_path` | `memory/sessions.sqlite3` | 全局 session metadata registry |
-| `session_artifacts_dir` | `data/session_artifacts` | 大型 browser/tool 产物 |
+| `session_artifacts_dir` | `data/session_artifacts` | 大型工具产物 |
 | `runtime_state_path` | `data/runtime.json` | 当前界面导航状态 |
 
 旧 `persona_path` 配置兼容忽略；`PERSONA.md`、`persona.sqlite3` 原样保留，不读取、不生成、不注入，也不自动转换成项目偏好。
 
 迁移时保留目录结构，原生对话和记忆需要在各 Harness 中单独备份。
 
-### Shell profile
-
-推荐的安全基线：
-
-```json
-{
-  "sandbox_root": ".",
-  "audit_log_path": "data/shell_audit.log",
-  "require_allowlist": true,
-  "enforce_sandbox": true,
-  "require_approval": false,
-  "timeout_seconds": 30,
-  "max_output_chars": 12000,
-  "allowed_commands": ["python", "git"],
-  "include_platform_defaults": true,
-  "denied_patterns": []
-}
-```
-
-- `require_allowlist` 限制可执行命令的第一个 token。
-- `enforce_sandbox` 限制工作目录与路径参数不得逃逸 `sandbox_root`。
-- `require_approval` 启用执行前审批；无交互审批通道的场景不应打开后假设命令仍可自动运行。
-- `timeout_seconds` 与 `max_output_chars` 控制资源占用，但不是 OS 级安全沙箱。
-- `denied_patterns` 是额外的字符串拒绝规则，不能替代 allowlist、路径校验或 provider sandbox。
-
 ### Tools profile
 
-`tavily_api_key` 启用 Tavily 搜索；`codex_model` 只控制 Cleo 内部的 Codex tool/MCP 默认模型，不控制所有 Productivity provider。
+`codex_model` 只控制 `cleo-codex-mcp` 的默认模型，不控制开发任务的 harness。
 
-Browser 子配置的重要边界：
-
-- `enabled` 控制工具是否注册。
-- `command` 指向 `agent-browser` 可执行文件。
-- `allow_private_network` 默认为 `false`，拒绝 localhost、私网、链路本地和 metadata 地址。
-- `allowed_domains` 非空时进一步限制可访问域名。
-- `timeout_seconds`、`operation_timeout_ms`、`idle_timeout_seconds` 和 `max_output_chars` 控制进程与输出生命周期。
-
-每个 Cleo thread 使用独立 browser session。截图和被截断的完整结果写入 `session_artifacts_dir/browser/`，其中可能包含敏感页面内容。
+Chat 已移除，`shell` profile 以及 tools profile 里的 `browser`、`tavily_api_key` 不再使用。旧配置里的这些字段会被忽略，不必删除。
 
 ## `harnesses.json` 结构
 
@@ -205,9 +170,7 @@ ACP 的 `env` 可能包含 secret；不要把含真实 token 的 `harnesses.json
 
 - 使用专用 API Key，并在 provider 侧设置最小权限和费用上限。
 - 保持 `config/`、`data/`、`memory/` 和 session artifacts 私有。
-- 对 shell 同时启用 allowlist 与 sandbox，避免仅依赖字符串 denylist。
 - 为 coding harness 选择最小可用 sandbox/approval，不默认使用 full access 或 auto approve。
-- 浏览器默认保持 `allow_private_network: false`，需要内网测试时再临时开放并限制域名。
 - 在备份或迁移前正常关闭 Cleo，避免复制正在写入的 SQLite/event 文件。
 - 参阅[原生记忆与历史](MEMORY_READING.md)了解跨项目查询范围。
 

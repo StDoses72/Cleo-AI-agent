@@ -163,14 +163,6 @@
     "zh-CN": "无法打开工作目录",
     "en": "Could not open the working directory"
   },
-  "app.open_cleo_chat": {
-    "zh-CN": "打开 Cleo 对话",
-    "en": "Open Cleo chat"
-  },
-  "app.everyday_conversation": {
-    "zh-CN": "日常对话",
-    "en": "Everyday conversation"
-  },
   "app.open_development_tasks": {
     "zh-CN": "打开开发任务",
     "en": "Open development tasks"
@@ -223,10 +215,6 @@
     "zh-CN": "开发",
     "en": "Development"
   },
-  "app.chat": {
-    "zh-CN": "对话",
-    "en": "Chat"
-  },
   "app.retry": {
     "zh-CN": "重试",
     "en": "Retry"
@@ -258,10 +246,6 @@
   "app.could_not_revert_git_changes": {
     "zh-CN": "无法回退 Git 改动",
     "en": "Could not revert Git changes"
-  },
-  "app.could_not_switch_models": {
-    "zh-CN": "无法切换模型",
-    "en": "Could not switch models"
   },
   "app.could_not_open_the_local_file": {
     "zh-CN": "无法打开本地文件",
@@ -727,18 +711,6 @@
     "zh-CN": "进行中",
     "en": "In progress"
   },
-  "conversation.help_me_plan_a_relaxed_fun_weekend": {
-    "zh-CN": "帮我想一个轻松有趣的周末计划",
-    "en": "Help me plan a relaxed, fun weekend"
-  },
-  "conversation.explain_a_complex_concept_in_simple_terms": {
-    "zh-CN": "把一个复杂概念讲得简单易懂",
-    "en": "Explain a complex concept in simple terms"
-  },
-  "conversation.turn_my_scattered_ideas_into_clear_writing": {
-    "zh-CN": "帮我把零散想法整理成清晰的文字",
-    "en": "Turn my scattered ideas into clear writing"
-  },
   "conversation.review_the_current_changes_and_suggest_next_steps": {
     "zh-CN": "检查当前改动并给出下一步",
     "en": "Review the current changes and suggest next steps"
@@ -810,10 +782,6 @@
   "conversation.collapse_sidebar": {
     "zh-CN": "收起侧栏",
     "en": "Collapse sidebar"
-  },
-  "conversation.new_chat": {
-    "zh-CN": "新对话",
-    "en": "New chat"
   },
   "conversation.new_task": {
     "zh-CN": "新任务",
@@ -1071,10 +1039,6 @@
     "zh-CN": " · 已允许执行",
     "en": " · Execution allowed"
   },
-  "conversation.what_would_you_like_to_talk_about": {
-    "zh-CN": "今天想聊些什么？",
-    "en": "What would you like to talk about?"
-  },
   "conversation.start_a_new_task": {
     "zh-CN": "开始新任务",
     "en": "Start a new task"
@@ -1135,10 +1099,6 @@
     "zh-CN": "移除 Computer Use",
     "en": "Remove Computer Use"
   },
-  "conversation.message": {
-    "zh-CN": "消息",
-    "en": "Message"
-  },
   "conversation.task_description": {
     "zh-CN": "任务描述",
     "en": "Task description"
@@ -1146,10 +1106,6 @@
   "conversation.queue_the_next_message": {
     "zh-CN": "排队下一条消息",
     "en": "Queue the next message"
-  },
-  "conversation.send_a_message_to_cleo": {
-    "zh-CN": "向 Cleo 发送消息…",
-    "en": "Send a message to Cleo…"
   },
   "conversation.describe_what_you_want_to_accomplish": {
     "zh-CN": "描述你想完成的事情",
@@ -1183,10 +1139,6 @@
     "zh-CN": "选择运行方式、模型、思考深度和速度",
     "en": "Choose runtime, model, reasoning effort, and speed"
   },
-  "conversation.choose_chat_model": {
-    "zh-CN": "选择对话模型",
-    "en": "Choose chat model"
-  },
   "conversation.fast": {
     "zh-CN": "· 快速",
     "en": "· Fast"
@@ -1218,10 +1170,6 @@
   "conversation.speed_unavailable": {
     "zh-CN": "{p0}不适用于 {p1} · 使用标准",
     "en": "{p0} unavailable for {p1} · using Standard"
-  },
-  "conversation.model_configuration": {
-    "zh-CN": "模型配置",
-    "en": "Model configuration"
   },
   "conversation.back_to_providers": {
     "zh-CN": "返回服务列表",
@@ -1987,10 +1935,6 @@
     "zh-CN": "开发空间",
     "en": "Development space"
   },
-  "memoryview.chat_space": {
-    "zh-CN": "对话空间",
-    "en": "Chat space"
-  },
   "memoryview.global": {
     "zh-CN": "全局",
     "en": "Global"
@@ -2475,10 +2419,6 @@
     "zh-CN": "关闭{p0}",
     "en": "Close {p0}"
   },
-  "modelpicker.search_models": {
-    "zh-CN": "搜索模型",
-    "en": "Search models"
-  },
   "modelpicker.search_models_or_connections": {
     "zh-CN": "搜索模型或连接",
     "en": "Search models or connections"
@@ -2486,14 +2426,6 @@
   "modelpicker.no_matching_models": {
     "zh-CN": "没有找到匹配的模型",
     "en": "No matching models"
-  },
-  "modelpicker.clear_search": {
-    "zh-CN": "清除搜索",
-    "en": "Clear search"
-  },
-  "modelpicker.switching": {
-    "zh-CN": "正在切换…",
-    "en": "Switching…"
   },
   "modelsettingspanel.select_a_model": {
     "zh-CN": "选择一个模型",
@@ -2503,14 +2435,6 @@
     "zh-CN": "正在读取模型配置…",
     "en": "Loading model configuration…"
   },
-  "modelsettingspanel.default_model_for_new_chats_updated": {
-    "zh-CN": "新对话默认模型已更新",
-    "en": "Default model for new chats updated"
-  },
-  "modelsettingspanel.switch_failed": {
-    "zh-CN": "切换失败。",
-    "en": "Switch failed."
-  },
   "modelsettingspanel.select_a_memory_consolidation_model": {
     "zh-CN": "请选择记忆整理模型。",
     "en": "Select a memory consolidation model."
@@ -2519,29 +2443,13 @@
     "zh-CN": "记忆整理设置已保存",
     "en": "Memory consolidation settings saved"
   },
-  "modelsettingspanel.default_model_for_new_chats": {
-    "zh-CN": "新对话默认模型",
-    "en": "Default model for new chats"
-  },
-  "modelsettingspanel.switch_model": {
-    "zh-CN": "切换模型",
-    "en": "Switch model"
-  },
   "modelsettingspanel.added_connections": {
     "zh-CN": "已添加连接",
     "en": "Added connections"
   },
-  "modelsettingspanel.chat_default": {
-    "zh-CN": "对话默认",
-    "en": "Chat default"
-  },
   "modelsettingspanel.memory_consolidation": {
     "zh-CN": "记忆整理",
     "en": "Memory consolidation"
-  },
-  "modelsettingspanel.current_conversation": {
-    "zh-CN": "当前对话",
-    "en": "Current conversation"
   },
   "modelsettingspanel.models": {
     "zh-CN": " 个模型",
@@ -2558,10 +2466,6 @@
   "modelsettingspanel.automatic_consolidation_paused": {
     "zh-CN": "自动整理已暂停",
     "en": "Automatic consolidation paused"
-  },
-  "modelsettingspanel.follow_chat_model_value": {
-    "zh-CN": "跟随对话 · {p0}",
-    "en": "Follow chat model · {p0}"
   },
   "modelsettingspanel.configure_memory_consolidation": {
     "zh-CN": "配置 Dream Agent",
@@ -2582,10 +2486,6 @@
   "modelsettingspanel.memory_model_selection_mode": {
     "zh-CN": "记忆整理模型使用方式",
     "en": "Memory model selection mode"
-  },
-  "modelsettingspanel.follow_chat_model": {
-    "zh-CN": "跟随对话",
-    "en": "Follow chat model"
   },
   "modelsettingspanel.use_the_source_conversation_s_model": {
     "zh-CN": "使用来源会话的模型",
@@ -2622,10 +2522,6 @@
   "modelsettingspanel.save_settings": {
     "zh-CN": "保存设置",
     "en": "Save settings"
-  },
-  "modelsettingspanel.choose_the_default_chat_model": {
-    "zh-CN": "选择对话默认模型",
-    "en": "Choose the default chat model"
   },
   "modelsettingspanel.choose_memory_consolidation_model": {
     "zh-CN": "选择记忆整理模型",
@@ -2762,10 +2658,6 @@
   "overlays.run_settings": {
     "zh-CN": "运行设置",
     "en": "Run settings"
-  },
-  "overlays.chat_instructions": {
-    "zh-CN": "对话指令",
-    "en": "Chat instructions"
   },
   "overlays.current_configuration": {
     "zh-CN": "当前配置",
@@ -3179,41 +3071,13 @@
     "zh-CN": "最小化更新提示",
     "en": "Minimize update notice"
   },
-  "overlays.could_not_save_chat_instructions": {
-    "zh-CN": "无法保存 对话指令",
-    "en": "Could not save chat instructions"
-  },
   "overlays.loading": {
     "zh-CN": "正在读取…",
     "en": "Loading…"
   },
-  "overlays.instructions_have_not_loaded": {
-    "zh-CN": "尚未读取指令",
-    "en": "Instructions have not loaded"
-  },
-  "overlays.open_location": {
-    "zh-CN": "打开位置",
-    "en": "Open location"
-  },
-  "overlays.chat_instruction_content": {
-    "zh-CN": "对话指令内容",
-    "en": "Chat instruction content"
-  },
-  "overlays.write_agents_md_instructions_here": {
-    "zh-CN": "在这里写入 AGENTS.md 指令",
-    "en": "Write AGENTS.md instructions here"
-  },
   "overlays.saved": {
     "zh-CN": "已保存",
     "en": "Saved"
-  },
-  "overlays.unsaved_changes": {
-    "zh-CN": "有未保存修改",
-    "en": "Unsaved changes"
-  },
-  "overlays.discard_edits": {
-    "zh-CN": "撤销修改",
-    "en": "Discard edits"
   },
   "overlays.could_not_open_the_workspace": {
     "zh-CN": "无法打开工作区",
@@ -3322,18 +3186,6 @@
   "threadsidebar.restore_previous_chats": {
     "zh-CN": "恢复旧对话",
     "en": "Restore previous chats"
-  },
-  "threadsidebar.found": {
-    "zh-CN": "找到 ",
-    "en": "Found "
-  },
-  "threadsidebar.recoverable_records": {
-    "zh-CN": " 条可恢复记录",
-    "en": " recoverable records"
-  },
-  "threadsidebar.search_chats": {
-    "zh-CN": "搜索对话",
-    "en": "Search chats"
   },
   "threadsidebar.search_tasks": {
     "zh-CN": "搜索任务",
@@ -3607,10 +3459,6 @@
     "zh-CN": "无法加载本地工作区",
     "en": "Could not load the local workspace"
   },
-  "usecleoworkspace.cleo_tool_policy": {
-    "zh-CN": "Cleo 工具策略",
-    "en": "Cleo tool policy"
-  },
   "usecleoworkspace.choose_sdk_acp": {
     "zh-CN": "选择 SDK / ACP",
     "en": "Choose SDK / ACP"
@@ -3622,10 +3470,6 @@
   "usecleoworkspace.could_not_restore_history": {
     "zh-CN": "无法恢复历史记录",
     "en": "Could not restore history"
-  },
-  "usecleoworkspace.open_a_working_directory_first": {
-    "zh-CN": "请先打开一个工作目录。",
-    "en": "Open a working directory first."
   },
   "usecleoworkspace.folder_added_but_its_project_could_not_be_located_select_it_in_the_project_list": {
     "zh-CN": "文件夹已添加，但无法定位项目，请在项目列表中选择。",
@@ -3734,10 +3578,6 @@
   "usecleoworkspace.could_not_load_model_configuration": {
     "zh-CN": "无法读取模型配置",
     "en": "Could not load model configuration"
-  },
-  "usecleoworkspace.could_not_load_chat_instructions": {
-    "zh-CN": "无法读取对话指令",
-    "en": "Could not load chat instructions"
   },
   "useinspectorresize.resize_inspector": {
     "zh-CN": "调整检查器宽度",
@@ -3960,16 +3800,16 @@
     "en": "arguments must be an object."
   },
   "broker.unknown_computer_tool_value_call_computer_tools_first_to_see_the_available_tools": {
-    "zh-CN": "未知的电脑工具：{p0}。请先调用 computer_tools 查看当前可用工具。",
-    "en": "Unknown computer tool: {p0}. Call computer_tools first to see the available tools."
+    "zh-CN": "未知的电脑工具：{p0}。请先调用 cleo_computer.list_tools 查看当前可用工具。",
+    "en": "Unknown computer tool: {p0}. Call cleo_computer.list_tools first to see the available tools."
   },
   "broker.unknown_computer_tool_value": {
     "zh-CN": "未知的电脑工具：{p0}。",
     "en": "Unknown computer tool: {p0}."
   },
   "broker.the_control_mode_changed_the_previous_action_was_not_performed_call_computer_tools_an": {
-    "zh-CN": "操作模式已切换，原操作未执行。请重新调用 computer_tools 并重新截图。",
-    "en": "The control mode changed; the previous action was not performed. Call computer_tools and take a new screenshot."
+    "zh-CN": "操作模式已切换，原操作未执行。请重新调用 cleo_computer.list_tools 并重新截图。",
+    "en": "The control mode changed; the previous action was not performed. Call cleo_computer.list_tools and take a new screenshot."
   },
   "broker.the_user_still_has_control_the_wait_timed_out_continue_the_task_in_chat_after_control": {
     "zh-CN": "用户仍在接管，等待超时。交回控制后在聊天中继续任务。",
@@ -4124,8 +3964,8 @@
     "en": "Local computer mode supports Windows only. Complete the task in the built-in browser or explain why it cannot be completed."
   },
   "broker.this_task_is_already_in_local_computer_mode_call_computer_tools_to_get_the_local_tool": {
-    "zh-CN": "当前任务已处于本机电脑模式。调用 computer_tools 获取本机工具。",
-    "en": "This task is already in local computer mode. Call computer_tools to get the local tools."
+    "zh-CN": "当前任务已处于本机电脑模式。调用 cleo_computer.list_tools 获取本机工具。",
+    "en": "This task is already in local computer mode. Call cleo_computer.list_tools to get the local tools."
   },
   "broker.a_local_control_request_is_already_waiting_for_user_confirmation": {
     "zh-CN": "已有一个等待用户确认的本机控制请求。",
@@ -4136,8 +3976,8 @@
     "en": "The user did not authorize local control within five minutes. Continue in the built-in browser or explain the steps the user needs to perform."
   },
   "broker.the_user_authorized_local_computer_mode_call_computer_tools_again_to_get_the_local_to": {
-    "zh-CN": "用户已授权本机电脑模式。请重新调用 computer_tools 获取本机工具，并先用 desktop_screenshot 截图。",
-    "en": "The user authorized local computer mode. Call computer_tools again to get the local tools, then take a screenshot with desktop_screenshot."
+    "zh-CN": "用户已授权本机电脑模式。请重新调用 cleo_computer.list_tools 获取本机工具，并先用 desktop_screenshot 截图。",
+    "en": "The user authorized local computer mode. Call cleo_computer.list_tools again to get the local tools, then take a screenshot with desktop_screenshot."
   },
   "broker.the_user_denied_local_control_do_not_try_other_methods_to_operate_the_local_computer_": {
     "zh-CN": "用户拒绝了本机控制。不要尝试以其他方式操作本机；继续使用内置浏览器，或说明无法完成的部分。",
@@ -5244,8 +5084,8 @@
     "en": "Allow automatic swarms"
   },
   "routing.auto_hint": {
-    "zh-CN": "开启后，智能体可按需拆分任务。你可以为单个对话调整此项，也可以随时用 /swarm 手动发起。",
-    "en": "Let agents split work as needed. Change this per chat or start a swarm with /swarm at any time."
+    "zh-CN": "开启后，智能体可按需拆分任务。你可以为单个任务调整此项，也可以随时用 /swarm 手动发起。",
+    "en": "Let agents split work as needed. Change this per task or start a swarm with /swarm at any time."
   },
   "routing.reference": {
     "zh-CN": "模型选择参考",
@@ -5520,8 +5360,8 @@
     "en": "Recent"
   },
   "overlays.conversations": {
-    "zh-CN": "任务与对话",
-    "en": "Tasks and chats"
+    "zh-CN": "任务",
+    "en": "Tasks"
   },
   "overlays.commands": {
     "zh-CN": "命令",
@@ -5891,10 +5731,6 @@
     "zh-CN": "按最近顺序切换任务和对话（Shift 反向）",
     "en": "Step through conversations, newest first (Shift goes back)"
   },
-  "app.new_chat": {
-    "zh-CN": "新建对话",
-    "en": "New chat"
-  },
   "sourcecontrol.checkout_busy": {
     "zh-CN": "项目中有任务在运行",
     "en": "A task is running in this project"
@@ -6107,6 +5943,10 @@
     "zh-CN": "{p0} 的子任务",
     "en": "Subtasks of {p0}"
   },
+  "sidebar.subtasks_running_value": {
+    "zh-CN": "{p0} 个子任务运行中",
+    "en": "{p0} subtasks running"
+  },
   "conversation.work_memory": {
     "zh-CN": "查阅记忆 {p0} 次",
     "en": "{p0} memory lookups"
@@ -6174,14 +6014,6 @@
   "conversation.subtask": {
     "zh-CN": "子任务",
     "en": "Subtask"
-  },
-  "conversation.subtask_completed": {
-    "zh-CN": "已完成",
-    "en": "Done"
-  },
-  "conversation.subtask_not_started": {
-    "zh-CN": "未开始",
-    "en": "Not started"
   },
   "conversation.back_to_parent_task": {
     "zh-CN": "回到发起这个子任务的对话",
@@ -6304,8 +6136,8 @@
     "en": "(written on an earlier version of the change; check it still applies)"
   },
   "app.open_a_task_first": {
-    "zh-CN": "先打开一个任务或对话",
-    "en": "Open a task or chat first"
+    "zh-CN": "先打开一个任务",
+    "en": "Open a task first"
   },
   "app.focus_composer": {
     "zh-CN": "聚焦输入框",
@@ -6460,16 +6292,16 @@
     "en": "{p0} call unreported"
   },
   "broker.mode_now_builtin": {
-    "zh-CN": "已切换到 Cleo 内置浏览器。请再次调用 computer_tools 获取工具，然后截图。",
-    "en": "Switched to Cleo's built-in browser. Call computer_tools again for its tools, then take a screenshot."
+    "zh-CN": "已切换到 Cleo 内置浏览器。请再次调用 cleo_computer.list_tools 获取工具，然后截图。",
+    "en": "Switched to Cleo's built-in browser. Call cleo_computer.list_tools again for its tools, then take a screenshot."
   },
   "broker.mode_unchanged": {
     "zh-CN": "当前目标已经是{p0}，无需切换。",
     "en": "The target is already {p0}; nothing changed."
   },
   "broker.tool_not_in_mode": {
-    "zh-CN": "当前目标是{p1}，不能使用 {p0}。请调用 computer_tools 查看当前可用的工具，或用 computer_mode 切换目标。",
-    "en": "The current target is {p1}, so {p0} is unavailable. Call computer_tools for the available tools, or switch targets with computer_mode."
+    "zh-CN": "当前目标是{p1}，不能使用 {p0}。请调用 cleo_computer.list_tools 查看当前可用的工具，或用 computer_mode 切换目标。",
+    "en": "The current target is {p1}, so {p0} is unavailable. Call cleo_computer.list_tools for the available tools, or switch targets with computer_mode."
   },
   "broker.ub_available": {
     "zh-CN": "用户的 {p0} 已连接：需要用户已登录的网站时，可用 computer_mode 切换到 user_browser，在后台标签页中操作，不影响用户的鼠标键盘。",
@@ -6504,8 +6336,8 @@
     "en": "The connection to the user's browser ended or was cancelled by the user; the action was stopped."
   },
   "broker.ub_mode_now": {
-    "zh-CN": "已切换到用户的 {p0}。请再次调用 computer_tools 获取工具，然后用 user_browser_tabs 列出标签页。",
-    "en": "Switched to the user's {p0}. Call computer_tools again for its tools, then list tabs with user_browser_tabs."
+    "zh-CN": "已切换到用户的 {p0}。请再次调用 cleo_computer.list_tools 获取工具，然后用 user_browser_tabs 列出标签页。",
+    "en": "Switched to the user's {p0}. Call cleo_computer.list_tools again for its tools, then list tabs with user_browser_tabs."
   },
   "broker.ub_not_connected": {
     "zh-CN": "用户的浏览器没有通过 Cleo 扩展连接。请告诉用户在 设置 → 电脑操作 中连接浏览器，或改用 Cleo 内置浏览器。",
@@ -7280,8 +7112,8 @@
     "en": "Cancelled"
   },
   "swarms.mode": {
-    "zh-CN": "允许本对话自动启动蜂群",
-    "en": "Allow agents to start swarms in this chat"
+    "zh-CN": "允许本任务自动启动蜂群",
+    "en": "Allow agents to start swarms in this task"
   },
   "swarms.planner": {
     "zh-CN": "规划者",
@@ -7295,9 +7127,13 @@
     "zh-CN": "验证者",
     "en": "Verifier"
   },
-  "swarms.retry": {
-    "zh-CN": "重试未完成的任务",
-    "en": "Retry unfinished tasks"
+  "swarms.stop": {
+    "zh-CN": "停止后台蜂群",
+    "en": "Stop background Swarm"
+  },
+  "swarms.show": {
+    "zh-CN": "查看子任务",
+    "en": "Show subtasks"
   },
   "swarms.retry_warning": {
     "zh-CN": "保留已完成的结果。未完成的任务可能已经修改了文件，重试前可打开子会话查看。",
@@ -8098,5 +7934,69 @@
   "usage.top_tasks": {
     "zh-CN": "用量最多的任务",
     "en": "Top tasks"
+  },
+  "sidebar.archive": {
+    "zh-CN": "归档",
+    "en": "Archive"
+  },
+  "sidebar.archive_project": {
+    "zh-CN": "归档项目",
+    "en": "Archive project"
+  },
+  "sidebar.archive_project_value": {
+    "zh-CN": "归档项目 {p0}",
+    "en": "Archive project {p0}"
+  },
+  "sidebar.archive_blocked": {
+    "zh-CN": "运行或等待中，结束后再归档",
+    "en": "Finish or stop it before archiving"
+  },
+  "sidebar.archived_value": {
+    "zh-CN": "已归档“{p0}”",
+    "en": "Archived “{p0}”"
+  },
+  "sidebar.undo": {
+    "zh-CN": "撤销",
+    "en": "Undo"
+  },
+  "settings.archived_nav": {
+    "zh-CN": "已归档",
+    "en": "Archived"
+  },
+  "settings.archived_projects": {
+    "zh-CN": "项目",
+    "en": "Projects"
+  },
+  "settings.archived_empty": {
+    "zh-CN": "没有已归档的项目或任务。",
+    "en": "Nothing archived."
+  },
+  "settings.archived_restore": {
+    "zh-CN": "恢复",
+    "en": "Restore"
+  },
+  "settings.restore_chats_value": {
+    "zh-CN": "找到 {p0} 条，恢复为独立任务",
+    "en": "{p0} found; they return as standalone tasks"
+  },
+  "settings.archived_restore_value": {
+    "zh-CN": "恢复 {p0}",
+    "en": "Restore {p0}"
+  },
+  "settings.archived_delete": {
+    "zh-CN": "删除",
+    "en": "Delete"
+  },
+  "settings.archived_remove": {
+    "zh-CN": "移除",
+    "en": "Remove"
+  },
+  "settings.archived_delete_confirm": {
+    "zh-CN": "永久删除“{p0}”及其子任务？此操作无法撤销。",
+    "en": "Permanently delete “{p0}” and its subtasks? This can’t be undone."
+  },
+  "settings.archived_remove_project_confirm": {
+    "zh-CN": "从 Cleo 移除“{p0}”？本地文件会保留。",
+    "en": "Remove “{p0}” from Cleo? Local files are kept."
   }
 }

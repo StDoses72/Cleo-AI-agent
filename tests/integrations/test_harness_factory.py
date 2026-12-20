@@ -153,4 +153,5 @@ def test_legacy_routing_switch_never_changes_swarm_launches(tmp_path):
             tmp_path, productivity, computer_config_path=computer,
         )
         for memory in (adapter.memory_mcp, fresh.memory_mcp):
-            assert memory._tool_args(key) == [*memory.args, "--swarm-parent-key", key]
+            assert memory.session_args(key) == [
+                *memory.args, "--swarm-parent-key", key]

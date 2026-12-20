@@ -2,7 +2,7 @@
 
 [中文](CONFIGURATION.md) | [Documentation](README.en.md)
 
-`cleo.json` configures chat agents, directories, and tools. `harnesses.json` configures Productivity providers. Both files are validated on startup and contain private local configuration.
+`cleo.json` configures model connections, directories, and tools. `harnesses.json` configures the harnesses for development tasks. Both files are validated on startup and contain private local configuration.
 
 ## Configuration locations
 
@@ -32,13 +32,11 @@ Start with [the configuration template](../cleo/config/templates/cleo.example.js
   "active_profiles": {
     "agent": "primary",
     "directory": "default",
-    "shell": "default",
     "tools": "default"
   },
   "profiles": {
     "agents": {},
     "directories": {},
-    "shell": {},
     "tools": {}
   }
 }
@@ -57,9 +55,9 @@ This illustrates the registry structure; fill in the referenced profiles before 
 }
 ```
 
-`agent` selects foreground Cleo. Retired DreamAgent and background consolidation settings are ignored. Keys remain plaintext in the configuration file.
+`agent` selects the default model connection, which serves Cleo's own calls such as tracking usage by task. Development tasks use the harness's own login. Retired DreamAgent and background consolidation settings are ignored. Keys remain plaintext in the configuration file.
 
-Chat also supports subscription connections authenticated through official CLIs. See [subscription connections and DreamAgent (Chinese)](SUBSCRIPTION_CHAT.md).
+A model connection can also be a subscription authenticated through its official CLI. See [subscription connections (Chinese)](SUBSCRIPTION_CHAT.md).
 
 ## Directories and memory
 
@@ -72,7 +70,7 @@ Directory profiles resolve paths relative to `root_dir`:
 | `workspace_dir` | `workspace` | Workspace files |
 | `memory_dir` | `memory` | Task metadata and local state |
 | `session_index_path` | `memory/sessions.sqlite3` | Session registry |
-| `session_artifacts_dir` | `data/session_artifacts` | Large tool and browser artifacts |
+| `session_artifacts_dir` | `data/session_artifacts` | Large tool artifacts |
 | `runtime_state_path` | `data/runtime.json` | Navigation state |
 
 Legacy persona configuration is ignored. Existing `PERSONA.md` and `persona.sqlite3` remain untouched, are not read or injected, and are not converted into project preferences.
@@ -81,28 +79,11 @@ Cleo reads Codex and Claude Code history and preferences on demand. Old memory f
 
 `space` and `project` group Cleo tasks. `cwd` is the project directory used by a harness.
 
-## Shell and browser tools
+## Tools
 
-Shell profiles provide `sandbox_root`, command allowlisting, path checks, approval settings, timeouts, output limits, and audit logging. A typical profile is:
+The tools profile holds `codex_model`, the default model of `cleo-codex-mcp`. It does not select the model of a development harness.
 
-```json
-{
-  "sandbox_root": ".",
-  "audit_log_path": "data/shell_audit.log",
-  "require_allowlist": true,
-  "enforce_sandbox": true,
-  "require_approval": false,
-  "timeout_seconds": 30,
-  "max_output_chars": 12000,
-  "allowed_commands": ["python", "git"],
-  "include_platform_defaults": true,
-  "denied_patterns": []
-}
-```
-
-These are application controls, not an OS sandbox. Approval requires an interactive approval channel.
-
-The tools profile includes `tavily_api_key` for search and `codex_model` for the internal Codex tool/MCP default. Browser configuration selects its command, enabled state, domain restrictions, timeouts, and output limits. `allow_private_network` defaults to false. Each thread has its own browser session; artifacts are stored under `session_artifacts_dir/browser/`.
+Chat has been removed, so the `shell` profile and the `browser` and `tavily_api_key` fields of the tools profile are no longer used. They are ignored in an existing configuration and need not be deleted.
 
 ## Development harnesses
 

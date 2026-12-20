@@ -90,6 +90,7 @@ def test_goal_plans_in_readonly_and_verifies_the_actual_handoff(desk):
     assert "inspection evidence" in verify["prompt"] and "changes made" in verify["prompt"]
     run = board(desk)
     assert run["status"] == "completed"
+    assert run["anchorItemId"] == events[1]["item"]["id"]
     assert [task["id"] for task in run["tasks"]] == ["check", "verify", "verify_"]
     assert run["tasks"][-1]["after"] == ["check", "verify"]
     assert "完成修复" not in str(run) and "Inspect" not in str(run)
@@ -152,6 +153,8 @@ def test_explicit_graph_preserves_runtime_and_retry_only_repeats_unfinished_work
     with pytest.raises(ValueError):
         asyncio.run(desk.service.workflow_from_swarm(thread_id="parent", swarm_id=run["id"]))
     retried = asyncio.run(turn(desk, f"/swarm retry {run['id']}"))
+    assert board(desk)["anchorItemId"] == run["anchorItemId"] == events[1]["item"]["id"]
+    assert retried[1]["item"]["id"] != run["anchorItemId"]
     assert retried[-1]["type"] == "done" and retried[-2]["item"]["content"] == "last output"
     assert "first output" in desk.calls[2]["prompt"] and "second output" in desk.calls[3]["prompt"]
     assert [item["attempts"] for item in board(desk)["tasks"]] == [1, 2, 1]
@@ -242,3 +245,90 @@ def test_running_descendants_have_no_display_depth_ceiling(desk, monkeypatch):
     assert desk.service._ancestor_run_live(leaf)
     desk.store.update_manifest("planner-0", parent_session_id=parent)
     assert not desk.service._ancestor_run_live(leaf)
+
+
+def test_worker_approval_event_and_snapshot_keep_the_child_and_resolve_on_parent(desk, monkeypatch):
+    from cleo.routing.approvals import worker_approval
+    from cleo.routing.catalog import atomic_json
+
+    task_id = "task_" + "1" * 32
+    adapter = AsyncMock()
+
+    async def worker(routing, prompt, *, on_start, agent_id, **kwargs):
+        desk.store.create_session(session_id="child", parent_session_id="parent",
+                                  space="productivity", project="project",
+                                  owner_type="agent", provider="codex")
+        desk.store.update_manifest("child", routing_task_id=task_id, swarm_agent_id=agent_id,
+                                   swarm_role="worker", routing_permission_run_id="live-turn")
+        atomic_json(routing.state_path / "tasks" / f"{task_id}.json", {
+            "parent_session_id": "parent", "task_id": task_id, "agent_id": agent_id,
+            "role": "worker", "status": "running",
+            "attempts": [{"session_id": "child", "status": "running"}],
+        })
+        await on_start("child")
+        await worker_approval(desk.store, adapter, "parent", "child", task_id,
+                              {"id": "decision", "availableDecisions": ["accept", "cancel"]},
+                              run_id="live-turn")
+        return {"status": "completed", "response": "approved"}
+
+    async def emit(event):
+        if event["type"] == "approval-request":
+            request = event["request"]
+            assert request["threadId"] == "parent" and request["originThreadId"] == "child"
+            snapshot = await desk.service.load_thread(thread_id="parent", activate=False)
+            assert snapshot["pendingApprovals"] == [request]
+            await desk.service.resolve_approval(thread_id=request["threadId"],
+                                                approval_id=request["id"], decision="accept")
+
+    monkeypatch.setattr(RoutingService, "run_worker", worker)
+    asyncio.run(asyncio.wait_for(desk.service.stream_turn(
+        thread_id="parent", prompt='/swarm {"tasks":[{"id":"a","prompt":"run"}]}',
+        attachments=[], emit=emit, run_id="live-turn",
+    ), timeout=5))
+    adapter.resolve_approval.assert_awaited_once_with("child", "decision", "accept")
+
+
+def test_stopped_first_swarm_allows_normal_message_after_reopen(desk):
+    from cleo.harnesses.provider import ProviderTurn
+
+    async def scenario():
+        desk.store.update_manifest("parent", native_history="codex")
+        desk.replies = [desk.started]
+        running = asyncio.create_task(turn(desk, "/swarm check the build"))
+        await asyncio.wait_for(desk.started.wait(), 3)
+        await desk.service.cancel_run(thread_id="parent", run_id="live-turn")
+        await running
+        assert desk.store.load_manifest("parent")["status"] == "cancelled"
+        desk.store._native.forget("parent")
+        provider = desk.service._adapter()._provider("codex")
+        provider.native_history = "codex"
+        provider.prompt = AsyncMock(return_value=ProviderTurn(
+            "native-provider-new", "next", "completed", response="OK"))
+        events = await turn(desk, "continue here")
+        assert events[-1]["type"] == "done"
+        sent = provider.prompt.await_args.args[1]
+        assert "/swarm check the build" in sent and sent.endswith("continue here")
+        assert len(desk.calls) == 1
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("fresh", [False, True])
+def test_planner_keeps_original_verifier_with_returning_worker(desk, monkeypatch, fresh):
+    from cleo.desktop.swarm_runs import _plan
+
+    owner, reviewer = "agent_" + "1" * 32, "agent_" + "2" * 32
+    roster = [{"swarmId": "prior", "role": "worker", "agentId": owner},
+              {"swarmId": "prior", "role": "verifier", "agentId": reviewer}]
+    monkeypatch.setattr("cleo.desktop.swarm_runs.recent_agents", lambda service: roster)
+    plan = {"tasks": [{"id": "fix", "prompt": "Repair", "resume_agent_id": owner}]}
+    if fresh:
+        plan["verifier_agent_id"] = None
+    service = SimpleNamespace(
+        selection={"provider": "codex"}, productivity=desk.service.settings.productivity,
+        adapter=desk.adapter, run_worker=AsyncMock(return_value={
+            "status": "completed", "response": json.dumps(plan)}))
+    tasks, _ = asyncio.run(_plan(service, "recheck", "[]"))
+    assert reviewer in service.run_worker.await_args.args[0]
+    assert tasks[0]["resume_agent_id"] == owner
+    assert tasks[-1].get("resume_agent_id") == (None if fresh else reviewer)

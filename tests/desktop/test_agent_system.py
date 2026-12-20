@@ -40,22 +40,17 @@ def test_single_system_runs_the_space_member_with_only_the_given_options() -> No
     async def emit(event):
         events.append(event)
 
-    system = SingleAgentSystem({"non_productivity": runtime("chat"),
-                                "productivity": runtime("harness")})
-    asyncio.run(system.run_turn(TurnInput({"id": "c", "space": "non_productivity"}, "hi"), emit))
+    system = SingleAgentSystem(runtime("harness"))
     asyncio.run(system.run_turn(TurnInput(
         {"id": "t", "space": "productivity"}, "fix", [{"path": "a.txt"}],
         steer_ids=["s1"], display_prompt="Fix it",
     ), emit))
 
     assert calls == [
-        ("chat", "c", "hi", [], {}),
         ("harness", "t", "fix", [{"path": "a.txt"}],
          {"display_prompt": "Fix it", "steer_ids": ["s1"]}),
     ]
-    assert events == [{"type": "done"}, {"type": "done"}]
-    with pytest.raises(KeyError):
-        asyncio.run(system.run_turn(TurnInput({"id": "x", "space": "elsewhere"}, "hi"), emit))
+    assert events == [{"type": "done"}]
 
 
 def _without_agent_id(records):

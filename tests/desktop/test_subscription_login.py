@@ -5,7 +5,7 @@ import pytest
 
 from cleo.config.settings import AgentProfile
 from cleo.desktop.subscription_login import SubscriptionLogins
-from cleo.integrations.subscriptions import AgentMcp
+from cleo.integrations.subscriptions import SubscriptionConfig
 
 
 def test_login_cancel_closes_official_attempt_and_prevents_overlapping_logins(
@@ -37,7 +37,7 @@ def test_login_cancel_closes_official_attempt_and_prevents_overlapping_logins(
             return Login()
 
     monkeypatch.setattr("openai_codex.AsyncCodex", Client)
-    monkeypatch.setattr(AgentMcp, "codex_config", lambda _: None)
+    monkeypatch.setattr(SubscriptionConfig, "codex_config", lambda _: None)
 
     async def exercise():
         logins = SubscriptionLogins()

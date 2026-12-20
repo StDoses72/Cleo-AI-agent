@@ -1,7 +1,7 @@
 import { getLanguage } from "../electron/i18n.mjs";
 import { t as tr } from "../electron/i18n.mjs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { requestKey } from "./request-key";
+import { approvalOrigin, requestKey } from "./request-key";
 import { cleoClient } from "./services/cleoClient";
 import { boundTimeline, placeLiveItem } from "./timeline-cache";
 import { useTimelineHistory } from "./useTimelineHistory";
@@ -10,7 +10,6 @@ import type {
   SourceControlOp,
   Project,
   LocalSkill,
-  AgentInstructions,
   ApprovalDecision,
   ApprovalRequest,
   Attachment,
@@ -97,6 +96,13 @@ export function projectBranchName(branch: string | null | undefined): string | n
   return /^(?:No commits yet|Initial commit) on (.+)$/.exec(branch)?.[1] ?? branch;
 }
 
+function withoutRun(current: Record<string, string>, id: string, token: string) {
+  if (current[id] !== token) return current;
+  const next = { ...current };
+  delete next[id];
+  return next;
+}
+
 export function useCleoWorkspace() {
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
   /** Threads whose latest reply finished while the user was not looking at them. */
@@ -124,13 +130,14 @@ export function useCleoWorkspace() {
     if (retry) retry(); else setBootstrapVersion(version => version + 1);
   };
   // Navigation is local to each view; the shared snapshot still owns all timelines by ID.
-  const [workspaceSpace, setActiveSpace] = useState<WorkspaceSpace>("productivity");
-  const [workspaceProjectId, setActiveProjectId] = useState("cleo-agent");
-  const [workspaceThreadId, setActiveThreadId] = useState<string | null>("desktop-ui");
-  const activeSpace = workspaceSpace;
-  const activeProjectId = workspaceProjectId;
-  const activeThreadId = workspaceThreadId;
+  // Every task is a development task; the space stays in the records the backend sends.
+  const activeSpace: WorkspaceSpace = "productivity";
+  const [activeProjectId, setActiveProjectId] = useState("cleo-agent");
+  const [activeThreadId, setActiveThreadId] = useState<string | null>("desktop-ui");
   const [runs, setRuns] = useState<Record<string, string>>({});
+  const [backgroundRuns, setBackgroundRuns] = useState<Record<string, string>>({});
+  const backgroundLocks = useRef(new Map<string, string>());
+  const [restoredBackgrounds, setRestoredBackgrounds] = useState<Record<string, string>>({});
   const [restoredRuns, setRestoredRuns] = useState<Record<string, string>>({});
   const [recoveryErrors, setRecoveryErrors] = useState<Record<string, string>>({});
   const runLocks = useRef(new Map<string, string>());
@@ -140,7 +147,7 @@ export function useCleoWorkspace() {
   const usageReads = useRef(new Map<string, number>());
   const usageRevisions = useRef(new Map<string, string>());
   const [startingKeys, setStartingKeys] = useState<string[]>([]);
-  const runningThreadIds = Object.keys(runs);
+  const runningThreadIds = Object.keys({ ...backgroundRuns, ...runs });
   const running = Boolean(activeThreadId && runs[activeThreadId]);
   const anyRunning = runningThreadIds.length > 0 || startingKeys.length > 0;
   const [drafts, setDrafts] = useState<Record<string, ComposerDraft>>({});
@@ -166,9 +173,6 @@ export function useCleoWorkspace() {
   const [modelSettings, setModelSettings] = useState<ModelSettings | null>(null);
   const [modelSettingsLoading, setModelSettingsLoading] = useState(false);
   const [modelSettingsError, setModelSettingsError] = useState<string | null>(null);
-  const [agentInstructions, setAgentInstructions] = useState<AgentInstructions | null>(null);
-  const [agentInstructionsLoading, setAgentInstructionsLoading] = useState(false);
-  const [agentInstructionsError, setAgentInstructionsError] = useState<string | null>(null);
   const [runtimeCatalog, setRuntimeCatalog] = useState<RuntimeCatalog | null>(null);
   const [productivityModels, setProductivityModels] = useState<Record<string, ProductivityModelCatalog>>({});
   const [runtimeModelsLoading, setRuntimeModelsLoading] = useState<string | null>(null);
@@ -181,7 +185,6 @@ export function useCleoWorkspace() {
   const approvalSending = useRef(new Set<string>());
   const [approvalErrors, setApprovalErrors] = useState<Record<string, string>>({});
   const approvalVersions = useRef(new Map<string, number>());
-  const [draftProfileId, setDraftProfileId] = useState("");
   const [draftProvider, setDraftProvider] = useState("");
   const [draftModel, setDraftModel] = useState("");
   const [draftEffort, setDraftEffort] = useState<RuntimeProfile["effort"]>(null);
@@ -231,15 +234,15 @@ export function useCleoWorkspace() {
   const selectionRef = useRef(0);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
-  const selectionBySpaceRef = useRef<Partial<Record<ThreadSpace, {
-    projectId: string;
-    threadId: string | null;
-  }>>>({});
   const draftKey = activeThreadId ?? `new:${activeSpace}:${activeProjectId}`;
   const startingRun = startingKeys.includes(draftKey);
-  const approvalPendingId = pendingApprovals.find(request => request.threadId === activeThreadId
-    && approvalPending.includes(requestKey(request.threadId, request.id)))?.id ?? null;
-  const approvalError = activeThreadId ? approvalErrors[activeThreadId] ?? null : null;
+  // A worker's approval is answered through the conversation that owns it (`threadId`) but asked
+  // from the worker (`originThreadId`): it shows there first, and in its owner while no worker of its own is open.
+  const activeApproval = activeThreadId ? pendingApprovals.find(request => approvalOrigin(request) === activeThreadId)
+    ?? pendingApprovals.find(request => request.threadId === activeThreadId) ?? null : null;
+  const approvalPendingId = activeApproval && approvalPending.includes(requestKey(activeApproval.threadId, activeApproval.id))
+    ? activeApproval.id : null;
+  const approvalError = activeThreadId ? approvalErrors[activeApproval?.threadId ?? activeThreadId] ?? null : null;
   const draft = drafts[draftKey] ?? emptyDraft;
   const updateDraft = (key: string, update: (draft: ComposerDraft) => ComposerDraft) => {
     setDrafts((current) => ({ ...current, [key]: update(current[key] ?? emptyDraft) }));
@@ -285,10 +288,12 @@ export function useCleoWorkspace() {
           .map(thread => [thread.id, thread.activeRunId!]));
         for (const [id, token] of Object.entries(restored)) runLocks.current.set(id, token);
         setRuns(restored); setRestoredRuns(restored);
+        const jobs = Object.fromEntries(loaded.threads.filter(t => t.backgroundRunId).map(t => [t.id, t.backgroundRunId!]));
+        backgroundLocks.current = new Map(Object.entries(jobs));
+        setBackgroundRuns(jobs); setRestoredBackgrounds(jobs);
         setPendingApprovals(loaded.threads.flatMap(thread => thread.pendingApprovals ?? []));
         for (const thread of loaded.threads) questions.restore(thread.id, thread.pendingQuestions ?? [], questions.version(thread.id));
         setRuntimeCatalog(catalog);
-        setDraftProfileId(catalog.defaultNonProductivityProfile);
         setDraftProvider(catalog.defaultProductivityProvider);
         setDraftModel(
           catalog.productivityProviders.find(
@@ -299,14 +304,11 @@ export function useCleoWorkspace() {
           (thread) => thread.id === loaded.activeThreadId,
         ) ?? loaded.threads[0];
         if (initialThread) {
-          setActiveSpace(initialThread.space);
           setActiveProjectId(initialThread.projectId);
           setActiveThreadId(initialThread.id);
           readTaskUsage(initialThread.id);
         } else {
-          const initialSpace = loaded.activeSpace ?? "productivity";
-          const initialProject = defaultProjectFor(loaded.projects, initialSpace);
-          setActiveSpace(initialSpace);
+          const initialProject = defaultProjectFor(loaded.projects, activeSpace);
           setActiveProjectId(initialProject?.id ?? loaded.projects[0]?.id ?? "");
           setActiveThreadId(null);
         }
@@ -322,21 +324,18 @@ export function useCleoWorkspace() {
   }, [bootstrapVersion]);
 
   const activeThread = useMemo(
-    () => snapshot?.threads.find((thread) => thread.id === activeThreadId) ?? null,
-    [activeThreadId, snapshot],
+    () => {
+      const selected = snapshot?.threads.find(thread => thread.id === activeThreadId);
+      if (!selected) return null;
+      const backgroundRunId = backgroundRuns[selected.id];
+      return backgroundRunId === selected.backgroundRunId ? selected : { ...selected, backgroundRunId };
+    },
+    [activeThreadId, snapshot, backgroundRuns],
   );
   const activeProject = useMemo(
     () => snapshot?.projects.find((project) => project.id === activeProjectId) ?? null,
     [activeProjectId, snapshot],
   );
-  useEffect(() => {
-    if (activeProject?.space !== activeSpace) return;
-    selectionBySpaceRef.current[activeSpace] = {
-      projectId: activeProjectId,
-      threadId: activeThreadId,
-    };
-  }, [activeSpace, activeProject, activeProjectId, activeThreadId]);
-
   // The displayed permissions and create_thread payload share the same native values.
   const draftPermissionUpdate = useMemo(() => {
     const provider = runtimeCatalog?.productivityProviders.find(candidate => candidate.id === draftProvider);
@@ -362,22 +361,6 @@ export function useCleoWorkspace() {
   }, [draftPermissions, draftProvider, runtimeCatalog, lastPermissions]);
 
   const draftRuntime = useMemo<RuntimeProfile>(() => {
-    if (activeSpace === "chat") {
-      const profile = runtimeCatalog?.nonProductivityProfiles.find(
-        (candidate) => candidate.id === draftProfileId,
-      ) ?? runtimeCatalog?.nonProductivityProfiles[0];
-      return {
-        profileId: profile?.id,
-        routingMode: runtimeCatalog?.defaultRoutingMode ?? "auto",
-        provider: profile?.provider ?? "Cleo",
-        model: profile?.model ?? tr("connectionwizard.choose_model"),
-        effort: "high",
-        access: "workspace-write",
-        approval: tr("usecleoworkspace.cleo_tool_policy"),
-        contextWindow: 0,
-        editable: false,
-      };
-    }
     const provider = runtimeCatalog?.productivityProviders.find(
       (candidate) => candidate.id === draftProvider,
     );
@@ -394,7 +377,7 @@ export function useCleoWorkspace() {
       contextWindow: 0,
       editable: false,
     };
-  }, [activeSpace, draftEffort, draftPermissionUpdate, draftServiceTier, draftModel, draftProfileId, draftProvider, runtimeCatalog]);
+  }, [draftEffort, draftPermissionUpdate, draftServiceTier, draftModel, draftProvider, runtimeCatalog]);
 
   // What the pill and card show for the active task: its live runtime, or the pick awaiting handoff.
   const activeThreadRuntime = useMemo(() => activeThread?.runtime
@@ -416,14 +399,13 @@ export function useCleoWorkspace() {
 
   const skillKey = `${draftRuntime.provider}:${activeProject?.path ?? ""}`;
   useEffect(() => {
-    if (activeThread || activeSpace !== "productivity"
-        || !runtimeCatalog?.productivityProviders.some(provider => provider.id === draftRuntime.provider)) return;
+    if (activeThread || !runtimeCatalog?.productivityProviders.some(provider => provider.id === draftRuntime.provider)) return;
     let cancelled = false;
     void cleoClient.getLocalSkills(draftRuntime.provider, activeProject?.path)
       .then((skills) => { if (!cancelled) setDraftSkills({ key: skillKey, skills }); })
       .catch(() => { if (!cancelled) setDraftSkills({ key: skillKey, skills: [] }); });
     return () => { cancelled = true; };
-  }, [activeThread?.id, activeSpace, skillKey, runtimeCatalog]);
+  }, [activeThread?.id, skillKey, runtimeCatalog]);
 
   useEffect(() => {
     focusRef.current = {
@@ -486,7 +468,7 @@ export function useCleoWorkspace() {
     const refreshed = await operation();
     setSnapshot(current => {
       if (!current) return refreshed;
-      const live = new Map(current.threads.filter(thread => runLocks.current.has(thread.id)
+      const live = new Map(current.threads.filter(thread => runLocks.current.has(thread.id) || backgroundLocks.current.has(thread.id)
         || threadVersions.current.get(thread.id) !== versions.get(thread.id)).map(thread => [thread.id, thread]));
       const usage = new Map(current.threads.map(thread => [thread.id, thread.taskUsage]));
       return { ...refreshed, threads: [
@@ -495,6 +477,14 @@ export function useCleoWorkspace() {
       ] };
     });
     return refreshed;
+  };
+  /** What an operation put away leaves the workspace, though a refresh keeps a conversation read
+   * meanwhile: listed before `refreshed` and missing from it. Only one created meanwhile stays, or
+   * one a run still holds (the archiving path itself releases its own lock first). */
+  const forgetRemoved = (listed: Set<string>, refreshed: WorkspaceSnapshot) => {
+    const kept = new Set(refreshed.threads.map(thread => thread.id));
+    setSnapshot(current => current && { ...current, threads: current.threads.filter(thread => kept.has(thread.id)
+      || !listed.has(thread.id) || runLocks.current.has(thread.id)) });
   };
 
   // A node receives its threadId after its first "running" event. Fetch just that
@@ -533,7 +523,7 @@ export function useCleoWorkspace() {
     }
   };
 
-  // An existing chat can override the default. Ask the host for its effective mode.
+  // An existing task can override the default. Ask the host for its effective mode.
   const refreshSwarmMode = (mode: "manual" | "auto") => {
     setRuntimeCatalog(current => current && { ...current, defaultRoutingMode: mode });
     if (!activeThread || activeThread.space !== "productivity") return;
@@ -629,6 +619,13 @@ export function useCleoWorkspace() {
           ]);
           questions.restore(id, loaded.pendingQuestions ?? [], questionVersion);
           setRecoveryErrors(current => ({ ...current, [id]: "" }));
+          // The window may have reloaded between the coordinator's reply and
+          // the handoff to its background graph.
+          if (loaded.backgroundRunId === token && !backgroundLocks.current.has(id)) {
+            backgroundLocks.current.set(id, token);
+            setBackgroundRuns(current => ({ ...current, [id]: token }));
+            setRestoredBackgrounds(current => ({ ...current, [id]: token }));
+          }
           if (loaded.activeRunId) {
             if (loaded.activeRunId !== token) {
               runLocks.current.set(id, loaded.activeRunId);
@@ -651,6 +648,34 @@ export function useCleoWorkspace() {
     void refresh();
     return () => { active = false; window.clearTimeout(timer); };
   }, [restoredRuns]);
+  // After a reload the backend still owns the original stream. Observe its
+  // approvals and completion without replacing an overlapping foreground reply.
+  useEffect(() => {
+    if (!Object.keys(restoredBackgrounds).length) return;
+    let active = true;
+    let timer: number;
+    const refresh = async () => {
+      await Promise.all(Object.entries(restoredBackgrounds).map(async ([id, token]) => {
+        const version = approvalVersions.current.get(id);
+        const loaded = await cleoClient.loadThread(id, false).catch(() => null);
+        if (!active || !loaded || backgroundLocks.current.get(id) !== token) return;
+        if (version === approvalVersions.current.get(id)) setPendingApprovals(current => [
+          ...current.filter(request => request.threadId !== id || !request.originThreadId),
+          ...(loaded.pendingApprovals ?? []).filter(request => request.originThreadId),
+        ]);
+        if (loaded.backgroundRunId === token) return;
+        backgroundLocks.current.delete(id);
+        setBackgroundRuns(current => withoutRun(current, id, token));
+        setRestoredBackgrounds(current => withoutRun(current, id, token));
+        if (!runLocks.current.has(id)) updateThread(id, current => history.isFollowing(id)
+          ? loaded : { ...current, status: loaded.status, backgroundRunId: null });
+        void refreshWorkspace(() => cleoClient.loadWorkspace()).catch(() => {});
+      }));
+      if (active) timer = window.setTimeout(() => void refresh(), 1500);
+    };
+    void refresh();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [restoredBackgrounds]);
   const openedThread = useRef<string | null>(null);
   useEffect(() => {
     setSnapshot(current => current && { ...current, threads: current.threads.map(thread =>
@@ -695,45 +720,6 @@ export function useCleoWorkspace() {
     return () => { window.removeEventListener("blur", release); window.removeEventListener("focus", back); };
   }, []);
 
-  const selectSpace = (space: WorkspaceSpace) => {
-    clearLoadingError();
-    if (space === activeSpace) return;
-    selectionRef.current += 1;
-    setActiveSpace(space);
-    if (!snapshot) return;
-    const saved = selectionBySpaceRef.current[space];
-    const savedProject = snapshot.projects.find(
-      (project) => project.id === saved?.projectId && project.space === space,
-    );
-    if (saved && savedProject) {
-      const savedThread = snapshot.threads.find(
-        (thread) => thread.id === saved.threadId && thread.projectId === savedProject.id
-          && thread.space === space,
-      );
-      const next = savedThread ?? (saved.threadId === null ? null : snapshot.threads.find(
-        (thread) => thread.projectId === savedProject.id && thread.space === space,
-      ));
-      setActiveProjectId(savedProject.id);
-      setActiveThreadId(next?.id ?? null);
-      return;
-    }
-    const projectForSpace = defaultProjectFor(snapshot.projects, space);
-    const preferredProjectId =
-      activeProject?.space === space
-        ? activeProjectId : projectForSpace?.id ?? "";
-    const next =
-      snapshot.threads.find(
-        (thread) => thread.space === space && thread.projectId === preferredProjectId,
-      ) ?? snapshot.threads.find((thread) => thread.space === space);
-    if (next) {
-      setActiveProjectId(next.projectId);
-      setActiveThreadId(next.id);
-    } else {
-      setActiveProjectId(projectForSpace?.id ?? "");
-      setActiveThreadId(null);
-    }
-  };
-
   /** Purpose: Move the unsent draft to another project without losing its text.
    * Input: a project of the current space. Output: the draft is parked there and shown;
    * saved threads keep the project they ran in, so a thread on screen is simply left.
@@ -763,7 +749,6 @@ export function useCleoWorkspace() {
     const selection = ++selectionRef.current;
     const version = threadVersions.current.get(threadId);
     if (thread) {
-      setActiveSpace(thread.space);
       setActiveProjectId(thread.projectId);
       setActiveThreadId(threadId);
       markThreadRead(threadId);
@@ -824,7 +809,6 @@ export function useCleoWorkspace() {
             history: { ...current.history, total: Math.max(current.history.total, loaded.history?.total ?? 0) } } : {};
           return { ...loaded, ...newer, ...timeline };
         });
-        setActiveSpace(loaded.space);
         setActiveProjectId(loaded.projectId);
         // Last, with the conversation on screen.
         readTaskUsage(threadId);
@@ -843,9 +827,6 @@ export function useCleoWorkspace() {
   const startNewThread = (projectId?: string) => {
     selectionRef.current += 1;
     if (projectId) setActiveProjectId(projectId);
-    if (activeSpace === "chat" && runtimeCatalog?.defaultNonProductivityProfile) {
-      setDraftProfileId(runtimeCatalog.defaultNonProductivityProfile);
-    }
     if (activeThread?.space === "productivity") {
       setDraftProvider(activeThreadRuntime?.provider ?? draftProvider);
       setDraftModel(activeThreadRuntime?.model ?? draftModel);
@@ -866,27 +847,20 @@ export function useCleoWorkspace() {
   /** What creating a task from the draft on screen asks for. `prepareDraftAhead` asks for the
    * same, so the session it opens is the one creating the task takes. */
   const newThreadRequest = () => {
-    const space: ThreadSpace = activeSpace === "chat" ? "chat" : "productivity";
+    const space: ThreadSpace = activeSpace;
     const project = snapshot?.projects.find(
       (candidate) => candidate.id === activeProjectId && candidate.space === space,
-    ) ?? (space === "productivity"
-      ? snapshot?.projects.find((candidate) => candidate.id === GENERAL_PRODUCTIVITY_PROJECT)
-      : undefined)
+    ) ?? snapshot?.projects.find((candidate) => candidate.id === GENERAL_PRODUCTIVITY_PROJECT)
       ?? snapshot?.projects.find((candidate) => candidate.space === space);
     // Development work binds no folder by default: it belongs to the general project.
-    const options: CreateThreadOptions = space === "chat"
-      ? {
-          projectPath: project?.path,
-          profileId: draftProfileId || runtimeCatalog?.defaultNonProductivityProfile,
-        }
-      : {
-          projectPath: project?.managed ? undefined : project?.path,
-          provider: draftProvider || runtimeCatalog?.defaultProductivityProvider,
-          model: draftModel || undefined,
-          effort: draftEffort ?? undefined,
-          serviceTier: draftRuntime.supportsFastMode ? draftServiceTier : undefined,
-          ...draftPermissionUpdate,
-        };
+    const options: CreateThreadOptions = {
+      projectPath: project?.managed ? undefined : project?.path,
+      provider: draftProvider || runtimeCatalog?.defaultProductivityProvider,
+      model: draftModel || undefined,
+      effort: draftEffort ?? undefined,
+      serviceTier: draftRuntime.supportsFastMode ? draftServiceTier : undefined,
+      ...draftPermissionUpdate,
+    };
     return { space, project, projectId: project?.id ?? GENERAL_PRODUCTIVITY_PROJECT, options };
   };
   // The draft request last prepared, and when: asked again after a while, or once it changes.
@@ -894,9 +868,9 @@ export function useCleoWorkspace() {
   /** Purpose: Open the session a new development task would start with while its first message
    * is written, so sending does not wait for the harness and its tools to start (#183). */
   const prepareDraftAhead = () => {
-    if (activeThreadId !== null || activeSpace === "chat" || !snapshot || !runtimeCatalog) return;
-    const { space, projectId, options } = newThreadRequest();
-    if (space !== "productivity" || !options.provider) return;
+    if (activeThreadId !== null || !snapshot || !runtimeCatalog) return;
+    const { projectId, options } = newThreadRequest();
+    if (!options.provider) return;
     const key = JSON.stringify([projectId, options]);
     const now = Date.now();
     if (preparedDraft.current.key === key && now - preparedDraft.current.at < 5000) return;
@@ -916,12 +890,9 @@ export function useCleoWorkspace() {
   const createThread = async () => {
     const selection = ++selectionRef.current;
     const { space, project, projectId, options } = newThreadRequest();
-    if (!project && space === "chat") throw new Error(tr("usecleoworkspace.open_a_working_directory_first"));
     const thread = await cleoClient.createThread(space, projectId, options);
-    if (space !== "chat") {
-      rememberPermissions(draftProvider || runtimeCatalog?.defaultProductivityProvider,
-        draftPermissionUpdate.access, draftPermissionUpdate.approval);
-    }
+    rememberPermissions(draftProvider || runtimeCatalog?.defaultProductivityProvider,
+      draftPermissionUpdate.access, draftPermissionUpdate.approval);
     if (!project) {
       // An older backend lists general only after its first task; reload so the thread has a home.
       await refreshWorkspace(() => cleoClient.loadWorkspace()).catch(() => {});
@@ -946,11 +917,10 @@ export function useCleoWorkspace() {
     workspacePickerOpen.current = true;
     setChoosingWorkspace(true);
     const selection = selectionRef.current;
-    const space: ThreadSpace = activeSpace === "chat" ? "chat" : "productivity";
     try {
       const projectPath = await cleoClient.pickWorkspace();
       if (!projectPath) return null;
-      const refreshed = await refreshWorkspace(() => cleoClient.addProject(space, projectPath));
+      const refreshed = await refreshWorkspace(() => cleoClient.addProject(activeSpace, projectPath));
       const projectId = refreshed.selectedProjectId;
       if (!projectId || !refreshed.projects.some(project => project.id === projectId)) {
         throw new Error(tr("usecleoworkspace.folder_added_but_its_project_could_not_be_located_select_it_in_the_project_list"));
@@ -960,7 +930,6 @@ export function useCleoWorkspace() {
           retargetDraft(projectId);
         } else {
           selectionRef.current += 1;
-          setActiveSpace(space);
           setActiveProjectId(projectId);
           setActiveThreadId(null);
         }
@@ -1127,6 +1096,7 @@ export function useCleoWorkspace() {
     // events above (the task logs the message before the harness is asked).
     let delivery: "received" | "not-received" | "unknown" | "already-delivered" | null = null;
     // Refresh the task list as a swarm creates child sessions and reports their progress.
+    let detached = false;
     let delegating = /^\/swarm\s/.test(prompt) && thread.space === "productivity" && !thread.parentId
       && !thread.routingTaskId && !thread.workflowSession;
     let lastListRefresh = 0;
@@ -1134,13 +1104,29 @@ export function useCleoWorkspace() {
       lastListRefresh = Date.now();
       void refreshWorkspace(() => cleoClient.loadWorkspace()).catch(() => {});
     };
+    let removed: { listed: Set<string>; refreshed: WorkspaceSnapshot } | null = null;
     const subtaskPoll = window.setInterval(() => { if (delegating && Date.now() - lastListRefresh > 4000) refreshSubtasks(); }, 4000);
     // The workflow node sessions this run carried live output for.
     const nodeThreads = new Set<string>();
     try {
       const timing = { clickedAt, requestedAt: Date.now(), stages: windowStages };
       for await (const event of cleoClient.streamTurn(threadId, prompt, pendingAttachments, token, timing)) {
-        if (runLocks.current.get(threadId) !== token) return true;
+        if ((detached ? backgroundLocks : runLocks).current.get(threadId) !== token) return true;
+        if (event.type === "swarm-background" || (event.type === "turn-started" && event.backgroundRunId)) {
+          if (event.backgroundRunId !== token) continue;
+          detached = delegating = true;
+          backgroundLocks.current.set(threadId, token);
+          setBackgroundRuns(current => ({ ...current, [threadId]: token }));
+          runLocks.current.delete(threadId);
+          setRuns(current => withoutRun(current, threadId, token));
+          questions.finish(threadId);
+          const waiting = queuesRef.current[threadId] ?? [];
+          if (waiting.length && !waiting.some(item => item.deliveryId) && !cancellingRuns.current.has(token)) {
+            setQueues(current => ({ ...current, [threadId]: [] }));
+            void sendQueuedMessages(thread, waiting);
+          }
+          if (event.type === "swarm-background") continue;
+        }
         // Only the turn itself acknowledges the message; runtime or usage updates can precede a
         // failure to start, and do not mean the message was delivered.
         if (event.type === "turn-started" || event.type === "upsert-item" || event.type === "done"
@@ -1151,7 +1137,7 @@ export function useCleoWorkspace() {
           touchThread(threadId, event.lastQueryAt);
         } else if (event.type === "turn-started") {
           turnId = event.item.turnId ?? event.item.id;
-          updateThread(threadId, current => ({ ...current, steerReady: true,
+          updateThread(threadId, current => ({ ...current, steerReady: !detached,
             items: placeLiveItem(current.items, event.item, false, userItem.id, current.history?.epoch) }));
         } else if (event.type === "upsert-item") {
           const projected = { ...event.item, turnId: event.item.turnId ?? turnId };
@@ -1213,21 +1199,21 @@ export function useCleoWorkspace() {
             terminal: [...(current.terminal ?? []), event.chunk],
           }));
         } else if (event.type === "refresh") {
+          const listed = new Set(snapshotRef.current?.threads.map(item => item.id));
           const refreshed = await refreshWorkspace(() => cleoClient.loadWorkspace());
+          // The command took this conversation away (`/archive`); this turn's lock still keeps it
+          // listed, so it is put away once the lock is released.
+          removed = refreshed.threads.some(item => item.id === threadId) ? null : { listed, refreshed };
           const next = refreshed.threads.find((item) => item.id === event.activeThreadId);
           if (canNavigate()) {
-            setActiveSpace(event.space);
             setActiveThreadId(event.activeThreadId);
             if (next) setActiveProjectId(next.projectId);
           }
-        } else if (event.type === "navigate-space") {
-          if (canNavigate()) selectSpace(event.space);
-        } else if (event.type === "request-attachment") {
-          const selected = await cleoClient.pickAttachments();
-          appendAttachments(selected, threadId);
         } else if (event.type === "approval-request") {
           approvalVersions.current.set(threadId, (approvalVersions.current.get(threadId) ?? 0) + 1);
           const request = { ...event.request, threadId };
+          // A worker can ask before the subtask poll has listed it.
+          if (request.originThreadId && !snapshotRef.current?.threads.some(thread => thread.id === request.originThreadId)) refreshSubtasks();
           setPendingApprovals((current) => [
             ...current.filter((candidate) => candidate.threadId !== threadId || candidate.id !== request.id),
             request,
@@ -1239,6 +1225,7 @@ export function useCleoWorkspace() {
             (candidate) => candidate.threadId !== threadId || candidate.id !== event.response.id,
           ));
         } else if (event.type === "done") {
+          if (detached) continue;
           updateThread(threadId, (current) => ({
             ...current,
             summary: event.summary,
@@ -1250,7 +1237,7 @@ export function useCleoWorkspace() {
           failure = event.message;
           updateThread(threadId, (current) => ({
             ...current,
-            status: "attention",
+            status: detached ? current.status : "attention",
             items: [
               ...current.items,
               {
@@ -1266,13 +1253,13 @@ export function useCleoWorkspace() {
         }
       }
     } catch (error) {
-      if (runLocks.current.get(threadId) !== token) return true;
+      if ((detached ? backgroundLocks : runLocks).current.get(threadId) !== token) return true;
       failed = true;
       failure = error instanceof Error
         ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : tr("usecleoworkspace.try_again_later");
       updateThread(threadId, (current) => ({
         ...current,
-        status: "attention",
+        status: detached ? current.status : "attention",
         items: [
           ...current.items,
           {
@@ -1288,6 +1275,17 @@ export function useCleoWorkspace() {
       window.clearInterval(subtaskPoll);
       // Nothing of theirs comes live any more; what they did is read as saved.
       for (const id of nodeThreads) nodeLive.current.delete(id);
+      if (detached && backgroundLocks.current.get(threadId) === token) {
+        backgroundLocks.current.delete(threadId);
+        setBackgroundRuns(current => withoutRun(current, threadId, token));
+        setPendingApprovals(current => current.filter(request => request.threadId !== threadId || !request.originThreadId));
+        if (!runLocks.current.has(threadId)) {
+          updateThread(threadId, current => ({ ...current, status: failed ? "attention" : "completed" }));
+          if (history.isActive(threadId) && history.isFollowing(threadId) && thread.history)
+            await history.load("latest", { keepPosition: true, preserveUnpersisted: true });
+        }
+        markReplyFinished(threadId);
+      }
       // The final states of this turn's subtasks.
       if (delegating) refreshSubtasks();
       if (delivery === "not-received") accepted = false;
@@ -1326,8 +1324,9 @@ export function useCleoWorkspace() {
         }
         runLocks.current.delete(threadId);
         setRuns(current => { const next = { ...current }; if (next[threadId] === token) delete next[threadId]; return next; });
+        if (removed) forgetRemoved(removed.listed, removed.refreshed);
         setPendingApprovals((current) => current.filter(
-          (candidate) => candidate.threadId !== threadId,
+          (candidate) => candidate.threadId !== threadId || Boolean(candidate.originThreadId && backgroundLocks.current.has(threadId)),
         ));
         questions.finish(threadId);
         if (history.isActive(threadId) && history.isFollowing(threadId) && thread.history) await history.load("latest", { keepPosition: true });
@@ -1335,7 +1334,7 @@ export function useCleoWorkspace() {
         // A message whose delivery is unknown waits for the user to send it again, and the
         // messages queued with it wait too: none is sent ahead of it on its own (#210).
         const waiting = queuesRef.current[threadId] ?? [];
-        if (!failed && !cancellingRuns.current.has(token) && waiting.length
+        if (!removed && !failed && !cancellingRuns.current.has(token) && waiting.length
             && !waiting.some(item => item.deliveryId) && !runLocks.current.has(threadId)) {
           setQueues(current => ({ ...current, [threadId]: [] }));
           void sendQueuedMessages(thread, waiting);
@@ -1376,6 +1375,22 @@ export function useCleoWorkspace() {
     if (!submitted) updateQueue(thread.id, current => [...queued, ...current]);
   };
 
+  const cancelBackground = async () => {
+    const id = activeThreadId;
+    const token = id && backgroundLocks.current.get(id);
+    if (!id || !token || cancellingRuns.current.has(token)) return;
+    cancellingRuns.current.add(token);
+    try {
+      await cleoClient.cancelRun(id, token);
+    } catch (error) {
+      if (backgroundLocks.current.get(id) === token) updateDraft(id, current => ({
+        ...current, error: error instanceof Error ? error.message : tr("usecleoworkspace.could_not_stop"),
+      }));
+    } finally {
+      cancellingRuns.current.delete(token);
+    }
+  };
+
   const cancelRun = async () => {
     const threadId = activeThreadId;
     const token = threadId ? runLocks.current.get(threadId) : undefined;
@@ -1408,7 +1423,7 @@ export function useCleoWorkspace() {
     setRecoveryErrors(current => ({ ...current, [threadId]: "" }));
     questions.finish(threadId);
     setPendingApprovals((current) => current.filter(
-      (candidate) => candidate.threadId !== threadId,
+      (candidate) => candidate.threadId !== threadId || Boolean(candidate.originThreadId && backgroundLocks.current.has(threadId)),
     ));
     updateThread(threadId, (current) => ({
       ...current,
@@ -1428,7 +1443,7 @@ export function useCleoWorkspace() {
   };
 
   const resolveApproval = async (decision: ApprovalDecision) => {
-    const request = pendingApprovals.find(candidate => candidate.threadId === activeThreadId);
+    const request = activeApproval;
     if (!request) return;
     const key = requestKey(request.threadId, request.id);
     if (approvalSending.current.has(key)) return;
@@ -1642,12 +1657,8 @@ export function useCleoWorkspace() {
       });
       return;
     }
-    if (activeSpace === "productivity" && update.serviceTier) {
-      setDraftServiceTier(update.serviceTier);
-    }
-    if (activeSpace === "productivity" && update.effort) {
-      setDraftEffort(update.effort);
-    }
+    if (update.serviceTier) setDraftServiceTier(update.serviceTier);
+    if (update.effort) setDraftEffort(update.effort);
     const threadId = activeThreadId;
     if (!threadId) return;
     const selection = selectionRef.current;
@@ -1661,20 +1672,6 @@ export function useCleoWorkspace() {
         loadingRetry.current = () => updateRuntime(update);
         setLoadingError(error instanceof Error ? error.message : tr("usecleoworkspace.could_not_update_run_settings"));
       });
-  };
-
-  const selectNonProductivityProfile = async (profileId: string) => {
-    setDraftProfileId(profileId);
-    if (activeSpace !== "chat" || !activeThreadId) return;
-    const runtime = await cleoClient.updateRuntime(activeThreadId, { profileId });
-    setSnapshot((current) => current
-      ? {
-          ...current,
-          runtime,
-          threads: current.threads.map((thread) =>
-            thread.id === activeThreadId ? { ...thread, runtime } : thread),
-        }
-      : current);
   };
 
   /** Purpose: Discover models in the task directory without mixing provider responses.
@@ -1863,7 +1860,7 @@ export function useCleoWorkspace() {
    */
   const sendInWorktree = async (prompt: string) => {
     const project = activeProject;
-    if (!project?.path || project.managed || activeThreadId !== null || activeSpace !== "productivity") return sendPrompt(prompt);
+    if (!project?.path || project.managed || activeThreadId !== null) return sendPrompt(prompt);
     // One worktree per send: a second Enter while git is still working does nothing.
     if (creatingWorktreeRef.current) return false;
     creatingWorktreeRef.current = true;
@@ -1937,7 +1934,7 @@ export function useCleoWorkspace() {
   /** Before a git action or a guarded send: the roots of every project involved are known. */
   const resolveRunningRoots = async (project: Project) => {
     const involved = [project, ...[...gitMutations.current].map(projectById),
-      ...(snapshot?.threads ?? []).filter(thread => thread.status === "running" || runLocks.current.has(thread.id)).map(thread => projectById(thread.projectId)),
+      ...(snapshot?.threads ?? []).filter(thread => thread.status === "running" || backgroundLocks.current.has(thread.id) || runLocks.current.has(thread.id)).map(thread => projectById(thread.projectId)),
       // New tasks still being created hold their project too.
       ...[...runLocks.current.keys()].filter(key => key.startsWith("new:productivity:")).map(key => projectById(key.slice("new:productivity:".length)))];
     await Promise.all(involved.map(resolveCheckoutRoot));
@@ -1970,7 +1967,7 @@ export function useCleoWorkspace() {
       return Boolean(other && sameCheckout(project, other));
     };
     const starting = [...runLocks.current.keys()].some(key => key.startsWith("new:productivity:") && shares(key.slice("new:productivity:".length)));
-    return starting || Boolean(snapshot?.threads.some(thread => (thread.status === "running" || runLocks.current.has(thread.id)) && shares(thread.projectId)));
+    return starting || Boolean(snapshot?.threads.some(thread => (thread.status === "running" || backgroundLocks.current.has(thread.id) || runLocks.current.has(thread.id)) && shares(thread.projectId)));
   };
   /** True while a git action runs in the given project's checkout. */
   const gitMutationBusy = (project: Project) => [...gitMutations.current].some(id => {
@@ -1996,7 +1993,6 @@ export function useCleoWorkspace() {
     const parent = refreshed.projects.find(project => project.space === "productivity" && project.path && normalizedPath(project.path) === parentPath)
       ?? refreshed.projects.find(project => project.space === "productivity");
     selectionRef.current += 1;
-    setActiveSpace("productivity");
     setActiveProjectId(parent?.id ?? "");
     setActiveThreadId(refreshed.threads.find(thread => thread.projectId === parent?.id && thread.space === "productivity")?.id ?? null);
   };
@@ -2008,12 +2004,10 @@ export function useCleoWorkspace() {
     void sendPrompt(pending.prompt);
   }, [activeProjectId, activeThreadId]);
 
+  /** Purpose: Bring back conversations kept by an earlier reset; they return as standalone tasks. */
   const restoreChatHistory = async () => {
     const refreshed = await refreshWorkspace(() => cleoClient.restoreChatBackups());
-    const restored = refreshed.threads.find(
-      (thread) => thread.id === refreshed.activeThreadId && thread.space === "chat",
-    ) ?? refreshed.threads.find((thread) => thread.space === "chat");
-    setActiveSpace("chat");
+    const restored = refreshed.threads.find((thread) => thread.id === refreshed.activeThreadId);
     if (restored) {
       setActiveProjectId(restored.projectId);
       setActiveThreadId(restored.id);
@@ -2054,7 +2048,6 @@ export function useCleoWorkspace() {
       ) ?? refreshed.threads.find((thread) => thread.space === deleted?.space);
       setActiveThreadId(replacement?.id ?? null);
       if (replacement) {
-        setActiveSpace(replacement.space);
         setActiveProjectId(replacement.projectId);
       }
     }
@@ -2078,6 +2071,45 @@ export function useCleoWorkspace() {
     setActiveThreadId(replacementThread?.id ?? null);
     return refreshed;
   };
+  /** Archived work leaves the snapshot with its subtasks: what was open moves to the nearest
+   * conversation still listed, as deleting does. */
+  const leaveHidden = (refreshed: WorkspaceSnapshot) => {
+    const current = snapshot?.threads.find(thread => thread.id === activeThreadId);
+    const projectGone = !refreshed.projects.some(project => project.id === activeProjectId);
+    const threadGone = Boolean(activeThreadId && !refreshed.threads.some(thread => thread.id === activeThreadId));
+    if (!projectGone && !threadGone) return;
+    const space = current?.space ?? activeSpace;
+    const projectId = projectGone ? refreshed.projects.find(project => project.space === space)?.id ?? "" : activeProjectId;
+    const replacement = refreshed.threads.find(thread => thread.space === space && thread.projectId === projectId && !thread.parentId)
+      ?? refreshed.threads.find(thread => thread.space === space && !thread.parentId);
+    selectionRef.current += 1;
+    setActiveProjectId(replacement?.projectId ?? projectId);
+    setActiveThreadId(replacement?.id ?? null);
+  };
+  const archive = async (operation: () => Promise<WorkspaceSnapshot>) => {
+    const listed = new Set(snapshot?.threads.map(thread => thread.id));
+    const refreshed = await refreshWorkspace(operation);
+    forgetRemoved(listed, refreshed);
+    leaveHidden(refreshed);
+    return refreshed;
+  };
+  const archiveThread = async (threadId: string) => {
+    if (runLocks.current.has(threadId)) throw new Error(tr("sidebar.archive_blocked"));
+    return archive(() => cleoClient.archiveThread(threadId));
+  };
+  const archiveProject = (projectId: string) => archive(() => cleoClient.archiveProject(projectId));
+  const unarchiveThread = (threadId: string) => refreshWorkspace(() => cleoClient.unarchiveThread(threadId));
+  const unarchiveProject = (projectId: string) => refreshWorkspace(() => cleoClient.unarchiveProject(projectId));
+  /** Delete an archived conversation, or remove an archived project; neither is in the snapshot. */
+  const deleteArchived = async (kind: "project" | "thread", id: string) => {
+    if (kind === "project") return refreshWorkspace(() => cleoClient.removeProject(id));
+    const refreshed = await refreshWorkspace(() => cleoClient.deleteThread(id));
+    setQueues(current => {
+      const { [id]: _deleted, ...others } = current;
+      return others;
+    });
+    return refreshed;
+  };
   const loadModelSettings = async () => {
     setModelSettingsLoading(true);
     setModelSettingsError(null);
@@ -2097,47 +2129,15 @@ export function useCleoWorkspace() {
     try {
       const saved = await operation();
       setModelSettings(saved);
-      setRuntimeCatalog(current => current && ({
-        ...current,
-        nonProductivityProfiles: saved.profiles.map(profile => ({
-            id: profile.name, label: profile.displayName || profile.name, provider: profile.provider, model: profile.model,
-          maxTokens: profile.maxTokens, active: profile.name === saved.activeAgent,
-        })),
-        defaultNonProductivityProfile: saved.activeAgent,
-      }));
-      setDraftProfileId(current => !saved.profiles.some(profile => profile.name === current)
-        || (!activeThreadId && saved.activeAgent !== modelSettings?.activeAgent)
-        ? saved.activeAgent : current);
       return saved;
     } finally {
       setModelSettingsLoading(false);
     }
   };
-  const loadAgentInstructions = async () => {
-    setAgentInstructionsLoading(true);
-    setAgentInstructionsError(null);
-    try {
-      const loaded = await cleoClient.getAgentInstructions();
-      setAgentInstructions(loaded);
-      return loaded;
-    } catch (error) {
-      setAgentInstructionsError(error instanceof Error ? error.message : tr("usecleoworkspace.could_not_load_chat_instructions"));
-      throw error;
-    } finally {
-      setAgentInstructionsLoading(false);
-    }
-  };
-  const saveAgentInstructions = async (content: string) => {
-    setAgentInstructionsLoading(true);
-    try {
-      const saved = await cleoClient.saveAgentInstructions(content);
-      setAgentInstructions(saved);
-      return saved;
-    } finally {
-      setAgentInstructionsLoading(false);
-    }
-  };
-  const waitingFor = (thread: Thread) => pendingApprovals.some(request => request.threadId === thread.id) ? "approval" as const
+  // A worker's approval marks the worker, or its owner while the worker is not listed yet.
+  const listed = new Set(snapshot?.threads.map(thread => thread.id));
+  const waitingAt = (request: ApprovalRequest) => listed.has(approvalOrigin(request)) ? approvalOrigin(request) : request.threadId;
+  const waitingFor = (thread: Thread) => pendingApprovals.some(request => waitingAt(request) === thread.id) ? "approval" as const
     : questions.pending.some(request => request.threadId === thread.id) ? "question" as const : undefined;
 
   return {
@@ -2145,7 +2145,9 @@ export function useCleoWorkspace() {
     refreshLanguage,
     questions,
     skills: activeThread?.skills ?? (draftSkills?.key === skillKey ? draftSkills.skills : []),
-    snapshot: snapshot && { ...snapshot, threads: snapshot.threads.map(thread => ({ ...thread, waitingFor: waitingFor(thread) })) },
+    snapshot: snapshot && { ...snapshot, threads: snapshot.threads.map(thread => ({
+      ...thread, status: backgroundRuns[thread.id] ? "running" as const : thread.status, waitingFor: waitingFor(thread),
+    })) },
     loadingError,
     clearLoadingError,
     retryLoading,
@@ -2154,6 +2156,7 @@ export function useCleoWorkspace() {
     activeProjectId,
     activeThread,
     activeThreadId,
+    cancelBackground,
     unreadThreadIds,
     markThreadRead,
     running,
@@ -2171,18 +2174,15 @@ export function useCleoWorkspace() {
     modelSettings,
     modelSettingsLoading,
     modelSettingsError,
-    agentInstructions,
-    agentInstructionsLoading,
-    agentInstructionsError,
     runtimeCatalog,
     refreshSwarmMode,
     productivityModels,
     runtimeModelsLoading,
     runtimeModelsError,
     pendingApprovals,
+    activeApproval,
     approvalPendingId,
     approvalError,
-    selectSpace,
     retargetDraft,
     selectThread,
     createThread: startNewThread,
@@ -2206,7 +2206,6 @@ export function useCleoWorkspace() {
     updateRuntime,
     updatePermissions,
     setDraftPermissions,
-    selectNonProductivityProfile,
     loadProductivityModels,
     selectProductivityRuntime,
     pickAttachments,
@@ -2230,9 +2229,13 @@ export function useCleoWorkspace() {
     deleteThread,
     moveThread,
     removeProject,
+    archiveThread,
+    archiveProject,
+    unarchiveThread,
+    unarchiveProject,
+    deleteArchived,
+    listArchived: () => cleoClient.listArchived(),
     loadModelSettings,
     applyModelSettings,
-    loadAgentInstructions,
-    saveAgentInstructions,
   };
 }

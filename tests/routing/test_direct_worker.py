@@ -121,11 +121,12 @@ def test_cross_harness_worker_preserves_readonly(service_factory, tmp_path, targ
         assert options.approval_mode == mode and options.model != "private"
 
 
-def test_chat_defaults_to_configured_productivity_model_and_readonly_planner(service_factory):
+def test_readonly_planner_inherits_the_parent_model(service_factory):
     service, providers = service_factory()
+    service.store.update_manifest("parent", runtime_options={"model": "main-model"})
     result = asyncio.run(service.run_worker("plan", read_only=True))
     assert result["selected_candidate"] == {
-        "provider": "economy", "model": "fixture-model", "effort": None}
+        "provider": "economy", "model": "main-model", "effort": None}
     assert providers[0].prompts[0][2].sandbox == "read-only"
     assert providers[0].prompts[0][2].approval_mode == "deny_all"
 

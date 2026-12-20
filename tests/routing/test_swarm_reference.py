@@ -134,7 +134,9 @@ def test_model_ids_come_only_from_configured_registered_harnesses_and_runtime(se
 def test_previously_checked_models_are_local_and_scoped(service_factory, change):
     service, providers = service_factory()
     providers[0].availability_identity = "first-account"
+    # The cached discovery must be the only source of fixture-model for this provider.
     service.productivity.providers["economy"].model = "configured"
+    service.store.update_manifest("parent", runtime_options={"model": "configured"})
     catalog = CandidateCatalog(
         service.adapter, service.productivity, service.policy, service.state_path / "catalog.json",
     )

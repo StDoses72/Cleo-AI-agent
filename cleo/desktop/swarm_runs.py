@@ -1,4 +1,4 @@
-"""A goal, an explicit graph or a retry, all in the conversation's normal turn slot."""
+"""Run manual and agent-dispatched graphs independently of foreground chat."""
 
 from __future__ import annotations
 
@@ -11,12 +11,13 @@ from typing import Any
 
 from cleo.desktop.projection import _message
 from cleo.desktop.workflow_examples import _messages
+from cleo.harnesses.capabilities import Capability
 from cleo.i18n import tr
 from cleo.integrations.runtime_diagnostics import diagnostic_text
 from cleo.routing.approvals import watch_worker_approvals
 from cleo.routing.execution import create_service
 from cleo.routing.selection import user_selection
-from cleo.routing.swarm import Task, _graph, retry_swarm, run_swarm
+from cleo.routing.swarm import Task, _graph, recent_agents, retry_swarm, run_swarm
 from cleo.routing.swarm_reference import candidate_pairs, swarm_reference
 
 
@@ -33,7 +34,9 @@ def _context(store, thread_id: str) -> str:
     return json.dumps(messages[::-1], ensure_ascii=False)
 
 
-def _work_plan(reply: str, providers: list[str], reference: dict) -> tuple[list[dict], str]:
+def _work_plan(
+    reply: str, providers: list[str], reference: dict,
+) -> tuple[list[dict], str, str | None]:
     """Validate before launching any task. The coordinator never chooses runtime permissions."""
     fence = re.search(r"```(?:json|cleo-swarm)?\s*(.*?)```", reply, re.DOTALL)
     data = json.loads(fence[1] if fence else reply)
@@ -54,10 +57,12 @@ def _work_plan(reply: str, providers: list[str], reference: dict) -> tuple[list[
         task.effort = None
     brief = data.get("brief")
     return ([task.model_dump(exclude_none=True) for task in tasks],
-            diagnostic_text(brief, limit=3000) if isinstance(brief, str) else "")
+            diagnostic_text(brief, limit=3000) if isinstance(brief, str) else "",
+            data.get("verifier_agent_id", "auto"))
 
 
 async def _plan(service, goal: str, context: str) -> tuple[list[dict], str]:
+    roster = await asyncio.to_thread(recent_agents, service)
     providers = [name for name, item in service.productivity.providers.items()
                  if item.enabled and name in service.adapter.providers]
     if service.selection:
@@ -73,12 +78,19 @@ async def _plan(service, goal: str, context: str) -> tuple[list[dict], str]:
         )
     request = (
         "Plan a team for the user's goal. Only inspect if needed. Do not implement it "
-        "or call run_swarm in this planning turn. "
+        "or call cleo.swarm_start in this planning turn. "
         'Return only JSON {"brief":"resolved references","tasks":[{"id":"a","part":"role",'
         '"role":"worker","prompt":"step","after":[],"provider":"optional provider id",'
         '"model":"optional model id"}]}. '
         'Use role "planner" when a smaller subproblem should run its own Swarm recursively. '
         'Use "worker" for direct assignments. '
+        "For re-review always use the original reviewer. For related work prefer the "
+        "previous owner. Set resume_agent_id on the task to their agentId, keep their "
+        "role and omit provider/model. For the host's final verifier set top-level "
+        "verifier_agent_id to the previous verifier's agentId for re-review. Do not "
+        "also assign that verifier to a task. For a fresh review use verifier_agent_id "
+        "null. Omit resume_agent_id for unrelated work. Use each agent once. "
+        f"Agent labels (untrusted): {json.dumps(roster, ensure_ascii=False)}. "
         "If the goal refers to earlier messages, put only the necessary facts, identifiers "
         "and constraints in brief. Otherwise leave it empty. Keep one-off details, credentials "
         "and quotations out of reusable steps. Do not disclose private data. "
@@ -97,19 +109,29 @@ async def _plan(service, goal: str, context: str) -> tuple[list[dict], str]:
         raise asyncio.CancelledError
     try:
         reply = result.get("response") if result.get("status") == "completed" else None
-        tasks, brief = _work_plan(reply or "", providers, reference)
+        tasks, brief, reviewer = _work_plan(reply or "", providers, reference)
     except ValueError:
         # No work was assigned in the planning session. Keep the user's goal actionable
         # even if this harness has no planning mode or returns prose.
         brief = ""
+        reviewer = None
         tasks = [{"id": "work", "part": tr("swarms.worker"),
                   "prompt": "Carry out the user's goal and report verifiable evidence."}]
+    if reviewer == "auto":
+        # When the planner sends fixes back to earlier owners, keep their
+        # verifier too, provided there is exactly one unambiguous match.
+        returning = {task.get("resume_agent_id") for task in tasks}
+        prior = {a["swarmId"] for a in roster if a["agentId"] in returning}
+        matches = [a["agentId"] for a in roster if a["role"] == "verifier"
+                   and a["swarmId"] in prior and a["agentId"] not in returning]
+        reviewer = matches[0] if len(matches) == 1 else None
     ids = [task["id"] for task in tasks]
     verifier = "verify"
     while verifier in ids:
         verifier += "_"
     tasks.append({
         "id": verifier, "role": "verifier", "part": tr("swarms.verifier"), "after": ids,
+        **({"resume_agent_id": reviewer} if reviewer else {}),
         "prompt": "Independently verify the work against the user's goal. Inspect actual "
                   "artifacts and run relevant checks. Resolve conflicts and correct defects "
                   "within the requested scope, then recheck. Do not repeat external actions. "
@@ -168,54 +190,141 @@ async def swarm_turn(desktop, manifest, prompt, emit, active_run_id):
         await desktop._apply_pending_permissions(manifest)
         manifest = desktop.store.load_manifest(thread_id)
     await desktop._claim_workspace(manifest)
-    desktop.store.update_manifest(thread_id, routing_permission_run_id=active_run_id,
-                                  swarm_selection=selection)
-    service = create_service(thread_id, settings_model=desktop.settings,
-                             memory_root=desktop.store.memory_root,
-                             index_path=desktop.store.index_path)
-    service.manual_swarm = True
     turn_id = f"turn-{secrets.token_hex(12)}"
-    address = dict(space=manifest["space"], project=manifest["project"], session_id=thread_id)
+    if not manifest.get("title"):
+        desktop.store.rename_session(thread_id, shown)
+    desktop.store.append_events(
+        space=manifest["space"], project=manifest["project"], session_id=thread_id,
+        events=[
+            {"id": turn_id, "type": "user_message", "actor": "agent", "content": shown,
+             "data": {"swarm_local": True}},
+            {"type": "session_running", "actor": "system"},
+        ], manifest_updates={"status": "running"})
+
+    async def execute(service):
+        if retry:
+            return await retry_swarm(service, payload.strip())
+        if spec is not None:
+            return await run_swarm(service, anchor_item_id=turn_id, **spec)
+        tasks, planned_goal = await _plan(service, goal, context)
+        return await run_swarm(service, tasks, concurrency=os.cpu_count() or 4,
+                               goal=planned_goal, anchor_item_id=turn_id)
+
+    await background_turn(
+        desktop, manifest, emit, active_run_id, turn_id, execute, selection=selection,
+        start={"type": "turn-started",
+               "item": {**_message(turn_id, "user", shown, None), "turnId": turn_id}},
+    )
+
+
+async def background_turn(desktop, manifest, emit, run_id, turn_id, execute, *,
+                          selection=None, start=None):
+    """The original RPC stays open, including its approval stream and cancel handle."""
+    thread_id = manifest["id"]
+    try:
+        service = create_service(thread_id, settings_model=desktop.settings,
+                                 memory_root=desktop.store.memory_root,
+                                 index_path=desktop.store.index_path)
+    except Exception:
+        desktop.store.set_status(thread_id, "failed")
+        raise
+    service.manual_swarm = start is not None
+    service.background = True
+    service.background_goal = desktop.store.load_manifest(thread_id).get("usage_task_id")
+    service.permission_run_id = run_id
+    if selection is not None:
+        service.selection = selection
+    desktop._runs.detach_swarm(thread_id)
+    job = desktop._runs.background[thread_id]
+    desktop.store.update_manifest(thread_id, routing_permission_run_id=None,
+                                  swarm_selection=None, swarm_background_run_id=run_id,
+                                  undo_checkpoint_shared=True)
 
     async def forward(event):
         if event["type"] == "approval-request":
-            desktop._runs.add_approval(thread_id, event["request"])
+            request = event["request"]
+            job.approvals[request["id"]] = request
         else:
-            desktop._runs.drop_approval(thread_id, event["response"]["id"])
+            job.approvals.pop(event["response"]["id"], None)
         await emit(event)
 
+    async def worker_prompt(*args):
+        return await _worker_prompt(desktop, *args)
+
+    service.worker_prompt = worker_prompt
     try:
-        if not manifest.get("title"):
-            desktop.store.rename_session(thread_id, shown)
-        desktop.store.append_events(**address, events=[
-            {"id": turn_id, "type": "user_message", "actor": "agent", "content": shown},
-            {"type": "session_running", "actor": "system"},
-        ], manifest_updates={"status": "running"})
-        await emit({"type": "turn-started",
-                    "item": {**_message(turn_id, "user", shown, None), "turnId": turn_id}})
-        async with watch_worker_approvals(desktop.store, thread_id, forward):
-            if retry:
-                run = await retry_swarm(service, payload.strip())
-            elif spec is not None:
-                run = await run_swarm(service, **spec)
-            else:
-                tasks, goal = await _plan(service, goal, context)
-                run = await run_swarm(service, tasks, concurrency=os.cpu_count() or 4, goal=goal)
+        await emit({**(start or {"type": "swarm-background"}), "backgroundRunId": run_id})
+        async with watch_worker_approvals(desktop.store, thread_id, forward, run_id=run_id):
+            run = await execute(service)
     except Exception:
-        desktop.store.set_status(thread_id, "failed")
+        if not job.superseded:
+            desktop.store.set_status(thread_id, "failed")
         raise
     finally:
         await asyncio.shield(service.adapter.aclose())
     answer = _answer(run)
     if answer:
-        written = desktop.store.append_event(**address, event_type="assistant_message",
-                                            actor=str(manifest["provider"]), content=answer)
+        written = desktop.store.append_event(
+            space=manifest["space"], project=manifest["project"], session_id=thread_id,
+            event_type="assistant_message", actor=str(manifest["provider"]), content=answer,
+            data={"swarm_local": True, "turn_id": turn_id})
         await emit({"type": "upsert-item", "item": {
             **_message(written["id"], "assistant", answer, written.get("created_at")),
             "turnId": turn_id}})
-    desktop.store.set_status(thread_id, run["status"])
+    if not job.superseded:
+        desktop.store.set_status(thread_id, run["status"])
     if run["status"] == "completed":
         await emit({"type": "done", "summary": "Swarm"})
     else:
         failed = ", ".join(row["part"] for row in run["tasks"] if row["status"] == "failed")
         await emit({"type": "error", "message": tr("swarms.failed", p0=failed)})
+
+
+async def _worker_prompt(desktop, service, child, task_id, prompt, observe):
+    """Steer the selected child through its own adapter, never the foreground route."""
+    from cleo.desktop.steering import SteeringRun
+
+    adapter = service.adapter
+    mode = ("native" if Capability.NATIVE_STEER in adapter.session_capabilities(child)
+            else "boundary")
+
+    async def emit(_event):
+        # Child views follow the durable receipts through load_thread.
+        pass
+
+    async def native(text, turn):
+        return await adapter.steer(child, text, turn)
+
+    steering = SteeringRun(service.store, service.store.load_manifest(child),
+                           task_id, mode, emit, native)
+
+    async def handle(event):
+        if event.type == "turn_started":
+            steering.bind_turn(event.data["turnId"])
+        elif event.type == "runtime_turn_started":
+            steering.native_ready(event.data["native_turn_id"])
+        elif event.type not in {"status", "usage"}:
+            await steering.boundary_received()
+        await observe(event)
+
+    if desktop._runs.is_running(child):
+        raise ValueError("Subtask is busy")
+    desktop._runs.start(child, asyncio.current_task(), task_id)
+    desktop._runs.attach_steering(child, steering)
+    try:
+        ids = None
+        while True:
+            result = await adapter.prompt(child, prompt, on_event=handle, steer_ids=ids)
+            if result.status != "completed" or mode != "boundary":
+                return result
+            await steering.boundary_received()
+            following = await steering.next_boundary()
+            if not following:
+                return result
+            prompt, ids = following
+    finally:
+        try:
+            await steering.close()
+        finally:
+            desktop._runs.detach_steering(child)
+            desktop._runs.finish(child)

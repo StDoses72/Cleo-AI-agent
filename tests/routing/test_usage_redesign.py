@@ -45,17 +45,17 @@ def test_semantic_label_uses_existing_tool_and_does_not_change_task_or_model(ser
         service, providers = service_factory(policy={'enabled': False})
         store = service.store
         store.update_manifest('parent', usage_task_id='work_label')
-        store.append_event(session_id='parent', space='non_productivity', project='project',
+        store.append_event(session_id='parent', space='productivity', project='project',
                            event_type='task_boundary', actor='system', data={
                                'task_id': 'work_label', 'number': 1, 'status': 'initial',
                                'abstract': '帮我讲解下这个stm的作业是怎么做的',
-                               'abstract_source': 'request_excerpt', 'model': 'main-model'})
-        label = tool_functions(lambda: 'parent', lambda _: service)[-1]
+                               'abstract_source': 'request_excerpt', 'model': 'fixture-model'})
+        label = tool_functions(lambda: 'parent', lambda _: service, role='task')[0]
         assert (await label('STM 作业讲解'))['status'] == 'labelled'
         assert (await label('其他内容'))['status'] == 'already_labelled'
         assert task_usage(store, 'parent')['title'] == 'STM 作业讲解'
         assert store.load_manifest('parent')['usage_task_id'] == 'work_label'
-        assert store.load_manifest('parent')['runtime_options']['model'] == 'main-model'
+        assert store.load_manifest('parent')['runtime_options']['model'] == 'fixture-model'
         assert not any(provider.prompts for provider in providers)
         with pytest.raises(ValueError):
             label_task(store, 'parent', 'x' * 41)
@@ -76,7 +76,7 @@ def test_swarm_handoff_checks_parent_and_current_goal(service_factory, monkeypat
         server = FastMCP("offline-handoff")
         tools.register_swarm_tools(server, service.store.memory_root, key)
         async with Client(server) as client:
-            response = (await client.call_tool("run_swarm", {"tasks": [
+            response = (await client.call_tool("swarm_start", {"tasks": [
                 {"id": "code", "prompt": "implement", "part": "实现"},
                 {"id": "test", "prompt": "verify", "part": "测试", "role": "verifier",
                  "provider": "strong", "after": ["code"]},
@@ -84,7 +84,8 @@ def test_swarm_handoff_checks_parent_and_current_goal(service_factory, monkeypat
             assert response["status"] == "completed"
             assert len(providers[0].prompts) == len(providers[1].prompts) == 1
             assert "[code] Agent claims done" in providers[1].prompts[0][1]
-            assert service.store.load_manifest("parent")["runtime_options"]["model"] == "main-model"
+            options = service.store.load_manifest("parent")["runtime_options"]
+            assert options["model"] == "fixture-model"
             for path in (service.state_path / "tasks").glob("*.json"):
                 assert "Agent claims done" not in path.read_text()
             service.store.update_manifest("parent", usage_task_id="different_goal")

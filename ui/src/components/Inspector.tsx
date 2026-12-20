@@ -617,7 +617,7 @@ function DetailsPanel({
       </section>
       <section className="inspector-section">
         <div className="section-kicker"><ShieldCheck size={14} /><span>{tr("inspector.run_settings")}</span></div>
-        {/* A development task's harness, model and effort are the composer pill; a chat's pill names only the model. */}
+        {/* A task's harness, model and effort are the composer pill; an unsent draft lists what it will start with. */}
         {thread?.space === "productivity" ? null : <dl className="property-list">
           <div><dt>{tr("conversation.provider")}</dt><dd>{runtime.provider}</dd></div>
           <div><dt>{tr("inspector.model")}</dt><dd>{runtime.model}</dd></div>

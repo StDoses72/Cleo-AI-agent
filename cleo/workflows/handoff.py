@@ -44,9 +44,11 @@ def node_prompt(task: NodeTask, *, continued: bool = False,
     for role, text in (task.news if continued else task.inputs):
         parts.append(f"From {role}:\n{text}")
     if task.judge:
-        parts.append("Call submit_workflow_verdict with your pass or revise decision and feedback.")
+        parts.append("Call cleo.workflow_submit_verdict with your pass or revise decision "
+                     "and feedback.")
     if task.lists:
-        parts.append("Call submit_workflow_items with the ordered work items for the next step.")
+        parts.append("Call cleo.workflow_submit_items with the ordered work items "
+                     "for the next step.")
     return "\n\n".join(part for part in parts if part)
 
 

@@ -9,7 +9,9 @@ import "./timeline.css";
 import type { WorkflowDefinition } from "../workflow-types";
 import { WorkflowProposalCard } from "./workflows/WorkflowProposal";
 import { WorkflowRunCard } from "./workflows/WorkflowRun";
-import { SubtaskList } from "./SubtaskList";
+import { SubtaskList, SwarmProgress, useSwarms } from "./SubtaskList";
+import { anchorSwarms, swarmLaunches } from "../swarm-anchors";
+import { cleoToolGroup, currentToolName, type CleoToolGroup } from "../cleo-tools.mjs";
 import {
   createContext,
   useContext,
@@ -76,8 +78,8 @@ import type {
   RuntimeProfile,
   RuntimeUpdate,
   SteerReceipt,
+  SwarmRun,
   Thread,
-  ThreadSpace,
   TimelineItem,
   ApprovalDecision,
   ApprovalRequest,
@@ -98,7 +100,8 @@ import { toolFailed } from "../toolOutcome";
 import { RuntimePicker } from "./RuntimePicker";
 import { ContextMeter } from "./ContextMeter";
 
-/** Space a just-sent question needs beneath it for the start of the reply, and its gap from the top. */
+/** Space a just-sent question needs beneath it for the start of the reply, and its gap from the top
+ * (a swarm's card the reader asks for is put at the same gap). */
 const REPLY_ROOM = 160;
 const QUESTION_TOP = 20;
 // How far the reader goes the other way, in pixels of wheel input and of movement, before paging
@@ -123,7 +126,6 @@ interface ConversationProps {
   onSelectProject?: (projectId: string) => void;
   onChooseWorkspace?: () => void;
   choosingWorkspace?: boolean;
-  space: ThreadSpace;
   runtime: RuntimeProfile;
   runtimeCatalog: RuntimeCatalog | null;
   productivityModels: Record<string, ProductivityModelCatalog>;
@@ -155,11 +157,11 @@ interface ConversationProps {
   onRemoveQueued?: (id: string) => void;
   onEditMessage?: (itemId: string, text: string) => Promise<void>;
   onCancel: () => void;
+  onCancelBackground?: () => void;
   steeringBusy?: boolean;
   onRetrySteer?: (receipt: SteerReceipt) => void;
   onRestoreSteer?: (receipt: SteerReceipt) => void;
   onUndo: () => void;
-  onSelectNonProductivityProfile: (profileId: string) => void;
   onLoadProductivityModels: (provider: string, refresh?: boolean, background?: boolean) => Promise<ProductivityModelCatalog>;
   onSelectProductivityRuntime: (provider: string, model: string) => void;
   onEffortChange: (effort: NonNullable<RuntimeProfile["effort"]>) => void | Promise<void>;
@@ -207,10 +209,7 @@ interface ConversationProps {
   onResolveApproval: (decision: ApprovalDecision) => void;
 }
 
-const suggestions = {
-  get chat() { return [tr("conversation.help_me_plan_a_relaxed_fun_weekend"), tr("conversation.explain_a_complex_concept_in_simple_terms"), tr("conversation.turn_my_scattered_ideas_into_clear_writing")]; },
-  get productivity() { return [tr("conversation.review_the_current_changes_and_suggest_next_steps"), tr("conversation.do_a_focused_code_review_of_this_repository"), tr("conversation.explain_this_project_s_structure_and_how_it_runs")]; },
-};
+const suggestions = () => [tr("conversation.review_the_current_changes_and_suggest_next_steps"), tr("conversation.do_a_focused_code_review_of_this_repository"), tr("conversation.explain_this_project_s_structure_and_how_it_runs")];
 
 export function Conversation({
   history,
@@ -223,7 +222,6 @@ export function Conversation({
   onSelectProject,
   onChooseWorkspace,
   choosingWorkspace,
-  space,
   runtime,
   runtimeCatalog,
   productivityModels,
@@ -253,11 +251,11 @@ export function Conversation({
   onRemoveQueued,
   onEditMessage,
   onCancel,
+  onCancelBackground,
   steeringBusy = false,
   onRetrySteer,
   onRestoreSteer,
   onUndo,
-  onSelectNonProductivityProfile,
   onLoadProductivityModels,
   onSelectProductivityRuntime,
   onEffortChange,
@@ -390,6 +388,38 @@ export function Conversation({
     workIds.current.groups = ids.known;
     return blocks;
   }, [thread?.items]);
+  // A development task that is nobody's subtask can hold swarms. They are read once the conversation
+  // has started one or has the subtasks of one, and from then on wherever the reader pages to.
+  const swarmedThread = useRef<string | undefined>(undefined);
+  const swarmStarts = useMemo(() => swarmLaunches(thread?.items ?? []).map(launch => launch.item.id).join("\n"), [thread?.items]);
+  if (thread && !thread.parentId && !thread.routingTaskId && !thread.workflowSession
+    && (thread.backgroundRunId || subtasks.some(item => item.routingTaskId) || swarmStarts
+      || thread.items.some(item => item.type === "message" && item.role === "user" && /^\/swarm\s/.test(item.content)))) swarmedThread.current = thread.id;
+  const swarm = thread && swarmedThread.current === thread.id
+    ? { threadId: thread.id, running: running || Boolean(thread.backgroundRunId), onCommand: onThreadCommand, onKeep: onOpenWorkflow } : undefined;
+  const swarms = useSwarms(swarm, swarmStarts);
+  // Each swarm has one card, at the item that started it.
+  const swarmPlaces = useMemo(() => anchorSwarms(thread?.items ?? [], swarms ?? [], Boolean(thread?.history?.hasBefore)),
+    [thread?.items, swarms, thread?.history?.hasBefore]);
+  // A subtask is listed in the card of the swarm it is a task of. Whoever planned a swarm is not
+  // one of its tasks: it was started just before, and joins the first swarm made after it. Any
+  // other subtask (delegated without a swarm, or planning one that is not there yet) is listed
+  // at the end of the conversation.
+  const swarmSubtasks = useMemo(() => {
+    const oldestFirst = [...swarms ?? []].sort((a, b) => a.createdAt - b.createdAt);
+    const owner = new Map(oldestFirst.flatMap(run => run.tasks.flatMap(task => task.threadId ? [[task.threadId, run.id] as const] : [])));
+    const of = new Map<string, Thread[]>();
+    const other: Thread[] = [];
+    for (const subtask of subtasks) {
+      const run = owner.get(subtask.id) ?? (subtask.swarmRole === "planner" && subtask.lastQueryAt
+        ? oldestFirst.find(item => item.createdAt >= subtask.lastQueryAt!)?.id : undefined);
+      if (run) of.set(run, [...of.get(run) ?? [], subtask]);
+      // Until the swarms are read nobody knows which subtasks are theirs.
+      else if (!swarm || swarms) other.push(subtask);
+    }
+    return { of, other };
+  }, [subtasks, swarms, Boolean(swarm)]);
+  const activeSwarm = swarms?.find(run => run.status === "running");
   const currentTurn = timelineItems.slice(timelineItems.findLastIndex(item => item.type === "message" && item.role === "user") + 1);
   const waiting = Boolean(approvalRequest || waitingForAnswer);
   const live = running && !thread?.history?.hasAfter;
@@ -400,8 +430,9 @@ export function Conversation({
     && block.items.some(entry => entry.type === "tool" && entry.status === "running"));
   const lastBlock = currentTurn.at(-1);
   // A running tool spins on its own line and a streaming reply moves by itself; anything else
-  // (a thought, a plan, the pause between two steps) gets the "working" line under the turn.
-  const showActivity = live && !waiting && !liveTool
+  // (a thought, a plan, the pause between two steps) gets the "working" line under the turn. A
+  // running swarm's card already shows what is being worked on.
+  const showActivity = live && !waiting && !liveTool && !activeSwarm
     && !(lastBlock?.type === "message" && lastBlock.role === "assistant" && lastBlock.content.trim());
 
   // Manual toggles only: folded work, tool runs and tool rows all start closed.
@@ -414,8 +445,11 @@ export function Conversation({
   });
   const rows: TimelineRow[] = [];
   const runIds = keepWorkIds(workIds.current.runs);
+  const pushSwarms = (starters: TimelineItem[]) => {
+    for (const at of starters) for (const run of swarmPlaces.placed.get(at.id) ?? []) rows.push({ id: `swarm-${run.id}`, type: "swarm", run, at });
+  };
   for (const block of timelineItems) {
-    if (block.type !== "work-group") { rows.push(block); continue; }
+    if (block.type !== "work-group") { rows.push(block); pushSwarms([block]); continue; }
     const folded = isFolded(block);
     const shown = !folded || isOpen(block.id);
     if (folded) rows.push(block);
@@ -432,8 +466,22 @@ export function Conversation({
     // The last opened row closes its list: the gap to what follows sits below the hairline.
     const last = rows.at(-1)!;
     if (folded && last.type !== "work-group") rows[rows.length - 1] = { ...last, end: true } as TimelineRow;
+    // Under the work that called for it, whether that work is folded or open.
+    pushSwarms(block.items);
   }
   workIds.current.runs = runIds.known;
+  const [, redraw] = useState(0);
+  /** Bring a swarm's card into view. Its row is pinned near the top, as the target of a jump is;
+   * from there the reader is no longer following the output. */
+  const showSwarm = (id: string) => {
+    const row = `swarm-${id}`;
+    stickToBottomRef.current = false;
+    history?.follow(false);
+    placedTop.current = null;
+    rest();
+    if (rows.some(item => item.id === row)) { pin.current = { id: row, top: QUESTION_TOP }; redraw(count => count + 1); }
+    else viewportRef.current?.querySelector(`[data-swarm="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
+  };
   // Recheck the viewport after a seek or page update, including when the reader has stopped scrolling.
   useEffect(() => { if (!history?.busy && !seekTimer.current) scheduleSeek(); }, [thread?.items, history?.busy, history?.error]);
   // Pin the target row before the new page is measured.
@@ -594,7 +642,8 @@ export function Conversation({
     return [...viewport.querySelectorAll<HTMLElement>("[data-row-id]")].flatMap(node => {
       const rect = node.getBoundingClientRect();
       const row = rect.bottom > view.top + 1 && rect.top < view.bottom - 1 ? byId.get(node.dataset.rowId!) : undefined;
-      return row ? [row.type === "work-group" || row.type === "tool-run" ? row.items : [row.type === "work-row" ? row.item : row]] : [];
+      return row ? [row.type === "work-group" || row.type === "tool-run" ? row.items
+        : [row.type === "work-row" ? row.item : row.type === "swarm" ? row.at : row]] : [];
     });
   };
   /** Purpose: Tell whether a page loaded at one end would push a row in view out at the other.
@@ -668,13 +717,6 @@ export function Conversation({
   }, [thread?.id, thread?.items.length, thread?.history?.before, thread?.history?.after, history?.busy, history?.error, bottomInset]);
 
   const editableTurns = useMemo(() => new Set(thread?.editableTurnIds ?? []), [thread?.editableTurnIds]);
-  // A development task that is nobody's subtask can hold a swarm. Its tasks are read only once the
-  // conversation has asked for one or already has the subtasks of one.
-  const swarmed = useMemo(() => Boolean(thread && space === "productivity" && !thread.parentId && !thread.routingTaskId && !thread.workflowSession
-    && (subtasks.some(item => item.routingTaskId)
-      || thread.items.some(item => item.type === "message" && item.role === "user" && /^\/swarm\s/.test(item.content)))),
-  [thread, space, subtasks]);
-  const swarm = swarmed && thread ? { threadId: thread.id, running, onCommand: onThreadCommand, onKeep: onOpenWorkflow } : undefined;
   // A turn's duration sits under its last message. The user message carries it until the reply
   // arrives and may still hold it afterwards; it is shown once, where it ends up.
   const timingOwners = useMemo(() => {
@@ -701,7 +743,9 @@ export function Conversation({
           ? <ThoughtEntry item={row.item} projectPath={project?.path ?? null} onOpenPath={onOpenPath} />
           : <ToolProcess tool={row.item} active={spinning([row.item])}
             open={expansion[stateKey(row.id)]} onToggle={open => toggle(row.id, open)} />}</WorkLine>;
-    } else { item = row; content = <TimelineEntry item={row} projectPath={project?.path ?? null} onOpenPath={onOpenPath}
+    } else if (row.type === "swarm") content = <SubtaskList run={row.run} subtasks={swarmSubtasks.of.get(row.run.id) ?? []} onOpen={onOpenThread}
+      swarm={swarm} open={expansion[stateKey(row.id)]} onToggle={open => toggle(row.id, open)} />;
+    else { item = row; content = <TimelineEntry item={row} projectPath={project?.path ?? null} onOpenPath={onOpenPath}
       threadId={thread?.id ?? ""} activeTurnId={running ? thread?.currentTiming?.turnId : null}
       showTiming={!row.timing || timingOwners.get(row.timing.id) === row.id}
       editable={!running && !waitingForAnswer && Boolean(onEditMessage) && editableTurns.has(row.id)}
@@ -722,7 +766,6 @@ export function Conversation({
       <div className="conversation-chrome"><ConversationHeader
         thread={thread}
         project={project}
-        space={space}
         running={running}
         undoing={undoing}
         sidebarCollapsed={sidebarCollapsed}
@@ -753,19 +796,25 @@ export function Conversation({
             <VirtualTimeline rows={rows} viewport={viewportRef} follow={stickToBottomRef} bottomInset={bottomInset} threadId={thread.id} render={renderRow} onScroll={trackScrollPosition}
               hidden={unloaded} items={thread.items.length} gaps={gaps} pin={pin}
               footer={<>{showActivity && <div className="turn-activity" role="status"><LoaderCircle className="spin" size={14} /><span>{tr("conversation.working")}</span></div>}
-                <SubtaskList key={thread.id} subtasks={subtasks} onOpen={onOpenThread} swarm={swarm} />
-                {/* Who is doing the work shows while the run is live too, next to its subtasks. */}
+                {/* A swarm whose starting point is not among the loaded items: a running one is
+                    always in reach, a finished one only where nothing earlier is left to load. */}
+                {swarmPlaces.loose.filter(run => run.status === "running" || !thread.history?.hasBefore).map(run =>
+                  <SubtaskList key={run.id} run={run} subtasks={swarmSubtasks.of.get(run.id) ?? []} onOpen={onOpenThread} swarm={swarm}
+                    open={expansion[stateKey(`swarm-${run.id}`)]} onToggle={open => toggle(`swarm-${run.id}`, open)} />)}
+                <SubtaskList key={thread.id} subtasks={swarmSubtasks.other} onOpen={onOpenThread}
+                  open={expansion[stateKey("subtasks")]} onToggle={open => toggle("subtasks", open)} />
+                {/* Who is doing the work shows while the run is live too. */}
                 <CollaborationLine usage={thread.taskUsage} listed={subtasks} onOpen={onShowContext} />
                 {/* The one way from the conversation into review. With the Changes tab open beside
                     it, that tab has the files and the actions; the card stays as a one-line record. */}
-                {!running && space === "productivity" && thread.changes.length ? <ChangesCard thread={thread} undoing={undoing} compact={changesVisible}
+                {!running && thread.changes.length ? <ChangesCard thread={thread} undoing={undoing} compact={changesVisible}
                   onReview={onShowChanges} onReviewFile={onShowChangeFile} onUndo={thread.canUndo ? onUndo : undefined} /> : null}
                 {thread.currentTiming && (running || !thread.items.some(item => item.timing?.id === thread.currentTiming?.id))
                   && <Timing key={thread.currentTiming.id} summary={thread.currentTiming} />}
                 <div className="turn-space" ref={turnSpaceRef} aria-hidden="true" /></>} />
           </>
         ) : readOnly ? null : (
-          <WelcomeState space={space} onUseSuggestion={onPromptChange} />
+          <WelcomeState onUseSuggestion={onPromptChange} />
         )}
       </div>
 
@@ -793,14 +842,13 @@ export function Conversation({
 
       {/* A conversation that is only read has nothing to write in. */}
       {readOnly ? null : <Composer
-        key={thread?.id ?? `new:${space}:${project?.id}`}
+        key={thread?.id ?? `new:${project?.id}`}
         prompt={prompt}
         onPromptChange={onPromptChange}
         sendBlocked={sendBlocked}
         sendError={sendError}
         harnessSwitchStatus={harnessSwitchStatus}
         pendingHarnessSwitch={pendingHarnessSwitch}
-        space={space}
         drafting={!thread}
         projects={projects}
         activeProjectId={activeProjectId}
@@ -822,7 +870,6 @@ export function Conversation({
         steerReady={thread?.steerReady}
         steeringBusy={steeringBusy}
         onCancel={onCancel}
-        onSelectNonProductivityProfile={onSelectNonProductivityProfile}
         onLoadProductivityModels={onLoadProductivityModels}
         onSelectProductivityRuntime={onSelectProductivityRuntime}
         onEffortChange={onEffortChange}
@@ -840,12 +887,15 @@ export function Conversation({
         commands={thread?.parentId || thread?.routingTaskId || thread?.workflowSession
           ? commands.filter(command => command !== "/swarm") : commands}
         skills={skills ?? thread?.skills ?? []}
-        workflows={space === "productivity" ? workflows : []}
+        workflows={workflows}
         approvalRequest={approvalRequest}
         approvalPending={approvalPending}
         approvalError={approvalError}
         onResolveApproval={onResolveApproval}
         computerThreadId={thread?.id ?? null}
+        progress={activeSwarm || thread?.backgroundRunId ? <SwarmProgress run={activeSwarm}
+          onShow={() => activeSwarm && showSwarm(activeSwarm.id)}
+          onStop={thread?.backgroundRunId ? onCancelBackground : undefined} /> : null}
       />}
       </div>
       </div>
@@ -857,7 +907,6 @@ export function Conversation({
 function ConversationHeader({
   thread,
   project,
-  space,
   running,
   undoing,
   sidebarCollapsed,
@@ -882,7 +931,6 @@ function ConversationHeader({
   | "thread"
   | "project"
   | "projects"
-  | "space"
   | "running"
   | "undoing"
   | "sidebarCollapsed"
@@ -906,7 +954,7 @@ function ConversationHeader({
     setRenameOpen(false);
     setMoveOpen(false);
   }, [thread?.id]);
-  const moveTargets = thread ? (projects ?? []).filter((candidate) => (candidate.space ?? "chat") === thread.space
+  const moveTargets = thread ? (projects ?? []).filter((candidate) => (candidate.space ?? "productivity") === thread.space
     && candidate.id !== thread.projectId) : [];
   useEffect(() => {
     if (!threadMenuOpen) return;
@@ -957,7 +1005,7 @@ function ConversationHeader({
             <ChevronRight size={13} />
             <small className="breadcrumb-subtask">{thread?.workflowSession ? tr("workflows.node") : tr("conversation.subtask")}</small>
           </> : null}
-          <strong>{thread?.title ?? (space === "chat" ? tr("conversation.new_chat") : tr("conversation.new_task"))}</strong>
+          <strong>{thread?.title ?? tr("conversation.new_task")}</strong>
         </div>
       </div>
       <div className="header-actions">
@@ -974,7 +1022,7 @@ function ConversationHeader({
           </button>
           {threadMenuOpen ? (
             <div className="thread-actions-menu surface-popover">
-              {space === "productivity" && thread?.canUndo ? <button type="button" disabled={running || undoing}
+              {thread?.canUndo ? <button type="button" disabled={running || undoing}
                 onClick={() => { setThreadMenuOpen(false); onUndo(); }}>{tr("inspector.undo_latest_turn")}</button> : null}
               <button type="button" onClick={() => {
                 setThreadMenuOpen(false);
@@ -984,7 +1032,7 @@ function ConversationHeader({
                 setThreadMenuOpen(false);
                 setMoveOpen(true);
               }}>{tr("conversation.move_to_project")}</button> : null}
-              {thread?.space === "productivity" ? <>
+              {thread ? <>
                 <button type="button" onClick={() => runThreadCommand("/fork")}>{tr("conversation.branch_this_task")}</button>
                 <button type="button" onClick={() => runThreadCommand("/compact")}>{tr("conversation.compact_context")}</button>
                 <button className="danger" type="button" onClick={() => {
@@ -1033,7 +1081,9 @@ type TimelineBlock = Exclude<TimelineItem, { type: "thought" | "tool" }> | WorkG
 type ToolRunRow = { id: string; type: "tool-run"; items: ToolTimelineItem[]; inFold: boolean; end?: boolean };
 /** `inFold`/`inRun`: opened from a folded turn / from a tool run. `end`: the last row of an opened list. */
 type TimelineRow = TimelineBlock | ToolRunRow
-  | { id: string; type: "work-row"; item: ProcessItem; inFold: boolean; inRun: boolean; end?: boolean };
+  | { id: string; type: "work-row"; item: ProcessItem; inFold: boolean; inRun: boolean; end?: boolean }
+  /** A swarm's card, under the item `at` that started it. */
+  | { id: string; type: "swarm"; run: SwarmRun; at: TimelineItem };
 
 const isProcess = (item: TimelineItem): item is ProcessItem => item.type === "thought" || item.type === "tool";
 
@@ -1467,16 +1517,21 @@ function markdownUrlTransform(value: string, key: string): string {
 
 const TOOL_KINDS = ["run", "edit", "read", "memory", "web", "agent", "other"] as const;
 type ToolKind = typeof TOOL_KINDS[number];
+/** Cleo's own tools come in groups that each do one thing. A handoff reads the earlier conversation,
+ * as memory does; a swarm call is not counted as a subtask, since one call starts several or none. */
+const CLEO_KINDS: Partial<Record<CleoToolGroup, ToolKind>> = { memory: "memory", handoff: "memory", computer: "web" };
 
 /** Purpose: Name what a tool call did, so a turn summary can say "ran 2 commands · edited 3" instead
  * of counting opaque tool names. Input: the harness's tool name. Output: one coarse kind. Cleo's own
  * memory tools (searching long-term memory, reading an earlier conversation) are their own kind:
  * they are the turns' real, visible uses of memory. */
 export function toolKind(name: string, command = false): ToolKind {
+  const cleo = cleoToolGroup(name);
+  if (cleo) return CLEO_KINDS[cleo] ?? "other";
   const value = name.toLowerCase();
   // A harness that reports a command without naming its tool (the backend's "tool" placeholder) ran it.
   if (value === "tool" && command) return "run";
-  if (/(cleo_memory|long_term_memory|memory_|_memory|read_thread)/.test(value)) return "memory";
+  if (/(long_term_memory|memory_|_memory|read_thread)/.test(value)) return "memory";
   if (/(edit|write|patch|apply|create_file|str_replace|notebook)/.test(value)) return "edit";
   if (/(^read|view|grep|glob|search|^ls$|list|find|open_file)/.test(value)) return "read";
   if (/(bash|shell|exec|command|terminal|powershell|workspace|^run)/.test(value)) return "run";
@@ -1486,7 +1541,7 @@ export function toolKind(name: string, command = false): ToolKind {
 }
 
 /** A call whose harness did not name its tool arrives as "tool"; its command says what it was. */
-const toolLabel = (tool: ToolTimelineItem) => tool.name === "tool" && tool.command ? "" : tool.name;
+const toolLabel = (tool: ToolTimelineItem) => tool.name === "tool" && tool.command ? "" : currentToolName(tool.name);
 
 const workCount = (kind: ToolKind | "thoughts", count: number) => tr(`conversation.work_${kind}`, { p0: count });
 
@@ -1742,7 +1797,7 @@ const BOUNDARY_PART = "任务边界判断";
  * instead of truncating, so every model stays readable; the line opens the usage table. */
 function CollaborationLine({ usage, listed = [], onOpen }: {
   usage?: Thread["taskUsage"];
-  /** Subtasks already listed right above with their harness and model; they are not named again. */
+  /** Subtasks already listed in the conversation's cards with their harness and model; they are not named again. */
   listed?: Thread[];
   onOpen: () => void;
 }) {
@@ -1777,13 +1832,13 @@ function CollaborationLine({ usage, listed = [], onOpen }: {
   );
 }
 
-/** Purpose: Keep the shared composer welcome focused on the current task. Input: space. Output: relevant example requests. */
-function WelcomeState({ space, onUseSuggestion }: { space: ThreadSpace; onUseSuggestion: (prompt: string) => void }) {
-  const prompts = suggestions[space];
+/** Purpose: The empty task's welcome, with example requests to start from. */
+function WelcomeState({ onUseSuggestion }: { onUseSuggestion: (prompt: string) => void }) {
+  const prompts = suggestions();
   return (
     <div className="welcome-state">
       <div className="welcome-mark" aria-hidden="true"><span>C</span></div>
-      <h2>{space === "chat" ? tr("conversation.what_would_you_like_to_talk_about") : tr("conversation.start_a_new_task")}</h2>
+      <h2>{tr("conversation.start_a_new_task")}</h2>
       <div className="suggestion-list">
         {prompts.map((suggestion) => (
           <button type="button" key={suggestion} onClick={() => {
@@ -1814,7 +1869,6 @@ function Composer({
   sendError,
   harnessSwitchStatus,
   pendingHarnessSwitch,
-  space,
   runtime,
   runtimeCatalog,
   productivityModels,
@@ -1830,7 +1884,6 @@ function Composer({
   steerReady,
   steeringBusy,
   onCancel,
-  onSelectNonProductivityProfile,
   onLoadProductivityModels,
   onSelectProductivityRuntime,
   onEffortChange,
@@ -1851,6 +1904,7 @@ function Composer({
   fileListKey = "",
   onSteerDraft,
   computerThreadId = null,
+  progress,
 }: Pick<
   ConversationProps,
   | "prompt"
@@ -1860,7 +1914,6 @@ function Composer({
   | "harnessSwitchStatus"
   | "pendingHarnessSwitch"
   | "runtime"
-  | "space"
   | "runtimeCatalog"
   | "productivityModels"
   | "runtimeModelsLoading"
@@ -1874,7 +1927,6 @@ function Composer({
   | "onRemoveQueued"
   | "steeringBusy"
   | "onCancel"
-  | "onSelectNonProductivityProfile"
   | "onLoadProductivityModels"
   | "onSelectProductivityRuntime"
   | "onEffortChange"
@@ -1898,7 +1950,9 @@ function Composer({
   | "choosingWorkspace"
 > & { steerReady?: boolean; drafting?: boolean; worktree?: ConversationProps["worktree"]; usage?: Usage;
   onListFiles?: ConversationProps["onListFiles"]; fileListKey?: string; onSteerDraft?: ConversationProps["onSteerDraft"];
-  computerThreadId?: string | null }) {
+  computerThreadId?: string | null;
+  /** One line above the input for work that goes on elsewhere in the conversation. */
+  progress?: ReactNode }) {
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   // @-mentions: the caret position, the project's file list (read once per project) and the menu.
   const [caret, setCaret] = useState(0);
@@ -1922,13 +1976,10 @@ function Composer({
     : selectedModel?.defaultEffort ?? "";
 
   useEffect(() => {
-    if (
-      space !== "productivity"
-      || effortProviderRequest.current === runtime.provider
-    ) return;
+    if (effortProviderRequest.current === runtime.provider) return;
     effortProviderRequest.current = runtime.provider;
     void onLoadProductivityModels(runtime.provider).catch(() => undefined);
-  }, [onLoadProductivityModels, productivityModels, runtime.provider, space]);
+  }, [onLoadProductivityModels, productivityModels, runtime.provider]);
 
   const submit = () => {
     const content = prompt.trim() || (attachments.length ? tr("conversation.please_analyze_these_attachments") : "");
@@ -2098,12 +2149,13 @@ function Composer({
   return (
     <div className="composer-dock">
       <ApprovalPrompt
-        request={space === "productivity" ? approvalRequest : null}
+        request={approvalRequest}
         pending={approvalPending}
         error={approvalError}
         onResolve={onResolveApproval}
       />
       <ComputerApprovals threadId={computerThreadId} />
+      {progress}
       <div
         className={`composer ${running ? "running" : ""} ${draggingFiles ? "dragging-files" : ""}`}
         data-testid="composer"
@@ -2221,8 +2273,8 @@ function Composer({
           }}
           onPaste={onPaste}
           rows={1}
-          aria-label={space === "chat" ? tr("conversation.message") : tr("conversation.task_description")}
-          placeholder={running ? tr("conversation.queue_the_next_message") : space === "chat" ? tr("conversation.send_a_message_to_cleo") : tr("conversation.describe_what_you_want_to_accomplish")}
+          aria-label={tr("conversation.task_description")}
+          placeholder={running ? tr("conversation.queue_the_next_message") : tr("conversation.describe_what_you_want_to_accomplish")}
           data-testid="composer-input"
         />
         <div className="composer-footer">
@@ -2230,7 +2282,6 @@ function Composer({
             {drafting && onSelectProject && onChooseWorkspace && projects.length ? (
               <>
                 <ProjectTarget
-                  space={space}
                   projects={projects}
                   activeProjectId={activeProjectId}
                   disabled={running || Boolean(harnessSwitchStatus)}
@@ -2252,7 +2303,7 @@ function Composer({
               <Paperclip size={16} />
             </button>
             <span className="composer-divider" />
-            {space === "productivity" ? <RuntimePicker
+            <RuntimePicker
               runtime={runtime}
               catalog={runtimeCatalog}
               productivityModels={productivityModels}
@@ -2270,13 +2321,12 @@ function Composer({
               serviceTiers={selectedModel?.serviceTiers}
               onServiceTierChange={onServiceTierChange}
               modelsPending={!productivityModels[runtime.provider] && !runtimeModelsError}
-            /> : <ChatModelSelector runtime={runtime} catalog={runtimeCatalog} running={running}
-              onSelectProfile={onSelectNonProductivityProfile} />}
-            {space === "productivity" && <PermissionSelector key={runtime.provider} runtime={runtime}
-              onChange={onPermissionChange} disabled={Boolean(harnessSwitchStatus)} pendingHandoff={Boolean(pendingHarnessSwitch)} />}
+            />
+            <PermissionSelector key={runtime.provider} runtime={runtime}
+              onChange={onPermissionChange} disabled={Boolean(harnessSwitchStatus)} pendingHandoff={Boolean(pendingHarnessSwitch)} />
           </div>
           <div className="composer-send-actions">
-          <ContextMeter usage={usage} provider={space === "productivity" ? runtime.provider : undefined}
+          <ContextMeter usage={usage} provider={runtime.provider}
             onLoadUsage={(provider) => cleoClient.getHarnessUsage(provider)} />
           {canSteer && onSteerDraft ? (
             <button className="steer-button" type="button" data-testid="steer-now"
@@ -2342,75 +2392,4 @@ function AttachmentChips({ attachments, onRemove, onReveal, className = "attachm
       </span>;
     })}
   </div>;
-}
-
-/** Purpose: The chat composer's model chip: which saved model connection answers.
- * Input: the chat model profiles and the one in use. Output: a chip naming the model, with a menu
- * of the profiles; picking one switches the chat to it.
- */
-function ChatModelSelector({ runtime, catalog, running, onSelectProfile }: {
-  runtime: RuntimeProfile;
-  catalog: RuntimeCatalog | null;
-  running: boolean;
-  onSelectProfile: (profileId: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    // Opening moves the keyboard into the menu, so Enter and Esc act on it, not on the composer.
-    const frame = requestAnimationFrame(() => {
-      const menu = wrapRef.current?.querySelector<HTMLElement>(".runtime-menu");
-      if (menu && !menu.contains(document.activeElement)) {
-        (menu.querySelector<HTMLElement>("[aria-pressed='true']") ?? menu.querySelector<HTMLElement>("button"))?.focus();
-      }
-    });
-    const closeOutside = (event: PointerEvent) => {
-      if (!wrapRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const closeOnEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      const inside = wrapRef.current?.contains(document.activeElement);
-      setOpen(false);
-      if (inside) { event.preventDefault(); event.stopPropagation(); triggerRef.current?.focus(); }
-    };
-    document.addEventListener("pointerdown", closeOutside);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      cancelAnimationFrame(frame);
-      document.removeEventListener("pointerdown", closeOutside);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [open]);
-  const profiles = catalog?.nonProductivityProfiles ?? [];
-  return (
-    <div className="model-menu-wrap runtime-selector" ref={wrapRef}>
-      <button ref={triggerRef} className="text-control runtime-selector-trigger" type="button" disabled={running || !catalog}
-        aria-label={tr("conversation.choose_chat_model")} aria-expanded={open} onClick={() => setOpen((current) => !current)}
-        data-testid="runtime-selector">
-        <span>{runtime.model}</span>
-        <ChevronDown size={13} />
-      </button>
-      {open ? (
-        <div className="model-menu runtime-menu surface-popover" data-testid="runtime-menu">
-          <div className="runtime-menu-heading">
-            <span>{tr("conversation.model_configuration")}</span>
-          </div>
-          <div className="runtime-menu-list">
-            {profiles.map((profile) => (
-              <button className="runtime-menu-row" type="button" key={profile.id} aria-pressed={runtime.profileId === profile.id}
-                onClick={() => { onSelectProfile(profile.id); setOpen(false); }}>
-                <span className="runtime-menu-copy">
-                  <strong>{profile.model}</strong>
-                  <small>{profile.label ? `${profile.label} · ` : ""}{profile.provider}</small>
-                </span>
-                {runtime.profileId === profile.id ? <Check size={14} /> : null}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-    </div>
-  );
 }

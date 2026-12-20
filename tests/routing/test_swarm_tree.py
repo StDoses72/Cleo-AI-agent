@@ -5,9 +5,9 @@ import asyncio
 import pytest
 
 from cleo.routing.execution import RoutingService
-from cleo.routing.scope import current_swarm_role, swarm_role
+from cleo.routing.scope import current_swarm_role
 from cleo.routing.swarm import list_swarms, retry_swarm, run_swarm
-from cleo.routing.tools import create_swarm_tools, tool_functions
+from cleo.routing.tools import tool_functions
 
 
 def test_planners_decompose_through_new_adapters_and_workers_cannot_escalate(service_factory):
@@ -34,19 +34,19 @@ def test_planners_decompose_through_new_adapters_and_workers_cannot_escalate(ser
             assert current_swarm_role.get() == role
             tools = {f.__name__: f for f in tool_functions(lambda: session_id, factory)}
             if role == "planner":
-                assert (await tools["swarm_reference"]())["user_selection"]["model"] == "chosen"
+                options = await tools["swarm_runtime_options"]()
+                assert options["user_selection"]["model"] == "chosen"
                 children = [{"id": "split", "prompt": "Reduce the problem", "provider": "economy",
                              "model": "different", "role": "planner" if depth < 5 else "worker"}]
                 if depth == 5:
                     children.append({"id": "review", "prompt": "Verify", "role": "verifier",
                                      "after": ["split"]})
-                nested = await tools["run_swarm"](children)
+                nested = await tools["swarm_start"](children)
                 assert nested["status"] == "completed"
                 results.append(nested)
                 assert (await tools["swarm_status"](nested["id"])) == nested
             else:
-                assert create_swarm_tools() == ()
-                forged = await tools["run_swarm"]([{"id": "x", "prompt": "x", "role": "planner"}])
+                forged = await tools["swarm_start"]([{"id": "x", "prompt": "x", "role": "planner"}])
                 assert forged == {"status": "routing_disabled"}
                 child = factory(session_id)
                 child.manual_swarm = True
@@ -77,15 +77,6 @@ def test_planners_decompose_through_new_adapters_and_workers_cannot_escalate(ser
             await run_swarm(old, [{"id": "late", "prompt": "Too late"}])
 
     asyncio.run(scenario())
-
-
-@pytest.mark.parametrize("role", ["root", "planner", "worker", "verifier", "workflow"])
-def test_api_tool_visibility_matches_native_sessions(role):
-    with swarm_role(role):
-        names = {tool.name for tool in create_swarm_tools()}
-        expected = {"run_swarm", "swarm_reference", "swarm_status", "retry_swarm",
-                    "label_current_task"}
-        assert names == (expected if role in {"root", "planner"} else set())
 
 
 def test_retry_retains_user_choice_and_agent_identity_after_reopening(service_factory):

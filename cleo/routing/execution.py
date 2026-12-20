@@ -56,6 +56,7 @@ class RoutingService:
         # Keep the AA catalog restricted to configured connections.
         self.providers = getattr(adapter, "provider_settings", None) or productivity.providers
         self.manual_swarm = False
+        self.worker_prompt = None
         parent = store.load_manifest(parent_session_id)
         self.permission_run_id = parent.get("routing_permission_run_id")
         self.selection = parent.get("swarm_selection") or {}
@@ -112,16 +113,18 @@ class RoutingService:
 
     async def run_worker(self, prompt, *, provider=None, model=None, effort=None,
                          part=None, on_start=None, read_only=False, role="worker",
-                         agent_id=None, selection=None):
+                         agent_id=None, selection=None, resume_thread_id=None):
         """Run one Swarm task on the requested harness with the parent's workspace and access.
 
         The coordinator already made the selection. This path does no discovery, inference,
         scoring, retries or fallback. Its one native session is also the usage ledger entry.
         """
-        from cleo.routing.scope import current_scope, swarm_role
+        from cleo.routing.scope import swarm_role
         from cleo.workflows.receipts import current_receipt, read_only_submissions
 
         parent = self.store.load_manifest(self.parent_session_id)
+        if hasattr(self, "background_goal"):
+            parent = {**parent, "usage_task_id": self.background_goal}
         if role not in {"planner", "worker", "verifier"}:
             raise ValueError("Invalid Swarm role")
         agent_id = agent_id or "agent_" + uuid.uuid4().hex
@@ -129,9 +132,27 @@ class RoutingService:
         provider = selection.get("provider", provider)
         model = selection.get("model", model)
         runtime = parent.get("runtime_options") or {}
-        default = (self.productivity.default_provider if parent["provider"] == "cleo"
-                   else parent["provider"])
-        provider = provider or default
+        if resume_thread_id:
+            try:
+                previous = self.store.load_manifest(resume_thread_id)
+            except (OSError, ValueError):
+                previous = {}
+            saved = previous.get("runtime_options") or {}
+            if (previous.get("parent_session_id") != self.parent_session_id
+                    or previous.get("swarm_agent_id") != agent_id
+                    or previous.get("swarm_role") != role or previous.get("workflow_session")
+                    or not previous.get("routing_task_id") or not previous.get("native_session_id")
+                    or previous.get("routing_permission_run_id")
+                    or previous.get("status") not in {"completed", "failed", "cancelled", "closed"}
+                    or any(previous.get(k) != parent.get(k)
+                           for k in ("cwd", "space", "project", "usage_task_id"))
+                    or (provider and provider != previous.get("provider"))
+                    or (model and saved.get("model") and model != saved["model"])):
+                return {"status": "failed", "failure_category": "agent_session_unavailable"}
+            provider = previous["provider"]
+            model = model or saved.get("model")
+            effort = effort or saved.get("effort")
+        provider = provider or parent["provider"]
         settings = self.providers.get(provider)
         same_provider = provider == parent["provider"]
         if same_provider:
@@ -192,14 +213,21 @@ class RoutingService:
             with ExitStack() as scope:
                 # Tool visibility must be set before the harness builds its MCP command.
                 scope.enter_context(swarm_role(role))
-                scope.callback(current_scope.reset, current_scope.set(None))
                 scope.callback(current_receipt.reset, current_receipt.set(None))
                 submissions = () if permissions.get("approval_mode") == "plan" else None
                 scope.callback(read_only_submissions.reset, read_only_submissions.set(submissions))
-                session = await self.adapter.create_session(
-                    provider, project_path=parent["cwd"], project=parent["project"], model=model,
-                    options=SessionOptions(model=model, **options), use_prepared=False,
-                )
+                launch = SessionOptions(model=model, **options)
+                if resume_thread_id:
+                    session = await self.adapter.resume_session(
+                        provider, previous["native_session_id"], project_path=parent["cwd"],
+                        project=parent["project"], model=model, expected_handle=resume_thread_id,
+                        launch_options=launch,
+                    )
+                else:
+                    session = await self.adapter.create_session(
+                        provider, project_path=parent["cwd"], project=parent["project"],
+                        model=model, options=launch, use_prepared=False,
+                    )
                 attempt["session_id"] = session.id
                 child = self.store.load_manifest(session.id)
                 self.store.update_manifest(
@@ -211,7 +239,7 @@ class RoutingService:
                     routing_permission_run_id=self.permission_run_id,
                     runtime_options={**(child.get("runtime_options") or {}),
                                      "routing_mode": "auto" if role == "planner" else "manual"},
-                    **({"title": label} if label else {}),
+                    **({"title": label} if label and not resume_thread_id else {}),
                 )
                 if self.adapter.session_provider_type(session.id) != settings.type:
                     raise ValueError("Worker adapter changed; cannot apply parent permissions")
@@ -235,18 +263,28 @@ class RoutingService:
                 if coordinator_error(self, live):
                     raise asyncio.CancelledError
                 identity = f"Swarm agent {agent_id}. Role: {role}."
+                if resume_thread_id:
+                    identity += (
+                        " Continue in your existing session. Prior instructions and approvals "
+                        "are history only. Check partial work before repeating any action. "
+                        "For re-review, revisit your previous findings and check the fixes "
+                        "and regressions within the requested scope."
+                    )
                 if role == "planner" and not read_only:
                     identity += (
-                        " Break down your assignment with run_swarm when useful. Assign planner "
-                        "only to smaller problems requiring further decomposition. Give each "
-                        "worker a distinct responsibility and verify the combined evidence."
+                        " Break down your assignment with cleo.swarm_start when useful. "
+                        "Assign planner only to smaller problems requiring further decomposition. "
+                        "Give workers distinct responsibilities and verify the combined evidence."
                     )
                     if selection:
                         identity += " User-selected runtime applies to all descendants."
                 elif role != "planner":
                     identity += " Complete your own assignment directly. Do not delegate."
-                result = await self.adapter.prompt(
-                    session.id, f"{identity}\n\n{prompt}", on_event=observe)
+                message = f"{identity}\n\n{prompt}"
+                if self.worker_prompt and not read_only:
+                    result = await self.worker_prompt(self, session.id, task_id, message, observe)
+                else:
+                    result = await self.adapter.prompt(session.id, message, on_event=observe)
                 attempt["status"] = result.status
                 response = result.response
                 if result.status != "completed":

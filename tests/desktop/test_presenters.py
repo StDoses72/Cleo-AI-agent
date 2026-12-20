@@ -7,7 +7,6 @@ from cleo.desktop.presenters import project_list, thread_status, thread_view, wo
 
 def test_project_list_sorts_and_keeps_one_project_per_space() -> None:
     candidates = {
-        "chat:general": ("chat", "general", "/home"),
         "productivity:Zeta": ("productivity", "Zeta", "/z"),
         "productivity:alpha": ("productivity", "alpha", "/a"),
     }
@@ -15,9 +14,9 @@ def test_project_list_sorts_and_keeps_one_project_per_space() -> None:
         candidates, lambda path: SimpleNamespace(branch="main", dirty_count=len(path)),
     )
     assert [project["id"] for project in projects] == [
-        "chat:general", "productivity:alpha", "productivity:Zeta"]
-    assert [project["removable"] for project in projects] == [False, True, True]
-    assert projects[0]["branch"] is None and projects[1]["dirtyFiles"] == 2
+        "productivity:alpha", "productivity:Zeta"]
+    assert [project["removable"] for project in projects] == [True, True]
+    assert projects[0]["branch"] == "main" and projects[1]["dirtyFiles"] == 2
     alone = project_list({"productivity:a": ("productivity", "a", "/a")}, lambda _path: None)
     assert alone[0]["removable"] is False and alone[0]["branch"] is None
 
@@ -34,11 +33,11 @@ def _thread(manifest, **overrides):
 
 
 def test_thread_view_titles_status_and_summary() -> None:
-    chat = {"id": "c", "space": "non_productivity", "project": "general", "status": "failed"}
+    empty = {"id": "c", "space": "productivity", "project": "general", "status": "failed"}
     task = {"id": "t", "space": "productivity", "project": "p", "status": "running",
             "title": "Cleo self-iteration requirements: x"}
-    assert _thread(chat)["title"] == "新对话" and _thread(chat)["status"] == "attention"
-    assert _thread(chat)["summary"] == "等待第一条消息"
+    assert _thread(empty)["title"] == "新任务" and _thread(empty)["status"] == "attention"
+    assert _thread(empty)["summary"] == "等待第一条消息"
     view = _thread(task, page={"items": [{"type": "message", "content": "latest answer"}],
                                "total": 1, "hasBefore": False})
     assert view["title"] == "进化会话" and view["status"] == "attention"
@@ -62,6 +61,6 @@ def test_workspace_view_defaults_to_productivity_without_an_active_thread() -> N
                           active=None, backend={})
     assert view["activeThreadId"] is None and view["activeSpace"] == "productivity"
     assert "memories" not in view and "memoryOverview" not in view
-    chat = workspace_view(projects=[], threads=[], runtime={},
-                          active={"id": "c", "space": "non_productivity"}, backend={})
-    assert chat["activeThreadId"] == "c" and chat["activeSpace"] == "chat"
+    empty = workspace_view(projects=[], threads=[], runtime={},
+                          active={"id": "c", "space": "productivity"}, backend={})
+    assert empty["activeThreadId"] == "c" and empty["activeSpace"] == "productivity"
