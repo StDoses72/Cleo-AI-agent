@@ -7,7 +7,7 @@
 | 主题 | 文档 |
 | --- | --- |
 | 后端 | [后端架构 v2 方案](BACKEND_ARCHITECTURE_V2.md) |
-| 客户端接入 | [订阅与 ACP 接入盘点](subscriptions-and-acp.md) · [非 Codex 客户端调查](non-codex-harness-investigation.md) · [贡献流程失败调查](harness-contribution-investigation.md) |
+| 客户端接入 | [非 Codex 客户端调查](non-codex-harness-investigation.md) · [贡献流程失败调查](harness-contribution-investigation.md) |
 | 子任务路由（蜂群的前身） | [架构计划](subtask-routing-architecture-plan.md) · [反馈与 token 方案](subtask-routing-feedback-and-token-plan.md) · [v0.10.2 路由](routing-v0.10.2.md) |
 | 记忆系统 | [分层记忆架构](CASTMIND_MEMORY_MIGRATION.md) · [Markdown 偏好与 Git](MEMORY_MARKDOWN_GIT.md) · [重构方案](MEMORY_REDESIGN_PROPOSAL.md) · [同类系统研究](MEMORY_SYSTEMS_RESEARCH.md) |
 | DreamAgent | [压缩设计](DREAM_COMPRESSION_DRAFT.md) · [压缩实验](DREAM_COMPRESSION_EXPERIMENT_V01.md) · [响应解析](DREAM_RESPONSE_PARSER_DRAFT.md) · [语义评测](DREAM_SEMANTIC_EVALUATION_V01.md) |
