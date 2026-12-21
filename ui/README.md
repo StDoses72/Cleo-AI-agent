@@ -1,6 +1,6 @@
-# Cleo Desktop
+# 桌面端
 
-[文档中心](../docs/README.md) · [架构](../docs/ARCHITECTURE.md) · [开发与发布](../docs/DEVELOPMENT.md)
+[文档首页](../docs/README.md) · [架构](../docs/development/architecture.md) · [开发指南](../docs/development/README.md)
 
 Cleo Desktop 使用 Electron、React、TypeScript 和 Vite。React 负责呈现任务与交互，Electron 管理本机窗口和后端进程，Python 服务管理任务、会话和客户端。
 
@@ -29,35 +29,31 @@ python -m cleo.desktop.server
 - `electron/bootstrap.mjs`：入口（`package.json` 的 `main`）。安装版在加载界面和后端之前先选定要运行的程序版本，或进入恢复窗口；源码运行和演示模式直接加载 `main.mjs`。
 - `electron/main.mjs`：窗口、菜单、数据根目录、backend 与 updater 生命周期。
 - `electron/updater.mjs`：读取 release manifest、下载并校验 SHA-256，再把校验过的下载交给版本切换；Cleo 不原地替换自己。
-- `electron/program-*.mjs`、`dependencies.mjs`：程序版本库、版本切换与恢复、在线运行环境，见[程序版本与恢复](../docs/program-versions.md)。
-- `electron/computer/`：电脑使用的 broker、内置浏览器、浏览器扩展与本机桥接，见[电脑使用](../docs/computer-use.md)。
+- `electron/program-*.mjs`、`dependencies.mjs`：程序版本库、版本切换与恢复、在线运行环境，见[程序版本库](../docs/development/version-store.md)。
+- `electron/computer/`：电脑使用的 broker、内置浏览器、浏览器扩展与本机桥接，见[电脑使用](../docs/guide/computer-use.md)。
 - `scripts/` 与 `tests/`：mock、real backend 与 packaged app 的 smoke test，以及 Node 单元测试。
 
 Renderer 不应直接读取文件、环境变量或 API Key。Python 配置读取 DTO 只返回 `hasApiKey`；更新密钥时通过写入命令发送，之后不得再次回传原值。
 
-## 任务与客户端
+## 界面与组件
 
-侧栏分为「需要你处理」和「开发」。新任务可以关联项目文件夹，也可以作为独立任务开始。归档的项目和对话可从「设置 → 已归档」恢复。旧 Chat 对话迁移为独立任务。
+用户操作见[使用指南](../docs/README.md)，这里列出对应的实现。
 
-`src/components/RuntimePicker.tsx` 负责客户端与模型选择，`src/task-clients.ts` 提供连接提示，`src/harness-handoff.ts` 区分当前运行方式和下一轮的选择。切换发生在下一条消息发送时。检查结果为 `configured` 时显示「账号未验证」。完整说明见[客户端表](../docs/harness/task-clients.md)和[交接指南](../docs/harness/handoff.md)。
+| 界面 | 实现 |
+| --- | --- |
+| 客户端、模型、思考深度和速度 | `src/components/RuntimePicker.tsx`，连接提示在 `src/task-clients.ts` |
+| 切换客户端 | `src/harness-handoff.ts` 分别保存当前运行方式和下一轮的选择，发送消息时生效 |
+| 编辑旧消息 | 调用 `rewind_thread` 回到该消息之前，再发送新文本 |
+| 消息队列 | 回合正常结束后自动发送；停止或失败时保留 |
+| 蜂群卡片 | `SubtaskList`，位置由 `swarm-anchors.ts` 决定 |
+| 上下文圆环 | `ContextMeter`，客户端上报窗口大小时显示，账号额度在打开时读取 |
+| 回合过程 | 运行中思考写成正文，每段工具调用收成一行；回合结束后折叠为摘要 |
 
-Codex 和 Claude 的会话、连接验证和账号登录使用本机原生目录（`CODEX_HOME` / `CLAUDE_CONFIG_DIR` 优先，否则 `~/.codex` / `~/.claude`），与原生客户端共用登录和历史。旧版 Cleo 专用目录 `data/codex`、`data/claude` 中可移植的内容会补充到原生目录，原件保留；规则见[配置说明](../docs/CONFIGURATION.md)。
-
-消息操作只在悬停时显示为图标：复制，以及对自己消息的编辑。编辑会调用 `rewind_thread` 回退到该消息之前，再以新文本发送。运行期间输入的消息进入输入框上方的队列：点 Steer 立即送入当前回合，否则在回合正常结束后作为下一条消息发送；停止或失败时保留队列。
-
-开发任务的输入框里，`RuntimePicker` 提供两个控件：模型控件显示「harness · 模型」，菜单先列当前 harness 的模型，标题回到 harness 列表，检查未通过的 harness 仍列出并标为未连接；思考深度控件的菜单里有快速模式和恢复默认。快速模式只在 harness 和模型支持时显示，按对话保存，运行期间不可切换；它消耗更多额度，可用性取决于模型、账号与管理员策略。
-
-在「设置 → 蜂群协作」中选择自动启动蜂群的默认行为，管理 Artificial Analysis 数据连接、参考模型与评测匹配。规划者可参考本地评测和你的偏好选择模型。你在 `/swarm` 指令里指定的 harness 和模型优先，适用于整个蜂群和它的下级任务。
-
-蜂群没有单独的面板。随时输入 `/swarm 目标`，或把任务图写成 JSON，为每项任务指定角色、模型和依赖；规划者可以继续拆分任务，执行者和验证者负责各自的工作。每次蜂群是一张「子任务」卡片（`SubtaskList`），位于发起它的那一轮（`swarm-anchors.ts`）；子任务不列在侧栏里。失败的任务在行下写明原因，点一行打开对应的子会话；标题行右侧按这次蜂群的状态给出「重试」或「保存为工作流」。当前任务的自动启动开关在详情面板「概况 → 运行参数」。
-
-发送按钮旁的圆环（`ContextMeter`）显示上下文占用：最近一次请求放进窗口的输入除以 harness 上报的窗口，没有窗口就不显示。点开面板可看数值，并按需读取 Codex 或 Claude 账号的用量窗口与重置时间。
-
-运行中的回合把思考写成正文，每段工具调用收成一行；回复出现或回合结束后，整段折叠为一行摘要。界面文案只保留标签和状态，不写解释性句子。
+界面文案只写标签和状态，中英文词条在 `electron/locales.json`。
 
 ## 源码运行
 
-按[源码步骤](../docs/GETTING_STARTED.md#从源码运行)准备 Python 3.12 环境和两份配置。下列命令从仓库根目录开始。
+按[源码步骤](../docs/guide/getting-started.md#从源码运行)准备 Python 3.12 环境和两份配置。下列命令从仓库根目录开始。
 
 ```powershell
 Set-Location ui
@@ -83,8 +79,8 @@ python -m cleo.desktop.server
 - `mockCleoClient.ts` 与 `mockData.ts`：确定性 smoke/test 数据，也是演示模式（`CLEO_DESKTOP_MOCK=1`，或直接用浏览器打开 Vite 页面）的数据来源。
 - `ipcWorkflows.ts` 与 `mockWorkflows.ts`：工作流库与运行的 IPC 实现和 mock。
 - `ipcGitHub.ts` 与 `mockGitHub.ts`：Pull requests 页和 Issues 页的 IPC 实现和 mock，契约在 `github-types.ts`（`CleoClient.github`）。生产实现经 git 通道（`electron/github.mjs`）用本机已登录的 `gh` 读取项目文件夹对应的 github.com 仓库：打开的条目最多 100 条，已合并、已关闭的各取最近更新的 50 条，标签页上的数字是 GitHub 的总数。Issue 与由它开始的对话的对应关系只存在本机（`localStorage`）。
-- `ipcUsage.ts` 与 `mockUsage.ts`：用量仪表盘的 IPC 实现和 mock，契约在 `usage-types.ts`（`CleoClient.usage`）。生产实现读后端的 `load_usage_report`，口径见[任务用量台账](../docs/USAGE.md)。
-- `CleoClient.github` 与 `CleoClient.usage` 都是可选部分：没有实现的后端上，侧栏底部不显示对应入口。
+- `ipcUsage.ts` 与 `mockUsage.ts`：用量仪表盘的 IPC 实现和 mock，契约在 `usage-types.ts`（`CleoClient.usage`）。生产实现读后端的 `load_usage_report`，口径见[用量](../docs/guide/usage.md)。
+- `CleoClient.github` 与 `CleoClient.usage` 是可选部分，有实现时侧栏底部显示对应入口。
 - `localConfigClient.ts`：本地配置预览（设置了 `CLEO_PREVIEW_PYTHON` 的 Vite 开发服务）使用的设置读写。
 
 新增 renderer 功能时先扩展稳定的 client/type 契约，再实现 IPC 与 Python command。不要让组件按运行环境分支或绕过 client 直接访问 backend。
@@ -130,43 +126,9 @@ npm run smoke:packaged
 
 `smoke:packaged` 按平台查找 `release/Cleo` 或 `release/Cleo.app`，也可用 `CLEO_EXECUTABLE` 指定安装后的程序。涉及 Python protocol、数据目录、preload 或 package layout 的改动必须运行 real/packaged smoke。
 
-## 构建发布包
+## 构建
 
-```powershell
-npm run package:portable
-```
-
-该命令按系统选择 Windows 的 `scripts/build-release.ps1` 或 macOS/Linux 的 `scripts/build-release.py`。平台、架构、数据目录与签名要求见[平台支持](../docs/PLATFORMS.md)。构建器会：
-
-1. 在隔离临时目录执行全新 `npm ci`；
-2. 下载独立 Python 3.12 runtime；
-3. 从零安装 Cleo 与锁定依赖；
-4. 组合 Electron、Python、Node、`agent-browser` 与默认资产；
-5. 生成 ZIP、SHA-256 和 update manifest。
-
-产物位于仓库根目录：
-
-```text
-release/Cleo/Cleo.exe
-release/Cleo-windows-x64.zip
-release/Cleo-windows-x64.sha256
-release/release.json
-```
-
-桌面源码和测试在 `ui/`，发布产物在仓库根目录的 `release/`。
-
-## 安装与更新验证
-
-安装本地构建：
-
-```powershell
-Set-Location ..
-.\scripts\download.ps1 -PackagePath .\release\Cleo-windows-x64.zip -Launch
-```
-
-程序文件位于 `%LOCALAPPDATA%\Programs\Cleo`，用户数据位于 `%LOCALAPPDATA%\Cleo`。安装器只在 checksum 和 manifest 校验通过后替换程序目录；应用内更新不原地替换，而是把校验过的新版本交给版本切换，启动失败时回到上一个程序。两者都不覆盖配置、session、memory 或模型缓存。
-
-上表为 Windows 产物。macOS/Linux 产物及各自的 manifest 命名见[平台支持](../docs/PLATFORMS.md)。发布时须成组上传对应平台的安装包、SHA256 和 manifest；Linux .deb 通过包管理器更新。
+`npm run package:portable` 在 `release/` 下生成当前平台的程序包。选项、安装器和发布步骤见[构建与发布](../docs/development/releasing.md)。
 
 ## 贡献检查清单
 
@@ -177,4 +139,4 @@ Set-Location ..
 - `npm run typecheck`、`npm run test:backend` 和相关 smoke 通过。
 - 用户可见行为同步更新根 README 与对应 `docs/` 页面。
 
-产品总览见[根 README](../README.zh-CN.md)，核心架构见[架构文档](../docs/ARCHITECTURE.md)，完整发布流程见[开发指南](../docs/DEVELOPMENT.md)。
+产品总览见[根 README](../README.zh-CN.md)，核心架构见[架构文档](../docs/development/architecture.md)，发布流程见[构建与发布](../docs/development/releasing.md)。

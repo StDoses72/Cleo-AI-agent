@@ -18,4 +18,4 @@ The commands above use the Windows interpreter path; on macOS and Linux it is `.
 - `fixtures/legacy_home_v0_7_1/`: data written by v0.7.1. Never regenerate it with newer code.
 
 Scope, rationale, pinned defects (Q1–Q12) and the target architecture are documented in
-`docs/refactor/CHARACTERIZATION_TESTS.md` and `docs/refactor/BACKEND_ARCHITECTURE_V2.md`.
+`docs/development/characterization-tests.md` and `docs/archive/BACKEND_ARCHITECTURE_V2.md`.

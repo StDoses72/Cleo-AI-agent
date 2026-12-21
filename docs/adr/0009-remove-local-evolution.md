@@ -45,7 +45,7 @@
 - `--cleo-import-bundle`（把本机开发包登记为本地版本）与随包的 `evolution-source.tar.gz`（`scripts/bundle-evolution-source.mjs`）。两者只服务于「从某个程序恢复出可编辑源码」。
 - Python：`cleo/desktop/evolution_planning.py`、`service.py` 里全部 `_is_evolution` 分支、`EVOLUTION_PROJECT`、`CLEO_EVOLUTION_WORKSPACE`、注入每一轮的自迭代约束提示、`EvolutionPolicy`、固定权限说明，以及 RPC `open_evolution_thread`、`is_evolution_thread`、`analyze_evolution_request`、`release_runtime`。路由评估器用到的只读订阅通道从 `evolution_planning.py` 移到 `cleo/integrations/subscriptions.py`（`subscription_text`）。
 - 前端（`ui/src`）：侧栏的「进化」入口、命令面板的「打开进化」、对话菜单的「改进 Cleo」；进化视图及其组件（`EvolutionPanel`、`EvolutionCases`、`EvolutionContribution`、`EvolutionPreparation`、`ContributionMerge`、`GithubLogin`、`ReleasePublisher`、`ReleasePackages`、`evolution.css`）；`useEvolution`、`evolution-types`、`visible-prompt`；`useCleoWorkspace` 里独立于普通导航的进化选择、伴随窗口的线程同步，以及各处对 `productivity:cleo-evolution` 的过滤。预加载里的四个空实现（`getEvolutionState`、`evolutionAction`、`onEvolutionState`、`onCompanionThread`）和 `main.mjs` 的 `retiredMethods` 随之删除。只服务这些组件的 295 条文案键删除；保留组件借用的几条（版本选择、提交中、取消登录）改到各自的前缀。
-- 文档：`docs/cleo-evolution*.md`、`docs/architecture/cleo-self-evolving*`、`docs/direct-acceptance*`、`docs/contribution-targets*`、`docs/acceptance-retry-cancellation*`、`docs/evolution-acceptance-preparation*`。保留下来的版本与恢复行为写进 `docs/program-versions.md`。
+- 文档：`docs/cleo-evolution*.md`、`docs/architecture/cleo-self-evolving*`、`docs/direct-acceptance*`、`docs/contribution-targets*`、`docs/acceptance-retry-cancellation*`、`docs/evolution-acceptance-preparation*`。保留下来的版本与恢复行为写进 `docs/development/version-store.md`。
 
 **前端保留的入口。** 原来藏在进化面板版本菜单里的「版本恢复」移到 设置 →「关于与更新」，在「其他版本」下面（`VersionRecovery`，调用 `openRecovery()`）。选好版本后 Cleo 重启，数据不变；有任务在运行或依赖安装未完成时，主进程拒绝并说明原因。
 
@@ -91,7 +91,7 @@
 
 ## References
 
-- 保留行为的说明：`docs/program-versions.md`
+- 保留行为的说明：`docs/development/version-store.md`
 - 关键代码：`ui/electron/program-versions.mjs`、`ui/electron/program-store.mjs`、`ui/electron/program-recovery.mjs`、`ui/electron/program-handoff.mjs`、`ui/electron/bootstrap.mjs`、`ui/electron/main.mjs`、`ui/electron/preload.cjs`、`cleo/desktop/service.py`、`cleo/desktop/rpc.py`、`cleo/integrations/subscriptions.py`
 - 兼容性测试：`ui/tests/program-store.test.mjs`、`ui/tests/program-retention.test.mjs`、`ui/tests/official-switch.test.mjs`、`ui/tests/installed-release.test.mjs`、`ui/tests/selectable-updates.test.mjs`、`tests/desktop/test_legacy_evolution_threads.py`
 - 相关决策：[ADR 0006](0006-online-runtime-ownership-and-retirement.md)（在线运行环境回收，沿用同一登记）、[ADR 0008](0008-single-sidebar-flat-ui-and-review-loop.md)（审查与 git 闭环）

@@ -90,7 +90,7 @@ Issue #160：把浏览器与 Computer Use 分成三部分——内置浏览器�
 - 「所有网站」授权保存在 `computer-use-ui.json` 中，可以在设置页移除。
 - 后续工作：
   - 发布扩展到商店。
-  - 前后实测见 `docs/benchmark-computer-use.md`。启动应用一步从 1.87 秒降到 1.38 秒，并省掉一轮「等待再截图」，但完整任务中模型推理占回合时间的 65%–95%，样本也太少，不足以说明整体变快。下一步应减少模型往返，例如不必每个动作后都截图。
+  - 前后实测见 `docs/development/computer-use-benchmark.md`。启动应用一步从 1.87 秒降到 1.38 秒，并省掉一轮「等待再截图」，但完整任务中模型推理占回合时间的 65%–95%，样本也太少，不足以说明整体变快。下一步应减少模型往返，例如不必每个动作后都截图。
   - macOS / Linux 的用户浏览器链路只做了文件注册，尚未实机验证。
 
 ## References
@@ -98,4 +98,4 @@ Issue #160：把浏览器与 Computer Use 分成三部分——内置浏览器�
 - Issue #160；关联 ADR 0003（内置浏览器）。
 - 代码：`ui/electron/computer/broker.mjs`、`tools.mjs`、`user-browser.mjs`、`user-browser-setup.mjs`、`native-host.mjs`、`extension/`、`cdp-input.mjs`、`labels.mjs`；`ui/src/components/ComputerPanel.tsx`、`ComputerSettings.tsx`；`cleo/computer/host.py`（`_launch`）。
 - 测试：`ui/electron/computer/broker.test.mjs`、`user-browser.test.mjs`、`ui/tests/computer-panel.smoke.mjs`、`ui/tests/user-browser.e2e.mjs`（真实 Chromium 加载扩展），`tests/integrations/test_computer_host.py`。
-- 文档：`docs/computer-use.md`。
+- 文档：`docs/guide/computer-use.md`。

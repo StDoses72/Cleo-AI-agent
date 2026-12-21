@@ -30,7 +30,7 @@
 | `cleo/desktop/dependencies.py::update`（每日自更新） | 对 `browser/package.json` 跑 `npm update --package-lock-only` 再 `npm ci` | 跟随 manifest；声明删掉后不会装回 |
 | `scripts/release_dependencies.py`、`.github/workflows/publish-release.yml` | 收据校验 | 需要修改 |
 
-改动：`ui/runtime/package.json` / `package-lock.json` 用 `npm uninstall @openai/codex --package-lock-only` 去掉依赖（其余版本不变）；`scripts/release_dependencies.py` 的 `BROWSER_TOOLS` 只剩 `agent-browser` 与 `npm`，新增 `DUPLICATE_CLI_PACKAGES`，打包的 `browser/node_modules/@openai/codex` 或 runtime lock 里再出现它就拒绝生成收据；`docs/DEVELOPMENT.md` 写明唯一来源与 `.bin` 的用途。
+改动：`ui/runtime/package.json` / `package-lock.json` 用 `npm uninstall @openai/codex --package-lock-only` 去掉依赖（其余版本不变）；`scripts/release_dependencies.py` 的 `BROWSER_TOOLS` 只剩 `agent-browser` 与 `npm`，新增 `DUPLICATE_CLI_PACKAGES`，打包的 `browser/node_modules/@openai/codex` 或 runtime lock 里再出现它就拒绝生成收据；`docs/development/README.md` 写明唯一来源与 `.bin` 的用途。
 
 ## Alternatives considered
 
@@ -50,4 +50,4 @@
 
 - PR #156，issue #142；相关 #141（旧环境退役）。
 - `ui/runtime/package.json`、`scripts/release_dependencies.py`、`tests/scripts/test_release_dependencies.py`、`cleo/desktop/dependencies.py`、`ui/electron/dependencies.mjs`、`ui/electron/platform.mjs`、`cleo/integrations/subscriptions.py`。
-- `docs/DEVELOPMENT.md` "依赖管理" 段落。
+- `docs/development/README.md` "依赖管理" 段落。

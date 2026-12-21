@@ -7,6 +7,8 @@ on:
       - '.github/workflows/download-page.yml'
       - 'README.md'
       - 'README.zh-CN.md'
+      - 'CONTRIBUTING.md'
+      - 'CHANGELOG.md'
       - 'docs/**'
   workflow_dispatch:
 

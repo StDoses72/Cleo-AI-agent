@@ -1,0 +1,121 @@
+# Changelog
+
+User-visible changes in each Cleo release. Each version links to its full release notes in [docs/releases](docs/releases/). Releases before v0.8.0 are on [GitHub Releases](https://github.com/StDoses72/Cleo-AI-agent/releases).
+
+## [1.0.0](docs/releases/v1.0.0.md) — 2026-12-21
+
+- Kimi Code, Qwen Code, and MiniMax Code connect through ACP, and GLM Coding Plan through the OpenCode SDK.
+- Every client's session receives Cleo's memory, Swarm, and computer tools over MCP, so a swarm can mix clients.
+- New installations start with the model selection open; existing choices are kept.
+
+## [0.18.0](docs/releases/v0.18.0.md) — 2026-12-20
+
+- Swarms run in the background while you keep chatting in the same conversation, with separate stop controls.
+- Coordinators can return follow-up work to the agent that did it, with its history.
+- Archive conversations and projects, with undo. Chat conversations became standalone tasks.
+
+## [0.17.1](docs/releases/v0.17.1.md) — 2026-12-18
+
+- Messages, thoughts, and tool calls keep their place while a turn is streaming.
+
+## [0.17.0](docs/releases/v0.17.0.md) — 2026-12-18
+
+- `/swarm` splits a goal between planners, workers, and a verifier. It replaces subtask routing.
+- Save a finished swarm as a workflow; fork and compare workflow runs.
+- Agents search the native memory and history of Codex and Claude Code.
+
+## [0.16.1](docs/releases/v0.16.1.md) — 2026-12-06
+
+- Handoff briefs carry the last eight turns in full, with an index of earlier ones.
+- An installation keeps one runtime after a successful update.
+
+## [0.16.0](docs/releases/v0.16.0.md) — 2026-12-04
+
+- Pull request and issue lists for the repositories behind your projects.
+- Usage reports for the last 7, 30, or 90 days.
+
+## [0.15.8](docs/releases/v0.15.8.md) — 2026-12-04
+
+- Steer a running Claude Code turn. Stopping one takes effect at once.
+
+## [0.15.7](docs/releases/v0.15.7.md) — 2026-12-03
+
+- The sidebar lists conversations by when you last sent them a message.
+
+## [0.15.6](docs/releases/v0.15.6.md) — 2026-12-03
+
+- Draft a workflow from a conversation with `/create-workflow`.
+- Choose permissions for the next client before switching to it.
+
+## [0.15.5](docs/releases/v0.15.5.md) — 2026-12-03
+
+- Context menu for links in messages. Failed replies show the step where they stopped.
+
+## [0.15.4](docs/releases/v0.15.4.md) — 2026-12-02
+
+- Sessions open while you write the first message, and the workflow library opens at once.
+- Codex sessions use the largest context window their model offers.
+
+## [0.15.3](docs/releases/v0.15.3.md) — 2026-12-02
+
+- Codex sessions are released when idle and shared with the Codex app and CLI.
+
+## [0.15.2](docs/releases/v0.15.2.md) — 2026-11-30
+
+- Version switches no longer copy user data, and updates reuse unchanged parts of the runtime.
+
+## [0.15.1](docs/releases/v0.15.1.md) — 2026-11-28
+
+- Drag the scrollbar to any point of a long conversation.
+- Steps in a review loop continue their own session across rounds.
+
+## [0.15.0](docs/releases/v0.15.0.md) — 2026-11-28
+
+- Workflows: draw a graph of steps, run it in a conversation, review in loops, and retry from the step that failed.
+
+## [0.14.4](docs/releases/v0.14.4.md) — 2026-11-25
+
+- Stable scrolling through long turns. On macOS, Cleo finds the Claude Code bundled with the Claude desktop app.
+
+## [0.14.3](docs/releases/v0.14.3.md) — 2026-11-23
+
+- Agents choose between the built-in browser, your Chrome or Edge, and the Windows desktop. Websites are approved one at a time.
+
+## [0.14.2](docs/releases/v0.14.2.md) — 2026-11-19
+
+- Faster start and first message. Codex Ultrafast. Gemini through Google Antigravity.
+
+## [0.14.1](docs/releases/v0.14.1.md) — 2026-11-17
+
+- Claude Code replies stream as they are written, and your reading position stays put.
+
+## [0.14.0](docs/releases/v0.14.0.md) — 2026-11-13
+
+- Client, model, and reasoning effort are separate choices. The context ring works the same way for every client and shows account limits.
+
+## [0.13.1](docs/releases/v0.13.1.md) — 2026-11-11
+
+- New interface: one sidebar, a work log per turn, and review, commit, push, and pull request beside the conversation. Tasks can start in a Git worktree.
+- Replaces v0.13.0. Local evolution was removed.
+
+## [0.12.2](docs/releases/v0.12.2.md) — 2026-11-01
+
+- Subtask routing with Artificial Analysis benchmarks, and usage by task.
+
+## [0.11.0](docs/releases/v0.11.0.md) — 2026-10-27
+
+- Interface in Simplified Chinese and English.
+
+## [0.10.0](docs/releases/v0.10.0.md) — 2026-10-20
+
+- Storage usage and cleanup in Settings. Tasks without a project folder.
+- Follow-up releases: [0.10.1](docs/releases/v0.10.1.md), [0.10.2](docs/releases/v0.10.2.md), [0.10.3](docs/releases/v0.10.3.md).
+
+## [0.9.0](docs/releases/v0.9.0.md) — 2026-10-11
+
+- Conversations are saved incrementally. Cleo stays in the tray after its window closes.
+
+## [0.8.0](docs/releases/v0.8.0.md) — 2026-10-07
+
+- Configuration changes apply without a restart. The terminal interface was removed in favor of the desktop app.
+- Follow-up releases: [0.8.1](docs/releases/v0.8.1.md), [0.8.2](docs/releases/v0.8.2.md).

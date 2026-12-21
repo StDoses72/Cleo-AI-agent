@@ -57,5 +57,5 @@ v0.13.0 发布当天，在一台有 47 个会话、约 700 MB 事件记录的机
 
 - 关键代码：`cleo/desktop/timeline.py`（`PROJECTION_VERSION`、`DEFER_REBUILD_BYTES`、`page`、`handoff_events`）、`cleo/desktop/service.py`（`load_workspace`、`_thread`、`_runtime_profile`、`_handoff_status`）、`cleo/sessions/index.py`（`replace_all`）
 - 测试：`tests/desktop/test_startup_cost.py`、`tests/desktop/test_projection_version.py`、`ui/tests/computer-managed-upgrade.smoke.mjs`
-- 版本切换与 90 秒确认：`docs/program-versions.md`、`ui/electron/program-recovery.mjs`
+- 版本切换与 90 秒确认：`docs/development/version-store.md`、`ui/electron/program-recovery.mjs`
 - 相关决策：[ADR 0009](0009-remove-local-evolution.md)（保留并改名的版本基础设施）、[ADR 0008](0008-single-sidebar-flat-ui-and-review-loop.md)（引入版本 14 的界面改动）

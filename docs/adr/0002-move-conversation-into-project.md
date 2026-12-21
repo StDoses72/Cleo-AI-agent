@@ -52,4 +52,4 @@
 - PR [#154](https://github.com/StDoses72/Cleo-AI-agent/pull/154)；issue [#150](https://github.com/StDoses72/Cleo-AI-agent/issues/150)。
 - 代码：`cleo/desktop/service.py`（`move_thread`、`_move_thread`、`_has_context_snapshot`、`_target_project_path`），`cleo/desktop/commands.py`（`_chat_project`、`_task_project`），`cleo/sessions/store.py`（`move_session`），`cleo/harnesses/service.py`（`resume_session` 的空任务重连），`cleo/harnesses/context.py`（`ConversationContext.load`），`ui/src/components/Overlays.tsx`（`MoveThreadDialog`），`ui/src/components/Conversation.tsx`，`ui/src/useCleoWorkspace.ts`（`moveThread`）。
 - 测试：`tests/desktop/test_service.py`（`test_move_thread_moves_general_chat_into_project_and_keeps_history`、`test_move_thread_rebinds_task_directory_and_releases_resident_session`），`tests/integrations/test_codex_empty_resume.py`（`test_moved_empty_draft_still_reconnects_in_its_new_project`），`ui/tests/uiux-regressions.smoke.mjs`（"projects: an existing general task can join a project and stays open"）。
-- 相关文档：`docs/ARCHITECTURE.md`（会话模型与 harness 数据流）。
+- 相关文档：`docs/development/architecture.md`（会话模型与 harness 数据流）。

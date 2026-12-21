@@ -11,7 +11,7 @@
 - **Claude 与 ACP（OpenCode 等）**：开发任务没有读数，圆环不显示。
 - **Chat**：取模型返回的 `total_tokens`，同样是输入加输出。
 
-各 harness 自己的口径是一致的，只是和上面不同。Claude Code 的 `used_percentage` 是最近一次 API 响应的 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`，不含输出；实测一次请求后 `/context` 的总数 18,761 正好等于 10 + 18,751。OpenCode 1.18.18 的 `usage_update.used` 是 `tokens.input + tokens.cache.read + tokens.cache.write`，`size` 是 `model.limit.context`。`docs/subtask-routing-feedback-and-token-plan.md` 3.1 节早就提醒过，不能未经核对就把 Codex 的计数当作「当前上下文占用」。
+各 harness 自己的口径是一致的，只是和上面不同。Claude Code 的 `used_percentage` 是最近一次 API 响应的 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`，不含输出；实测一次请求后 `/context` 的总数 18,761 正好等于 10 + 18,751。OpenCode 1.18.18 的 `usage_update.used` 是 `tokens.input + tokens.cache.read + tokens.cache.write`，`size` 是 `model.limit.context`。`docs/archive/subtask-routing-feedback-and-token-plan.md` 3.1 节早就提醒过，不能未经核对就把 Codex 的计数当作「当前上下文占用」。
 
 用户还希望在同一个地方看到当前 harness 的账号用量。决策时已知：
 
@@ -66,5 +66,5 @@
 
 - 关键代码：`cleo/harnesses/events.py`（`project_context_usage`、`CONTEXT_USAGE_EVENTS`）、`cleo/integrations/harnesses/claude.py`（`publish_context`、`_context_window`、`account_usage`）、`cleo/integrations/harnesses/claude_usage.py`、`cleo/integrations/harnesses/codex.py`（`account_usage`）、`cleo/integrations/harnesses/acp.py`（事件类型表）、`cleo/desktop/service.py`（`get_harness_usage`）、`ui/src/components/ContextMeter.tsx`
 - 测试：`tests/integrations/test_usage_reporting.py`、`tests/desktop/test_service.py`、`tests/routing/test_task_clarity.py`、`ui/tests/task-token-usage.test.mjs`、`ui/tests/uiux-regressions.smoke.mjs`
-- 相关文档：`docs/subtask-routing-feedback-and-token-plan.md`（3.1、3.2 节）、`docs/ARCHITECTURE.md`（harness 事件）
+- 相关文档：`docs/archive/subtask-routing-feedback-and-token-plan.md`（3.1、3.2 节）、`docs/development/architecture.md`（harness 事件）
 - 相关决策：[ADR 0008](0008-single-sidebar-flat-ui-and-review-loop.md)（圆环与详情面板的来历）

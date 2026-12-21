@@ -109,7 +109,7 @@ if (process.argv.includes("--serve")) {
       assert.equal(await page.locator("h1").textContent(), "Every agent. One workspace.");
       await heroLinks(page, [`${pinned}/Cleo-windows-x64-setup.exe`]);
       assert.equal(await page.locator("#cta a").textContent(), "Download for Windows");
-      assert.match(await page.locator("#install-guide").getAttribute("href"), /PLATFORMS\.en\.md$/);
+      assert.match(await page.locator("#install-guide").getAttribute("href"), /guide\/installation\.en\.md$/);
       await page.locator("#language").click();
       assert.equal(await page.locator("html").getAttribute("lang"), "zh-CN");
       assert.equal(await page.locator("h1").textContent(), "所有 agent，一个工作区。");

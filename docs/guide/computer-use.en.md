@@ -1,0 +1,72 @@
+# Computer use
+
+[Documentation](../README.en.md) · [简体中文](computer-use.md)
+
+Type `/computeruse request` in a task, and the agent works through screenshots, mouse, and keyboard. It chooses one of three targets for the job:
+
+| Target | Suited to | Setup |
+| --- | --- | --- |
+| Built-in browser (default) | Ordinary web pages and local development previews | None |
+| Your browser | Sites you are signed in to in Chrome or Edge | Connect the Cleo extension once, then allow sites |
+| This computer (Windows) | Desktop apps, system dialogs, and work across apps | Allow once per task run |
+
+Both browser targets work in the background, so you can keep using your mouse and keyboard.
+
+## The Computer tab
+
+The **Computer** tab on the right shows the current target, what the agent is doing, and recent actions with their timing.
+
+- **Take over**: the agent pauses at once. Clicking in the built-in browser view, or working in the target tab, also takes over.
+- **Return control to AI**: the agent takes a new screenshot and continues.
+- **Stop**: cancels queued actions and stops the task.
+
+Permission requests appear above the message box, like other approvals.
+
+## Built-in browser
+
+Each task has its own browser with separate tabs, sign-ins, and downloads. You and the agent use the same view.
+
+- The address bar accepts URLs, development servers such as `localhost:5173`, and searches.
+- Sign-ins are stored with the task, survive restarts, and are cleared when you delete the task.
+- Downloads go to `Downloads/Cleo`. The agent can upload files from the current working directory.
+- The browser sleeps after 10 idle minutes and reopens its pages when used again.
+
+## Your browser
+
+### Connect
+
+1. Open **Settings → Computer use → Your browser** and select **Connect** in the Chrome or Edge row. Cleo opens the extensions page and the extension folder.
+2. Turn on **Developer mode**, select **Load unpacked**, and choose the Cleo extension folder that opened.
+3. The browser is ready when the row shows **Connected**.
+
+Cleo uses your existing browser profile and sign-ins, and connects to one browser at a time.
+
+### Allow sites
+
+The agent asks the first time it visits a site. Allow it once, always allow the site, allow all sites, or deny. Manage allowed sites under **Settings → Computer use**. When a page moves to a new site, Cleo asks again.
+
+### How it works
+
+- The agent works in background tabs. New tabs go into a tab group named **Cleo**, and it closes only tabs it opened.
+- **Change** in the Computer tab picks another target tab. If the target tab is closed, the agent asks which one to use next.
+- The browser shows its debugging bar while the agent works and removes it when idle. Cancelling the bar, closing the browser, or disconnecting the extension stops the task.
+
+## This computer (Windows)
+
+When the agent needs a desktop app, it states why and asks for permission, which lasts for the current task run.
+
+- A bar at the top of the screen shows the current action with **Take over** and **Stop**.
+- `Ctrl+Alt+Esc` stops at once: it cancels all input, releases held keys, and revokes the permission. Change the shortcut under **Settings → Computer use**.
+- The agent pauses when you move the mouse or press a key.
+- Multiple displays and different scaling factors are supported.
+- UAC prompts, the sign-in screen, and windows running as administrator are yours to operate.
+
+One task controls the computer at a time.
+
+## Security design
+
+- Pages in the built-in browser run in a sandbox, separate from Cleo's interfaces and local files. Camera and microphone requests are always denied.
+- Agent tools and the browser extension connect to Cleo through local named pipes or private Unix sockets.
+- Only you can grant permission, in Cleo. Web pages and screen contents are treated as data.
+
+[ADR 0017](../adr/0017-agent-chosen-computer-modes.md) covers the design of the three targets, and the [desktop client](../../ui/README.md) covers implementation and tests.
