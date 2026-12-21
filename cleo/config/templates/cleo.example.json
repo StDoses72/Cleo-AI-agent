@@ -30,9 +30,7 @@
 			}
 		},
 		"tools": {
-			"default": {
-				"codex_model": "gpt-5.5"
-			}
+			"default": {}
 		}
 	}
 }

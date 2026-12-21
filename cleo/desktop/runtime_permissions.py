@@ -1,5 +1,6 @@
 """Desktop permission choices; values retain each runtime's own semantics."""
 
+from cleo.harnesses.capabilities import TASK_SDK_TYPES
 from cleo.i18n import tr
 
 
@@ -83,7 +84,7 @@ def permission_choices(provider_type: str, *, support=None) -> dict:
         choices = {"access": [], "approval": ACP_APPROVAL}
         modes = [("ask", tr("runtime_permissions.request_approval"), "user", None),
                  ("full", tr("runtime_permissions.full_access"), "auto_allow", None)]
-    elif provider_type == "acp":
+    elif provider_type == "acp" or provider_type in TASK_SDK_TYPES:
         return {"access": [], "approval": ACP_APPROVAL,
                 "reason": tr("runtime_permissions.this_provider_has_no_unified_permission_presets")}
     else:

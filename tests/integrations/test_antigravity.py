@@ -303,3 +303,28 @@ def test_antigravity_swarm_keys_are_session_scoped_and_survive_restart(tmp_path,
             await provider.close(session.id)
 
     asyncio.run(scenario())
+
+
+def test_computer_binding_survives_reconfiguration_and_expires_on_close(tmp_path, fake_sdk):
+    fake_sdk.types.McpStdioServer = SimpleNamespace
+    fake_sdk.LocalAgentConfig = lambda *, mcp_servers=None, **kw: _Config(
+        mcp_servers=mcp_servers, **kw)
+    memory = MemoryMcp(tmp_path / "memory", computer_config_path=tmp_path / "computer.json")
+    provider = _provider(tmp_path, memory_mcp=memory)
+
+    async def scenario():
+        with swarm_role("worker"):
+            session = await provider.create_session(str(tmp_path))
+        servers = _Agent.instances[-1].config.kwargs["mcp_servers"]
+        assert [s.name for s in servers] == ["cleo", "cleo_computer"]
+        assert "--swarm-parent-key" not in servers[0].args
+        key = servers[1].args[servers[1].args.index("--client-key") + 1]
+        assert provider.computer_session(key) == session.id
+        assert provider.delegation_parent_key(session.id) is None
+        await provider.update_session_options(session.id, effort="high")
+        assert servers == _Agent.instances[-1].config.kwargs["mcp_servers"]
+        assert provider.computer_session(key) == session.id
+        await provider.close(session.id)
+        assert provider.computer_session(key) is None
+
+    asyncio.run(scenario())

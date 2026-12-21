@@ -1,27 +1,33 @@
-"""Conversion between LangChain message histories and session events, and session titles."""
+"""Conversion between stored chat histories and session events, and session titles."""
 
 from __future__ import annotations
 
 from collections.abc import Set
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
 
 from cleo.sessions.rewind import active_events
 
-if TYPE_CHECKING:
-    from langchain_core.messages import BaseMessage
+
+class StoredMessage(BaseModel):
+    """A legacy chat record. Preserve provider fields, tool calls and usage on round trips."""
+
+    model_config = ConfigDict(extra="allow")
+    type: str
+    content: Any
+    id: str | None = None
 
 
-# LangChain loads in about 0.4 s; titles and event reads, used at startup, do not need it.
-def message_to_dict(message: BaseMessage) -> dict[str, Any]:
-    from langchain_core.messages import message_to_dict as convert
-
-    return convert(message)
+def message_to_dict(message: StoredMessage) -> dict[str, Any]:
+    return {"type": message.type, "data": message.model_dump(exclude_unset=True)}
 
 
-def messages_from_dict(messages: list[dict[str, Any]]) -> list[BaseMessage]:
-    from langchain_core.messages import messages_from_dict as convert
-
-    return convert(messages)
+def messages_from_dict(messages: list[dict[str, Any]]) -> list[StoredMessage]:
+    return [
+        StoredMessage.model_validate({**_message_data(item), "type": _message_type(item)})
+        for item in messages
+    ]
 
 
 def title_text(content: Any) -> str:
@@ -84,11 +90,11 @@ _ACTORS = {"human": "user", "ai": "assistant", "system": "system", "tool": "tool
 
 
 def message_events(
-    messages: list[BaseMessage], existing_source_ids: Set[str],
+    messages: list[StoredMessage], existing_source_ids: Set[str],
 ) -> list[dict[str, Any]]:
     """Purpose: Events for the messages not yet recorded, keyed by ``source_message_id``.
 
-    Input: A LangChain history and the source ids already in the log. Output: Event
+    Input: A chat history and the source ids already in the log. Output: Event
     requests for ``SessionStore.append_events``; unknown message types become
     ``provider_event``.
     """
@@ -117,8 +123,8 @@ def message_events(
     return new_events
 
 
-def history_from_events(events: list[dict[str, Any]]) -> list[BaseMessage]:
-    """Purpose: Rebuild the LangChain history, skipping rewound turns."""
+def history_from_events(events: list[dict[str, Any]]) -> list[StoredMessage]:
+    """Purpose: Rebuild the stored chat history, skipping rewound turns."""
     serialized = [
         event["message"]
         for event in active_events(events)

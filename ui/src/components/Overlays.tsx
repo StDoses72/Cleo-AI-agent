@@ -47,6 +47,7 @@ import type {
   ModelSettings,
   Thread,
   Project,
+  RuntimeCatalog,
   RuntimeProfile,
   RuntimeUpdate,
   UpdateState,
@@ -407,6 +408,7 @@ interface SettingsModalProps {
   runtimeThread?: { id: string; title: string } | null;
   onPermissionsChange?: (threadId: string, update: RuntimeUpdate) => Promise<void>;
   supportedEfforts: NonNullable<RuntimeProfile["effort"]>[];
+  runtimeCatalog?: RuntimeCatalog | null;
   modelSettings: ModelSettings | null;
   modelSettingsLoading: boolean;
   modelSettingsError?: string | null;
@@ -471,6 +473,7 @@ export function SettingsModal({
   runtimeThread,
   onPermissionsChange,
   supportedEfforts,
+  runtimeCatalog,
   modelSettings,
   modelSettingsLoading,
   modelSettingsError,
@@ -544,7 +547,7 @@ export function SettingsModal({
             <HarnessImportPage active={open && page === "import"} onRevealPath={onRevealPath} />
           </div>
           <div hidden={!isModels}>
-            <ModelSettingsPanel page={modelPage} settings={modelSettings} busy={modelSettingsLoading}
+            <ModelSettingsPanel catalog={runtimeCatalog} page={modelPage} settings={modelSettings} busy={modelSettingsLoading}
               loadError={modelSettingsError} onRetry={() => void onLoadModelSettings().catch(() => {})}
               active={open && isModels} onApply={onApplyModelSettings}
               onNavigate={next => setPage(next === "current" ? "models" : "models-add")} />

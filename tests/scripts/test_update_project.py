@@ -37,7 +37,7 @@ def test_update_syncs_existing_development_environment_only_when_writing(tmp_pat
     assert updater.main() == 0
     if existing and not check:
         assert commands == [["uv", "sync", "--project", str(tmp_path), "--upgrade", "--refresh",
-                             "--extra", "dev", "--prerelease=disallow",
+                             "--extra", "dev", "--prerelease=explicit",
                              "--no-build-package", "claude-agent-sdk",
                              "--no-build-package", "openai-codex-cli-bin", "--index-url",
                              "https://pypi.org/simple", "--extra-index-url",
@@ -60,7 +60,7 @@ def test_python_resolution_refreshes_stable_versions_instead_of_reusing_old_lock
     monkeypatch.setattr(updater.shutil, "which", lambda _: "uv")
 
     def resolve(command):
-        assert {"--upgrade", "--refresh", "--prerelease=disallow", "--universal",
+        assert {"--upgrade", "--refresh", "--prerelease=explicit", "--universal",
                 "--only-binary=:all:"} <= set(command)
         output = next(arg.split("=", 1)[1] for arg in command if arg.startswith("--output-file="))
         Path(output).write_text("openai-codex==0.155.1\n")

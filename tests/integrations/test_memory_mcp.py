@@ -118,7 +118,7 @@ def test_codex_override_is_client_local_and_valid_toml(tmp_path, monkeypatch):
     assert server["command"] == sys.executable
     _swarm_key(server["args"])
     assert server["args"][:-2] == memory.args
-    assert server["args"][:2] == ["-I", "-c"]
+    assert server["args"][:3] == ["-I", "-B", "-c"]
     assert server["required"] is True
     independent = CodexProvider(None)._client_with_approvals(CodexApprovalBroker("codex"))
     independent_config = independent._client._sync.config

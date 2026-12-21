@@ -264,6 +264,16 @@ def build(*, locked_dependencies: bool = False, online: bool = False) -> None:
             cwd=scratch,
         )
         shutil.copytree(python.parent.parent, resources / "python", symlinks=True)
+        if sys.platform == "darwin":
+            # The app's resource seal covers the interpreter as well as site-packages.
+            # Set this at interpreter startup, before importing the desktop backend or
+            # any vendor SDK. Isolated (-I) subprocesses ignore PYTHONDONTWRITEBYTECODE.
+            site = resources / "python/lib/python3.12/site-packages"
+            (site / "00-cleo-readonly.pth").write_text(
+                "import sys; sys.dont_write_bytecode = True\n", encoding="ascii",
+            )
+            run(resources / "python/bin/python3", "-I", "-c",
+                "import sys; assert sys.dont_write_bytecode", cwd=scratch)
         # Console entry points must not retain the temporary build interpreter path.
         for script in (resources / "python/bin").iterdir():
             if script.is_symlink() or not script.is_file():

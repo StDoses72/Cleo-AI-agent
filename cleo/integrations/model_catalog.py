@@ -8,7 +8,8 @@ from cleo.config.settings import AgentProfile
 from cleo.i18n import tr
 
 
-async def list_api_models(profile: AgentProfile) -> dict:
+def api_connection(profile: AgentProfile) -> tuple[str, dict[str, str]]:
+    """Return a validated API root and request headers for the selected provider."""
     defaults = {
         "openai": "https://api.openai.com/v1",
         "anthropic": "https://api.anthropic.com",
@@ -26,14 +27,21 @@ async def list_api_models(profile: AgentProfile) -> dict:
         raise ValueError(tr("model_catalog.base_url_must_be_an_http_s_url_without_credentia"))
     key = profile.api_key.get_secret_value()
     if profile.provider == "anthropic":
-        endpoint = base + ("/models" if base.endswith("/v1") else "/v1/models")
+        if not base.endswith("/v1"):
+            base += "/v1"
         headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
     elif profile.provider == "google_genai":
-        endpoint = base + ("/models" if base.endswith("/v1beta") else "/v1beta/models")
+        if not base.endswith(("/v1beta", "/v1")):
+            base += "/v1beta"
         headers = {"x-goog-api-key": key}
     else:
-        endpoint = base + "/models"
         headers = {"Authorization": f"Bearer {key}"}
+    return base, headers
+
+
+async def list_api_models(profile: AgentProfile) -> dict:
+    base, headers = api_connection(profile)
+    endpoint = base + "/models"
     models: list[str] = []
     params: dict[str, str] = {}
     seen_cursors: set[str] = set()

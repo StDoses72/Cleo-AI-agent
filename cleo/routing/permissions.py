@@ -1,5 +1,7 @@
 """User-owned execution presets shared by desktop and routed workers."""
 
+from cleo.harnesses.capabilities import TASK_SDK_TYPES
+
 PRESET_LABELS = {"ask": "请求批准", "review": "帮我审批", "full": "完全访问"}
 # Only these harnesses have a native mode that can hold a workflow step or worker to reading.
 READ_ONLY = {
@@ -50,7 +52,9 @@ def _configured_permissions(settings):
     if settings.type == "claude_sdk":
         return {"approval_mode": options.permission_mode}
     if settings.type == "acp":
-        return {"approval_mode": "auto_allow" if options.auto_approve else "deny_all"}
+        return {"approval_mode": options.approval_mode or (
+            "auto_allow" if options.auto_approve else "deny_all"
+        )}
     return {"approval_mode": options.approval_mode}
 
 
@@ -85,7 +89,7 @@ def worker_permissions(providers, parent, provider):
                    if options == native), "ask")
     if native["approval_mode"] == "auto_allow":
         preset = "full"
-    if kind == "acp":
+    if kind == "acp" or kind in TASK_SDK_TYPES:
         return {"approval_mode": "auto_allow" if preset == "full" else "user"}
     presets = NATIVE_PRESETS[kind]
     return dict(presets.get(preset) or presets["ask"])

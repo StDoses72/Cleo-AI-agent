@@ -1,8 +1,8 @@
 # Swarm
 
-[中文](swarm.md)
+[中文](swarm.md) · [Documentation](README.en.md)
 
-Send a goal with `/swarm` in a task. A swarm has no panel of its own. Its tasks and progress stay in that conversation.
+Send a goal with `/swarm` in a task. Follow the team’s progress and inspect individual subtasks on the card in the same conversation.
 
 ```text
 /swarm Review this diff for paging edge cases, permissions and backward compatibility in parallel. Keep the repository unchanged. Rank verified findings and include file locations and reproduction steps.

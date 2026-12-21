@@ -1,4 +1,4 @@
-import { Ban, ChevronRight, Circle, CircleAlert, CircleCheck, LoaderCircle, RotateCcw, Square, Workflow } from "lucide-react";
+import { Ban, ChevronRight, Circle, CircleAlert, CircleCheck, GitFork, LoaderCircle, RotateCcw, Square, Workflow } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { t as tr } from "../../electron/i18n.mjs";
 import { harnessLabel } from "../runtime-labels";
@@ -49,7 +49,7 @@ export function useSwarms(host: SwarmHost | undefined, starts = "") {
 type RowState = SwarmTask["status"] | "attention";
 interface Row {
   key: string; part: string; state: RowState;
-  /** The state in words: the icon's name, since the row shows no other. */
+  /** The status icon and its visible caption share the same localized label. */
   label: string;
   /** Who does it: role, harness and model. */
   by: string;
@@ -168,12 +168,13 @@ export function SubtaskList({ run, subtasks, onOpen, swarm, open, onToggle }: {
     <section className="subtask-list" data-testid="subtask-list" data-swarm={run?.id} data-status={status || undefined} aria-label={tr("conversation.subtasks")}>
       <header>
         <button type="button" className="subtask-toggle" aria-expanded={expanded} aria-controls={listId} onClick={() => onToggle(!expanded)}>
-          <ChevronRight className={`work-group-chevron ${expanded ? "rotated" : ""}`} size={13} aria-hidden="true" />
-          <strong>{tr("conversation.subtasks")}</strong>
+          <GitFork size={13} aria-hidden="true" />
+          <span>{tr("conversation.subtasks")}</span>
           <small>{done}/{counted.length}</small>
           {state ? <small data-state={status}>{state}</small> : null}
+          <ChevronRight className={`work-group-chevron ${expanded ? "rotated" : ""}`} size={13} aria-hidden="true" />
         </button>
-        {action ? <div className="changes-card-actions">{action}</div> : null}
+        {action}
       </header>
       {expanded ? <div className="subtask-rows" id={listId}>
         {rows.map((row) => {
@@ -185,6 +186,7 @@ export function SubtaskList({ run, subtasks, onOpen, swarm, open, onToggle }: {
               <Icon size={13} className={row.state === "running" ? "spin" : undefined} role="img" aria-label={row.label} />
               <strong>{row.part}</strong>
               <small>{row.by}</small>
+              <em aria-hidden="true" data-label={row.label} />
               {row.threadId ? <ChevronRight size={13} aria-hidden="true" /> : <span />}
               {row.failure ? <p>{row.failure}</p> : null}
             </button>

@@ -7,13 +7,13 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, message_to_dict
 
 from cleo.desktop.timeline import TimelineIndex
 from cleo.harnesses.rewind import CLAUDE_TRANSCRIPT_SCRIPT, locate_turn
 from cleo.integrations.harnesses.claude import ClaudeProvider
 from cleo.integrations.harnesses.codex import CodexProvider
 from cleo.memory.compaction import compact_events
+from cleo.sessions.messages import StoredMessage, message_to_dict
 from cleo.sessions.rewind import active_events
 from cleo.sessions.store import SessionStore
 
@@ -91,10 +91,11 @@ def test_restored_chat_and_memory_leave_out_rewound_messages(tmp_path):
                          provider="cleo", owner_type="user")
     events = []
     for turn, question, reply in (("a", "one", "r1"), ("b", "secret draft", "r2")):
-        events.append({**user(turn, question),
-                       "message": message_to_dict(HumanMessage(id=turn, content=question))})
-        events.append({"id": f"{turn}:ai", "type": "ai", "actor": "cleo", "content": reply,
-                       "message": message_to_dict(AIMessage(id=f"{turn}:ai", content=reply))})
+        human = StoredMessage(type="human", id=turn, content=question)
+        ai = StoredMessage(type="ai", id=f"{turn}:ai", content=reply)
+        events.append({**user(turn, question), "message": message_to_dict(human)})
+        events.append({"id": ai.id, "type": "ai", "actor": "cleo", "content": reply,
+                       "message": message_to_dict(ai)})
     store.append_events(session_id="chat", space="non_productivity", project="general",
                         events=[*events, rewind("b")])
     assert [message.content for message in store.load_langchain_messages("chat")] == ["one", "r1"]

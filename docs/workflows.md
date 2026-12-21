@@ -1,6 +1,6 @@
 # 工作流
 
-[English](workflows.en.md)
+[文档中心](README.md) · [English](workflows.en.md)
 
 工作流把一个开发任务拆成几步，每一步交给你指定的 agent。流程由 Cleo 的编排器按图执行；步骤里的 agent 看不到流程图，不能跳过或新增步骤。设计取舍见 [ADR 0021](adr/0021-workflow-execution-semantics.md)。
 

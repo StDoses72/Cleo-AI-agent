@@ -2,7 +2,9 @@
 
 [中文](program-versions.md) | [Documentation](README.en.md)
 
-This page describes how the desktop app retains, switches, and recovers program versions. Cleo used to offer local evolution (letting Cleo edit its own source, build it, and save local versions). That feature has been removed; see [ADR 0009](adr/0009-remove-local-evolution.md) for the reasons and the compatibility guarantees. Version switching, the visible restart, automatic rollback, and the independent recovery entry point were shared with it and now serve official updates.
+Choose a version in **Settings → About and updates**. Cleo checks that the window and backend are ready after installation. If startup fails, it returns to the preceding program version. Project files and session data keep their current state.
+
+See [Platforms and installers](PLATFORMS.en.md) for a first install or a package manager update. [ADR 0009](adr/0009-remove-local-evolution.md) covers local builds saved by earlier releases.
 
 ## Updating and switching
 

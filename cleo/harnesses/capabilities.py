@@ -50,6 +50,9 @@ REQUIRED_METHODS: dict[Capability, tuple[str, ...]] = {
 }
 
 
+TASK_SDK_TYPES = frozenset({"opencode_sdk", "copilot_sdk"})
+
+
 # What each harness type can do; its provider class declares the same set.
 PROVIDER_CAPABILITIES: dict[str, frozenset[Capability]] = {
     "codex_sdk": frozenset({
@@ -63,6 +66,7 @@ PROVIDER_CAPABILITIES: dict[str, frozenset[Capability]] = {
         Capability.USER_APPROVALS, Capability.LIVE_LOG,
     }),
     "acp": frozenset({Capability.USER_APPROVALS}),
+    **{kind: frozenset({Capability.USER_APPROVALS}) for kind in TASK_SDK_TYPES},
     "antigravity_sdk": frozenset({Capability.USER_APPROVALS}),
 }
 

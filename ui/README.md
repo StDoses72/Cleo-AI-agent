@@ -1,6 +1,8 @@
 # Cleo Desktop
 
-Cleo Desktop 是 Cleo 的 Windows、macOS 和 Linux 图形客户端，由 Electron、React、TypeScript 和 Vite 构建。它不是独立实现的第二套 agent：renderer 通过受控 IPC 调用随应用运行的 Python product core，session、memory、harness 和配置语义都由这个后端服务统一提供。
+[文档中心](../docs/README.md) · [架构](../docs/ARCHITECTURE.md) · [开发与发布](../docs/DEVELOPMENT.md)
+
+Cleo Desktop 使用 Electron、React、TypeScript 和 Vite。React 负责呈现任务与交互，Electron 管理本机窗口和后端进程，Python 服务管理任务、会话和客户端。
 
 ## 子系统边界
 
@@ -16,8 +18,9 @@ bootstrap.mjs → main.mjs / backend.mjs
     ▼
 python -m cleo.desktop.server
     │
-    ├── DesktopService ── SessionStore / Runtime / Memory
-    └── Agent / AgentAdapter ── model and harness providers
+    └── DesktopService
+        ├── SessionStore / Runtime / TimelineIndex
+        └── AgentSystem → AgentAdapter → SDK / ACP
 ```
 
 - `src/`：产品 UI、React hooks、类型和 `CleoClient` 抽象。
@@ -32,7 +35,11 @@ python -m cleo.desktop.server
 
 Renderer 不应直接读取文件、环境变量或 API Key。Python 配置读取 DTO 只返回 `hasApiKey`；更新密钥时通过写入命令发送，之后不得再次回传原值。
 
-同一次应用运行中，“开发”和“对话”分别保留最后选中的项目与线程；切换到其他页面再返回时恢复原位置，也保留新任务和空项目的草稿。只有原项目或线程已不存在时才选择可用的替代项。这些页面选择不跨应用重启保存。
+## 任务与客户端
+
+侧栏分为「需要你处理」和「开发」。新任务可以关联项目文件夹，也可以作为独立任务开始。归档的项目和对话可从「设置 → 已归档」恢复。旧 Chat 对话迁移为独立任务。
+
+`src/components/RuntimePicker.tsx` 负责客户端与模型选择，`src/task-clients.ts` 提供连接提示，`src/harness-handoff.ts` 区分当前运行方式和下一轮的选择。切换发生在下一条消息发送时。检查结果为 `configured` 时显示「账号未验证」。完整说明见[客户端表](../docs/harness/task-clients.md)和[交接指南](../docs/harness/handoff.md)。
 
 Codex 和 Claude 的会话、连接验证和账号登录使用本机原生目录（`CODEX_HOME` / `CLAUDE_CONFIG_DIR` 优先，否则 `~/.codex` / `~/.claude`），与原生客户端共用登录和历史。旧版 Cleo 专用目录 `data/codex`、`data/claude` 中可移植的内容会补充到原生目录，原件保留；规则见[配置说明](../docs/CONFIGURATION.md)。
 
@@ -50,11 +57,11 @@ Codex 和 Claude 的会话、连接验证和账号登录使用本机原生目录
 
 ## 源码运行
 
-先在仓库根目录准备 Python 3.12 环境和 `config/cleo.json`，再运行：
+按[源码步骤](../docs/GETTING_STARTED.md#从源码运行)准备 Python 3.12 环境和两份配置。下列命令从仓库根目录开始。
 
 ```powershell
 Set-Location ui
-npm install
+npm ci
 npm start
 ```
 
@@ -76,7 +83,7 @@ python -m cleo.desktop.server
 - `mockCleoClient.ts` 与 `mockData.ts`：确定性 smoke/test 数据，也是演示模式（`CLEO_DESKTOP_MOCK=1`，或直接用浏览器打开 Vite 页面）的数据来源。
 - `ipcWorkflows.ts` 与 `mockWorkflows.ts`：工作流库与运行的 IPC 实现和 mock。
 - `ipcGitHub.ts` 与 `mockGitHub.ts`：Pull requests 页和 Issues 页的 IPC 实现和 mock，契约在 `github-types.ts`（`CleoClient.github`）。生产实现经 git 通道（`electron/github.mjs`）用本机已登录的 `gh` 读取项目文件夹对应的 github.com 仓库：打开的条目最多 100 条，已合并、已关闭的各取最近更新的 50 条，标签页上的数字是 GitHub 的总数。Issue 与由它开始的对话的对应关系只存在本机（`localStorage`）。
-- `ipcUsage.ts` 与 `mockUsage.ts`：用量仪表盘的 IPC 实现和 mock，契约在 `usage-types.ts`（`CleoClient.usage`）。生产实现读后端的 `load_usage_report`，口径见[任务用量台账](../docs/task-token-ledger.md)。
+- `ipcUsage.ts` 与 `mockUsage.ts`：用量仪表盘的 IPC 实现和 mock，契约在 `usage-types.ts`（`CleoClient.usage`）。生产实现读后端的 `load_usage_report`，口径见[任务用量台账](../docs/USAGE.md)。
 - `CleoClient.github` 与 `CleoClient.usage` 都是可选部分：没有实现的后端上，侧栏底部不显示对应入口。
 - `localConfigClient.ts`：本地配置预览（设置了 `CLEO_PREVIEW_PYTHON` 的 Vite 开发服务）使用的设置读写。
 
@@ -87,15 +94,19 @@ python -m cleo.desktop.server
 - Python stdout 只允许完整的一行一个 JSON 对象；日志和 traceback 写 stderr。
 - 每个 request 必须有可关联的完成、错误或取消结果。
 - 流式 UI 更新使用 event，不把 token delta 直接写入持久化 session。
-- Window 关闭、backend crash 与应用更新必须结束子进程，不能留下孤儿 runtime。
+- 支持托盘的平台关闭主窗口后保留应用和后端。应用退出、后端崩溃或更新重启时清理子进程。
 - 新字段要同时更新 Python projection、TypeScript types、client 实现与 mock fixture。
 - Secret 字段不能进入 bootstrap、日志、event、错误文本或 updater metadata。
 
 ## 验证
 
+以下 npm 命令在 `ui/` 目录运行。客户端菜单专项测试用 `node tests/task-clients.smoke.mjs`，覆盖连接状态、手填模型 ID、审批提示和设置说明。
+
 ```powershell
 npm run typecheck
 npm run test:backend
+npm run test:context
+npm run test:versions
 npm run smoke
 npm run smoke:inspector
 npm run smoke:uiux
@@ -115,7 +126,7 @@ npm run smoke:packaged
 | `smoke:real` | 源码模式真实 Python JSONL IPC |
 | `smoke:packaged` | 最终独立 runtime、路径和应用启动 |
 
-Windows 上从 PowerShell 运行这些命令；需要 Python 的 smoke 可用 `CLEO_PYTHON` / `CLEO_TEST_PYTHON` 指向仓库的 `.venv`。`test:versions`（程序版本库、切换与在线运行环境）和 `test:context`（harness 切换与交接）是独立的单元测试组，不包含在 `test:backend` 中。其余专项 smoke（`smoke:swarm`、`smoke:workflows`、`smoke:github`、`smoke:routing`、`smoke:computer`，以及权限、项目、steering、计时、更新设置等）见 `package.json` 的 `scripts`。
+需要 Python 的 smoke 可用 `CLEO_PYTHON` / `CLEO_TEST_PYTHON` 指向虚拟环境里的 Python 解释器。`test:versions`（程序版本库、切换与在线运行环境）和 `test:context`（harness 切换与交接）是独立的单元测试组，不包含在 `test:backend` 中。其余专项 smoke（`smoke:swarm`、`smoke:workflows`、`smoke:github`、`smoke:routing`、`smoke:computer`，以及权限、项目、steering、计时、更新设置等）见 `package.json` 的 `scripts`。
 
 `smoke:packaged` 按平台查找 `release/Cleo` 或 `release/Cleo.app`，也可用 `CLEO_EXECUTABLE` 指定安装后的程序。涉及 Python protocol、数据目录、preload 或 package layout 的改动必须运行 real/packaged smoke。
 
@@ -142,7 +153,7 @@ release/Cleo-windows-x64.sha256
 release/release.json
 ```
 
-`ui/` 只保存桌面客户端源码和前端测试，不存放 Python backend、用户数据或最终发布包。
+桌面源码和测试在 `ui/`，发布产物在仓库根目录的 `release/`。
 
 ## 安装与更新验证
 

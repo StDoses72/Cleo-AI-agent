@@ -5,7 +5,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
 
 from cleo.desktop.presenters import usage_from_events, usage_view
 from cleo.desktop.service import DesktopService
@@ -15,6 +14,7 @@ from cleo.memory.paths import memory_state_path
 from cleo.memory.state import (
     get_session_source,
 )
+from cleo.sessions.messages import StoredMessage
 from cleo.sessions.store import SessionStore
 
 
@@ -1409,8 +1409,8 @@ def test_restore_chat_backups_copies_recoverable_history_without_deleting_backup
             space="non_productivity",
             project="general",
             messages=[
-                HumanMessage(content="Restore this question", id="human-backup"),
-                AIMessage(content="Restore this answer", id="ai-backup"),
+                StoredMessage(type="human", content="Restore this question", id="human-backup"),
+                StoredMessage(type="ai", content="Restore this answer", id="ai-backup"),
             ],
             status="completed",
         )

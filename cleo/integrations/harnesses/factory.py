@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cleo.harnesses.adapter import AgentAdapter
-from cleo.harnesses.capabilities import PROVIDER_CAPABILITIES, Capability
+from cleo.harnesses.capabilities import PROVIDER_CAPABILITIES, TASK_SDK_TYPES, Capability
 from cleo.harnesses.provider import AgentProvider
 from cleo.integrations.harnesses.memory import MemoryMcp
 from cleo.sessions.store import SessionStore
@@ -77,9 +77,14 @@ def create_provider(
                 env=dict(options.env),
                 auth_method=options.auth_method,
                 auto_approve=options.auto_approve,
+                approval_mode=options.approval_mode,
                 model_config_id=options.model_config_id,
             ),
         )
+    if settings.type in TASK_SDK_TYPES:
+        from cleo.integrations.harnesses.task_sdk import task_sdk_provider
+
+        return task_sdk_provider(name, settings, memory_mcp)
     if settings.type == "antigravity_sdk":
         from cleo.integrations.harnesses.antigravity import AntigravityProvider
 
@@ -147,7 +152,7 @@ def sync_providers(adapter: AgentAdapter, productivity: ProductivitySettings) ->
         if not provider_settings.enabled or known.get(name) == provider_settings:
             continue
         provider = create_provider(name, provider_settings, memory_mcp=adapter.memory_mcp)
-        if provider_settings.type == "acp":
+        if provider_settings.type == "acp" or provider_settings.type in TASK_SDK_TYPES:
             import hashlib
 
             provider.availability_configuration = hashlib.sha256(

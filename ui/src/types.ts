@@ -521,13 +521,15 @@ export interface RuntimeModelOption {
   serviceTiers?: ServiceTierOption[];
 }
 
-export type ProductivityProviderType = "codex_sdk" | "claude_sdk" | "acp" | "antigravity_sdk";
+export type ProductivityProviderType = "codex_sdk" | "claude_sdk" | "acp" | "antigravity_sdk"
+  | "qwen_sdk" | "minimax_sdk" | "opencode_sdk" | "copilot_sdk";
 
 export interface ProductivityProviderOption {
   id: string;
   type: ProductivityProviderType;
   defaultModel: string | null;
   modelSource: "dynamic" | "config";
+  client?: string;
   defaultPermissions?: HarnessPermissions;
   /** The permission presets a draft can pick before its session exists. */
   permissionOptions?: RuntimeProfile["permissionOptions"];

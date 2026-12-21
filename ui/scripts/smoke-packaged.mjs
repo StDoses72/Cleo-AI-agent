@@ -39,6 +39,10 @@ try {
   const connected = await window.evaluate(async () =>
     (await window.cleoDesktop.request("load_workspace")).backend.connected);
   if (!connected) throw new Error("Packaged backend is not connected.");
+  const catalog = await window.evaluate(() => window.cleoDesktop.request("get_runtime_catalog"));
+  const initial = catalog.productivityProviders.find(p => p.id === catalog.defaultProductivityProvider);
+  assert.equal(initial?.defaultModel, null, "A fresh installation should leave the task model unset.");
+  await window.getByTestId("runtime-selector").getByText(/选择模型|choose (a )?model|select (a )?model/i).waitFor();
   // Installation prepares the base runtime; optional setup is opened manually.
   const setup = await window.evaluate(() => window.cleoDesktop.setup("scan"));
   assert.equal(setup.items.find(item => item.id === "runtime")?.ready, true,
@@ -62,7 +66,6 @@ try {
   });
   await window.getByText("clipboard.pdf", { exact: true }).waitFor();
   await window.getByRole("button", { name: "移除 clipboard.pdf", exact: true }).click();
-  await window.getByRole("button", { name: "记忆", exact: true }).click();
   await window.getByRole("button", { name: "设置", exact: true }).click();
   await window.getByRole("button", { name: "模型连接", exact: true }).click();
   await window.getByTestId("model-settings").waitFor();

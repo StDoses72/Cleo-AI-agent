@@ -367,3 +367,12 @@
     max-width: calc(100% - 24px);
   }
 }
+
+.rp-harness[data-connection="configured"] .rp-dot {
+  background: var(--muted-2);
+}
+.rp-guide { justify-content: flex-start; line-height: 1.5; overflow-wrap: anywhere; }
+.rp-model-id { display: flex; align-items: center; gap: 6px; }
+.rp-model-id .rp-search { flex: 1; min-width: 0; }
+.rp-model-id button { padding: 6px; color: var(--accent); font-size: var(--font-size-caption); }
+.rp-model-id button:disabled { opacity: .5; }

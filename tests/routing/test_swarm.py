@@ -189,6 +189,45 @@ def test_retry_preserves_success_and_releases_blocked_dependencies(service_facto
     assert [row["attempts"] for row in second["tasks"]] == [1, 2, 1, 1]
 
 
+def test_mcp_retry_keeps_completed_workers_and_their_outputs(service_factory, monkeypatch):
+    service, _ = service_factory()
+    calls = Counter()
+
+    async def worker(prompt, *, part, **kwargs):
+        calls[part] += 1
+        if part == "review":
+            assert "[draft] draft result" in prompt
+            if calls[part] == 1:
+                raise RuntimeError("temporary worker failure")
+        return {"status": "completed", "response": f"{part} result"}
+
+    service.run_worker = worker
+    monkeypatch.setattr(tools, "create_service", lambda *args, **kwargs: service)
+    key = "d" * 32
+    path = parent_binding_path(service.store.memory_root, key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"session_id": "parent"}))
+    server = create_server(str(service.store.memory_root), swarm_parent_key=key)
+
+    async def scenario():
+        async with Client(server) as client:
+            run = (await client.call_tool("swarm_start", {
+                "tasks": [task("draft"), task("review", "draft")], "background": False,
+            })).data
+            assert run["status"] == "failed"
+            args = {"swarm_id": run["swarm_id"]}
+            result = (await client.call_tool("swarm_retry", args)).data
+            assert result["status"] == "completed"
+            saved = (await client.call_tool("swarm_status", args)).data
+            assert [(row["attempts"], row["output"]) for row in saved["tasks"]] == [
+                (1, "draft result"), (2, "review result"),
+            ]
+            assert (await client.call_tool("swarm_retry", args)).data["status"] == "rejected"
+            assert calls == {"draft": 1, "review": 2}
+
+    asyncio.run(scenario())
+
+
 def test_cancel_stops_active_tasks_and_records_queued_tasks(service_factory):
     async def scenario():
         service, _ = service_factory()

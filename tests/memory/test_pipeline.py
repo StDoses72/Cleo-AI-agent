@@ -1,7 +1,5 @@
 from pathlib import Path
 
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-
 from cleo.memory.compaction import load_validated_compact
 from cleo.memory.state import (
     get_session_source,
@@ -17,6 +15,7 @@ from cleo.memory.store import (
     search_memories,
     upsert_memory,
 )
+from cleo.sessions.messages import StoredMessage
 from cleo.sessions.store import SessionStore
 
 
@@ -29,8 +28,9 @@ def test_compactor_merges_tools_redacts_secrets_and_cites_events(tmp_path: Path)
         space="productivity",
         project="cleo",
         messages=[
-            HumanMessage(content="Analyze design.md", id="human-1"),
-            AIMessage(
+            StoredMessage(type="human", content="Analyze design.md", id="human-1"),
+            StoredMessage(
+                type="ai",
                 content="",
                 id="ai-call-1",
                 tool_calls=[
@@ -44,14 +44,17 @@ def test_compactor_merges_tools_redacts_secrets_and_cites_events(tmp_path: Path)
                     }
                 ],
             ),
-            ToolMessage(
+            StoredMessage(
+                type="tool",
                 content="X" * 10_000,
                 tool_call_id="call-1",
                 name="read_file",
                 id="tool-1",
                 status="success",
             ),
-            AIMessage(content="The design needs a session manifest", id="ai-final-1"),
+            StoredMessage(
+                type="ai", content="The design needs a session manifest", id="ai-final-1",
+            ),
         ],
         status="completed",
     )
@@ -250,8 +253,8 @@ def test_history_search_rejects_stale_compact_event_sources(tmp_path: Path) -> N
         space="productivity",
         project="cleo",
         messages=[
-            HumanMessage(content="Why start with lexical search?", id="human-1"),
-            AIMessage(content="It does not require Qdrant.", id="ai-1"),
+            StoredMessage(type="human", content="Why start with lexical search?", id="human-1"),
+            StoredMessage(type="ai", content="It does not require Qdrant.", id="ai-1"),
         ],
         status="completed",
     )

@@ -4,7 +4,6 @@
 		"codex": {
 			"type": "codex_sdk",
 			"enabled": true,
-			"model": "gpt-5.5",
 			"options": {
 				"approval_mode": "deny_all",
 				"sandbox": "workspace-write"

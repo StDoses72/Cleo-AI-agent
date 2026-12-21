@@ -1,8 +1,13 @@
 # Cleo 配置与安全边界
 
-[English](CONFIGURATION.en.md)
+[文档中心](README.md) · [English](CONFIGURATION.en.md)
 
-Cleo 使用两个经过 Pydantic 校验的 JSON 文件：`cleo.json` 管理模型连接、目录和工具，`harnesses.json` 管理开发任务的 harness。配置应被视为本机私有数据。
+| 你要改什么 | 从哪里改 |
+| --- | --- |
+| 当前任务的客户端、模型和权限 | 输入框下方的选择器。内置入口见[开发任务客户端](harness/task-clients.md) |
+| 默认客户端、启用状态和自定义 ACP 命令 | `config/harnesses.json` |
+| Cleo 自己使用的模型连接 | 「设置 → 模型连接」，对应 `config/cleo.json` 的 `profiles.agents` |
+| 数据目录、独立 Codex MCP 的默认模型 | `config/cleo.json` 的 `profiles.directories` 和 `profiles.tools` |
 
 ## 配置位置
 
@@ -11,9 +16,9 @@ Cleo 使用两个经过 Pydantic 校验的 JSON 文件：`cleo.json` 管理模�
 | 源码运行 | `config/cleo.json` | `config/harnesses.json` | 仓库根目录下的 `data/`、`memory/` 等 |
 | Windows 桌面版 | `%LOCALAPPDATA%\Cleo\config\cleo.json` | `%LOCALAPPDATA%\Cleo\config\harnesses.json` | `%LOCALAPPDATA%\Cleo` |
 | macOS 桌面版 | `~/Library/Application Support/Cleo/config/cleo.json` | 同目录 `harnesses.json` | `~/Library/Application Support/Cleo` |
-| Linux 桌面版 | `~/.local/share/Cleo/config/cleo.json` | 同目录 `harnesses.json` | `$XDG_DATA_HOME/Cleo`，默认 `~/.local/share/Cleo` |
+| Linux 桌面版 | `$XDG_DATA_HOME/Cleo/config/cleo.json` | 同目录 `harnesses.json` | `$XDG_DATA_HOME/Cleo`，默认 `~/.local/share/Cleo` |
 
-可用 `CLEO_CONFIG_PATH` 与 `CLEO_HARNESSES_CONFIG_PATH` 指定配置文件。打包应用由 Electron 显式设置 `CLEO_HOME`；源码 checkout 会以仓库为相对路径根。
+`CLEO_HOME` 指定应用数据根目录。源码运行时默认使用仓库根目录，Linux 的 `XDG_DATA_HOME` 默认为 `~/.local/share`。`CLEO_CONFIG_PATH` 指定主配置，`CLEO_HARNESSES_CONFIG_PATH` 指定客户端配置，相对路径从应用根目录解析。只指定主配置时，客户端配置跟随它所在的目录。
 
 Codex 和 Claude 默认使用本机原生目录：有效的 `CODEX_HOME` / `CLAUDE_CONFIG_DIR` 优先，否则使用 `~/.codex` / `~/.claude`。登录、连接验证、模型列表、skills、会话创建与恢复、跨来源记忆读取采用同一解析规则。项目 cwd、Git worktree 与 harness home 是三个不同概念，项目文件不会移入 home。
 
@@ -29,71 +34,65 @@ Cleo 与原生客户端共用登录和配置；登录或退出会影响使用相
 
 ## `cleo.json` 结构
 
-配置由激活选择和 profile registry 组成：
+从[配置模板](../cleo/config/templates/cleo.example.json)开始。`active_profiles` 里的名称对应 `profiles` 中的条目。下面是一个使用 API 连接的最小示例，省略的目录和工具使用默认值。
 
 ```json
 {
-  "active_profiles": {
-    "agent": "primary",
-    "directory": "default",
-    "tools": "default"
-  },
+  "active_profiles": { "agent": "primary" },
   "profiles": {
-    "agents": {},
-    "directories": {},
-    "tools": {}
+    "agents": {
+      "primary": {
+        "provider": "openai",
+        "model": "your-model",
+        "api_key": "YOUR_API_KEY",
+        "base_url": "https://provider.example/v1"
+      }
+    }
   }
 }
 ```
 
-`active_profiles` 只保存当前选择的名称；具体定义保存在 `profiles`。引用不存在的 profile、出现未知字段或字段类型不正确时，Cleo 会在启动阶段失败并给出校验错误。
+把示例模型、密钥和地址换成服务商提供的值。使用默认服务地址时可以省略 `base_url`。开发任务直接沿用客户端登录。
 
-### Agent profile
+| 字段 | 含义 |
+| --- | --- |
+| `active_profiles.agent` | 默认连接的名称，例如 `primary`。Cleo 可以用它判断用量统计中的任务边界 |
+| `backend` | 默认为 `api`，需要非空的 `api_key`。使用[订阅连接](SUBSCRIPTION_CHAT.md)时沿用官方客户端账号，省略 `api_key` 和 `base_url` |
+| `model`、`models` | 默认模型和同一连接的其他可选模型 |
+| `max_tokens` | 单次回复的生成上限。上下文窗口由模型元数据提供 |
+| `temperature` | 采样温度，范围 0 到 2 |
 
-```json
-{
-  "provider": "openai",
-  "model": "your-model",
-  "temperature": 0.7,
-  "max_tokens": 100000,
-  "api_key": "YOUR_API_KEY",
-  "base_url": "https://provider.example/v1"
-}
-```
+配置文件里的 API Key 为明文。桌面读取接口返回 `hasApiKey`。旧版的记忆整理、Persona 和同步设置保留在原文件中，当前版本按需读取[原生记忆与历史](MEMORY_READING.md)。
 
-- `agent` 是默认的模型连接，供 Cleo 自己的调用使用，例如按任务统计用量。开发任务使用 harness 自己的登录。
-- 旧的记忆整理、模型选择和同步配置不再生效。
-- `api_key` 在内存中使用 secret 类型，但配置文件本身仍是明文，必须保护文件权限。
-- `max_tokens` 是传给模型的生成上限，应填写 provider 实际支持的值；上下文窗口取自模型元数据，不由它决定。
+### 目录
 
-模型连接也可以是通过官方 CLI 登录的订阅。
-连接配置、登录步骤和各家限制见[订阅登录](SUBSCRIPTION_CHAT.md)。
-
-### Directory profile
-
-Directory profile 定义产品数据布局。相对路径基于 `root_dir`：
+目录配置中的相对路径基于 `root_dir`：
 
 | 字段 | 默认值 | 用途 |
 | --- | --- | --- |
-| `data_dir` | `data` | runtime state 和 session artifacts |
+| `data_dir` | `data` | 运行状态和工具产物 |
 | `skills_dir` | `skills` | Cleo 可加载的本地 skills |
 | `workspace_dir` | `workspace` | 可选工作区输入/输出 |
 | `memory_dir` | `memory` | 任务信息和本地状态 |
-| `session_index_path` | `memory/sessions.sqlite3` | 全局 session metadata registry |
+| `session_index_path` | `memory/sessions.sqlite3` | 会话索引 |
 | `session_artifacts_dir` | `data/session_artifacts` | 大型工具产物 |
 | `runtime_state_path` | `data/runtime.json` | 当前界面导航状态 |
 
-旧 `persona_path` 配置兼容忽略；`PERSONA.md`、`persona.sqlite3` 原样保留，不读取、不生成、不注入，也不自动转换成项目偏好。
+旧版 `PERSONA.md` 和 `persona.sqlite3` 保留在原处。当前版本忽略 `persona_path`，从客户端的原生目录按需查询记忆。
 
-迁移时保留目录结构，原生对话和记忆需要在各 Harness 中单独备份。
+备份时分别保留项目文件、Cleo 数据和客户端的原生目录。
 
-### Tools profile
+### 工具
 
-`codex_model` 只控制 `cleo-codex-mcp` 的默认模型，不控制开发任务的 harness。
+独立的 `cleo-codex-mcp` 默认沿用 Codex 的模型设置。需要指定模型时，填写 `profiles.tools.default.codex_model`。
 
-Chat 已移除，`shell` profile 以及 tools profile 里的 `browser`、`tavily_api_key` 不再使用。旧配置里的这些字段会被忽略，不必删除。
+旧 Chat 配置中的 `shell`、工具配置中的 `browser` 和 `tavily_api_key` 可以保留。当前版本会忽略这些字段。
 
 ## `harnesses.json` 结构
+
+[客户端模板](../cleo/config/templates/harnesses.example.json)使用 Codex 作为默认入口，不预选模型。可以在输入框下方选择模型，也可以直接发送，让 Codex 使用自己的模型设置。要为开发任务指定默认模型，填写 `providers.codex.model`。
+
+下面的示例增加一个 ACP 客户端。把 `my-agent` 和参数替换成已安装客户端的启动命令。已有配置时只合并需要的条目。
 
 ```json
 {
@@ -102,24 +101,34 @@ Chat 已移除，`shell` profile 以及 tools profile 里的 `browser`、`tavily
     "codex": {
       "type": "codex_sdk",
       "enabled": true,
-      "model": "gpt-5.5",
+      "options": { "approval_mode": "user", "sandbox": "workspace-write" }
+    },
+    "local-agent": {
+      "type": "acp",
+      "enabled": true,
       "options": {
-        "approval_mode": "deny_all",
-        "sandbox": "workspace-write"
+        "command": "my-agent",
+        "args": ["acp"],
+        "auto_approve": false
       }
     }
   }
 }
 ```
 
-`providers` 的 key 是 Cleo session 中记录的 provider 名称，`type` 决定实现：
+`default_provider` 必须指向 `providers` 中已启用的 ID。Cleo 按这个 ID 关联会话。已保存的同名条目优先，包括显式关闭的条目。模板里的 `opencode` 默认为关闭。
 
-| `type` | 关键配置 | 说明 |
-| --- | --- | --- |
-| `codex_sdk` | `model`、`approval_mode`、`sandbox` | 支持丰富的原生 thread、model、usage 与控制面 |
-| `claude_sdk` | `model`、`permission_mode` | 通过 Claude Agent SDK 运行；能力按 SDK 暴露 |
-| `acp` | `command`、`args`、`env`、`auto_approve` | 启动任意兼容 Agent Client Protocol 的本地进程 |
-| `antigravity_sdk` | 无需写入文件 | 通过 Antigravity SDK 调用 Gemini；只作为运行时内置选项存在，不写入 `harnesses.json`（[ADR 0016](adr/0016-antigravity-sdk-and-cli-harnesses.md)） |
+| `type` | 常用设置 |
+| --- | --- |
+| `codex_sdk` | `model`、`options.approval_mode`、`options.sandbox` |
+| `claude_sdk` | `model`、`options.permission_mode` |
+| `acp` | `options.command`、`args`、`env`、`auth_method`、`model_config_id`、`auto_approve` |
+
+Qwen Code 和 MiniMax Code 使用 `acp`。Cleo 读取旧配置时会将 `qwen_sdk` 和 `minimax_sdk` 映射到对应的 ACP 客户端。
+
+`antigravity_sdk`、`opencode_sdk`、`copilot_sdk` 使用运行时预设。直接从[客户端列表](harness/task-clients.md)选择即可。为保持旧版兼容，Cleo 只自动写入上表三种配置类型。
+
+### 权限
 
 Codex 的 `approval_mode` 支持 `deny_all`、`auto_review` 和 `user`：
 
@@ -129,49 +138,12 @@ Codex 的 `approval_mode` 支持 `deny_all`、`auto_review` 和 `user`：
 
 Cleo Desktop 的会话权限控件把它们组合成三档：「请求批准」（`user` + `workspace-write`）、「帮我审批」（`auto_review` + `workspace-write`）和「完全访问」（`deny_all` + `full-access`）。
 
-`harnesses.json` 中只有 `enabled: true` 的 provider 会注册。`default_provider` 必须存在且启用，否则配置校验失败。
+`sandbox` 规定允许操作的范围，`approval_mode` 决定收到审批请求后的处理。`deny_all` 只拒绝需要审批的请求，沙箱本身允许的操作仍能执行。ACP 的 `auto_approve` 默认为 `false`，客户端发出权限请求时再处理。
 
-除了文件里的 provider，开发任务还可以使用这些内置 harness，无需配置；文件里同名的条目（包括显式停用的）优先：
+## 项目和数据
 
-| 名称 | 运行方式 |
-| --- | --- |
-| `claude` | Claude Agent SDK |
-| `gemini` | ACP：`gemini --acp` |
-| `copilot` | ACP：`copilot --acp --stdio` |
-| `grok` | ACP：`grok agent stdio` |
-| `opencode` | ACP：`opencode acp` |
-| `antigravity` | ACP：`agy acp`，使用 Google AI Pro / Ultra 订阅 |
-| `antigravity-sdk` | Antigravity SDK，使用 Gemini API Key 或 Google Cloud |
+Cleo 用 `space + project + session_id` 定位任务。新任务使用 `productivity`，旧 Chat 空间 `non_productivity` 用于迁移。项目负责分组，`cwd` 是客户端实际操作的目录。切换 Git 工作树后可用 `/cwd` 核对。
 
-对应的 CLI 需要自行安装并登录；检查未通过的 harness 在选择器里标为未连接。
-
-ACP 的 `env` 可能包含 secret；不要把含真实 token 的 `harnesses.json` 提交到版本库。`auto_approve` 会扩大外部 agent 的权限，只有在可信工作区和明确 sandbox 下使用。
-
-## Space、project 与 cwd
-
-这三个概念不能互换：
-
-- `space`：`non_productivity` 或 `productivity`，是最高级数据隔离边界。
-- `project` 是任务的逻辑分组。
-- `cwd`：外部 coding harness 实际读写的文件目录。
-
-
-## 本地文件的权威级别
-
-| 文件 | 权威级别 | 是否可重建 |
-| --- | --- | --- |
-| `events.jsonl` | 任务运行记录和原生消息引用 | 否 |
-| `manifest.json` | 当前 metadata/status 投影 | 可从事件和上下文部分重建 |
-| 原生会话文件 | 对话正文 | 由对应 Harness 管理 |
-| `sessions.sqlite3` | 全局 session registry | 是 |
-| `runtime.json` | 当前导航状态 | 是，不含对话正文 |
-
-## 部署前安全清单
-
-- 使用专用 API Key，并在 provider 侧设置最小权限和费用上限。
-- 保持 `config/`、`data/`、`memory/` 和 session artifacts 私有。
-- 为 coding harness 选择最小可用 sandbox/approval，不默认使用 full access 或 auto approve。
-- 在备份或迁移前正常关闭 Cleo，避免复制正在写入的 SQLite/event 文件。
-- 参阅[原生记忆与历史](MEMORY_READING.md)了解跨项目查询范围。
-
-架构层面的数据流与不变量见[架构说明](ARCHITECTURE.md)。
+- 配置错误时先核对 JSON 语法、`active_profiles` 的引用、`default_provider` 和 `enabled`。开发客户端配置单独放在 `harnesses.json`。
+- 备份、迁移或排查历史缺失时，查看[原生记忆与历史](MEMORY_READING.md)。配置、客户端环境变量和工具产物可能含有凭据，分享问题时只贴脱敏片段。
+- [架构说明](ARCHITECTURE.md)列出了配置快照、客户端注册和消息恢复的实现。

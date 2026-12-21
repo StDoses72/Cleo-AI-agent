@@ -1,177 +1,90 @@
 # Cleo 开发与发布指南
 
-本指南面向准备修改、测试或发布 Cleo 的贡献者。产品架构先读[架构说明](ARCHITECTURE.md)，后端阅读顺序见[后端代码导读](BACKEND_CODE_REVIEW.md)。
-
-## 技术栈
-
-- Python 3.12：后端服务，包括 session、memory、harness 与 desktop backend。Cleo 不再提供终端 CLI。
-- LangChain：模型连接的调用。
-- FastMCP：stdio MCP server。
-- React 19、TypeScript、Vite、Electron：Windows、macOS、Linux 桌面客户端。
-- Pytest、Ruff、Node test runner、Playwright smoke scripts：回归验证。
+[文档中心](README.md) · [架构](ARCHITECTURE.md) · [后端导读](BACKEND_CODE_REVIEW.md) · [桌面端](../ui/README.md)
 
 ## 本地环境
 
-需要 Python 3.12（`pyproject.toml` 限定 `>=3.12,<3.13`）和 Node.js（CI 使用 24）。
+按[从源码运行](GETTING_STARTED.md#从源码运行)准备 Python 3.12、Node.js（CI 使用 24）、虚拟环境、两份配置和 UI 依赖。本文中的命令默认从仓库根目录运行。
 
-PowerShell：
+| 目标 | 操作 |
+| --- | --- |
+| 查看模拟工作区 | 在 `ui/` 运行 `npm exec -- vite --host 127.0.0.1`，用浏览器打开本地地址 |
+| 启动桌面应用 | 激活虚拟环境，运行 `npm --prefix ui start` |
+| 检查 Python 服务是否能启动 | `python -m cleo.desktop.server` 等待逐行 JSON 输入，按 Ctrl+C 退出 |
+| 选择后端解释器 | `CLEO_PYTHON` 指向虚拟环境中的解释器。默认在 PATH 查找 `python3`，Windows 查找 `python` |
+| 运行客户端菜单测试 | `node ui/tests/task-clients.smoke.mjs`，使用 Playwright 和本机模拟数据 |
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
-```
+## 代码地图
 
-macOS / Linux：
+| 目录 | 负责什么 |
+| --- | --- |
+| `cleo/bootstrap/`、`cleo/config/` | 进程装配、配置校验、热加载和回合快照 |
+| `cleo/desktop/` | JSONL 方法表、任务、运行登记、审批、归档与时间线 |
+| `cleo/harnesses/`、`cleo/integrations/harnesses/` | 公共契约、交接、SDK 和 ACP 适配 |
+| `cleo/sessions/`、`cleo/memory/` | 事件、原生消息引用、会话目录、原生来源查询与旧数据兼容 |
+| `cleo/runtime/` | 导航、计时、上下文读数和任务用量 |
+| `cleo/routing/`、`cleo/workflows/` | 蜂群分工、模型选择、工作流定义和节点执行 |
+| `cleo/computer/`、`cleo/mcp/` | 电脑操作桥接、会话工具和独立 MCP 入口 |
+| `ui/src/`、`ui/electron/` | React 界面、客户端契约、Electron 主进程与 preload |
+| `tests/`、`ui/tests/` | Python 回归、Node 单元测试和桌面场景 |
+| `download/`、`scripts/`、`.github/workflows/` | 官网、下载安装、依赖锁定、平台构建和发布 |
 
-```bash
-python3.12 -m venv .venv
-. .venv/bin/activate
-pip install -e ".[dev]"
-```
+## 常见改动
 
-下文的命令块以 PowerShell 书写；在 macOS / Linux 上把 `Set-Location` 换成 `cd` 即可，`npm`、`pytest`、`ruff` 命令相同。首次运行还需要创建 `config/` 并复制配置模板，见[快速开始](GETTING_STARTED.md#从源码运行)。
+### 桌面协议与历史
 
-Desktop renderer：
+新增调用时对照 `cleo/desktop/rpc.py`、`ui/electron/main.mjs`、preload 和 `CleoClient`。后端 stdout 传输 JSONL，日志写 stderr。API Key 读取接口返回 `hasApiKey`，更新接口单独接收新值。同步 IPC、模拟实现和类型后，运行方法表测试。
 
-```powershell
-Set-Location ui
-npm install
-npm start
-```
+`load_timeline` 以 `latest`、`before`、`after` 游标分页。原生历史任务在进程内构建时间线，普通日志任务可以使用文件索引。游标代次变化后重新定位，避免把不同代次的顺序值放在一起比较。注意流式更新、展开长工具输出和历史翻页时的滚动位置。相关场景见 [ADR 0018](adr/0018-history-pages-follow-the-reader.md) 与 [ADR 0029](adr/0029-timeline-order-epochs.md)。
 
-开发模式会启动 Electron，并通过 `ui/electron/backend.mjs` 连接当前源码环境中的 Python backend：解释器取 `CLEO_PYTHON`，否则取 PATH 中的 `python3`（Windows 为 `python`），所以要么保持虚拟环境激活，要么设置 `CLEO_PYTHON`。生产 renderer 只依赖 `CleoClient` 协议，不应直接访问 Python 文件或用户数据。
+消息写入和恢复要分别覆盖普通事件和原生引用两条路径。原生文件缺失、同一任务中途换客户端、运行中取消都可能影响重新打开时能恢复的消息。测试使用临时目录和模拟 provider。相关入口见[后端导读](BACKEND_CODE_REVIEW.md)。
 
-## 代码所有权
+### 客户端与权限
 
-```text
-cleo/bootstrap/               组合根：显式加载配置并装配长生命周期对象
-cleo/agents/                  通用 Cleo 与 DreamAgent
-cleo/agents/tools/            shell、browser、memory、Codex 等 agent tools
-cleo/config/                  Pydantic 配置模型、加载器、模板与带版本的热加载快照
-cleo/desktop/                 JSONL stdio 协议与方法表、use case service、运行登记和 UI projection
-cleo/harnesses/               provider-neutral model、data plane 与 control plane
-cleo/integrations/harnesses/  Codex、Claude、ACP 与 Antigravity SDK provider 实现
-cleo/integrations/            其余模块：原生目录解析与迁移、订阅 runtime、模型目录、Git 与工作区
-cleo/memory/                  compaction、store、sources、state、路径与后台整理进程（worker）
-cleo/sessions/                session 事实源与 registry
-cleo/runtime/                 界面导航状态、context usage、任务用量台账与计时
-cleo/routing/                 受约束的子任务路由（节点内委派）
-cleo/workflows/               自定义工作流：定义、校验、存储、编排器与回执工具
-cleo/computer/                内置浏览器与本机电脑控制的桥接
-cleo/mcp/                     stdio MCP 入口
-ui/                           Electron main/preload、React renderer 和 smoke tests
-tests/                        与上述 Python 责任域对应的测试
-download/                     Cleo 官网与下载脚本（GitHub Pages，由 download-page.yml 发布）
-scripts/                      依赖、发布、安装器与维护脚本
-skills/                       随 Cleo 提供的 skills
-memory/MEMORY_POLICY.md       记忆提取规则；同目录下的本地记忆数据不进 Git
-docs/                         指南、架构、ADR 与发布说明；README 截图在 docs/assets/readme/
-.github/workflows/            桌面构建、发布与官网部署
-```
+从[客户端表](harness/task-clients.md)确认预设 ID 和接入方式。调整客户端时同步配置类型、provider 工厂、能力表、权限预设、模型选择器和连接提示。保留已有 ID、命令行参数和禁用状态。审批请求与结构化提问分别由 `PermissionBroker` 和 `QuestionBroker` 处理。
 
-依赖方向应保持清晰：入口可以组合 core service；session 与 memory 不应反向依赖桌面入口；后端不得引入终端界面代码（`tests/test_boundaries.py`）；provider SDK 类型不应泄漏到 `SessionStore` 或 UI renderer。
+后台任务结束信号由适配器解释。Claude Code 的阶段回复可以早于后台任务完成，相关事件和等待策略见[交互生命周期调查](harness/interactive-lifecycle.md)。Codex 的原生写锁与发送延迟单独做[真机验证](verification-codex-handoff-and-latency.md)。
 
-### 桌面历史与交互提问
+### 工作流、蜂群和界面
 
-`load_timeline` 按逻辑条目提供 `latest` / `before` / `after` 游标分页，默认每页 80 条。会话目录中的 `.desktop-timeline-v1.sqlite3` 是可重建索引；`events.jsonl` 仍是事实源。索引只增量读取追加事件，工具结果、计划、提问和回答按稳定 ID 更新原条目。索引重建会使旧游标失效，界面可通过“回到最新”恢复。
+前台对话、后台蜂群和子任务各自接收对应的停止或 Steer 操作。工作流的评审结果由结构化回执决定。改动执行逻辑时，同时检查卡片位置、审批、重试和恢复。具体交互见[蜂群](swarm.md)与[工作流](workflows.md)。
 
-Renderer 最多缓存 500 条、约 4 MiB 的预览内容，动态高度虚拟列表只挂载可见行和缓冲行。长正文通过 `read_timeline_content` 分段读取。浏览历史时不会自动跳到新消息；页面查找和跨屏选择只覆盖挂载的内容。这些限制不改变模型上下文或删除持久历史。回合运行期间，思考以正文写进时间线，每段连续的工具调用收成一行；这段过程之后出现回复，或回合结束时，整段折叠为一行摘要。工具行依次显示状态、名称、命令、退出码和耗时；harness 没有给出工具名的命令计为命令。
-
-Codex `item/tool/requestUserInput` 与 Claude `AskUserQuestion` 接入独立的 `QuestionBroker`，通过 `question_request` / `question_response` 持久化，桌面端使用 `get_pending_questions` / `resolve_question`。必须显式提交所有问题；权限自动批准策略、弹窗收起和超时都不会代答。取消运行会释放等待，重启后旧问题显示连接失效；不支持原生提问的入口继续使用文本对话。Claude 支持原生多选，Codex 使用其当前单选/文本协议。
-
-Claude Code 的一次 `ResultMessage` 只结束一个前台轮次：`Bash(run_in_background=true)` 或后台 agent 仍可继续运行，完成后 CLI 会在同一条流上唤醒模型再跑一轮（`task_notification` → 新的 `init` → 回复 → 带 `origin.kind == "task-notification"` 的 result）。`ClaudeProvider.prompt` 以 `background_tasks_changed` / `task_started` / `task_notification` 帧跟踪后台任务，把它们投影为时间线里的工具条目，在阶段 result 后写入 `status` 事件（`claude/stage_completed`）并继续消费同一条流，直到某个 result 到来时已无后台任务；阶段回复与最终回复都归属原始 turn，问答与审批在阶段之间保持可答。每个 `task_notification` 都欠模型一次唤醒结果：多个任务一起完成时 CLI 先发 `num_turns: 0` 的空 result，最后一个 result 才带回复，所以结束条件是"没有后台任务且没有未消费的唤醒结果"，不是任务集合为空。`ambient: true` 的任务（会话级 watcher）不算本轮工作。等待上限由 `CLEO_CLAUDE_BACKGROUND_WAIT_SECONDS` 控制（默认 600 秒，按帧间静默计时）：超时把本轮记为 `failed` 并附原因（阶段回复仍在时间线里，但最终回复没有到）；`0` 是明确的不等待，返回阶段回复为 `completed`。超时、等待期间取消、或唤醒轮次开始后流在 result 之前结束，都会断开这条流并在下一次 prompt 以原生 session 重连，避免迟到的唤醒回复串入后续用户轮次；流提前结束按错误处理，不沿用上一阶段的 result。
-
-UI 样式入口是 `ui/src/index.css`，它按顺序 `@import` `ui/src/styles/` 下的模块：`tokens.css` 定义颜色、字号、圆角、阴影等设计变量，`base.css` 是全局重置，`legacy-helpers.css` 保留旧的辅助类，`shell.css` / `sidebar.css` / `conversation.css` / `composer.css` / `inspector.css` 分别对应窗口框架、侧栏、对话、输入框和检查器，`memory.css`、`settings.css`、`inspector-panels.css` 承载各面板，`overlays.css` 负责弹窗、命令面板和提示，`responsive.css`、`theme.css` 与 `motion.css` 收尾。自带样式的组件把 CSS 放在组件旁边并自行导入，例如 `components/runtime-picker.css`、`context-meter.css`、`timeline.css`。新面板沿用 `--font-ui` 与 `--font-code` 和统一字号变量，颜色只引用 tokens，不自行写死色值。
-
-对话正文、思考过程和文件预览里的 Markdown 都经 `remark-math` + `rehype-katex` 渲染数学公式：渲染前经 `ui/src/markdown-math.ts` 归一化：`\(` `\)` 转为 `$...$`，`\[` `\]` 转为 `$$...$$`，代码块与行内代码不处理；位于词首且紧跟数字的 `$`（如 `$5`）视为货币并转义。KaTeX 的样式与字体随 Vite 打包进 `dist/assets`，满足 CSP 的 `font-src 'self'`；公式语法错误时按原文显示，不中断渲染。
-
-开发任务的运行方式由 `RuntimePicker` 选择：模型控件显示「harness · 模型」，菜单先列当前 harness 的模型，标题回到 harness 列表；菜单打开时逐个检查 harness，未通过的仍列出并标为未连接。思考深度是独立的控件，快速模式和恢复默认在它的菜单里。子任务路由只在设置里开关，新任务跟随该设置，不再保存自己的模式。
-
-发送按钮旁的圆环由 `ContextMeter` 绘制：占用是最近一次请求放进窗口的输入除以 harness 上报的窗口，所有 harness 同一口径；没有窗口就不画圆环。点开面板时通过 `get_harness_usage` 读取 Codex 或 Claude 账号的用量窗口，读数复用一分钟，读不到的行不显示（[ADR 0011](adr/0011-one-context-measure-and-on-demand-account-usage.md)）。
-
-界面文案只保留标签和状态：解释、安抚和留余地的句子不写进界面；破坏性操作的确认、授权同意文本和真实错误保留。
-
-侧栏线程卡片显示该会话使用的 harness：开发任务显示编码 harness（Codex / Claude / ACP 客户端名），对话显示模型名，数据来自线程的 `runtime.provider` / `runtime.model`。回复完成时若用户没有停留在该线程（或窗口不在前台），线程记为未读：卡片加粗并显示"新回复"，Renderer 通过 `cleoWindow.setBadge(count, overlayPng)` 把未读数交给主进程，macOS / Linux 用 `app.setBadgeCount`，Windows 用 `setOverlayIcon` 叠加 Renderer 绘制的数字；打开线程或窗口回到前台即视为已读，归零时恢复原图标。未读状态只保存在内存中，不写入会话。
-
-`npm --prefix ui run smoke:history` 在系统临时目录构建并清理独立测试应用，覆盖万条记录翻页、虚拟列表、滚动锚点、提问和过程折叠。设置 `CLEO_SMOKE_REGRESSION=1` 可同时运行原有桌面和审批 smoke；设置 `TEMP` / `TMP` 可将全部临时内容集中到指定测试目录。
-
-## 配置开发环境
-
-### 增量 compact 缓存
-
-每轮保存只缓冲新增记录，`compact.json` 使用 v3 的 `batches` 数组和尾部元数据；
-追加时保留旧批次字节，不创建 compact 增量表或 delta 文件。读取入口还原为原有 v2
-逻辑记录顺序，也能读取旧 v2 文件。哈希仍是完整原始事件数组的 canonical JSON SHA-256，
-活跃进程缓存计算状态；冷启动、编辑回退、跨批工具关联和外部修改会校验或重建。
-搜索索引沿用现有 SQLite 表，普通记录和补充片段分开保存，按需组成原有逻辑 chunk。
-
-内存仅保留有数量上限的会话游标、统计、哈希及 ID 缓存，本轮正文在提交后释放。
-compact 原地追加由跨进程文件锁保护；写入中断时可重建派生缓存，原始日志不会被截断。
-正常回合不再预先生成无人读取的 context 快照；实际 harness 交接仍生成并严格验证快照。
-
-旧版本不认识 v3 缓存。降级前先关闭 Cleo，使用新版 Python 环境和相同 `CLEO_HOME`
-导出所需会话（或遍历全部会话）；这一步会生成完整 v2 文件及旧式搜索索引，仅在显式降级时执行：
-
-```python
-from cleo.config.settings import settings
-from cleo.sessions.store import SessionStore
-
-store = SessionStore(settings.MEMORY_DIR, settings.SESSION_INDEX_PATH)
-for session in store.list_sessions():
-    store.export_legacy_compact(session["id"])
-```
-
-导出不修改原始对话；新版下次更新该会话时可以重新建立 v3 缓存。相关回归位于
-`tests/sessions/test_incremental_compact.py`、`test_compact_downgrade.py` 和
-`tests/memory/test_compact_file.py`、`test_incremental_chunks.py`。
-
-从模板创建私有配置：
-
-```powershell
-Copy-Item cleo\config\templates\cleo.example.json config\cleo.json
-Copy-Item cleo\config\templates\harnesses.example.json config\harnesses.json
-```
-
-不要在测试 fixture、日志或 commit 中写入真实 API Key。单元测试应优先注入临时路径、fake provider 和最小事件，不依赖用户的本地配置或登录状态。
+[桌面端指南](../ui/README.md)说明 mock、真实 IPC 和安装包三种运行方式。样式入口是 `ui/src/index.css`，全局变量在 `ui/src/styles/tokens.css`，组件样式放在组件旁。界面文案使用现有中英文词条。
 
 ## 验证矩阵
 
 ### Python
 
-```powershell
-ruff check cleo tests
-pytest -q
+```sh
+python -m ruff check cleo tests
+python -m pytest -q
 ```
 
-修改单个 subsystem 时先运行对应测试，例如：
+先按变更范围选测试，再运行完整套件。下表中的路径传给 `python -m pytest -q`。
 
-```powershell
-pytest -q tests\sessions
-pytest -q tests\memory
-pytest -q tests\desktop
-pytest -q tests\integrations
+| 范围 | 路径 |
+| --- | --- |
+| 配置与方法表 | `tests/config`、`tests/desktop/test_rpc_registry.py` |
+| 客户端与 SDK | `tests/desktop/test_task_harness_selection.py`、`tests/integrations/test_task_sdks.py` |
+| 原生历史、切换和交接 | `tests/memory/test_native_queries.py`、`tests/desktop/test_harness_switch.py`、`tests/desktop/test_handoff_brief.py` |
+| 蜂群和工作流 | `tests/desktop/test_background_swarm.py`、`tests/desktop/test_swarm_runs.py`、`tests/workflows` |
+| 会话和项目数据 | `tests/sessions`、`tests/desktop/test_chat_migration.py`、`tests/desktop/test_archive.py` |
+
+### 桌面端
+
+```sh
+npm --prefix ui run typecheck
+npm --prefix ui run test:backend
+npm --prefix ui run test:context
+npm --prefix ui run test:versions
+npm --prefix ui run smoke
 ```
 
-### Desktop
+`test:context` 和 `test:versions` 是单独的测试组。按场景追加 `smoke:history`、`smoke:swarm`、`smoke:workflows`、`smoke:permissions` 或 `smoke:layout`。`smoke:real` 验证真实 Python IPC，`smoke:packaged` 验证桌面构建。测试所需解释器可通过 `CLEO_PYTHON` 或 `CLEO_TEST_PYTHON` 指定。
 
-```powershell
-Set-Location ui
-npm run typecheck
-npm run test:backend
-npm run smoke
-```
+### 旧版 compact 兼容
 
-- `typecheck`：TypeScript project build check。
-- `test:backend`：Electron backend/updater 的 Node 单元测试。
-- `smoke`：使用确定性 mock 验证 renderer 主流程。
-- `smoke:real`：验证源码模式的真实 JSONL IPC。
-- `smoke:packaged`：验证带独立 Python runtime 的最终发布包。
-- `smoke:approvals`：隔离的 mock 窗口验证浏览器确认、拒绝、取消与连续停止后重发。
-- `smoke:uiux`：运行中与折叠后的回合、运行方式菜单、圆环面板等界面回归。
-- `smoke:layout`、`smoke:inspector`：窄窗口与检查器的布局。
-
-在 Windows 上从 PowerShell 运行这些命令；smoke 需要带 Cleo 依赖的 Python，可用 `CLEO_PYTHON` / `CLEO_TEST_PYTHON` 指向仓库的 `.venv`。
+旧程序读取 v2 格式。需要为依赖旧索引的会话准备降级时，先备份数据并退出应用，在指向同一 `CLEO_HOME` 的新版环境中调用 `SessionStore.export_legacy_compact(session_id)`。它导出旧缓存和检索索引。原生会话的正文仍需单独保留。兼容测试见 `tests/sessions/test_compact_downgrade.py`、`tests/sessions/test_incremental_compact.py`。
 
 ### 浏览器授权排查
 
@@ -203,14 +116,19 @@ git diff --stat
 
 ## 依赖管理
 
-`pyproject.toml` 是 Python 直接依赖入口，保留最低版本，不限制旧的上限。
-`ui/package.json` 和 `ui/runtime/package.json` 中的应用依赖跟随 npm 的 `latest` 稳定版标签。
-运行工具中的 npm 保留 11.x，以兼容内置 Node 24；Python/Node 本身仍使用发布流程指定的运行时。
-Codex Python SDK 使用官方配套的 `openai-codex-cli-bin`；桌面版通过 `CLEO_CODEX_BIN` 选择同一 Python 环境里的配套 CLI，启动和更新时校验 SDK、CLI 包及可执行文件版本一致。这是 Codex CLI 的唯一分发来源：`ui/runtime/package.json` 不再声明 `@openai/codex`（它曾在每套运行环境里多放一份约 0.4 GiB、内容相同的 `codex.exe`），`scripts/release_dependencies.py` 发现打包的 `browser/node_modules` 或 runtime lock 里出现它时拒绝生成依赖收据。后端 PATH 上的 `browser/node_modules/.bin` 只为 `agent-browser` 服务；SDK 自身按 `CodexConfig.codex_bin` 或 `codex_cli_bin.bundled_codex_path()` 解析二进制，从不查 PATH。
+`pyproject.toml` 定义 Python 版本与直接依赖。部分客户端 SDK 固定版本，ACP 也有兼容范围。`scripts/update_project.py` 使用 `uv` 和 `--prerelease=explicit` 解析依赖，允许显式声明的预发布包。
 
-`requirements.txt` 是带平台条件的跨平台 Python 精确锁文件；两个 `package-lock.json` 记录对应的 npm 解析结果。这些文件由更新命令生成，不应手工编辑。仓库忽略的 `uv.lock` 仅供本地使用。更新命令检测到已有 `.venv` 时，会自动通过 `uv sync --upgrade --extra dev --prerelease=disallow` 刷新本地锁文件并升级开发依赖，需要安装 `uv`。没有 `.venv` 的 CI 环境不会创建它；`--check` 不修改环境。最低版本约束仍表示兼容性要求，锁文件记录最新稳定且兼容的解析结果。
+| 文件 | 用途 |
+| --- | --- |
+| `requirements.txt` | Python 跨平台精确版本与哈希 |
+| `ui/package-lock.json` | 桌面开发、测试和构建所用 npm 包 |
+| `ui/runtime/package-lock.json` | 随运行环境分发的工具 |
 
-更新 Python 和两个 npm 锁文件（需要 Node/npm 和 `uv`；Python 依赖由本机 `uv` 解析）：
+Codex 通过 Python SDK 配套的 `openai-codex-cli-bin` 分发，桌面应用用 `CLEO_CODEX_BIN` 选择对应二进制。构建时核对 SDK、CLI 包和可执行文件版本，避免再通过 npm 打包另一份 Codex。
+
+只检查锁文件时运行 `python scripts/update_project.py --check`。正常更新会刷新三个锁文件，并在已有 `.venv` 时同步开发依赖。`uv.lock` 留在本地。
+
+准备 Node.js、npm 和 `uv` 后执行更新。
 
 ```powershell
 python scripts\update_project.py
@@ -226,13 +144,19 @@ python scripts\update_project.py `
   --extra-index-url https://pypi.org/simple
 ```
 
-开发时可按修改范围运行 Python、Node 功能测试；发布只要求编译、原生打包、包完整性和基本启动检查，并检查锁文件变化。桌面构建默认先运行相同更新流程。CI 的独立 `dependencies` job 每次解析最新稳定且相互兼容的依赖，将三个锁文件保存为 `dependency-locks` artifact；解析时要求四个平台的 SDK 原生二进制包可用；如果上游尚未提供某个平台的新版本，会自动为该平台选择最新可用版本，并写入条件表达式，不在脚本里固定版本。四个平台下载同一份结果后按平台条件安装、打包和验证基本启动。解析失败会阻止构建，不会退回仓库里的旧锁文件。打包传入 `--locked-dependencies`（Windows 为 `-LockedDependencies`）只用于复用本次解析的版本，避免不同平台打包时再次解析导致漂移。
+### 构建时如何确定版本
 
-每个安装包的 `resources/dependencies.json` 记录实际安装的 Python 包和工具版本，以及三个锁文件的 SHA-256。构建时校验 Codex SDK、配套 CLI、Claude SDK 和浏览器工具与解析结果一致；发布时再次核对四个平台的依赖记录与同一构建的 `dependency-locks` artifact。稳定版发布成功后，发布流程把这三个已验证的锁文件同步回默认分支。Python 3.12、Node 24 和 npm 11.x 是当前支持的运行环境；应用依赖在这些兼容约束下更新，Python 预发布包不参与自动解析。`requires-python` 限定为 `>=3.12,<3.13`，`tool.uv.environments` 将跨平台解析限定在 Python 3.12 的四个桌面目标；支持新的 Python 次版本前需完成验证并更新这两处范围。
+1. CI 的 `dependencies` 任务为四个目标解析依赖，检查 SDK 所需的原生二进制包，把三个锁文件上传为 `dependency-locks`。解析失败时先检查版本约束和目标平台的可用包。
+2. 四个平台使用同一份锁文件。`--locked-dependencies`（Windows 为 `-LockedDependencies`）让打包阶段沿用本次解析结果。本地直接构建默认先更新依赖。
+3. 每个安装包的 `resources/dependencies.json` 记录实际安装的 Python 包、工具版本和三个锁文件的 SHA-256。构建和发布时核对 Codex SDK 与 CLI、Claude SDK、浏览器工具和依赖快照。稳定版发布后，工作流把已验证的锁文件同步回默认分支。
 
-启动时，Cleo 从当前程序版本对应的独立 `runtimes/` 目录选择已经验证的 Python/工具运行时；导入或 Codex 版本检查失败会回到随应用打包的版本。启动后及持续运行期间每 24 小时自动检查依赖更新，通过验证后下次启动生效；失败保留当前运行版本。依赖更新与整包更新独立。
+当前构建环境使用 Python 3.12、Node 24 和 npm 11.x。支持其他 Python 次版本时，一并检查 `requires-python` 与 `tool.uv.environments` 中的版本和平台范围。
 
-安装版每六小时检查正式发布，下载和安装都需要用户操作。更新检查与版本切换共用 `ReleaseDownloads`：按用户配置目录、平台、版本和 SHA-256 隔离缓存；包完整校验后才可解压。同一个包的并发请求共享下载，旧缓存经过校验后可复用。下载完成不会在下次启动时自行安装。Linux `.deb` 的系统安装仍由包管理器维护。
+### 已安装的运行环境
+
+启动时，Cleo 根据程序位置和版本选择 `runtimes/` 下的运行环境。应用会复用已验证的解释器和 Codex 路径。更新后的环境未通过启动检查时，回到该程序的基础环境。设置里的运行环境修复会调用 `DependencyUpdater.check()`。实现见 [dependencies.mjs](../ui/electron/dependencies.mjs) 和 [main.mjs](../ui/electron/main.mjs)。
+
+安装版每六小时检查正式发布。用户选择下载和安装后，`ReleaseDownloads` 按用户配置目录、平台、版本和 SHA-256 管理缓存。同一个包的并发请求共享下载，解压前先校验完整性。Linux `.deb` 的系统安装由包管理器维护。
 
 ## 桌面发布
 
@@ -241,9 +165,10 @@ python scripts\update_project.py `
 macOS/Linux 的原生构建、安装格式、签名边界与四目标 CI 见[平台支持](PLATFORMS.md)。
 `npm run package:portable` 会按当前操作系统选择构建器；下面保留 Windows 发布步骤。
 
-从 `ui/` 运行：
+从仓库根目录进入 `ui/` 构建 Windows 本地产物。
 
 ```powershell
+Set-Location ui
 npm run package:portable
 ```
 
@@ -260,7 +185,7 @@ release/Cleo-windows-x64.sha256
 release/release.json
 ```
 
-发布前至少执行：
+在仓库根目录另开终端，可以一次验证 Windows 构建和启动。
 
 ```powershell
 Set-Location ui
@@ -271,7 +196,7 @@ npm run package:portable
 npm run smoke:packaged
 ```
 
-安装当前本地产物：
+在同一个 `ui/` 终端中安装本地 Windows 构建。
 
 ```powershell
 Set-Location ..
@@ -280,49 +205,40 @@ Set-Location ..
 
 下载器会校验 checksum 并原子替换程序目录。自动更新依赖 GitHub Release 中同时存在 ZIP、SHA256 和 `release.json`，三者版本与内容必须一致。
 
-v0.4 起，桌面“重启并安装”通过 `ProgramUpdates` 协调版本切换（`ProgramVersions`），复用已校验的安装包，不再另行下载。更新窗口立即进入准备状态，校验/解压与重启阶段均保持互斥，重复点击合并为一次操作。有任务在运行时，正式版切换会被拒绝；状态中有旧版本留下的未完成本地修改或未保存候选构建时同样拒绝，并提示回到那个版本处理。
+### 更新与恢复流程
 
-新程序保留在用户配置目录的控制目录（`userData/evolution/builds`，目录名是磁盘格式，见 [ADR 0009](adr/0009-remove-local-evolution.md)）。控制器就绪后原程序退出；控制器持有单实例锁，记录可恢复交易、归档旧版本留下的源码工作区，再启动所选版本。健康确认完成交易；失败恢复原程序和归档，聊天、记忆与配置始终保留。退出应用会等待下载和解包子进程停止。
+1. 用户点「重启并安装」，`DesktopUpdater.install()` 把已校验的下载交给 `ProgramUpdates` 和 `ProgramVersions`。有运行中任务时，先等它结束或停止它。旧版本留下的本地修改或未保存构建需要回到对应版本处理。
+2. 新程序放在 `userData/evolution/builds`，目录名沿用[旧版磁盘格式](adr/0009-remove-local-evolution.md)。重启控制器就绪后原程序退出。控制器持有单实例锁并等待目标版本确认启动。启动失败时恢复上一版程序。切换前后沿用同一份用户数据。
+3. Windows 正式版健康启动后，`launcher-refresh.mjs` 刷新 `%LOCALAPPDATA%\Programs\Cleo` 中的启动器，保留 Inno 卸载程序并更新 `DisplayVersion`。遇到文件占用时，`state.json` 的 `launcherRefresh` 记录下次重试所需的信息。
 
-桌面不再内置原地替换安装器：`DesktopUpdater.install()` 只把已校验的下载交给版本切换，`scripts/download.ps1` 仅用于源码目录的手动安装。正式版本健康启动后，`launcher-refresh.mjs` 会把 `%LOCALAPPDATA%\Programs\Cleo` 的启动器整体替换为当前运行的构建（保留 Inno 卸载程序），并更新卸载项的 DisplayVersion；Windows 文件锁会记入 `state.json` 的 `launcherRefresh`，下次健康启动重试。`program-updates.test.mjs` 验证真实下载、版本管理与交易组合，`smoke-program-updates.mjs` 验证界面的忙碌和失败重试。
+版本切换逻辑见 [program-updates.test.mjs](../ui/tests/program-updates.test.mjs)。运行 `npm --prefix ui run smoke:program-updates` 验证界面状态与失败重试。用户操作见[程序版本与恢复](program-versions.md)。
 
 ## 变更契约
 
-### Session 或 memory
+### 会话与历史
 
-- `events.jsonl` 继续保持 append-only，并先写事实源再更新派生投影。
-- 事件必须携带正确的 space/project/session 绑定和递增 seq。
-- compact 必须校验 source hash、scope 与最后 seq。
-- DreamAgent evidence 必须引用当前 validated compact 中存在的 event ID。
-- 失败不得推进 consolidation 完成状态。
+- 事件包含任务绑定和递增的序号。更新投影前先完成相应的日志写入。
+- 原生引用能定位对应的客户端、会话和消息。缺失原文时保留可用状态和来源信息。
+- 迁移和回退需要覆盖重启、重复执行和目标文件已存在的情况。
 
-### Harness provider
+### 客户端适配
 
-- 在 provider adapter 内把原生事件翻译成 canonical event。
-- 通用 `AgentAdapter` 只新增所有 provider 真正共有的能力。
-- provider-specific 历史、模型、usage 或 thread 操作放在可选 control plane。
-- cancel、close 和进程退出路径必须有测试，不把断连解释成成功。
+- 在具体适配器内把原生消息转换成 Cleo 事件。
+- `AgentAdapter` 处理各客户端共有的操作，历史、模型、用量和线程管理按能力提供。
+- 分别测试取消、关闭、意外断连和进程退出时的最终状态。
 
-### Desktop 协议
+### 桌面协议
 
-- Python backend 的 stdout 只输出 JSONL 协议消息；诊断写 stderr。
-- API Key 的读取 DTO 只暴露 `hasApiKey`，不返回原值。
-- Renderer 只依赖 preload 暴露的 `CleoClient`，不直接使用 Node 或文件系统。
-- 新增事件类型时同步更新 Python projection、TypeScript types 和 smoke fixture。
+- Python 服务通过 stdout 发送 JSONL 消息，诊断写入 stderr。
+- 桌面读取模型连接时用 `hasApiKey` 表示密钥是否已配置。
+- React 通过 `CleoClient` 使用 preload 提供的接口。新增事件类型时同步更新 Python 投影、TypeScript 类型和测试数据。
 
 ### 用户可见行为
 
-命令、配置、默认权限、安装路径、数据布局或限制发生变化时，同步更新：
+在同一个 PR 中同步更新中英文 README 和相关指南，按该 PR 的实际行为说明功能、命令、配置、权限和数据位置。版本之间的变化写在发布说明里。界面截图来自演示工作区，放在 `docs/assets/readme/`，按语言和明暗主题成组更新。
 
-- 根目录中英文 README；
-- 对应 `docs/` 专题；
-- 配置模板或 `ui/README.md`；
-- 面向该行为的测试。
+## 提交前检查
 
-## 提交前完成条件
-
-- 变更只触及完成当前目标所需的文件。
-- focused test、完整 pytest、Ruff 与相关 Desktop check 全部通过，或已记录环境限制。
-- `git diff --check` 通过，最终 diff 没有 secret、本地状态、生成缓存或意外格式化。
-- 新行为有最小回归测试，文档与实现一致。
-- 没有把规划能力描述为已经交付。
+- 用 `git status --short` 和 `git diff --check` 确认文件范围与格式。移除意外加入的凭据、本机状态和缓存。
+- 为新行为补回归测试，按验证矩阵运行相关检查、完整 pytest 和 Ruff。记录测试范围、失败项和环境限制。
+- 对照当前实现检查文档，标明需要特定版本或账号才能使用的功能。

@@ -9,6 +9,7 @@ from cleo.config.settings import (
     AcpHarnessSettings,
     AntigravityHarnessSettings,
     ClaudeHarnessSettings,
+    InteractiveSdkSettings,
     ProductivityProviderSettings,
     ProductivitySettings,
 )
@@ -23,6 +24,15 @@ def task_providers(settings: ProductivitySettings) -> dict[str, ProductivityProv
     """
     builtins: dict[str, ProductivityProviderSettings] = {
         "claude": ClaudeHarnessSettings(),
+        # Kimi 2 no longer accepts the Wire SDK startup arguments.
+        "kimi": AcpHarnessSettings(options=AcpHarnessOptions(command="kimi", args=["acp"])),
+        "qwen": AcpHarnessSettings(options=AcpHarnessOptions(command="qwen", args=["--acp"])),
+        "glm": InteractiveSdkSettings(type="opencode_sdk"),
+        "minimax": AcpHarnessSettings(
+            options=AcpHarnessOptions(command="mcode", args=["acp", "--no-ptc"]),
+        ),
+        # Keep existing Copilot ACP sessions on their original transport.
+        "copilot-sdk": InteractiveSdkSettings(type="copilot_sdk"),
         **{
             name: AcpHarnessSettings(options=AcpHarnessOptions(command=name, args=args))
             for name, args in {

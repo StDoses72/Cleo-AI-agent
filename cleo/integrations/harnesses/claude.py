@@ -443,7 +443,7 @@ class ClaudeProvider:
         from cleo.integrations.claude_cli import process_options, stop_process
 
         process = await asyncio.create_subprocess_exec(
-            sys.executable, "-c", CLAUDE_TRANSCRIPT_SCRIPT,
+            sys.executable, "-B", "-c", CLAUDE_TRANSCRIPT_SCRIPT,
             cwd=runtime.cwd,
             env=claude_environment(dict(os.environ), external=runtime.external_home),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

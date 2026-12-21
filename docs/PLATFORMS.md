@@ -1,73 +1,17 @@
-# 桌面平台支持
+# 桌面平台与安装
 
-[English](PLATFORMS.en.md)
+[文档中心](README.md) · [English](PLATFORMS.en.md)
 
-Cleo 提供以下原生安装包，可从 [Cleo 官网](https://stdoses72.github.io/Cleo-AI-agent/)
-下载。各平台必须在对应系统和 CPU 架构上构建。
+从 [Cleo 官网](https://stdoses72.github.io/Cleo-AI-agent/) 下载对应的安装器，首次安装时保持联网。程序归档供更新和手动部署使用，需要配套的运行环境。
 
-| 目标 | 程序 | 发布文件 | 用户数据 |
+| 平台 | 首次安装 | 程序归档 | 默认用户数据目录 |
 | --- | --- | --- | --- |
-| Windows x64 | `Cleo/Cleo.exe` | `Cleo-windows-x64.zip` | `%LOCALAPPDATA%\Cleo` |
-| macOS Apple Silicon | `Cleo.app` | `Cleo-macos-arm64.zip` | `~/Library/Application Support/Cleo` |
-| macOS Intel | `Cleo.app` | `Cleo-macos-x64.zip` | `~/Library/Application Support/Cleo` |
-| Linux x64 | `Cleo/Cleo` | `Cleo-linux-x64.tar.gz`、`Cleo-linux-x64.deb` | `$XDG_DATA_HOME/Cleo`，默认 `~/.local/share/Cleo` |
+| Windows x64 | `Cleo-windows-x64-setup.exe` | `Cleo-windows-x64.zip` | `%LOCALAPPDATA%\Cleo` |
+| macOS Apple Silicon | `Cleo-macos-arm64.pkg` | `Cleo-macos-arm64.zip` | `~/Library/Application Support/Cleo` |
+| macOS Intel | `Cleo-macos-x64.pkg` | `Cleo-macos-x64.zip` | `~/Library/Application Support/Cleo` |
+| Debian / Ubuntu x64 | `Cleo-linux-x64.deb` | `Cleo-linux-x64.tar.gz` | `$XDG_DATA_HOME/Cleo`，默认 `~/.local/share/Cleo` |
 
-新发布同时提供双击安装入口：Windows 的 `Cleo-windows-x64-setup.exe`、macOS 的
-`Cleo-macos-arm64.pkg` / `Cleo-macos-x64.pkg`，以及 Debian / Ubuntu 的 `.deb`。
-官网提供已发布且带校验文件的安装器；旧版本缺少安装器时改为下载对应的便携包。
-
-Linux ARM64、Windows ARM64 原生包不在本次范围内。Linux GUI 需要桌面环境和 Electron
-运行库；原生 CI 以 Ubuntu 24.04 验证。`CLEO_HOME` 可以覆盖数据位置，更新只替换程序目录。
-
-## macOS 与 Linux 源码运行
-
-准备 Python 3.12、Node.js 24+、Git，运行：
-
-```sh
-python3 -m venv .venv
-. .venv/bin/activate
-pip install -e '.[dev]'
-mkdir -p config
-cp cleo/config/templates/cleo.example.json config/cleo.json
-cp cleo/config/templates/harnesses.example.json config/harnesses.json
-npm ci --prefix ui
-npm --prefix ui start
-```
-
-macOS 使用原生应用／编辑／窗口菜单、Command 快捷键和左侧窗口按钮。Finder 启动时，
-后端 PATH 会包含内置运行环境、Homebrew 和常见用户 CLI 目录；不会执行用户 shell 配置
-来探测 PATH。这些位置都没有 `claude` 命令时，账号连接会使用 Claude 桌面应用自己保存的
-Claude Code（`~/Library/Application Support/Claude/claude-code/` 下版本最新且可运行的
-一份，每次检查时重新选择）。自定义位置可通过现有 provider 命令配置或环境 PATH 指定。
-
-## 原生构建
-
-安装 `uv` 后，在相应系统与架构上运行：
-
-```sh
-npm --prefix ui run package:portable
-```
-
-Windows 委派现有 `build-release.ps1`；macOS/Linux 使用 `build-release.py`。构建器使用
-全新的 UI 依赖目录，校验官方 Electron 下载，装入独立 Python 3.12、Node、Codex/Claude SDK
-和浏览器工具。macOS 使用系统 `ditto`、`sips`、`iconutil`、`codesign`；Linux 需要 `unzip`、
-`tar`、`dpkg-deb`。若 `release/Cleo` 或 `release/Cleo.app` 已存在，先将上次产物移走再构建。
-
-正式发布使用联网模式：Windows 构建传入 `-Online`，macOS/Linux 传入 `--online`。
-Windows/macOS 完成程序包构建后，运行 `python scripts/build-installers.py` 生成轻量图形安装器。
-Windows 需要 Inno Setup 6（`ISCC.exe` 位于 PATH 或默认安装目录）；macOS 使用系统 `pkgbuild`。
-Linux 构建直接生成轻量 `.deb`。CI 自动执行完整流程，不需要手动为各平台装配依赖。
-构建时先验证依赖，再将 Python、Node、SDK 和 node_modules 从发布程序包中移除，留下
-应用 wheel、带哈希的 Python 锁文件、npm 锁文件及运行环境下载清单。
-每次构建选择最新稳定且兼容的平台组合；安装时使用该份已验证清单。
-依赖必须提供二进制 wheel，避免 Intel Mac 将 `cryptography` 源码编译后引用 Homebrew OpenSSL。
-默认的本地开发构建仍可产生完整便携包，供本机验证使用。
-
-macOS 当前构建产物采用 ad-hoc 签名，用于本地运行和 CI 验证，**不等同于 Developer ID 签名
-及 Apple 公证的正式分发包**。macOS 附件以开发签名构建提供；要生成经过公证的
-分发包，需要发行者配置 Apple 凭据、签名和公证流程，
-并对最终签名后的 ZIP 重新生成校验清单；脚本不会移除 Gatekeeper 隔离属性或关闭验证。
-参见 [Electron 签名说明](https://www.electronjs.org/docs/latest/tutorial/code-signing)。
+`CLEO_HOME` 可以指定其他数据目录。更新程序时会保留用户数据。各平台的程序入口依次为 `Cleo/Cleo.exe`、`Cleo.app` 和 `Cleo/Cleo`。Linux 需要桌面环境和 Electron 运行库，原生 CI 使用 Ubuntu 24.04。
 
 ## 安装与更新
 
@@ -132,7 +76,42 @@ macOS/Linux 便携包通过各自的 manifest 选择更新，校验平台、架�
 联网程序包使用 `schema_version: 2`、`evolution_protocol: 3`，新版客户端会先准备依赖再允许切换；
 旧版客户端会拒绝不认识的格式，首次迁移需运行新版图形安装器。协议 2 的完整包仍可由新版读取。
 
-发布附件须成组上传：
+## 从源码运行
+
+按[快速开始](GETTING_STARTED.md#从源码运行)安装依赖、准备配置并启动桌面端。
+
+macOS 使用原生应用／编辑／窗口菜单、Command 快捷键和左侧窗口按钮。Finder 启动时，
+后端 PATH 会包含内置运行环境、Homebrew 和常见用户 CLI 目录；不会执行用户 shell 配置
+来探测 PATH。这些位置都没有 `claude` 命令时，账号连接会使用 Claude 桌面应用自己保存的
+Claude Code（`~/Library/Application Support/Claude/claude-code/` 下版本最新且可运行的
+一份，每次检查时重新选择）。自定义位置可通过现有 provider 命令配置或环境 PATH 指定。
+
+## 原生构建
+
+安装 `uv` 后，在相应系统与架构上运行：
+
+```sh
+npm --prefix ui run package:portable
+```
+
+Windows 委派现有 `build-release.ps1`；macOS/Linux 使用 `build-release.py`。构建器使用
+全新的 UI 依赖目录，校验官方 Electron 下载，装入独立 Python 3.12、Node、Codex/Claude SDK
+和浏览器工具。macOS 使用系统 `ditto`、`sips`、`iconutil`、`codesign`；Linux 需要 `unzip`、
+`tar`、`dpkg-deb`。若 `release/Cleo` 或 `release/Cleo.app` 已存在，先将上次产物移走再构建。
+
+正式发布使用联网模式：Windows 构建传入 `-Online`，macOS/Linux 传入 `--online`。
+Windows/macOS 完成程序包构建后，运行 `python scripts/build-installers.py` 生成轻量图形安装器。
+Windows 需要 Inno Setup 6（`ISCC.exe` 位于 PATH 或默认安装目录）；macOS 使用系统 `pkgbuild`。
+Linux 构建直接生成轻量 `.deb`。CI 自动执行完整流程，不需要手动为各平台装配依赖。
+构建时先验证依赖，再将 Python、Node、SDK 和 node_modules 从发布程序包中移除，留下
+应用 wheel、带哈希的 Python 锁文件、npm 锁文件及运行环境下载清单。
+每次构建按项目约束解析依赖，安装时使用该份已验证清单。
+依赖必须提供二进制 wheel，避免 Intel Mac 将 `cryptography` 源码编译后引用 Homebrew OpenSSL。
+默认的本地开发构建仍可产生完整便携包，供本机验证使用。
+
+macOS 构建使用 ad-hoc 签名。分发经过公证的版本时，使用 Developer ID 签名，完成 Apple 公证，并为最终 ZIP 重新生成校验清单。详见 [Electron 签名说明](https://www.electronjs.org/docs/latest/tutorial/code-signing)。
+
+## 发布附件
 
 | 目标 | Manifest | 校验文件 |
 | --- | --- | --- |
@@ -141,21 +120,10 @@ macOS/Linux 便携包通过各自的 manifest 选择更新，校验平台、架�
 | macOS x64 | `release-macos-x64.json` | `Cleo-macos-x64.sha256` |
 | Linux x64 便携包 | `release-linux-x64.json` | `Cleo-linux-x64.sha256` |
 
-各 manifest 的版本必须与对应包内 metadata 一致。不得把某个平台的 manifest 重命名成另一个
-平台的清单；客户端会拒绝不匹配的包。Linux `.deb` 附件由包管理器安装，不使用便携包的 manifest。
-EXE 与两个 PKG 各自附带同名加 `.sha256` 的校验文件；发布同时包含精简程序包和轻量安装器。
-附件由发布工作流统一校验、上传；无需上传 Python、Node、SDK 或 node_modules 的独立包。
+每份清单对应一个平台和架构，版本与包内 metadata 一致。Linux `.deb` 由包管理器处理。EXE、PKG 和 DEB 各自附带文件名加 `.sha256` 的校验文件。发布工作流统一校验并上传安装器、精简程序包及元数据。
 
 ## 验证
 
-`Desktop platforms` CI 分别在 Windows x64、macOS ARM64、macOS Intel、Ubuntu x64 上构建
-原生安装包，实际执行 EXE、PKG、DEB 安装，再用独立的临时用户目录验证安装后的程序能
-渲染窗口并连接内置后端。仅渲染出错误页面不能通过验证。
-发布门禁只覆盖依赖、编译、打包、包完整性和基本启动，不要求具体按钮或产品功能存在。
-Python、Node 和界面功能测试保留供开发时按需运行，不阻止主动增删功能的版本发布。
-自动修复先运行 `npm --prefix ui run check:release`（仅编译），不能为了旧功能测试恢复已删除功能。
-产物与启动截图作为 Actions artifacts 保存，不自动发布 Release。macOS runner 标签来自
-[GitHub 官方 runner 列表](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)。
+`Desktop platforms` 在四个目标平台上分别构建并运行安装器，使用独立的临时用户目录启动应用，检查窗口渲染和后端连接。构建产物与截图位于对应的 Actions 任务中。发布工作流会核对标签、版本、依赖快照、附件和 SHA-256。
 
-Windows 本机的模拟路径测试不代替 macOS 原生运行结果。查看 PR 的矩阵任务及 artifacts，
-确认对应目标的构建与启动状态后再发布。发布工作流再次核对标签、版本、依赖快照、附件和 SHA-256。
+本地运行 `npm --prefix ui run check:release` 检查编译。各模块的功能测试和发布流程见[开发指南](DEVELOPMENT.md)。

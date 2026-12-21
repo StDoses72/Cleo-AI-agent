@@ -9,7 +9,6 @@ from pathlib import Path
 from threading import Event, Thread
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
 
 from cleo.memory import compact_file
 from cleo.memory.compaction import compact_events, load_validated_compact
@@ -17,6 +16,7 @@ from cleo.memory.paths import compact_path, events_path, memory_database_path
 from cleo.memory.store import _conversation_chunks, search_conversation_history
 from cleo.sessions import compact as projection_module
 from cleo.sessions import messages as messages_module
+from cleo.sessions.messages import StoredMessage
 from cleo.sessions.store import SessionStore
 
 SCOPE = {"session_id": "incremental", "space": "productivity", "project": "project"}
@@ -271,10 +271,13 @@ def test_message_sync_serializes_only_new_messages_and_keeps_original_no_id_indi
     tmp_path, monkeypatch,
 ):
     store = SessionStore(tmp_path / "memory")
-    history = [HumanMessage(content="first"), AIMessage(content="old", id="fixed-ai"),
-               HumanMessage(content="second", id="fixed-human")]
+    history = [
+        StoredMessage(type="human", content="first", id=None),
+        StoredMessage(type="ai", content="old", id="fixed-ai"),
+        StoredMessage(type="human", content="second", id="fixed-human"),
+    ]
     store.sync_langchain_messages(**SCOPE, messages=history, materialize=False)
-    new_message = AIMessage(content="new")
+    new_message = StoredMessage(type="ai", content="new", id=None)
     serialized, serialize = [], messages_module.message_to_dict
 
     def serialize_new(message):

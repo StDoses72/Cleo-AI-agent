@@ -77,7 +77,7 @@ def _compile_requirements(
             "compile",
             "--upgrade",
             "--refresh",
-            "--prerelease=disallow",
+            "--prerelease=explicit",
             "--universal",
             "--only-binary=:all:",
             "--strip-extras",
@@ -162,7 +162,7 @@ def _sync_development_environment(index_url: str, extra_index_url: str) -> None:
     if uv is None:
         raise RuntimeError("uv is required to update the existing .venv")
     command = [uv, "sync", "--project", str(PROJECT_ROOT), "--upgrade", "--refresh",
-               "--extra", "dev", "--prerelease=disallow",
+               "--extra", "dev", "--prerelease=explicit",
                "--no-build-package", "claude-agent-sdk",
                "--no-build-package", "openai-codex-cli-bin", "--index-url", index_url]
     if extra_index_url:

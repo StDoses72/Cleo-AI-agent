@@ -114,7 +114,7 @@ def create_python_runtime(source: Path, destination: Path) -> None:
 def validate_runtime(python: Path, browser: Path) -> None:
     run([python, "-I", "-c", (
         "from cleo.desktop.service import DesktopService; "
-        "from langchain.chat_models import init_chat_model; "
+        "from cleo.integrations.api_assessment import assess; "
         "from cleo.integrations.harnesses.codex import CodexProvider; "
         "from cleo.integrations.harnesses.claude import ClaudeProvider; "
         "from cleo.mcp.memory_server import create_server; "

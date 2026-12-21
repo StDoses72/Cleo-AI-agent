@@ -6215,6 +6215,82 @@
     "zh-CN": "检测中…",
     "en": "Checking…"
   },
+  "taskClients.title": {
+    "zh-CN": "开发任务客户端",
+    "en": "Development clients"
+  },
+  "taskClients.intro": {
+    "zh-CN": "在对话框下方选择客户端和模型。这里列出可选入口，不代表已登录。请在原生客户端确认账号和计费方式。",
+    "en": "Choose a client and model below the composer. These are available options. Check sign-in and billing in each client."
+  },
+  "taskClients.configured": {
+    "zh-CN": "账号未验证",
+    "en": "Account unverified"
+  },
+  "taskClients.qwen": {
+    "zh-CN": "在 Qwen Code 中用 /auth 选择账号和模型。默认沿用客户端配置。",
+    "en": "Use /auth in Qwen Code to select the account and model. The default follows the CLI."
+  },
+  "taskClients.minimax": {
+    "zh-CN": "运行 mcode login 并确认地区。SDK 使用原生 Smart 策略，不会在 Cleo 中逐次询问。",
+    "en": "Run mcode login and confirm your region. The SDK uses native Smart permissions without per-action prompts in Cleo."
+  },
+  "taskClients.glm": {
+    "zh-CN": "安装 Node.js 和 @opencode/sdk 2.6.6，在 OpenCode 配置 zhipuai-coding-plan 或 zai-coding-plan 及对应模型。",
+    "en": "Install Node.js and @opencode/sdk 2.6.6. Configure zhipuai-coding-plan or zai-coding-plan and a model in OpenCode."
+  },
+  "taskClients.copilot": {
+    "zh-CN": "使用 Copilot CLI 1.0.112。可通过 COPILOT_CLI_PATH 指定兼容版本，其他版本可尝试 ACP 入口。",
+    "en": "Use Copilot CLI 1.0.112. Point COPILOT_CLI_PATH at a compatible version or use the ACP entry for other versions."
+  },
+  "taskClients.copilotAcp": {
+    "zh-CN": "在终端运行 copilot login，确认组织允许使用 CLI。",
+    "en": "Run copilot login and check that your organization allows CLI access."
+  },
+  "taskClients.kimi": {
+    "zh-CN": "用 kimi login 登录 Kimi Code 2，确认 kimi acp 可用。",
+    "en": "Sign in with kimi login in Kimi Code 2 and check that kimi acp is available."
+  },
+  "taskClients.codex": {
+    "zh-CN": "用 codex login 检查原生客户端登录。",
+    "en": "Use codex login to sign in to the native client."
+  },
+  "taskClients.claude": {
+    "zh-CN": "在 Claude Code 中用 /login 检查当前账号。",
+    "en": "Use /login in Claude Code to confirm the active account."
+  },
+  "taskClients.agy": {
+    "zh-CN": "个人账号使用 agy acp --login。",
+    "en": "Use agy acp --login for a personal account."
+  },
+  "taskClients.agySdk": {
+    "zh-CN": "使用 Gemini API 密钥或 Google Cloud 项目。请单独确认计费。",
+    "en": "Uses a Gemini API key or Google Cloud project. Check billing separately."
+  },
+  "taskClients.gemini": {
+    "zh-CN": "检查 Gemini CLI 授权。个人订阅请先查看 Antigravity 客户端。",
+    "en": "Check Gemini CLI access. For a personal subscription, check Antigravity first."
+  },
+  "taskClients.grok": {
+    "zh-CN": "在 Grok 客户端确认登录和 grok agent stdio 支持。",
+    "en": "Check sign-in and grok agent stdio support in the Grok client."
+  },
+  "taskClients.opencode": {
+    "zh-CN": "在 OpenCode 中确认已连接的提供方和当前模型。",
+    "en": "Check the connected provider and model in OpenCode."
+  },
+  "taskClients.custom": {
+    "zh-CN": "检查客户端是否已安装，并在原生客户端完成授权。",
+    "en": "Check that the client is installed and signed in."
+  },
+  "taskClients.modelId": {
+    "zh-CN": "输入客户端模型 ID",
+    "en": "Enter a client model ID"
+  },
+  "taskClients.choose": {
+    "zh-CN": "选用",
+    "en": "Select"
+  },
   "runtimepicker.unavailable": {
     "zh-CN": "未连接",
     "en": "Not connected"

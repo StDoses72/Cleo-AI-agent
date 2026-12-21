@@ -1,253 +1,92 @@
 # Cleo 产品架构
 
-[English](ARCHITECTURE.en.md)
+[文档中心](README.md) · [English](ARCHITECTURE.en.md) · [代码导读](BACKEND_CODE_REVIEW.md) · [架构决策](adr/README.md)
 
-本文面向集成方和贡献者，描述 Cleo 已实现的产品边界、运行时、harness adapter、session storage 与 memory pipeline。阅读后应能够判断一个请求由哪个入口处理、数据写到哪里、provider 如何扩展，以及哪些投影可以安全重建。
-
-Cleo 的架构目标是：本地数据可控、不同 agent 体验一致、会话可以恢复、长期记忆可以回查证据。本文不把规划能力写成已完成能力。后端重构的设计过程与迁移步骤见 [后端架构 v2](refactor/BACKEND_ARCHITECTURE_V2.md)，各项决策的理由见 [ADR 索引](adr/README.md)。
-
-## 产品上下文
-
-```text
-User
- ├── Cleo Desktop ── Electron/React ── JSONL IPC ─┐
- └── MCP client ── stdio ─────────────────────────┤
-                                                   ▼
-                                         Python application core
-                                           └── 开发任务 → external harness
-                                                   │
-                                                   ▼
-                                         local session + memory data
-```
-
-- 桌面端是唯一的图形入口。终端 CLI/TUI 与 Docker 运行方式已在 v0.8 移除，后端只作为桌面端的本地服务和 stdio MCP 入口运行；`tests/test_boundaries.py` 保证后端不再引入终端界面代码。
-- 开发任务通过 adapter 连接 Codex、Claude SDK、Antigravity SDK（Gemini）或 ACP agent。独立的 Chat agent 已移除，原有对话迁移为独立任务。
-- Cleo 不提供托管账户、远程数据库或 HTTP 服务。外部网络流量来自用户选择的模型或 harness provider。
-
-## 组件边界
-
-```text
-Electron main ── JSONL over stdio ── cleo.desktop.server
-                                          │ rpc.py 方法表
-                                          ▼
-                                    DesktopService
-                                          │ turn hooks → RunSupervisor
-                                          ▼
-                                     AgentSystem
-                                          │
-                                     AgentAdapter ── Codex / Claude / Antigravity / ACP
-                                          │
-                                          ▼
-                                    SessionStore
-                     manifest.json · events.jsonl · compact.json · sessions.sqlite3
-                                          │
-                                          ▼
-                                    历史检索
-```
-
-- `cleo/bootstrap/container.py`：组合根。入口在这里显式加载配置并装配 `ConfigService`、`SessionStore`、`Runtime` 和 `DesktopService`，不依赖导入时的全局状态。
-- `cleo/config/`：配置模型、加载逻辑和打包模板；`config/service.py` 提供带版本号的配置快照与热加载，一次运行绑定它开始时的快照。
-- `cleo/desktop/server.py`：Electron 主进程使用的 JSONL stdio 协议服务；`desktop/rpc.py` 是协议的显式方法表，`tests/desktop/test_rpc_registry.py` 把它与 service 和 Electron 源码对账。
-- `cleo/desktop/service.py`：桌面 use case 服务（工作区、线程、回合、设置）。运行中的回合由 `desktop/runs.py::RunSupervisor` 统一登记（每个线程至多一个，连同 steering、审批和工作目录占用）；回合前后的步骤是 `desktop/turn_hooks.py` 的 `TurnHook`；slash 命令在 `desktop/commands.py`。
-- `cleo/desktop/agent_system.py`：会话绑定的是 agent system 而不是单个 agent。当前只有 `SingleAgentSystem`：开发任务走所选 harness。
-- `cleo/workflows/` 与 `cleo/desktop/workflows.py`、`workflow_runs.py`：自定义工作流。`workflows/engine.py` 是确定性的编排器，按运行开始时的定义快照沿边推进，不认识 harness；`WorkflowLibrary` 保存并校验定义，`WorkflowRuns` 在启动对话的一轮内执行运行，每个节点是经 `AgentAdapter` 创建的一段子会话（见[多 agent 协作](#多-agent-协作)）。
-- `cleo/desktop/projection.py`、`presenters.py`、`timeline.py`：把持久化状态投影成 renderer 契约；时间线索引是可重建的 SQLite 投影。
-- `cleo/harnesses/`：provider-neutral harness API、能力声明、控制面、审批与提问、session adapter。
-- `cleo/integrations/harnesses/`：Codex、Claude、ACP 和 Antigravity SDK provider 实现及 composition factory；`cleo/integrations/` 其余模块负责原生目录解析与迁移、订阅 runtime、模型目录、Git 与工作区。
-- `cleo/sessions/`：`store.py` 组合 manifest（`manifests.py`）、append-only 事件日志（`event_log.py`）、全局索引（`index.py`）、增量 compact（`compact.py`）与回退（`rewind.py`）。
-- `cleo/memory/sources.py` 负责原生记忆和会话查询。
-- `cleo/runtime/`：`state.py` 保存界面导航状态；`usage.py`、`context_capacity.py` 负责上下文读数；`task_*.py` 负责任务用量台账；`timing.py` 负责回复计时。
-- `cleo/routing/` 负责[蜂群协作](swarm.md)、智能体身份和本地模型参考。维护者可以用 `python -m cleo.routing` 查看候选模型与评测。
-- `cleo/computer/` 与 `cleo/integrations/computer.py`：内置浏览器和本机电脑控制（见[电脑使用](computer-use.md)）。
-- `cleo/mcp/` 包含三个 stdio 入口，分别为 `codex_server`、`memory_server` 和 `computer_server`。前两个同时安装为命令 `cleo-codex-mcp` 和 `cleo-memory-mcp`。宿主为每个 harness 会话启动一个 `memory_server`，服务名为 `cleo`。工具按前缀分组，只在适用时挂载：`memory_*` 始终挂载，`swarm_*` 和 `task_*` 需要父绑定，`workflow_*` 只在工作流节点，`handoff_*` 只在切换 harness 之后。`computer_server` 保持独立，服务名 `cleo_computer`（`list_tools`、`call`）。`legacy_names.py` 把旧时间线里记录的名称映射到现在的名称。
-
-依赖方向保持为 `desktop → harnesses / sessions / runtime / integrations`。session persistence 可以依赖 memory projection，但 session、memory 和 integrations 不反向依赖桌面入口；provider SDK 类型不泄漏到 `SessionStore` 或 renderer。
-
-## Domain、application 与 infrastructure
-
-保留按功能组织的目录，在模块层面区分职责：
-
-| 层 | 模块 | 职责 |
-| --- | --- | --- |
-| Domain / contracts | `harnesses/models.py`、`control.py`、`provider.py`、`capabilities.py`；`sessions/ports.py`、`policy.py` | 会话与事件类型、provider / repository 接口、能力声明、无 I/O 的会话内容规则 |
-| Application | `harnesses/service.py::AgentService`、`desktop/service.py::DesktopService`、`desktop/runs.py` | 创建、恢复、执行、取消和关闭会话；回合生命周期 |
-| Infrastructure | `integrations/harnesses/`、`sessions/store.py`、`integrations/background.py`、`integrations/workspace.py` | SDK、JSONL / SQLite、后台进程、文件系统与 Git |
-| Presentation | `desktop/projection.py`、`desktop/presenters.py`、`ui/src/components/` | 桌面呈现 |
-| Composition / compatibility | `bootstrap/container.py`、`harnesses/adapter.py`、`integrations/harnesses/factory.py` | 构造具体实现并接入应用服务 |
+Cleo 在本机协调开发任务。桌面端负责项目、输入、审批和审查，Python 后端维护任务与运行状态，所选客户端负责模型请求和工具执行。一个 Cleo 任务可以先后关联多个原生会话。
 
 ```mermaid
-flowchart LR
-    Entry[Desktop / MCP] --> Adapter[AgentAdapter 兼容入口]
-    Adapter --> Service[AgentService]
-    Service --> Provider[AgentProvider Protocol]
-    Service --> Repository[SessionRepository Protocol]
-    SDK[Codex / Claude / ACP] -.实现.-> Provider
-    Store[SessionStore: JSONL + SQLite] -.实现.-> Repository
+flowchart TD
+    UI["React · CleoClient"] -->|IPC| Main["Electron · preload / main"]
+    Main -->|JSONL stdio| RPC["desktop.server · rpc"]
+    RPC --> DS["DesktopService"]
+    DS --> Runs["RunSupervisor"]
+    Runs --> Agent["AgentAdapter · AgentService"]
+    Runs --> Team["Swarm · WorkflowRuns"]
+    Team --> Agent
+    Agent --> Provider["SDK / ACP"]
+    Agent --> Store["SessionStore"]
+    Provider -. MCP .-> Tools["cleo · cleo_computer"]
+    Store --> View["TimelineIndex · projection"]
+    View --> RPC
 ```
 
-这里的 `Protocol` 就是 Python 的接口契约：实现方只需提供约定的方法签名，不要求继承某个框架基类。`SessionRepository` 只包含 harness 用例实际使用的持久化操作，不暴露数据库连接或存储目录；`SessionStore` 继续负责现有磁盘格式和派生投影。provider 的可选能力由 provider 类声明（`harnesses/capabilities.py`），不要求所有 provider 实现 Codex 专属功能。
+## 一条消息经过哪些组件
 
-`AgentService` 不构造存储或 SDK。`AgentAdapter(project_root, ...)` 保留默认本地存储和 `register_acp` 便捷方法。新增核心逻辑应写进 service，新增具体 provider 的装配写进 factory。工作目录验证仍是应用服务的输入边界。
+| 阶段 | 入口 | 职责 |
+| --- | --- | --- |
+| 启动 | [组合根](../cleo/bootstrap/container.py) · [配置服务](../cleo/config/service.py) | 组装 `ConfigService`、`SessionStore`、`Runtime` 和 `DesktopService`。运行绑定开始时的配置快照 |
+| 请求 | [桌面端](../ui/README.md) · [协议表](../cleo/desktop/rpc.py) | React 通过 `CleoClient` 和 preload 调用 Electron，主进程与 Python 子进程在标准输入输出上传递逐行 JSON |
+| 回合 | [桌面服务](../cleo/desktop/service.py) · [运行登记](../cleo/desktop/runs.py) | `stream_turn` 绑定任务、工作目录和运行 ID，处理队列、取消和审批 |
+| 解析 | [回合钩子](../cleo/desktop/turn_hooks.py) · [命令表](../cleo/desktop/commands.py) | 展开技能、电脑操作和工作流起草请求。`/workflow`、`/swarm` 分别交给对应的执行逻辑 |
+| 调用 | [AgentSystem](../cleo/desktop/agent_system.py) · [AgentService](../cleo/harnesses/service.py) | 创建或恢复客户端会话，发送本轮输入，归一化原生事件 |
+| 返回 | [会话存储](../cleo/sessions/store.py) · [时间线](../cleo/desktop/timeline.py) | 保存运行记录，按消息、工具调用、计划和交互请求生成界面条目，经事件流返回 |
 
-共享的事件 payload / usage 投影位于 `harnesses/events.py`，后台进程和工作目录操作位于 `integrations/`。前端的装配点显式返回 `CleoClient` 接口，由 IPC 和 mock 两个实现满足同一契约。
+`CleoClient` 还有一套浏览器演示实现，直接使用模拟数据。演示模式适合验证布局和交互。涉及审批、文件或真实会话的行为通过 Electron 和 Python 的完整路径验证。
 
-memory persistence 和 `Runtime` 的 JSON 读写仍是具体实现，不能把整个 Python 包视为纯 domain。
+## 客户端与模型
 
-## 安装与运行目录
+开发任务菜单来自 [task_providers](../cleo/desktop/task_harnesses.py)。`harnesses.json` 中已配置的 ID 优先，内置预设补充缺项。[工厂](../cleo/integrations/harnesses/factory.py)根据类型创建实现，[能力表](../cleo/harnesses/capabilities.py)决定编辑、Steer、提问、审批、速度等控件能否使用。具体入口见[客户端指南](harness/task-clients.md)。
 
-源码 checkout：当 `cleo/config/settings.py` 能在源码根目录看到 `pyproject.toml` 时，相对目录以仓库根目录为基准。
+- `AgentAdapter` 是装配入口。`AgentService` 依赖 `AgentProvider` 和 `SessionRepository` 两个协议。通用路径涵盖创建、恢复、发送、取消和关闭。
+- 具体 SDK 与 ACP 事件在 `cleo/integrations/harnesses/` 内转换。Codex 原生历史、分叉和压缩等操作按能力提供。Qwen Code 和 MiniMax Code 通过 ACP 在创建和恢复会话时加载 MCP 服务。GLM 通过 OpenCode SDK 在本地实例中注册 MCP 服务。GLM 和 Copilot SDK 共用 [task_sdk.py](../cleo/integrations/harnesses/task_sdk.py) 的回合与取消逻辑。
+- 客户端发出的批准请求和提问分别由 `PermissionBroker` 和 `QuestionBroker` 处理。原生输出中的一次结束信号有时只表示阶段完成。例如 Claude Code 后台任务可以在首个 `ResultMessage` 之后继续。详见[交互生命周期](harness/interactive-lifecycle.md)。
+- 可选的[模型连接](SUBSCRIPTION_CHAT.md)用于 Cleo 自己的调用。任务运行选择和这些连接分别配置。
 
-桌面安装包使用分离布局（以 Windows 为例，其他平台见[平台支持](PLATFORMS.md)）：
+## 会话、历史与交接
 
-```text
-%LOCALAPPDATA%\Programs\Cleo\   # Electron 应用与启动器
-%LOCALAPPDATA%\Cleo\            # config、data、memory、skills、workspace、runtimes
-%USERPROFILE%\.codex\           # Codex 原生目录：登录、配置、会话、skills
-%USERPROFILE%\.claude\          # Claude 原生目录
-```
+### 身份和存储
 
-Electron 主进程通过 `CLEO_HOME` 明确指定数据根目录，并从包内 defaults 只补齐缺失文件。Codex 与 Claude 使用本机原生目录（`CODEX_HOME` / `CLAUDE_CONFIG_DIR` 优先），与原生客户端共用登录和历史；旧版 Cleo 专用目录的迁移规则见[配置说明](CONFIGURATION.md)。
+| 标识或文件 | 保存的内容 |
+| --- | --- |
+| `space + project + session_id` | Cleo 的任务定位信息。开发任务使用 `productivity`。旧 Chat 空间 `non_productivity` 在启动时迁移 |
+| `cwd` | 客户端实际使用的目录，可以是独立 Git 工作树 |
+| `manifest.json` | 任务元数据、客户端、原生会话 ID、运行选项与状态 |
+| `events.jsonl` | 追加写入的任务事件。具体内容取决于该任务使用的历史存储方式 |
+| `memory/sessions.sqlite3` | 任务目录索引，供工作区和侧栏定位任务 |
+| `data/runtime.json` | 语言、项目、近期会话等界面状态 |
 
-程序版本的下载、切换、失败回退和保底入口由 Electron 侧的 `ProgramUpdates` / `ProgramVersions` 负责，只替换经过 SHA-256 校验的程序，不覆盖用户数据（见[程序版本与恢复](program-versions.md)）。卸载默认保留数据目录。源码 checkout 与桌面包的数据目录互不耦合。
+[SessionStore](../cleo/sessions/store.py) 在写入时检查 `native_history`。启用原生历史的任务由 [journal](../cleo/sessions/native.py) 保留控制记录、用量、消息摘要和引用。正文优先从进程内事件或原生记录解析。Codex 和 Claude Code 有文件读取器，ACP 还可能在恢复时回放消息。普通日志路径直接保存事件。一个经历过迁移或切换的任务可能含有两种记录。
 
-## Space 与 Project
+`TimelineIndex` 为原生历史任务使用内存数据库，其他任务可使用 `.desktop-timeline-v1.sqlite3`。时间线游标包含顺序代次，换代后应重新定位。`compact.json` 是适用路径下的派生缓存。备份时同时保留 Cleo 数据和原生会话，见[原生记忆与历史](MEMORY_READING.md)。
 
-每个 session 都必须同时绑定：
+### 切换和回退
 
-```text
-space + project + session_id
-```
+1. [输入框](../ui/src/harness-handoff.ts)保存待切换选项。当前回合结束、下一条消息发送时，后端进入 `switch_harness` 和 `AgentService.switch_session`。
+2. [交接上下文](../cleo/harnesses/context.py)校验记录并准备快照。[简报](../cleo/harnesses/brief.py)直接选择记录。默认内联预算为 48,000 字节，长历史优先保留最近八轮，必要时在 96,000 字节上限内截短。保留工具目的和结果，失败输出按需摘录。
+3. 交接过程区分已准备、已提交、已送达。首次提交结果不明时，先核对记录与文件。支持 MCP 的接手方可用 `handoff_read`、`handoff_search` 回查限定快照。
+4. 编辑消息只作用于最近一次交接后的可编辑回合。Codex 使用原生回退，Claude Code 在目标消息前分叉。项目文件由工作区和 Git 管理。
 
-当前 space 为：
-
-- `productivity` 用于 Harness 开发任务。
-- `non_productivity` 是已停用的 Chat 空间。启动时其中的会话迁移为 `productivity` 下的独立任务，原文件留在备份里。
-
-Cleo 使用项目和空间管理任务。原生项目路径通过 `cwd` 匹配。
-
-## 会话存储
-
-开发任务的 manifest 和 SQLite 索引保存导航信息。运行日志记录状态和消息引用。桌面端使用进程内时间线，按需从原生文件恢复对话。移动任务不会复制原生消息。旧版数据仍可留在原处。详见[原生记忆与历史](MEMORY_READING.md)。
+切换客户端与释放 Codex 写锁是两条路径。Codex 空闲时可释放原生线程，下一次发送前同步其他客户端加入的回合。见[单写者决策](adr/0025-codex-single-writer-handoff-and-send-stages.md)。
 
 ## 多 agent 协作
 
-Cleo 支持两种协作方式。两者都通过 `AgentAdapter` 创建子会话，并记录 `parent_session_id`。
+| | [蜂群](swarm.md) | [工作流](workflows.md) |
+| --- | --- | --- |
+| 输入 | 目标或任务依赖图 | 已保存的步骤和边 |
+| 执行 | [swarm_runs.py](../cleo/desktop/swarm_runs.py) 协调规划、执行与核验 | [engine.py](../cleo/workflows/engine.py) 按运行开始时的定义快照推进，[workflow_runs.py](../cleo/desktop/workflow_runs.py) 运行节点 |
+| 交互 | 主对话可同时有一个后台任务图和一轮前台回复，分别停止。子任务可从卡片进入 | 每个节点有独立会话。评审和清单通过结构化回执推进，人工审核可以稍后继续 |
+| 恢复 | 先核对已有产物，再重试未完成的任务 | 从失败步骤重试，或分叉重跑可复用的只读步骤 |
 
-- 在[蜂群](swarm.md)里，协调者或规划者通过 `swarm_start` 提交任务依赖图。桌面端的目标模式还会加入独立验证步骤。每个子会话有自己的 `swarm_agent_id` 和 `swarm_role`。只有根会话和运行中的规划者能发起蜂群。宿主接受新任务图或转交审批前，会沿规划者的父会话链核对各级任务是否仍在运行。执行者与验证者看不到蜂群工具。
-- 在[工作流](workflows.md)里，`workflows/engine.py` 按保存的图执行。节点看不到蜂群工具，评审结论和清单分别通过 `workflow_submit_verdict`、`workflow_submit_items` 交回后端校验。会话事件记录各节点的开始与结束，用于中断后继续执行（[ADR 0021](adr/0021-workflow-execution-semantics.md)）。
+两者都记录 `parent_session_id`。同一项目里的执行者可能共享目录，工作树提供文件隔离。子会话的权限和运行状态分别管理。[ADR 0026](adr/0026-root-task-harness-lifecycle.md) 记录根任务内复用兼容运行时的设计。
 
-用户为团队指定的 harness 和模型会传给下级规划者及其子任务。未指定时，`swarm_runtime_options` 把已配置的模型、近期目录检查和本地缓存的 [Artificial Analysis 评测](benchmark-routing.md)交给智能体参考。读取参考不发起外部请求。调度器把各次蜂群的依赖图和任务状态保存在 `.routing/swarms/` 下，已完成的图可将任务指令和依赖导出为工作流草稿。
+## MCP 和用量
 
-[ADR 0007](adr/0007-orchestration-layer-and-in-node-delegation.md) 记录了早期的委派设计。当前每段会话各自持有运行时。[ADR 0026](adr/0026-root-task-harness-lifecycle.md) 规划了同一根任务内兼容运行时的复用方式。
+支持 MCP 的客户端按会话接入 `cleo`。`memory_*` 读取原生来源，`swarm_*` 和 `task_*` 按角色绑定，`workflow_*` 服务于工作流节点，`handoff_*` 用于交接快照。[电脑操作](computer-use.md)通过独立的 `cleo_computer` 服务执行。可单独安装调用的命令为 `cleo-memory-mcp` 和 `cleo-codex-mcp`。
 
-## 桌面回合流转
+输入框圆环显示最近一次请求放入上下文窗口的输入占比，包括缓存读取和写入。账号用量在打开面板时按需查询，Codex 和 Claude 的读数复用 60 秒。跨任务汇总由[任务用量台账](USAGE.md)提供。
 
-```text
-renderer stream_turn
-  → rpc.py 方法表 → DesktopService.stream_turn
-  → TurnHook.check（拒绝不合法的回合）
-  → RunSupervisor 登记运行，绑定配置快照
-  → TurnHook.prepare（/computeruse、/create-workflow、本地 skills 改写 prompt）
-  → 分支：/workflow → WorkflowRuns.turn（工作流编排器）
-          其他 slash 命令 → desktop/commands.py
-          其余 → AgentSystem.run_turn → AgentRuntime.stream
-  → canonical event → SessionStore 追加 events.jsonl
-  → projection → emit 推回 renderer
-```
+## 安装和扩展
 
-运行期间输入的消息进入队列，可用 `steer_run` 送入当前回合（`desktop/steering.py`）；`cancel_run`、`resolve_approval`、`resolve_question` 作用于登记的运行。
-
-## Harness 事件适配
-
-不同 harness 的原生输出先在 provider adapter 中翻译：
-
-```text
-native provider event
-    → provider-specific translator
-    → Cleo canonical event
-    → SessionStore
-```
-
-公共语义包括：
-
-- `assistant_message`
-- `tool_call` / `tool_result`
-- `permission_request` / `permission_response`
-- `question_request` / `question_response`
-- `file_change`
-- `terminal_output`
-- `plan_update`
-- `status` / `error`
-
-无法稳定归一化的事件保存为 `provider_event`，并在 `data` 中保留 provider、原始事件类型和清理后的 payload。SessionStore 不依赖任何单个 harness 的 SDK 类型。
-
-一次原生 result 不一定结束一个回合。Claude Code 可以在前台轮次结束后继续运行后台任务（`Bash(run_in_background=true)`、后台 agent），完成时在同一条流上唤醒模型再跑一轮。`ClaudeProvider.prompt` 以后台任务集合与 `task_notification` 的欠账计数判断回合真正结束：阶段边界记为 `status` 事件 `claude/stage_completed`，等待超时或取消时写 `claude/background_abandoned` 并以 `failed` / `cancelled` 终态结束；带 `ambient: true` 的任务不属于当前回合。service、投影与 UI 不需要知道这些 harness 特有语义。各 harness 的原生问答、审批、回合结束与后台任务协议，以及 Cleo 的适配方式，见[Harness 交互式问答与回合生命周期](harness/interactive-lifecycle.md)与 [ADR 0004](adr/0004-claude-turn-and-background-task-lifecycle.md)。
-
-## Harness 流转
-
-```text
-AgentAdapter.create_session
-  → provider 创建 native session
-  → productivity manifest + session_created
-
-AgentAdapter.prompt
-  → user_message + session_running
-  → provider prompt
-  → provider events 归一化
-  → assistant_message + terminal status
-  → compact + SQLite index
-
-Codex rich control plane
-  → thread/list + thread/read（只读浏览原生历史）
-  → model/list + account/read（能力发现）
-  → per-turn model / effort / sandbox / approval
-  → thread/fork / name/set / compact / archive
-
-AgentAdapter.rewind（编辑较早的用户消息）
-  → Codex: thread/revert，移除该回合及之后的回合
-  → Claude: 在该消息之前离线 fork 原生会话，并切换到新会话
-  → rewind 事件 + 以编辑后的文本发送新回合
-```
-
-`session_<status>` 事件记录本回合的原生 turn ID，Codex 编辑时可直接定位；缺少记录时按提示文本从新到旧对齐原生回合。只有最近一次 harness 交接之后的回合可以编辑，ACP 和 Antigravity SDK 任务不提供编辑（能力声明见 `cleo/harnesses/capabilities.py`）。编辑只回退对话，不回退已写入工作区的文件。
-
-provider factory 读取独立的 `config/harnesses.json`，注册启用的 Codex SDK、Claude SDK 或 ACP provider，并选择配置的 default provider。开发任务另有一组无需配置的内置 harness（`cleo/desktop/task_harnesses.py`）：`claude`，ACP 预设 `gemini`、`copilot`、`grok`、`opencode`、`antigravity`（`agy acp`），以及只在运行时存在、不写入文件的 `antigravity-sdk`（[ADR 0016](adr/0016-antigravity-sdk-and-cli-harnesses.md)）；文件中同名的条目优先。开发任务可以新建，也可以通过 Cleo session ID 恢复 native session。输入框中的 slash 命令（`/cwd`、`/cd`、`/model`、`/effort`、`/resume`、`/native`、`/resume-native`、`/fork`、`/compact` 等）在 `desktop/commands.py` 处理：`/native` 浏览原生历史时不写入 Cleo event log，只有 `/resume-native` 才创建或复用 Cleo handle ↔ native thread ID 映射。
-
-每个 managed productivity thread 在 manifest 顶层保存 provider/harness，并在 `runtime_options` 中保存 model、reasoning effort、sandbox 与 approval mode。恢复 native session 时，`AgentAdapter` 会把这些选项重新应用到 provider runtime；只有用户显式修改运行参数时才更新该 thread 的已保存档位。切换 harness 的选择随下一条消息交接，交接上下文由 `harnesses/context.py` 与 `handoff.py` 生成并校验。随消息带过去的简报由 `harnesses/brief.py` 从事件中选出，不经过模型：先保证最近 8 轮完整（请求、回复和最后一轮的每一步），即使超过 48,000 字节的预算也不缩短，只有这 8 轮本身超过 96,000 字节的上限时才逐级截短；预算有余时再往前保留更早的轮次，放不下的更早请求只列出序号和开头；工具调用只留命令和结果，输出仅在调用失败时摘录；改过的文件、最近一次计划、已创建的 PR 或 issue 链接从事件直接得出。简报不带工作目录的 git 状态，而是让接手方自己运行 `git status`、`git log` 和 `git worktree list`；这些命令看不到的、工作目录之外的文件和目录，连同记录引用一起列在状态里。简报之外的内容由接手方通过 `read_context` / `search_context` 查询；整段历史放得下时全部给出。
-
-各 harness 的上下文读数都归一化为 `status` event：Codex 的 `thread/tokenUsage/updated`、ACP 的 `usage_update`，以及 Claude provider 按每次请求发布的 `cleo/context_usage`。`cleo/harnesses/events.py` 用同一口径投影它们：占用是最近一次请求放进窗口的输入（新输入、缓存读取、缓存写入），不含输出；窗口取 harness 上报的值。它驱动输入框旁的圆环。账号用量（`get_harness_usage`）在用户打开圆环面板时按需读取：Codex 走 `account/rateLimits/read`，Claude 走 CLI 的 `get_usage` 控制请求，读数复用 60 秒，读不到就不显示。见 [ADR 0011](adr/0011-one-context-measure-and-on-demand-account-usage.md)。
-
-`AgentAdapter` 的通用数据面仍只负责 create/resume/prompt/cancel/close；Codex 特有的历史、模型与 thread 生命周期属于可选控制面，不强迫 Claude/ACP 伪造同名能力。已完成内容只留在 SessionStore；provider 连接关闭后不会常驻内存。
-
-## Runtime State
-
-`data/runtime.json` 只保存界面状态：
-
-- `ui_language`
-- `current_space`
-- `current_project`
-- `current_thread_id`
-- 按 space 分区的 projects
-- 按 space 分区的 recent threads
-
-它不保存对话正文，也不是 session registry。
-
-## 扩展点
-
-### 新增 Productivity provider
-
-实现 `AgentProvider` 的 create/resume/prompt/cancel/close 契约，在 provider 内完成 native event 到 canonical event 的转换，在 provider 类上声明能力，再通过 factory 注册配置类型。只有真正跨 provider 共有的能力才进入 `AgentAdapter`；历史、模型枚举或 thread 管理等专属能力应放在可选 control plane。
-
-### 新增桌面协议方法
-
-在 `DesktopService` 上实现同名方法，并在 `desktop/rpc.py` 的方法表中登记调用方；renderer 可调用的方法还要进入 `ui/electron/main.mjs` 的允许列表。对外协议必须明确流式事件、取消、错误、shutdown 和 secret DTO 的边界。
-
-## 当前部署边界
-
-- 桌面发布包面向 Windows x64、macOS Apple Silicon / Intel 和 Linux x64；Linux ARM64 与 Windows ARM64 没有原生包。
-- 应用按本地单用户模型设计，没有多租户身份、远程同步或服务端授权层。
-- `events.jsonl` 只有单 session append writer 的假设；外部工具不应并发直接修改运行文件。
-- provider 能力存在差异，UI 必须根据 capability 降级，而不是假设所有 harness 等同于 Codex。
-- 查询到的历史文本只供参考。
-
-部署与安全默认值见[配置与安全边界](CONFIGURATION.md)，开发验证见[开发与发布](DEVELOPMENT.md)。
+- [平台与安装](PLATFORMS.md)列出程序目录和用户数据目录。[程序版本](program-versions.md)切换后沿用用户数据。
+- 增加客户端时，从 provider 协议、能力声明、工厂和客户端选择器四处核对。增加桌面调用时，同步 Python RPC 方法表、Electron 允许列表、类型与客户端实现。
+- [开发与发布](DEVELOPMENT.md)列出验证命令。[代码导读](BACKEND_CODE_REVIEW.md)按具体问题给出测试和阅读路线。
