@@ -57,4 +57,4 @@
 - PR [#158](https://github.com/StDoses72/Cleo-AI-agent/pull/158)；issue [#149](https://github.com/StDoses72/Cleo-AI-agent/issues/149)。
 - 代码：`ui/electron/computer/browser.mjs`（`CleoBrowser`、`BrowserContext`、`ThreadBrowser`、`partitionFor`、`BROWSER_IDLE_MS`、`hibernate`/`wake`/`reclaimIdle`），`ui/electron/computer/broker.mjs`（`browserFor`、`queueFor`、`controlOf`、`takeover`/`handback`/`stop`、`threadBusy`、`forgetThread`），`ui/electron/computer/index.mjs`（`threadFor`、`setViewport`、`forgetThread`），`ui/electron/main.mjs`（`delete_thread` 钩子），`ui/src/components/ComputerPanel.tsx`，`ui/src/computer-types.ts`。
 - 测试：`ui/electron/computer/browser.test.mjs`（无 WebContents 创建、按会话标签/分区/最后标签规则、主窗口与 keeper 放置、假时钟闲置回收与唤醒、下载/对话框/前台豁免、协议注册与站点数据清理），`ui/electron/computer/broker.test.mjs`（并发会话、控制权与截图隔离、按会话 stop 与快捷键全停、遮罩随前台、忙碌判定与遗忘），`ui/tests/computer-panel.smoke.mjs`。
-- 相关文档：`docs/computer-use.md`。
+- 相关文档：`docs/guide/computer-use.md`。

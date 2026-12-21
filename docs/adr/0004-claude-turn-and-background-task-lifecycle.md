@@ -7,7 +7,7 @@
 
 #152（合并自 #135 / #147 / #151）报告两类现象：Agent 的弹窗提问像是被当成了最终回答；Claude 先给阶段性回复、后台继续工作、之后再回复的任务，Cleo 只拿到第一段。
 
-调查前对"单一根因"没有共识，于是先在真实安装的运行时上探测（Cleo 0.12.1，claude-agent-sdk 0.2.174，内置 Claude Code CLI 2.1.310，`acceptEdits`）。结论见 `docs/harness/interactive-lifecycle.md` 第 2.2 节，摘要如下：
+调查前对"单一根因"没有共识，于是先在真实安装的运行时上探测（Cleo 0.12.1，claude-agent-sdk 0.2.174，内置 Claude Code CLI 2.1.310，`acceptEdits`）。结论见 `docs/development/harness-lifecycle.md` 第 2.2 节，摘要如下：
 
 - 问答链路在任务入口是通的。`ClaudeProvider._connect` 用 `HookMatcher(matcher="AskUserQuestion")` 返回 `permissionDecision: "ask"` 强制走 `can_use_tool`，再经 `QuestionBroker.ask` → `resolve_question` → `PermissionResultAllow(updated_input={"answers": …})` 回传；CLI 把答案作为 `ToolResultBlock` 回灌，模型继续。被降级成纯文本只发生在没有问答回调的入口（聊天入口不调用 `enable_questions`），那是设计内的回退。
 - 后台场景确有缺陷。Claude Code 的一个 `ResultMessage` 只结束一个前台轮次；`Bash(run_in_background=true)` 或后台 agent 完成时，CLI 在同一条流上自行唤醒模型再跑一轮（`task_notification` → 第二个 `init` → 回复 → 带 `origin.kind == "task-notification"` 的 result），不回显任何 user 消息。旧的 `ClaudeProvider.prompt` 用 `ClaudeSDKClient.receive_response()`，第一个 result 即返回、置 `active=False`、取消 broker：聊天入口随后 `close()` 断开连接杀掉任务；任务入口把唤醒轮次留在流上，被下一次用户 prompt 的 `receive_response()` 当作那一轮的回复（归属错误），没有后续 prompt 时则永不消费。
@@ -30,7 +30,7 @@
 
 ## Alternatives considered
 
-- **新增一层按 harness 的格式转写 adapter（统一事件模型 + 每 harness 一个 adapter）。** 否决：这正是 provider 现在的角色，再加一层只是把 `_block_event` / `_event_from_notification` / `session_update` 搬个位置；缺的是类型化事件、共享的回合状态机和用真实帧驱动的契约测试，这些都能在现有边界内完成。建议路径见 `docs/harness/interactive-lifecycle.md` 第 3 节。
+- **新增一层按 harness 的格式转写 adapter（统一事件模型 + 每 harness 一个 adapter）。** 否决：这正是 provider 现在的角色，再加一层只是把 `_block_event` / `_event_from_notification` / `session_update` 搬个位置；缺的是类型化事件、共享的回合状态机和用真实帧驱动的契约测试，这些都能在现有边界内完成。建议路径见 `docs/development/harness-lifecycle.md` 第 3 节。
 - **保持 `receive_response()`，在 prompt 返回后由后台 watcher 继续消费并作为新 turn 持久化。** 否决：需要 service 增加会话级订阅、desktop 增加 run 之外的推送通道、UI 增加展示；用户新 prompt 与进行中的唤醒轮次在同一条流上交错时的归属问题仍然存在。收益（等待期间输入框不显示 running）不抵复杂度；现有 UI 本来就会把运行期间的新消息排队而非丢弃。
 - **以后台任务集合为空作为结束条件（评审前的实现）。** 否决：两个任务一起完成时，第一个空 result 到来时集合已为空，会漏掉带回复的最后一个 result。改为"集合为空且欠账为零"。
 - **复用 SDK 自己的 `Query._track_task_lifecycle`。** 否决：它只跟踪子 agent 类任务（`DEFERRING_TASK_TYPES`），刻意不计后台 shell，服务于 SDK 的 stdin 关闭策略，不是宿主需要的"本轮工作是否结束"。
@@ -47,7 +47,7 @@
 ## References
 
 - PR #155（实现与评审修复），issue #152 及其前身 #135 / #147 / #151。
-- `docs/harness/interactive-lifecycle.md`：原生协议、真实帧、逐分支根因与 adapter 层判断的完整记录。
+- `docs/development/harness-lifecycle.md`：原生协议、真实帧、逐分支根因与 adapter 层判断的完整记录。
 - `cleo/integrations/harnesses/claude.py`（`ClaudeProvider.prompt`、`_track_background`、`_abandon_background`、`BACKGROUND_WAIT_ENV`）。
 - 测试：`tests/integrations/test_claude_background_turns.py`，真实 CLI 冒烟 `tests/integrations/claude_background_smoke.py`、`claude_question_smoke.py`。
 - 官方参考：Claude Agent SDK TypeScript reference 的 `SDKResultMessage.origin`、`SDKTaskStartedMessage.ambient`、`SDKBackgroundTasksChangedMessage`。

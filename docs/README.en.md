@@ -1,32 +1,48 @@
 # Cleo documentation
 
-[中文](README.md) · [Project home](../README.md) · [Download Cleo](https://stdoses72.github.io/Cleo-AI-agent/) · [Release history](https://github.com/StDoses72/Cleo-AI-agent/releases)
+[中文](README.md) · [Project home](../README.md) · [Download](https://stdoses72.github.io/Cleo-AI-agent/) · [Changelog](../CHANGELOG.md)
 
-Cleo brings coding clients into one desktop workspace. Open a project, start a task, then switch clients in the same conversation, review changes or split work across agents.
+New to Cleo? Start with [Getting started](guide/getting-started.en.md).
 
-**New to Cleo?** Start with [your first task](GETTING_STARTED.en.md). Already using Codex or Claude Code? Try [handing a task to another client](harness/handoff.en.md).
+## Guides
 
-## Find a guide
-
-| What you want to do | Guide |
+| Topic | What it covers |
 | --- | --- |
-| Install Cleo, run the source or locate local data | [Getting started](GETTING_STARTED.en.md) · [Platforms and installers](PLATFORMS.en.md) |
-| Choose a signed-in client or compare SDK and ACP options | [Development clients](harness/task-clients.en.md) |
-| Configure a model connection, application paths and permissions | [Configuration](CONFIGURATION.en.md) · [Subscription connections](SUBSCRIPTION_CHAT.en.md) |
-| Switch clients, steer a turn or edit a message | [Task handoff](harness/handoff.en.md) |
-| Delegate a goal to a team, review progress or retry | [Swarm](swarm.en.md) · [Model selection](benchmark-routing.md) and [roles and permissions](routing-permissions.md) (Chinese) |
-| Save repeatable steps and run them again | [Workflows](workflows.en.md) |
-| Use local skills, a browser or desktop control | [Local skills](local-skills.en.md) · [Computer use (Chinese)](computer-use.md) |
-| Find previous work, back up tasks or investigate missing history | [Native memory and history](MEMORY_READING.en.md) |
-| Update Cleo, switch versions or recover a failed launch | [Program versions and recovery](program-versions.en.md) |
-| Understand task usage and token accounting | [Task token ledger](task-token-ledger.md) |
+| [Getting started](guide/getting-started.en.md) | Install, open a project, send a first task, run from source |
+| [Installation](guide/installation.en.md) | Installers, data directories, download scripts, uninstalling |
+| [Clients](guide/clients.en.md) | Sign-in and capabilities of each coding client |
+| [Task handoff](guide/handoff.en.md) | Switch clients inside one conversation |
+| [Review and ship](guide/review.en.md) | Diffs, line comments, commits, pull requests, worktrees, GitHub lists |
+| [Swarm](guide/swarm.en.md) | Split one goal across several agents |
+| [Model selection in Swarm](guide/swarm-models.en.md) | Reference models, preferences and benchmark data |
+| [Workflows](guide/workflows.en.md) | Save a sequence of steps and run it again |
+| [Computer use](guide/computer-use.en.md) | Built-in browser, your Chrome or Edge, the Windows desktop |
+| [Local skills](guide/skills.en.md) | Use your Claude and Codex skills in a task |
+| [Memory and history](guide/history.en.md) | Find past conversations, back up and restore |
+| [Usage](guide/usage.en.md) | Context, plan limits and token reports |
+| [Updates and recovery](guide/updates.en.md) | Update, switch versions, recover a launch, reclaim storage |
 
-## Develop Cleo
+## Reference
 
-- [Architecture](ARCHITECTURE.en.md) traces a turn from the desktop through a provider to storage.
-- [Development and releases](DEVELOPMENT.md), [backend reading guide](BACKEND_CODE_REVIEW.md) and [desktop subsystem](../ui/README.md) cover setup, tests and packaging. See [repository guidance](../AGENTS.md) before contributing.
-- [Harness lifecycle investigation](harness/interactive-lifecycle.md) and [Codex verification](verification-codex-handoff-and-latency.md) cover questions, approvals, background tasks, writer locks and timing.
-- [Characterization tests](refactor/CHARACTERIZATION_TESTS.md) and [computer use benchmarks](benchmark-computer-use.md) describe how to reproduce results.
-- The [architecture decision index](adr/README.md) tracks the rationale and status of each decision.
+| Topic | What it covers |
+| --- | --- |
+| [Configuration](reference/configuration.en.md) | Configuration files, environment variables and fields |
+| [Permissions](reference/permissions.en.md) | Presets, approval options per client, Swarm and workflow permissions |
+| [Commands and shortcuts](reference/commands.en.md) | Slash commands and keyboard shortcuts |
+| [Model connections](reference/model-connections.en.md) | API keys and account sign-in |
+| [MCP tools](reference/mcp.en.md) | Cleo's tools inside a session and the standalone MCP commands |
 
-The engineering references above are mainly in Chinese. Older [memory designs](CASTMIND_MEMORY_MIGRATION.md), [client research](harness/subscriptions-and-acp.md), [refactoring proposals](refactor/BACKEND_ARCHITECTURE_V2.md) and versioned release notes describe earlier snapshots. For current recovery instructions see [native memory and history](MEMORY_READING.en.md).
+## Development
+
+| Topic | What it covers |
+| --- | --- |
+| [Contributing](../CONTRIBUTING.md) | Issues, pull requests and checks |
+| [Architecture](development/architecture.en.md) | Components, data flow and storage |
+| [Development guide](development/README.md) (Chinese) | Environment, code map, tests and documentation conventions |
+| [Backend reading guide](development/backend.md) (Chinese) | Find the code behind a behaviour |
+| [Desktop subsystem](../ui/README.md) (Chinese) | Electron and React |
+| [Building and releasing](development/releasing.md) (Chinese) | Dependency locks, packaging and publishing |
+| [Program version store](development/version-store.md) (Chinese) | On-disk format for version switching and runtimes |
+| [Decision records](adr/README.md) (Chinese) | Context and trade-offs behind each decision |
+
+Release notes for each version are in [releases/](releases/). Early designs and research are in [archive/](archive/README.md).

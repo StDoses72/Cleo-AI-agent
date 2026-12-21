@@ -56,4 +56,4 @@ PR #146 简化了记忆队列 UI，去掉了每个源的手动整理按钮。随
 - PR [#153](https://github.com/StDoses72/Cleo-AI-agent/pull/153)；issue [#148](https://github.com/StDoses72/Cleo-AI-agent/issues/148)；前置变更 PR #146；相关 issue #132。
 - 代码：`cleo/desktop/background_memory.py`（`retryable`、`_retry_delay`、`_suppressed`、`reset_schedule`），`cleo/desktop/service.py`（`_background_memory_sources`、`_review_background_memory_source`），`cleo/memory/state.py`（`touch_session_source`、`mark_consolidation_failed`），`ui/src/components/MemoryView.tsx`，`ui/src/useCleoWorkspace.ts`（`retryMemorySource`）。
 - 测试：`tests/desktop/test_background_memory.py`（退避至耗尽、阈值触发不循环、保存设置重新武装、重启后重试持久化失败、running 前失败计数、修订重置预算），`ui/tests/uiux-regressions.smoke.mjs`（"recovery: failed memory sources offer a consolidation retry…"）。
-- 相关文档：`docs/MEMORY_READING.md`、`docs/CASTMIND_MEMORY_MIGRATION.md`。
+- 相关文档：`docs/guide/history.md`、`docs/archive/CASTMIND_MEMORY_MIGRATION.md`。

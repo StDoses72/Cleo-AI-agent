@@ -12,7 +12,7 @@ const TEXT = {
     language: "EN",
     languageLabel: "Switch to English",
     docs: `${REPOSITORY}/blob/main/docs/README.md`,
-    guide: `${REPOSITORY}/blob/main/docs/PLATFORMS.md`,
+    guide: `${REPOSITORY}/blob/main/docs/guide/installation.md`,
   },
   en: {
     title: "Cleo · Every agent. One workspace.",
@@ -24,7 +24,7 @@ const TEXT = {
     language: "中文",
     languageLabel: "切换到中文",
     docs: `${REPOSITORY}/blob/main/docs/README.en.md`,
-    guide: `${REPOSITORY}/blob/main/docs/PLATFORMS.en.md`,
+    guide: `${REPOSITORY}/blob/main/docs/guide/installation.en.md`,
   },
 };
 

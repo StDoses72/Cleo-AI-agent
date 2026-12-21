@@ -1,0 +1,42 @@
+# Memory and history
+
+[Documentation](../README.en.md) · [简体中文](history.md)
+
+Agents can search the memory and conversations that Codex and Claude Code keep on your machine, including those held outside Cleo. Just ask:
+
+> Find the two approaches we compared yesterday and continue with the second.
+
+An agent learns which sources exist when its session starts, and decides when to search. Every built-in client has these tools, so Kimi Code, for example, can look up what you discussed with Codex.
+
+## What is searched
+
+| Source | Memory | Conversations |
+| --- | --- | --- |
+| Codex | `memories/**/*.md` | `sessions/**/*.jsonl`, `archived_sessions/**/*.jsonl` |
+| Claude Code | `projects/*/memory/**/*.md`, `autoMemoryDirectory` from settings | `projects/**/*.jsonl` |
+
+Paths are relative to `~/.codex` and `~/.claude`, or to `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. Searching is read-only and covers all projects by default; name the project in your request to narrow it. See [MCP tools](../reference/mcp.en.md#memory-and-history) for the tools.
+
+## Where conversations are stored
+
+| Content | Location |
+| --- | --- |
+| Codex and Claude Code message text | The client's native directory; Cleo reads it by reference |
+| Tasks, titles, run state, handoff records | `memory/` in the Cleo data directory |
+| Interface state, workflows, tool output | `data/` in the Cleo data directory |
+| Configuration and API keys | `config/` in the Cleo data directory |
+| Code | Your project directory |
+
+ACP and Antigravity sessions are stored by their clients, and Cleo continues them by session ID. See [Installation](installation.en.md) for the data directory.
+
+## Archive
+
+Right-click a conversation, or use the archive button on a project folder. You can undo right away, or later restore or delete it under **Settings → Archived**.
+
+## Back up and restore
+
+1. Wait for tasks to finish, then quit Cleo and any client that uses the same directories.
+2. Back up the Cleo data directory, the clients' native directories, and your project code. The native directories contain account credentials, so store the backup safely.
+3. Restore the same directory layout in the new environment and open an old task to check its content.
+
+If messages show as unavailable, check that `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, and the native records are where they were. Old Chat conversations are now standalone tasks, with the original data backed up in `backups/chat-migration/`.

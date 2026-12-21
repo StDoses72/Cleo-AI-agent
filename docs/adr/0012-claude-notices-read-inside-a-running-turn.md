@@ -50,5 +50,5 @@
 
 - Issue #178、#179；[ADR 0004](0004-claude-turn-and-background-task-lifecycle.md)。
 - `cleo/integrations/harnesses/claude.py`：`ABSORBED_SETTLE_SECONDS`、`_ClaudeRuntime.absorbable_wakeups`、`ClaudeProvider.prompt`、`_track_background`。
-- `docs/harness/interactive-lifecycle.md` 的 Claude 一节。
+- `docs/development/harness-lifecycle.md` 的 Claude 一节。
 - `tests/integrations/test_claude_background_turns.py`。

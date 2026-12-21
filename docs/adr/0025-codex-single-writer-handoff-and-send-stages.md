@@ -113,7 +113,7 @@ Issue #183（续 ADR 0015）：需要把每次发送拆成「打开会话 → �
 - **启动**（真实运行环境 python 跑两项检查，暖缓存，`scripts/bench_desktop_startup.mjs`，各 5 轮中位数）：
   - 启动到工作区与目录都已返回（加载页据此显示输入框）：基线 209 ms，本分支 99 ms；本分支首次安装后仍需等检查，为 210 ms。
   - 接着新建 Codex 任务并发出第一条消息，到 harness 首个回应：基线 2465 ms，本分支 2065 ms。
-- 外部验证步骤见 `docs/verification-codex-handoff-and-latency.md`。
+- 外部验证步骤见 `docs/development/codex-handoff-verification.md`。
 
 ## References
 

@@ -11,7 +11,7 @@
  * ``cleo`` (for an older version, a worktree with its own venv). DRY_TASK replaces the task, e.g.
  * with a built-in-browser task to check the setup without touching the desktop. The default task
  * sends REAL mouse and keyboard input: run it only on an idle desktop, with no Notepad window of
- * your own open. Results and the method are in docs/benchmark-computer-use.md.
+ * your own open. Results and the method are in docs/development/computer-use-benchmark.md.
  */
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";

@@ -72,4 +72,4 @@ v0.15.1 及更早，`ui/electron/program-store.mjs::ProgramStore.activate` 在�
   `ui/electron/storage-reclaim.mjs`（`storageInventory`、`reclaimStorage`）、`ui/src/components/Overlays.tsx::StorageSettings`。
 - 测试：`ui/tests/program-store.test.mjs`、`ui/tests/program-backup-retention.test.mjs`、`ui/tests/program-handoff.test.mjs`、
   `ui/tests/storage-reclaim.test.mjs`。
-- 文档：`docs/program-versions.md`「数据与恢复」「版本保留与清理」。
+- 文档：`docs/development/version-store.md`「数据与恢复」「版本保留与清理」。

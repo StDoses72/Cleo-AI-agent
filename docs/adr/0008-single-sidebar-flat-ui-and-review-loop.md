@@ -7,7 +7,7 @@
 
 v0.12.2 的桌面 UI（`ui/src`）按“空间”组织：左侧图标栏 `WorkspaceRail` 有 对话 / 开发 / 进化 / 记忆 四个空间，每个空间有自己的侧栏和线程树；标题栏中间重复显示“项目 — 模式”；右侧检查器 `Inspector` 有 变更 / 上下文 / 运行 / 文件 / 电脑 五个标签，标签选择跨线程保持；设置弹窗有 11 个页面，其中“运行设置”展示的是当前会话的模型与权限。时间线 `groupTimelineItems` 把一个回合的思考放进“思考过程”卡、工具调用放进“工具过程”卡，两者顺序被拆开。
 
-我们按同一份评分标准（11 个维度、加权，`docs/UI_UX_REFACTOR_v2.md` 附录）请 GPT-6-Astra（xhigh）与 Fable 5.1（xhigh）对 Cleo 与 Claude Code、Codex、OpenCode、T3 Code 的官方材料打分。基线加权总分：Cleo 5.61 / 5.42，竞品中位数约 7.2–7.4。两位评审一致认为差距集中在：
+我们按同一份评分标准（11 个维度、加权，`docs/archive/UI_UX_REFACTOR_v2.md` 附录）请 GPT-6-Astra（xhigh）与 Fable 5.1（xhigh）对 Cleo 与 Claude Code、Codex、OpenCode、T3 Code 的官方材料打分。基线加权总分：Cleo 5.61 / 5.42，竞品中位数约 7.2–7.4。两位评审一致认为差距集中在：
 
 - 改动审查与控制（D3，Cleo 4.2/4.0 对最佳 8.5）：diff 行号是补丁行序号而不是文件行号，没有逐文件撤销、行内评论、提交/推送/PR。
 - 多任务并行（D6，4.8/4.5 对最佳 8.6/8.0）：没有“需要处理/运行中”的总览、没有 worktree 隔离、没有系统通知。
@@ -82,5 +82,5 @@ v0.12.2 的桌面 UI（`ui/src`）按“空间”组织：左侧图标栏 `Works
 
 ## References
 
-- 设计说明与评分：`docs/UI_UX_REFACTOR_v2.md`
+- 设计说明与评分：`docs/archive/UI_UX_REFACTOR_v2.md`
 - 关键代码：`ui/src/components/ThreadSidebar.tsx`、`ui/src/components/Conversation.tsx`（`groupTimelineItems`、`WorkGroupEntry`、`ChangesCard`）、`ui/src/components/Inspector.tsx`、`ui/src/components/ReviewActions.tsx`、`ui/electron/source-control.mjs`、`ui/src/styles/tokens.css`、`ui/src/styles/theme.css`

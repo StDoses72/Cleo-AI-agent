@@ -1,0 +1,44 @@
+# Review and commit
+
+[Documentation](../README.en.md) · [简体中文](review.md)
+
+Go from reading a change to opening a pull request without leaving the conversation.
+
+## Read the changes
+
+The **Changes** tab on the right shows the diff of each turn and of the working tree, with line numbers and syntax highlighting. The change card at the end of a reply opens its files directly. The **Files** tab is the working directory's file tree, with previews for code, Markdown, images, and PDF.
+
+## Comment
+
+1. Click a line in the diff, or move with the arrow keys and press Enter or C.
+2. Write a note and add it. Notes can span several files.
+3. Select **Send to agent** to send them all as one message.
+
+Notes are kept per repository and branch, and are marked when their line changes later.
+
+## Undo
+
+| Scope | Action |
+| --- | --- |
+| One hunk | **Revert hunk** |
+| One file | Revert that file |
+| Everything in the last turn | **Undo last turn** |
+
+## Commit, push, and open a pull request
+
+Write a message under **Changes** and commit. By default only the files this task changed are committed. You can also commit every change in the working tree, or turn on **Push after commit**.
+
+**Pull request** opens one for the current branch through the [GitHub CLI](https://cli.github.com), then shows its status and checks here. Sign in with `gh auth login` first.
+
+## Work in a separate worktree
+
+Choose **New worktree** when you create a task. Cleo creates the branch `cleo/<name>` from the current HEAD, with its directory under `.cleo/worktrees/` in the repository, so several tasks can change one repository at the same time. Remove the worktree from the sidebar when you are done; the branch stays.
+
+## Pull requests and issues
+
+The bottom of the sidebar opens lists for the project's GitHub repository, read through the GitHub CLI.
+
+- **Pull requests** are grouped by what comes next: needs your review, needs your action, ready to merge, waiting for review.
+- **Issues** can be filtered by state and label, and sorted by last update, creation time, or number of comments.
+
+Select an item and then **New task**: Cleo prepares the first message in the matching project. An issue shows the conversations started from it and the pull requests that close it. Each list shows up to 100 open items and the 50 most recently updated merged or closed ones; the rest are on GitHub.

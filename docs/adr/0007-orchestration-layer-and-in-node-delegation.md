@@ -5,7 +5,7 @@
 
 ## Context
 
-v0.12.2（PR #159，提交 `a1217db`）合入了子任务路由。它的运行结构是星型的：主 agent 调用 `delegate_subtask` / `route_subtask`（`cleo/routing/tools.py::tool_functions`），`cleo/routing/execution.py::RoutingService` 绑定到父会话，`cleo/routing/evaluator.py::SubtaskEvaluator` 产出需求评估，`cleo/routing/router.py::route` 在候选池里按硬约束和档位选出一个“连接 + harness + 模型 + 推理档位”组合（`cleo/routing/models.py::Candidate`），交给 `cleo/harnesses/service.py::AgentService` 执行，结果回到主 agent 验收。设置在 `cleo/desktop/routing_settings.py::RoutingControls` 与 `ui/src/components/model-settings/RoutingSettingsPanel.tsx`；每个会话另有 `runtime_options.routing_mode`，由 `cleo/routing/models.py::execution_mode` 与全局 `enabled` / `default_mode` 合成实际模式。详细行为见 `docs/benchmark-routing.md` 和 `docs/subtask-routing-architecture-plan.md`。
+v0.12.2（PR #159，提交 `a1217db`）合入了子任务路由。它的运行结构是星型的：主 agent 调用 `delegate_subtask` / `route_subtask`（`cleo/routing/tools.py::tool_functions`），`cleo/routing/execution.py::RoutingService` 绑定到父会话，`cleo/routing/evaluator.py::SubtaskEvaluator` 产出需求评估，`cleo/routing/router.py::route` 在候选池里按硬约束和档位选出一个“连接 + harness + 模型 + 推理档位”组合（`cleo/routing/models.py::Candidate`），交给 `cleo/harnesses/service.py::AgentService` 执行，结果回到主 agent 验收。设置在 `cleo/desktop/routing_settings.py::RoutingControls` 与 `ui/src/components/model-settings/RoutingSettingsPanel.tsx`；每个会话另有 `runtime_options.routing_mode`，由 `cleo/routing/models.py::execution_mode` 与全局 `enabled` / `default_mode` 合成实际模式。详细行为见 `docs/guide/swarm-models.md` 和 `docs/archive/subtask-routing-architecture-plan.md`。
 
 这版功能本身是对的，但有两类问题。
 
@@ -66,4 +66,4 @@ v0.12.2（PR #159，提交 `a1217db`）合入了子任务路由。它的运行�
 - PR #159（v0.12.2 集成），提交 `a1217db`（子任务路由实现）。
 - 代码：`cleo/routing/execution.py`（`RoutingService`、深度与跨 backend 限制）、`cleo/routing/tools.py`（`route_subtask`、`delegate_subtask`）、`cleo/routing/router.py::route`、`cleo/routing/evaluator.py::SubtaskEvaluator`、`cleo/routing/models.py`（`RoutingSettings`、`Candidate`、`execution_mode`）、`cleo/routing/handoff.py`、`cleo/routing/permissions.py`、`cleo/routing/catalog.py`、`cleo/harnesses/availability.py`、`cleo/desktop/routing_settings.py::RoutingControls`、`cleo/desktop/evolution_planning.py`。
 - 界面：`ui/src/components/model-settings/RoutingSettingsPanel.tsx`、`ui/src/components/Conversation.tsx`（会话级“指定 harness / 子任务路由”切换）。
-- 文档：`docs/benchmark-routing.md`、`docs/subtask-routing-architecture-plan.md`、`docs/subtask-routing-feedback-and-token-plan.md`、`docs/routing-permissions.md`、`docs/cleo-evolution.md`。
+- 文档：`docs/guide/swarm-models.md`、`docs/archive/subtask-routing-architecture-plan.md`、`docs/archive/subtask-routing-feedback-and-token-plan.md`、`docs/reference/permissions.md`、`docs/cleo-evolution.md`。
