@@ -150,7 +150,7 @@ class CandidateCatalog:
                     )
                 models = (
                     await control.list_models(project_path)
-                    if settings.type in {"claude_sdk", "acp"}
+                    if settings.type != "codex_sdk"
                     else await self.adapter.list_models(name)
                 )
         except Exception:

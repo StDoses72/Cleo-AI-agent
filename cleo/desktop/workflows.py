@@ -8,12 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from cleo.desktop.task_harnesses import task_providers
-from cleo.routing.permissions import NATIVE_PRESETS
+from cleo.routing.permissions import NATIVE_PRESETS, READ_ONLY
 from cleo.workflows.models import Definition, NodeFields
 from cleo.workflows.store import WorkflowStore
 
-# A generic ACP harness has approvals and no sandbox: nothing holds a node on it to reading.
-_NO_READ_ONLY = {"acp"}
 WORKFLOW_TOOL_PROVIDERS = {"codex_sdk", "claude_sdk", "acp"}
 
 
@@ -31,7 +29,7 @@ class WorkflowLibrary:
             "roles": [_wire(item) for item in self._store.roles()],
             "harnesses": [
                 {"id": name, "type": provider.type,
-                 "readOnly": provider.type not in _NO_READ_ONLY,
+                 "readOnly": provider.type in READ_ONLY,
                  "tools": provider.type in WORKFLOW_TOOL_PROVIDERS,
                  # The presets a session on it offers; none when it has only its own modes.
                  "permissions": list(NATIVE_PRESETS.get(provider.type, {}))}

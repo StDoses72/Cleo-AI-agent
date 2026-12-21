@@ -1,15 +1,17 @@
 import { t as tr } from "../../../electron/i18n.mjs";
 import { useEffect, useState } from "react";
 import { Check, MoreHorizontal } from "lucide-react";
-import type { ApplyModelSettings, ModelProfileSummary, ModelSettings } from "../../types";
+import type { ApplyModelSettings, ModelProfileSummary, ModelSettings, RuntimeCatalog } from "../../types";
 import { billingLabel, isAccount, profileLabel, profileModels, providerInfo } from "./catalog";
 import { ConnectionDetails, type ConnectionStatus } from "./ConnectionDetails";
 import { ConnectionWizard } from "./ConnectionWizard";
+import { clientGuide } from "../../task-clients";
 import "./model-settings.css";
 
 export type ModelsPage = "current" | "add";
 
-export function ModelSettingsPanel({ page, settings, busy, onApply, onNavigate, loadError, onRetry, active = true }: {
+export function ModelSettingsPanel({ catalog, page, settings, busy, onApply, onNavigate, loadError, onRetry, active = true }: {
+  catalog?: RuntimeCatalog | null;
   page: ModelsPage; settings: ModelSettings | null; busy: boolean; onApply: ApplyModelSettings;
   loadError?: string | null;
   onRetry?: () => void;
@@ -40,6 +42,18 @@ export function ModelSettingsPanel({ page, settings, busy, onApply, onNavigate, 
           <button className="ms-icon" aria-label={tr("modelsettingspanel.manage_value", { p0: profileLabel(profile) })} title={tr("modelsettingspanel.manage_connections")} onClick={() => setDetails(profile.name)}><MoreHorizontal /></button>
         </div>;
       })}</div>
+      {catalog && <details className="ms-task-clients" data-testid="task-clients">
+        <summary>{tr("taskClients.title")} · {catalog.productivityProviders.length}</summary>
+        <p className="ms-meta">{tr("taskClients.intro")}</p>
+        {catalog.productivityProviders.map(provider => {
+          const {label, help} = clientGuide(provider);
+          return <div key={provider.id} className="ms-connection-row">
+            <div className="ms-connection-body"><strong>{label}</strong>
+              <div className="ms-meta">{help}</div></div>
+            <span className="ms-meta">{provider.type === "acp" ? "ACP" : "SDK"}</span>
+          </div>;
+        })}
+      </details>}
     </>}
     {wizardOpen && <div hidden={page !== "add"}><ConnectionWizard key={reconnect?.name || "new"} active={active && page === "add"} existing={reconnect} settings={settings} busy={busy} onApply={onApply} onDone={() => { setNotice(reconnect ? tr("modelsettingspanel.connection_updated") : tr("modelsettingspanel.connection_added")); setReconnect(null); setWizardOpen(false); onNavigate("current"); }} /></div>}
     {notice && <div className="ms-notice" role="status"><Check />{notice}</div>}

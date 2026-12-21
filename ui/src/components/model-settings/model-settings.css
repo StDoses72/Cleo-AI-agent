@@ -117,3 +117,7 @@
 @media (max-width:800px) { .ms-connection-row { flex-wrap:wrap; gap:10px; } .ms-connection-body { flex-basis:calc(100% - 48px); } .ms-connection-status { margin-left:47px; } .ms-connect-layout { display:block; } .ms-providers { display:flex; flex-wrap:wrap; gap:7px; padding:0 0 19px; border-right:0; border-bottom:1px solid var(--ms-line); } .ms-list-label { display:none; } .ms-provider-option { width:auto; padding:8px 10px; margin:0; border:1px solid var(--ms-line); } .ms-provider-option .ms-mark { display:none; } .ms-connect-pane { padding:24px 0 0; } .ms-save-footer { flex-wrap:wrap; } .ms-save-footer > span { width:100%; } }
 @media (max-width:540px) { .ms-dialog-footer { flex-wrap:wrap; } .ms-footer-actions { margin-left:auto; } .ms-steps { gap:13px; } }
 @media (prefers-reduced-motion:reduce) { .model-settings * { animation:none!important; transition:none!important; } }
+
+.ms-task-clients { margin-top:20px; }
+.ms-task-clients summary { font-weight:500; cursor:pointer; padding:10px 0; }
+.ms-task-clients .ms-connection-row { min-height:0; }

@@ -195,6 +195,165 @@
         "type": "claude_sdk"
       },
       {
+        "client": "kimi",
+        "defaultModel": null,
+        "defaultPermissions": {
+          "access": "default",
+          "approval": "user"
+        },
+        "id": "kimi",
+        "modelSource": "dynamic",
+        "permissionOptions": {
+          "access": [],
+          "approval": [
+            {
+              "description": "由你选择服务提供的允许或拒绝选项。",
+              "label": "人工审批",
+              "value": "user"
+            },
+            {
+              "description": "自动选择服务提供的允许选项；不改变服务自身的文件访问限制。",
+              "label": "自动允许请求",
+              "value": "auto_allow"
+            },
+            {
+              "description": "自动选择拒绝选项；服务没有提供拒绝选项时取消请求。",
+              "label": "自动拒绝请求",
+              "value": "deny_all"
+            }
+          ],
+          "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
+        },
+        "type": "acp"
+      },
+      {
+        "client": "qwen",
+        "defaultModel": null,
+        "defaultPermissions": {
+          "access": "default",
+          "approval": "user"
+        },
+        "id": "qwen",
+        "modelSource": "dynamic",
+        "permissionOptions": {
+          "access": [],
+          "approval": [
+            {
+              "description": "由你选择服务提供的允许或拒绝选项。",
+              "label": "人工审批",
+              "value": "user"
+            },
+            {
+              "description": "自动选择服务提供的允许选项；不改变服务自身的文件访问限制。",
+              "label": "自动允许请求",
+              "value": "auto_allow"
+            },
+            {
+              "description": "自动选择拒绝选项；服务没有提供拒绝选项时取消请求。",
+              "label": "自动拒绝请求",
+              "value": "deny_all"
+            }
+          ],
+          "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
+        },
+        "type": "acp"
+      },
+      {
+        "defaultModel": null,
+        "defaultPermissions": {
+          "access": "default",
+          "approval": "user"
+        },
+        "id": "glm",
+        "modelSource": "dynamic",
+        "permissionOptions": {
+          "access": [],
+          "approval": [
+            {
+              "description": "由你选择服务提供的允许或拒绝选项。",
+              "label": "人工审批",
+              "value": "user"
+            },
+            {
+              "description": "自动选择服务提供的允许选项；不改变服务自身的文件访问限制。",
+              "label": "自动允许请求",
+              "value": "auto_allow"
+            },
+            {
+              "description": "自动选择拒绝选项；服务没有提供拒绝选项时取消请求。",
+              "label": "自动拒绝请求",
+              "value": "deny_all"
+            }
+          ],
+          "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
+        },
+        "type": "opencode_sdk"
+      },
+      {
+        "client": "mcode",
+        "defaultModel": null,
+        "defaultPermissions": {
+          "access": "default",
+          "approval": "user"
+        },
+        "id": "minimax",
+        "modelSource": "dynamic",
+        "permissionOptions": {
+          "access": [],
+          "approval": [
+            {
+              "description": "由你选择服务提供的允许或拒绝选项。",
+              "label": "人工审批",
+              "value": "user"
+            },
+            {
+              "description": "自动选择服务提供的允许选项；不改变服务自身的文件访问限制。",
+              "label": "自动允许请求",
+              "value": "auto_allow"
+            },
+            {
+              "description": "自动选择拒绝选项；服务没有提供拒绝选项时取消请求。",
+              "label": "自动拒绝请求",
+              "value": "deny_all"
+            }
+          ],
+          "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
+        },
+        "type": "acp"
+      },
+      {
+        "defaultModel": null,
+        "defaultPermissions": {
+          "access": "default",
+          "approval": "user"
+        },
+        "id": "copilot-sdk",
+        "modelSource": "dynamic",
+        "permissionOptions": {
+          "access": [],
+          "approval": [
+            {
+              "description": "由你选择服务提供的允许或拒绝选项。",
+              "label": "人工审批",
+              "value": "user"
+            },
+            {
+              "description": "自动选择服务提供的允许选项；不改变服务自身的文件访问限制。",
+              "label": "自动允许请求",
+              "value": "auto_allow"
+            },
+            {
+              "description": "自动选择拒绝选项；服务没有提供拒绝选项时取消请求。",
+              "label": "自动拒绝请求",
+              "value": "deny_all"
+            }
+          ],
+          "reason": "此服务不提供统一权限档位，请使用高级审批设置。"
+        },
+        "type": "copilot_sdk"
+      },
+      {
+        "client": "gemini",
         "defaultModel": null,
         "defaultPermissions": {
           "access": "default",
@@ -226,6 +385,7 @@
         "type": "acp"
       },
       {
+        "client": "copilot",
         "defaultModel": null,
         "defaultPermissions": {
           "access": "default",
@@ -257,6 +417,7 @@
         "type": "acp"
       },
       {
+        "client": "grok",
         "defaultModel": null,
         "defaultPermissions": {
           "access": "default",
@@ -288,6 +449,7 @@
         "type": "acp"
       },
       {
+        "client": "opencode",
         "defaultModel": null,
         "defaultPermissions": {
           "access": "default",
@@ -319,6 +481,7 @@
         "type": "acp"
       },
       {
+        "client": "agy",
         "defaultModel": null,
         "defaultPermissions": {
           "access": "default",

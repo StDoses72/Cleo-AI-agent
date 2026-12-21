@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from platformdirs import user_data_dir
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, SecretStr, model_validator
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -236,7 +236,7 @@ class ToolsProfile(BaseModel):
     """Settings for the standalone Codex MCP."""
 
     model_config = ConfigDict(extra="forbid")
-    codex_model: str = Field(default="gpt-5.5", min_length=1)
+    codex_model: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="before")
     @classmethod
@@ -320,6 +320,9 @@ class AcpHarnessOptions(BaseModel):
     env: dict[str, str] = Field(default_factory=dict)
     auth_method: str | None = None
     auto_approve: bool = False
+    approval_mode: Literal["user", "auto_allow", "deny_all"] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
     model_config_id: str | None = None
 
 
@@ -345,12 +348,11 @@ class CodexHarnessSettings(HarnessProviderSettings):
 
     字段(来自 config/harnesses.json;消费方: factory.py:24-31):
         type: 判别字段,固定 "codex_sdk"。
-        model: 默认模型(覆盖基类,必填且默认 "gpt-5.5")。
+        model: 可选的模型覆盖，留空时使用 Codex 自身的设置。
         options: CodexHarnessOptions。
     """
 
     type: Literal["codex_sdk"] = "codex_sdk"
-    model: str = Field(default="gpt-5.5", min_length=1)
     options: CodexHarnessOptions = Field(default_factory=CodexHarnessOptions)
 
 
@@ -388,12 +390,42 @@ class AntigravityHarnessSettings(HarnessProviderSettings):
     options: AntigravityHarnessOptions = Field(default_factory=AntigravityHarnessOptions)
 
 
+class InteractiveSdkOptions(BaseModel):
+    """Only native permission requests are mediated, not general filesystem access."""
+
+    model_config = ConfigDict(extra="forbid")
+    approval_mode: Literal["user", "auto_allow", "deny_all"] = "user"
+
+
+class InteractiveSdkSettings(HarnessProviderSettings):
+    type: Literal["copilot_sdk", "opencode_sdk"]
+    options: InteractiveSdkOptions = Field(default_factory=InteractiveSdkOptions)
+
+
+def _acp_for_coding_client(value: Any) -> Any:
+    """Read earlier SDK presets without changing saved files, IDs or model choices."""
+    if not isinstance(value, dict) or value.get("type") not in ("qwen_sdk", "minimax_sdk"):
+        return value
+    options = value.get("options", {})
+    if value["type"] == "qwen_sdk":
+        previous = InteractiveSdkOptions.model_validate(options)
+        client = AcpHarnessOptions(command="qwen", args=["--acp"],
+                                   approval_mode=previous.approval_mode)
+    else:
+        if options not in ({}, {"approval_mode": "smart"}):
+            raise ValueError("Unsupported MiniMax SDK permission configuration")
+        client = AcpHarnessOptions(command="mcode", args=["acp", "--no-ptc"])
+    return {**value, "type": "acp", "options": client}
+
+
 # Types every shipped Cleo version can read from harnesses.json; others stay runtime-only.
 PERSISTABLE_PROVIDER_TYPES = frozenset({"codex_sdk", "claude_sdk", "acp"})
 
 ProductivityProviderSettings = Annotated[
-    CodexHarnessSettings | ClaudeHarnessSettings | AcpHarnessSettings | AntigravityHarnessSettings,
+    CodexHarnessSettings | ClaudeHarnessSettings | AcpHarnessSettings | AntigravityHarnessSettings
+    | InteractiveSdkSettings,
     Field(discriminator="type"),
+    BeforeValidator(_acp_for_coding_client),
 ]
 
 
@@ -654,7 +686,7 @@ def _default_config() -> dict[str, Any]:
                     "runtime_state_path": "data/runtime.json",
                 }
             },
-            "tools": {"default": {"codex_model": "gpt-5.5"}},
+            "tools": {"default": {}},
         },
     }
 
@@ -674,7 +706,6 @@ def _default_harnesses_config() -> dict[str, Any]:
             "codex": {
                 "type": "codex_sdk",
                 "enabled": True,
-                "model": "gpt-5.5",
                 "options": {
                     "approval_mode": "deny_all",
                     "sandbox": "workspace-write",

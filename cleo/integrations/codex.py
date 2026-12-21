@@ -34,7 +34,7 @@ class CodexAdapter:
     """Backward-compatible Codex facade backed by the unified agent adapter."""
 
     def __init__(
-        self, default_model: str, project_root: str | Path,
+        self, default_model: str | None, project_root: str | Path,
         *, memory_root: str | Path | None = None,
         session_index_path: str | Path | None = None,
     ) -> None:

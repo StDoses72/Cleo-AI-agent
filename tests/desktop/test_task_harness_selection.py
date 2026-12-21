@@ -62,7 +62,7 @@ class TaskHarnessTests(unittest.IsolatedAsyncioTestCase):
         catalog = await service.get_runtime_catalog()
         self.assertEqual({p["id"] for p in catalog["productivityProviders"]}, {
             "codex", "claude", "gemini", "copilot", "grok", "opencode",
-            "antigravity", "antigravity-sdk",
+            "antigravity", "antigravity-sdk", "kimi", "glm", "minimax", "qwen", "copilot-sdk",
         })
         self.assertEqual(before, service.settings.productivity.model_dump())
         self.assertEqual(original, config.read_bytes())

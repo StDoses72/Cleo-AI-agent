@@ -4,12 +4,12 @@
 
 Download a native installer from the [Cleo website](https://stdoses72.github.io/Cleo-AI-agent/). Available assets are listed on each GitHub Release.
 
-| Platform | Package | Default user data |
-| --- | --- | --- |
-| Windows x64 | `Cleo-windows-x64.zip` | `%LOCALAPPDATA%\Cleo` |
-| macOS Apple Silicon | `Cleo-macos-arm64.zip` | `~/Library/Application Support/Cleo` |
-| macOS Intel | `Cleo-macos-x64.zip` | `~/Library/Application Support/Cleo` |
-| Linux x64 | `Cleo-linux-x64.tar.gz` or `Cleo-linux-x64.deb` | `$XDG_DATA_HOME/Cleo`, default `~/.local/share/Cleo` |
+| Platform | First install | Program archive | Default user data |
+| --- | --- | --- | --- |
+| Windows x64 | `Cleo-windows-x64-setup.exe` | `Cleo-windows-x64.zip` | `%LOCALAPPDATA%\Cleo` |
+| macOS Apple Silicon | `Cleo-macos-arm64.pkg` | `Cleo-macos-arm64.zip` | `~/Library/Application Support/Cleo` |
+| macOS Intel | `Cleo-macos-x64.pkg` | `Cleo-macos-x64.zip` | `~/Library/Application Support/Cleo` |
+| Debian / Ubuntu x64 | `Cleo-linux-x64.deb` | `Cleo-linux-x64.tar.gz` | `$XDG_DATA_HOME/Cleo`, default `~/.local/share/Cleo` |
 
 `CLEO_HOME` can override the data location. Program updates preserve user data. Linux requires a desktop environment and Electron system libraries; native Windows ARM64 and Linux ARM64 packages are not provided.
 
@@ -27,7 +27,7 @@ curl -fsSL https://stdoses72.github.io/Cleo-AI-agent/download.sh | sh
 & ([scriptblock]::Create((Invoke-RestMethod 'https://stdoses72.github.io/Cleo-AI-agent/download.ps1')))
 ```
 
-New releases include graphical installers: `Cleo-windows-x64-setup.exe`, `Cleo-macos-arm64.pkg`, `Cleo-macos-x64.pkg`, and the Linux `.deb`. Double-click the matching installer. The website links installers with published checksums and falls back to the portable package on older releases.
+Double-click the installer for your platform. Older releases may offer only a portable package.
 
 These are lightweight online installers. They download and verify the program archive. Cleo obtains Python, Node and the tested dependencies from official sources. Windows prepares the runtime before copying into the selected program directory. macOS installs into `/Applications` with administrator authorization and rejects the wrong chip architecture. Debian/Ubuntu software installers resolve system dependencies and prepare the runtime during package configuration. Preparation usually takes several minutes. The Windows wizard shows the current step, download sizes, and Python package progress, and can be cancelled at any time; cancelling removes downloaded and partly prepared files. A failure names the step that failed, with details in `%TEMP%\Cleo-install.log`. The macOS installer log and Linux `apt` output print one line per step. On macOS, each account prepares its runtime at first launch. Keep the Mac online during this step. A matching installation starts offline. Runtime repair remains available in settings. Uninstalling the application preserves user data and dependency caches.
 
@@ -46,20 +46,9 @@ Online packages use manifest schema 2 and `evolution_protocol` 3. New clients pr
 
 ## Run and build from source
 
-For macOS/Linux desktop development, install Python 3.12, Node.js 24+, and Git:
+Follow [Run from source](GETTING_STARTED.en.md#run-from-source) to install dependencies, prepare your configuration and start the desktop app.
 
-```sh
-python3 -m venv .venv
-. .venv/bin/activate
-pip install -e '.[dev]'
-mkdir -p config
-cp cleo/config/templates/cleo.example.json config/cleo.json
-cp cleo/config/templates/harnesses.example.json config/harnesses.json
-npm ci --prefix ui
-npm --prefix ui start
-```
-
-Configure a model before starting. macOS supports native menus, Command shortcuts, and left-side window controls. Applications launched from Finder include bundled runtimes and common CLI locations in the backend PATH. When none of them has a `claude` command, account connections use the Claude Code that the Claude desktop app keeps for itself (the newest runnable version under `~/Library/Application Support/Claude/claude-code/`, chosen again on every check).
+macOS supports native menus, Command shortcuts, and left-side window controls. Applications launched from Finder include bundled runtimes and common CLI locations in the backend PATH. When none of them has a `claude` command, account connections use the Claude Code that the Claude desktop app keeps for itself (the newest runnable version under `~/Library/Application Support/Claude/claude-code/`, chosen again on every check).
 
 Build on the target OS and architecture. Install `uv`, then run:
 
@@ -69,7 +58,7 @@ npm --prefix ui run package:portable
 
 Windows uses `scripts/build-release.ps1`; macOS/Linux use `scripts/build-release.py`. Packages include Python, Node, agent SDKs, and browser tools. macOS builds use `ditto`, `sips`, `iconutil`, and `codesign`; Linux needs `unzip`, `tar`, and `dpkg-deb`.
 
-Release CI builds with `-Online` on Windows and `--online` on macOS/Linux, then runs `python scripts/build-installers.py` on Windows/macOS. Windows needs Inno Setup 6 (`ISCC.exe` on PATH or in its default location); macOS uses `pkgbuild`. Linux produces a lightweight DEB directly. The build validates dependencies, then removes Python, Node, SDKs and node_modules from release archives, retaining the application wheel and checksummed installation plan. Each release resolves the newest stable compatible binary dependencies; installation uses that tested snapshot. Complete local development builds remain available without the online flag.
+Release CI builds with `-Online` on Windows and `--online` on macOS/Linux, then runs `python scripts/build-installers.py` on Windows/macOS. Windows needs Inno Setup 6 (`ISCC.exe` on PATH or in its default location); macOS uses `pkgbuild`. Linux produces a lightweight DEB directly. The build validates dependencies, then removes Python, Node, SDKs and node_modules from release archives, retaining the application wheel and checksummed installation plan. The build resolves binary dependencies within the project’s version constraints. The installer uses that tested snapshot. Complete local development builds remain available without the online flag.
 
 ## Release assets
 
@@ -86,6 +75,6 @@ Each EXE and PKG also requires a checksum named after the complete filename plus
 
 ## Release validation
 
-`Desktop platforms` builds all four native targets, runs each EXE/PKG/DEB installer, and checks that the installed application renders and connects to its bundled backend with a fresh temporary profile. An error page alone cannot pass. Publication verifies the tag, versions, dependency snapshot, assets and SHA-256 checksums.
+`Desktop platforms` builds all four native targets, runs each EXE/PKG/DEB installer, and checks that the installed application renders and connects to its bundled backend with a fresh temporary profile. Publication verifies the tag, versions, dependency snapshot, assets and SHA-256 checksums.
 
-Feature tests remain available for development but are not release gates. Adding or removing product features does not require preserving old buttons or workflows. Automatic repair runs `npm --prefix ui run check:release` for compilation only and must preserve the selected version's behavior.
+Run `npm --prefix ui run check:release` locally to check compilation. The [development guide](DEVELOPMENT.md) lists feature tests and the steps for publishing a release.

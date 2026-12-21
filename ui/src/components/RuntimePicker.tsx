@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, RefreshCw } from "lucide-react";
 import type { ProductivityModelCatalog, ReasoningEffort, RuntimeCatalog, RuntimeProfile, ServiceTier, ServiceTierOption } from "../types";
 import { checkHarnessConnections } from "../connected-harnesses";
+import { clientGuide } from "../task-clients";
 import { effortLabels } from "../runtime-labels";
 import { useDismiss } from "./useDismiss";
 import "./runtime-picker.css";
@@ -18,7 +19,7 @@ function moveFocus(event: KeyboardEvent<HTMLElement>) {
   rows[next].focus();
 }
 
-type Connection = "checking" | "connected" | "unavailable";
+type Connection = "checking" | "connected" | "configured" | "unavailable";
 
 /** Purpose: Choose how a development task runs, in the order the choice is made: a harness, then
  * one of the models that harness offers, with reasoning effort as a chip of its own beside it.
@@ -74,6 +75,8 @@ export function RuntimePicker({
   // The harness whose models are listed; picking one of them switches the task to it.
   const [viewed, setViewed] = useState(runtime.provider);
   const [query, setQuery] = useState("");
+  const [modelId, setModelId] = useState("");
+  useEffect(() => setModelId(""), [open, viewed, page]);
   const [checked, setChecked] = useState<Record<string, ProductivityModelCatalog | null>>({});
   const [checkVersion, setCheckVersion] = useState(0);
   // A picked effort shows at once; it yields to the committed one when the backend answers.
@@ -91,9 +94,13 @@ export function RuntimePicker({
   // What is known about a harness: this check's answer once it is in (a failed check offers no
   // models), the last loaded list while it runs.
   const modelsOf = (id: string) => (id in checked ? checked[id] : productivityModels[id])?.models ?? [];
-  const connectionOf = (id: string): Connection => id in checked
-    ? (checked[id] ? "connected" : "unavailable")
-    : modelsOf(id).length ? "connected" : "checking";
+  const connectionOf = (id: string): Connection => {
+    const result = id in checked ? checked[id] : productivityModels[id];
+    if (!result) return id in checked ? "unavailable" : "checking";
+    return result.source === "config" ? "configured" : "connected";
+  };
+  const selectedClient = providers.find(p => p.id === viewed);
+  const customModel = selectedClient?.type === "qwen_sdk" || selectedClient?.type === "minimax_sdk";
   const checking = providers.some((provider) => !(provider.id in checked));
   const modelLabel = (id: string, model: string) => modelsOf(id).find((entry) => entry.id === model)?.label ?? model;
   const defaultModelOf = (id: string) => modelsOf(id).find((model) => model.isDefault)?.id
@@ -185,7 +192,7 @@ export function RuntimePicker({
 
   const needle = query.trim().toLowerCase();
   const visibleModels = needle ? models.filter((model) => `${model.label} ${model.id}`.toLowerCase().includes(needle)) : models;
-  const visibleProviders = needle ? providers.filter((provider) => provider.id.toLowerCase().includes(needle)) : providers;
+  const visibleProviders = needle ? providers.filter((provider) => (provider.id + " " + clientGuide(provider).label).toLowerCase().includes(needle)) : providers;
 
   return (
     <>
@@ -225,13 +232,15 @@ export function RuntimePicker({
                   {visibleProviders.map((provider) => {
                     const connection = connectionOf(provider.id);
                     const current = provider.id === runtime.provider;
+                    const guide = clientGuide(provider);
                     return (
                       <button type="button" key={provider.id} className="rp-item rp-harness" data-row data-connection={connection}
-                        data-testid="runtime-harness" aria-current={current} disabled={connection === "unavailable"}
+                        data-testid="runtime-harness" title={guide.help} aria-current={current} disabled={connection === "unavailable"}
                         onClick={() => { setViewed(provider.id); setQuery(""); setPage("models"); }}>
                         <span className="rp-dot" aria-hidden="true" />
-                        <strong>{provider.id}</strong>
+                        <strong>{guide.label}</strong>
                         <small>{connection === "unavailable" ? tr("runtimepicker.unavailable")
+                          : connection === "configured" ? tr("taskClients.configured")
                           : connection === "checking" ? tr("runtimepicker.checking")
                             : modelLabel(provider.id, current ? runtime.model : defaultModelOf(provider.id))}</small>
                         {current ? <Check size={14} /> : connection === "unavailable" ? null : <ChevronRight size={14} />}
@@ -247,9 +256,21 @@ export function RuntimePicker({
                 <button type="button" className="rp-head rp-back" onClick={() => { setQuery(""); setPage("harnesses"); }}
                   aria-label={tr("conversation.switch_harness")} data-testid="runtime-harness-back">
                   <ChevronLeft size={14} />
-                  <strong>{viewed}</strong>
+                  <strong>{selectedClient ? clientGuide(selectedClient).label : viewed}</strong>
                   <small>{tr("conversation.switch_harness")}</small>
                 </button>
+                {selectedClient && connectionOf(viewed) === "configured" &&
+                  <p className="rp-status rp-guide">{clientGuide(selectedClient).help}</p>}
+                {customModel && models.length > 0 && <form className="rp-model-id" onSubmit={event => {
+                  event.preventDefault();
+                  if (modelId.trim() && !locked) pickModel(modelId.trim());
+                }}>
+                  <input className="rp-search" placeholder={tr("taskClients.modelId")}
+                    aria-label={tr("taskClients.modelId")} maxLength={160}
+                    pattern="[a-zA-Z0-9_][a-zA-Z0-9_.:\/+\-]*" value={modelId}
+                    onChange={event => setModelId(event.target.value)} />
+                  <button type="submit" disabled={locked || !modelId.trim()}>{tr("taskClients.choose")}</button>
+                </form>}
                 {models.length > 8 ? <input className="rp-search" type="search" value={query} placeholder={tr("conversation.search_models")}
                   aria-label={tr("conversation.search_models")} onChange={(event) => setQuery(event.target.value)} data-testid="runtime-model-search" /> : null}
                 <div className="rp-list" data-testid="runtime-model-list">

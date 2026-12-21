@@ -1,6 +1,6 @@
 # 开发会话中的本地 skills
 
-[English](local-skills.en.md)
+[文档中心](README.md) · [English](local-skills.en.md)
 
 Cleo 在加载开发会话或选择新任务的原生 Claude/Codex harness 时发现本机 skills。
 输入 `/gri` 等名称前缀筛选，用方向键与 Enter/Tab 或鼠标选择命令，再补充参数并发送。

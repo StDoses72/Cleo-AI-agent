@@ -956,6 +956,7 @@ export function App() {
         motionEnabled={motionEnabled}
         onMotionChange={setMotionEnabled}
         runtime={settingsRuntime}
+        runtimeCatalog={workspace.runtimeCatalog}
         runtimeThread={conversationThread}
         onPermissionsChange={workspace.updatePermissions}
         supportedEfforts={supportedEfforts}

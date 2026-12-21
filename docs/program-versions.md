@@ -1,10 +1,10 @@
 # Cleo 程序版本与恢复
 
-[English](program-versions.en.md)
+[文档中心](README.md) · [English](program-versions.en.md)
 
-本文说明桌面版如何保留、切换和恢复程序版本。Cleo 曾经提供「本地进化」（让 Cleo 修改自身源码、构建并保存本地版本），
-该功能已移除，原因与兼容保证见 [ADR 0009](adr/0009-remove-local-evolution.md)。下面描述的版本切换、可见重启、
-自动回退和独立恢复入口原本与它共用，现在继续服务于正式版本更新。
+在「设置 → 关于与更新」选择要安装的版本。安装后，Cleo 会验证窗口和后端是否就绪。启动失败时自动回到之前的程序，项目文件和会话数据保持当前状态。
+
+第一次安装、通过包管理器更新或更换平台，请看[平台与安装](PLATFORMS.md)。从早期版本迁移的本地构建见 [ADR 0009](adr/0009-remove-local-evolution.md)。
 
 ## 更新与切换
 

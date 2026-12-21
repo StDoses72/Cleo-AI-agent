@@ -9,6 +9,37 @@ import cleo.config.settings as settings_module
 from cleo.config.settings import SettingsModel
 
 
+@pytest.mark.parametrize("packaged", [False, True], ids=["generated", "installer"])
+def test_fresh_config_leaves_codex_model_unset(tmp_path: Path, packaged: bool) -> None:
+    config = tmp_path / "cleo.json"
+    harnesses = tmp_path / "harnesses.json"
+    if packaged:
+        templates = Path(settings_module.__file__).parent / "templates"
+        for path in (config, harnesses):
+            path.write_bytes((templates / f"{path.stem}.example.json").read_bytes())
+    else:
+        with pytest.raises(FileNotFoundError, match="Created default config"):
+            settings_module.load_settings(config, harnesses)
+
+    settings = settings_module.load_settings(config, harnesses)
+    assert settings.productivity.provider("codex").model is None
+    assert settings.active_tools_profile.codex_model is None
+
+
+def test_explicit_codex_model_overrides_are_preserved(tmp_path: Path) -> None:
+    config, harnesses = tmp_path / "cleo.json", tmp_path / "harnesses.json"
+    profiles = settings_module._default_config()
+    profiles["profiles"]["tools"]["default"]["codex_model"] = "tool-model"
+    providers = settings_module._default_harnesses_config()
+    providers["providers"]["codex"]["model"] = "task-model"
+    config.write_text(json.dumps(profiles), encoding="utf-8")
+    harnesses.write_text(json.dumps(providers), encoding="utf-8")
+
+    settings = settings_module.load_settings(config, harnesses)
+    assert settings.productivity.provider("codex").model == "task-model"
+    assert settings.active_tools_profile.codex_model == "tool-model"
+
+
 @pytest.mark.parametrize("value", [[], None, True, 42, 1.5, "sk-config-secret"])
 def test_load_settings_rejects_non_object_json(tmp_path: Path, value) -> None:
     config_path = tmp_path / "cleo.json"

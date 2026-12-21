@@ -1665,6 +1665,10 @@ class DesktopService:
                     "type": provider.type,
                     "defaultModel": provider.model,
                     "modelSource": "dynamic",
+                    **({"client": provider.options.command}
+                       if provider.type == "acp" and provider.options.command in {
+                           "kimi", "copilot", "agy", "grok", "gemini", "opencode", "qwen", "mcode"
+                       } else {}),
                     # The presets a draft can pick before its session exists; a live session
                     # may later narrow them with the harness's own restrictions.
                     "permissionOptions": permission_choices(provider.type),
@@ -1835,12 +1839,18 @@ class DesktopService:
         if not provider_settings.enabled or provider not in self._adapter().providers:
             raise ValueError(f"Productivity provider is not available: {provider}")
 
+        from cleo.harnesses.capabilities import TASK_SDK_TYPES
+
         project_root = project_path or str(self.settings.active_directory_profile.root_path)
         async with asyncio.timeout(60):
-            if provider_settings.type in {"acp", "claude_sdk", "antigravity_sdk"}:
+            if provider_settings.type in {"acp", "claude_sdk", "antigravity_sdk", *TASK_SDK_TYPES}:
                 control = self._adapter().provider_control(provider)
                 models = await control.list_models(project_root)
                 source = "acp" if provider_settings.type == "acp" else "sdk"
+                if provider_settings.type in TASK_SDK_TYPES and all(
+                    m.availability_source == "config" for m in models
+                ):
+                    source = "config"
             else:
                 models = await self._adapter().list_models(provider)
                 source = "sdk"

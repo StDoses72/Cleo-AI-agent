@@ -6,8 +6,7 @@
 
 **所有 agent，一个工作区。**
 
-在同一个桌面应用里运行 Codex、Claude Code、Gemini 和 ACP agent，<br>
-共用会话、记忆、工作流和蜂群协作。
+在同一个桌面工作区里，用不同的编程客户端接力开发、分工协作、审查代码。
 
 [![Release](https://img.shields.io/github/v/release/StDoses72/Cleo-AI-agent?label=release&color=222225)](https://github.com/StDoses72/Cleo-AI-agent/releases/latest)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-222225)](docs/PLATFORMS.md)
@@ -24,33 +23,38 @@
 
 <p align="center"><sub>截图来自 Cleo 的演示模式，内容为示例数据；明暗随你的 GitHub 主题切换。</sub></p>
 
-> 当前版本：[v0.18.0](https://github.com/StDoses72/Cleo-AI-agent/releases/tag/v0.18.0) · [下载桌面版](https://stdoses72.github.io/Cleo-AI-agent/)
+## 一个项目，多个客户端
 
-## 为什么用 Cleo
+假设你正在做一个工单系统。先让 Codex 写筛选接口、补测试，接一张简单的表格。接口跑通后，在原对话里切到 Claude Code，让它沿用接口，把表格改成看板。Cleo 会带上前面工作的简报，两轮改动都可以在「变更」里检查。
 
-每个代码 agent 都有自己的历史、权限和项目上下文。Cleo 是架在你已有 agent 之上的一层产品：
-
-- **一个工作区**：所有 harness 的任务共用一条侧栏和一个搜索。
-- **你的 harness，你的账号**：Cleo 驱动原生的 Codex、Claude 和 Gemini 客户端，沿用它们已有的登录和会话目录。没有 Cleo 账号，也没有托管服务。
-- **agent 之间能协作**：一个任务可以中途换 harness 并保留历史，可以把子任务委派给另一个 harness，也可以按工作流运行，每一步是一个独立的 agent。
-- **本地、可审计**：会话、记忆、配置和工具日志都是你机器上的文件。
-
-## 功能
-
-### 所有 harness，一个输入框
-
-在同一个菜单里先选 harness，再选它的模型。思考深度、速度和权限在旁边，按对话保存。没有安装或没有登录的 harness 仍在列表里，标为未连接。
-
-| Harness | 接入方式 |
+| 你想做什么 | 从这里开始 |
 | --- | --- |
-| **Codex** | Codex SDK 与 CLI。共用原生登录、配置和会话（`CODEX_HOME` 或 `~/.codex`）。 |
-| **Claude Code** | Claude Agent SDK。共用原生登录、配置和会话（`CLAUDE_CONFIG_DIR` 或 `~/.claude`）。 |
-| **Gemini** | Google AI Pro / Ultra 订阅走 Antigravity CLI，API Key 或 Google Cloud 走 Antigravity SDK。 |
-| **ACP agent** | 内置 OpenCode、Gemini CLI、Copilot 和 Grok 预设。其他支持 Agent Client Protocol 的 agent 在 `harnesses.json` 中添加。 |
+| 在代码仓库里开始开发 | [安装并发出第一条任务](docs/GETTING_STARTED.md) |
+| 把接下来的工作交给另一个客户端 | [任务交接](docs/harness/handoff.md) |
+| 让几个 agent 并行处理一个目标 | [蜂群协作](docs/swarm.md) |
+| 保存一套可以重复运行的步骤 | [工作流](docs/workflows.md) |
 
-### 任务中途换 harness
+## 选择客户端和模型
 
-在开发任务里选另一个 harness，等当前回合结束后，它从下一条消息开始接手。接手时拿到一份此前对话的简报：最近 8 轮的请求和回复原文、工具调用及其结果，以及更早请求的目录；其余细节通过只读的 MCP 服务回查原始记录。只有最近一次切换之后发出的消息可以编辑。
+输入框下方的模型菜单先列出当前客户端的模型，点菜单顶部可以切换客户端。Cleo 把这类编程客户端称为 **harness**。登录和可用模型跟随客户端，权限、思考深度和速度可以在输入框旁查看。
+
+| 客户端 | 接入方式 |
+| --- | --- |
+| Codex、Claude Code | 分别使用 Codex SDK 和 Claude Agent SDK，沿用本机登录和会话目录 |
+| GLM | 通过 OpenCode SDK 使用智谱或 Z.ai 编程计划 |
+| Kimi Code | 通过 ACP 连接 Kimi CLI |
+| MiniMax Code、Qwen Code | 通过 ACP 接入，分别运行 `mcode acp --no-ptc` 和 `qwen --acp` |
+| GitHub Copilot | 可选 Copilot SDK 或 ACP，两种入口分别管理会话 |
+| Gemini | Google 个人账号使用 Antigravity CLI（ACP），API 密钥或 Google Cloud 凭据使用 Antigravity SDK |
+| Gemini CLI、OpenCode、Grok | 通过 Agent Client Protocol（ACP）连接本机命令行客户端 |
+
+[客户端指南](docs/harness/task-clients.md)列出了登录方式、可用工具和权限。其他支持 ACP 的客户端可以在 [`harnesses.json`](docs/CONFIGURATION.md) 中配置。
+
+### 在任务中切换客户端
+
+选好下一个客户端和模型，发送消息。当前回合结束后，Cleo 会把最近的请求、回复和工具执行结果整理成简报。支持 Cleo MCP 的客户端可以回查交接快照。项目文件保留在原工作目录。
+
+## 协作与审查
 
 ### 蜂群协作
 
@@ -82,7 +86,7 @@
 
 ### 按需查询原生记忆和历史
 
-新会话启动时，Agent 能看到有哪些可用来源，并自行决定何时查询 Codex 和 Claude Code 的[原生记忆和历史](docs/MEMORY_READING.md)，包括在 Cleo 之外的对话。Cleo 不提取或同步项目偏好。
+在支持 Cleo MCP 的客户端里，Agent 能看到有哪些可用来源，并自行决定何时查询 Codex 和 Claude Code 的[原生记忆和历史](docs/MEMORY_READING.md)，包括在 Cleo 之外的对话。Cleo 不提取或同步项目偏好。
 
 ### 审查与提交
 
@@ -94,17 +98,16 @@
 
 AI 按任务选择目标：按会话隔离的内置浏览器，经 Cleo 扩展操作的你自己的 Chrome / Edge（后台标签页、按站点批准），或本机 Windows 桌面。详见[电脑使用](docs/computer-use.md)。
 
-### 其他细节
+### 日常操作
 
-- **上下文与用量**：发送按钮旁的圆环对所有 harness 用同一口径计算上下文占用。点开可看 Codex 或 Claude 账号的用量窗口和重置时间。侧栏底部的用量窗口按任务台账汇总最近 7、30 或 90 天的消耗：每日 token、按模型和按任务的分布，价格已知时附参考费用。
-- **回复里的演示**：agent 可以在回复里放一个能直接操作的小演示。它在原位运行，处于沙箱中：没有网络、不能读写文件，也碰不到 Cleo。
-- **排队与 Steer**：回合运行期间发送的消息先进入队列。可以 Steer 进当前回合，也可以等它作为下一条发送。
-- **编辑即回退**：编辑之前的消息，对话回到那一刻并重新发送。
-- **归档**：右键对话，或点项目文件夹上的归档按钮。提示条里可以撤销，之后在「设置 → 已归档」恢复或删除。
-- **共享 Codex 会话**：空闲时 Cleo 会释放 Codex 会话，Codex 应用或 CLI 可以接着同一个线程继续。
-- **本机 skills**：在 Claude 或 Codex 任务里输入 `/`，搜索并调用本机的 skill。
-- **可回退的更新**：新版本启动失败时回到上一个版本。更新确认成功后只保留当前版本，历史版本可以重新下载，恢复入口始终可用。
-- **简体中文与英文**界面，浅色与深色主题。
+- **排队与插话**。回合运行期间发出的消息会进入队列。可以等它自动发送，也可以在支持插话的客户端上点 Steer 补充本轮要求。
+- **编辑消息**。在 Codex 和 Claude Code 中，可以编辑最近一次交接后的用户消息。Cleo 回退对话并重发，已经写入的文件保持原样。
+- **归档与恢复**。右键对话，或点项目文件夹上的归档按钮。可以立即撤销，也可以稍后在「设置 → 已归档」恢复或删除。
+- **共享 Codex 会话**。空闲时 Cleo 会释放会话，Codex 应用或 CLI 可以继续同一个线程。
+- **[本机 skills](docs/local-skills.md)**。在 Claude Code 或 Codex 任务里输入 `/`，搜索并调用本机技能。
+- **[上下文与用量](docs/USAGE.md)**。发送按钮旁的圆环显示上下文占用。打开面板查看账号额度与重置时间，从侧栏「用量」按日期、模型或任务查看 token 统计。
+- **交互演示**。可以直接操作回复里的小演示。演示在独立沙箱中运行，与网络、文件和 Cleo 接口隔离。
+- **外观与更新**。在设置里切换中英文和明暗主题，或[选择其他版本](docs/program-versions.md)。更新失败时 Cleo 会尝试重新启动上一版。
 
 ## 安装
 
@@ -119,47 +122,18 @@ AI 按任务选择目标：按会话隔离的内置浏览器，经 Cleo 扩展�
 
 安装器下载并校验主程序。macOS 用户首次打开时需要联网，Cleo 会为当前账户下载并校验依赖。Windows 和 Linux 在安装时准备依赖。macOS 包采用开发签名，尚未通过 Apple 公证。带 SHA-256 校验的下载脚本、数据位置和签名细节见[平台与安装](docs/PLATFORMS.md)。
 
-首次启动后：
-
-1. 点「新任务」，在输入框里选择文件夹和 harness。Codex 与 Claude 沿用各自客户端已有的登录。
-2. 可选：在「设置 → 模型连接」添加 API provider 或订阅。Cleo 自己的调用使用这些连接，例如按任务统计用量。
-
-API Key 只写入本地配置，桌面读取接口不会回传明文。接下来请看[快速开始](docs/GETTING_STARTED.md)。
+首次打开时，点「新任务」，选好项目文件夹和已登录的客户端。可以先问「这个项目怎么启动？请指出定义启动命令的文件，先不改动代码。」需要为 Cleo 自己的调用添加 API 或订阅连接时，查看[配置参考](docs/CONFIGURATION.md)。
 
 ## 从源码运行
 
-需要 Python 3.12 和 Node.js（CI 使用 24）。
+准备 Python 3.12 和 Node.js（CI 使用 24）。首次运行按[源码指南](docs/GETTING_STARTED.md#从源码运行)创建虚拟环境和配置。激活环境后，在仓库根目录执行以下命令。
 
-macOS 与 Linux：
-
-```bash
-git clone https://github.com/StDoses72/Cleo-AI-agent.git
-cd Cleo-AI-agent
-python3.12 -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev]"
-mkdir -p config
-cp cleo/config/templates/cleo.example.json config/cleo.json
-cp cleo/config/templates/harnesses.example.json config/harnesses.json
-cd ui && npm install && npm start
+```sh
+npm ci --prefix ui
+npm --prefix ui start
 ```
 
-Windows PowerShell：
-
-```powershell
-git clone https://github.com/StDoses72/Cleo-AI-agent.git
-Set-Location Cleo-AI-agent
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
-New-Item -ItemType Directory -Force config | Out-Null
-Copy-Item cleo\config\templates\cleo.example.json config\cleo.json
-Copy-Item cleo\config\templates\harnesses.example.json config\harnesses.json
-Set-Location ui; npm install; npm start
-```
-
-`npm start` 构建界面并启动 Electron，由它从源码目录启动 Python 后端（`python -m cleo.desktop.server`）。保持虚拟环境处于激活状态，或用 `CLEO_PYTHON` 指向它的解释器。
-
-Cleo 不提供终端 CLI，后端只通过桌面端和 MCP 入口使用。
+只想先看界面，可以[用演示数据浏览](docs/GETTING_STARTED.md#用演示数据浏览界面)。
 
 ## 系统如何工作
 
@@ -171,21 +145,16 @@ flowchart TB
   SVC --> AD["Harness 适配器"]
   WF --> AD
   RT --> AD
-  AD --> H["Codex · Claude · Antigravity SDK · ACP agent"]
+  AD --> H["SDK 和 ACP 客户端"]
   SVC --> ST[("会话存储<br/>events.jsonl + 可重建索引")]
   AD --> META[("任务信息与原生记录引用")]
   H --> MCP["按需只读查询"]
   MCP --> MEM["原生记忆和历史"]
 ```
 
-四条边界定义了整个系统：
+Cleo 在本机保存任务信息和运行事件。时间线结合实时事件、已保存的记录和可读取的原生对话生成。备份范围见[原生记忆与历史](docs/MEMORY_READING.md)。
 
-1. 开发任务的对话正文来自原生记录。
-2. Cleo 按 `space + project + session_id` 保存任务信息。
-3. 桌面端从原生记录和实时事件构建时间线。
-4. 历史内容只供参考，不能授予权限。
-
-Cleo 为每个 harness 会话启动一个 MCP 服务 `cleo`。工具按前缀分组，只在适用时挂载：`memory_*`、`swarm_*`、`task_*`、`workflow_*`、`handoff_*`。电脑使用是单独的服务 `cleo_computer`。其中两个入口同时安装为命令，供其他客户端使用：
+支持 MCP 的客户端通过 `cleo` 服务获得当前任务可用的工具。电脑操作由单独的 `cleo_computer` 服务提供。其他客户端也可以单独调用以下两个命令。
 
 | 命令 | 工具 |
 | --- | --- |
@@ -194,16 +163,11 @@ Cleo 为每个 harness 会话启动一个 MCP 服务 `cleo`。工具按前缀分
 
 组件和数据流见[架构说明](docs/ARCHITECTURE.md)，每条边界为什么这样划见[架构决策记录](docs/adr/README.md)。
 
-## 数据、隐私与安全边界
+## 数据和权限
 
-local-first 不等于离线：
+Cleo 在本机保存配置、会话记录、运行状态和工具审计。你选择的模型服务会收到请求、附件及相关的工具上下文。启用[按任务统计用量](docs/USAGE.md)后，评估模型还可能收到最近的用户消息，用来判断任务目标有没有变化。
 
-- 配置、会话、记忆、runtime state 和工具审计保存在本机。
-- prompt、附件和工具上下文会发送给你选择的模型或 harness provider，受该服务的政策约束。
-- coding harness 能运行命令、修改文件、访问网络，范围取决于 `harnesses.json` 和 provider 自身的 sandbox/approval 设置。
-- `config/cleo.json` 包含 API Key，不要提交或共享。
-
-部署前请阅读[配置与安全边界](docs/CONFIGURATION.md)。
+编程客户端可以执行命令、修改文件和访问网络。实际范围取决于客户端的沙箱和审批设置。发送前可以在输入框下方核对权限。`config/cleo.json` 可能包含明文 API 密钥，分享配置前请先移除密钥。详见[配置参考](docs/CONFIGURATION.md)。
 
 ## 仓库结构
 
@@ -225,13 +189,13 @@ Cleo-AI-agent/
 | 我想 | 阅读 |
 | --- | --- |
 | 安装并发出第一条任务 | [快速开始](docs/GETTING_STARTED.md) · [平台与安装](docs/PLATFORMS.md) |
-| 配置模型、harness 与边界 | [配置与安全边界](docs/CONFIGURATION.md) · [订阅登录](docs/SUBSCRIPTION_CHAT.md) |
+| 配置客户端、模型和权限 | [开发任务客户端](docs/harness/task-clients.md) · [配置参考](docs/CONFIGURATION.md) · [模型连接](docs/SUBSCRIPTION_CHAT.md) |
 | 组织多位智能体协作、复用分工 | [蜂群协作](docs/swarm.md) · [工作流](docs/workflows.md) |
 | 配置模型参考、电脑使用和 skills | [蜂群模型选择](docs/benchmark-routing.md) · [电脑使用](docs/computer-use.md) · [本地 skills](docs/local-skills.md) |
 | 更新、切换版本与恢复 | [程序版本与恢复](docs/program-versions.md) |
-| 理解系统 | [架构说明](docs/ARCHITECTURE.md) · [双向记忆读取](docs/MEMORY_READING.md) · [架构决策记录](docs/adr/README.md) |
+| 理解系统 | [架构说明](docs/ARCHITECTURE.md) · [原生记忆与历史](docs/MEMORY_READING.md) · [架构决策记录](docs/adr/README.md) |
 | 参与开发 | [开发与发布](docs/DEVELOPMENT.md) · [后端代码导读](docs/BACKEND_CODE_REVIEW.md) · [Desktop 子系统](ui/README.md) |
-| 了解变化 | [v0.18.0 发布说明](docs/release-notes-v0.18.0.md) |
+| 了解变化 | [版本发布记录](https://github.com/StDoses72/Cleo-AI-agent/releases) |
 
 全部文档见[文档中心](docs/README.md)。主要使用指南有中英文两版；开发参考和调研记录保留原文语言。
 
@@ -243,18 +207,19 @@ ruff check cleo tests
 pytest -q
 
 cd ui
-npm install
+npm ci
 npm run typecheck
 npm run test:backend
+npm run test:context
 npm run smoke
 ```
 
-`python scripts/update_project.py --local-resolver` 刷新依赖锁文件，并升级已有 `.venv` 中的开发依赖；`--check` 只检查，不修改环境。在目标操作系统和架构的 `ui/` 目录运行 `npm run package:portable`，完整发布包生成到 `release/`。参见[开发与发布](docs/DEVELOPMENT.md)和 [Desktop 子系统说明](ui/README.md)。
+`python scripts/update_project.py` 刷新依赖锁文件，并升级已有 `.venv` 中的开发依赖；`--check` 只检查，不修改环境。在目标操作系统和架构的 `ui/` 目录运行 `npm run package:portable`，完整发布包生成到 `release/`。参见[开发与发布](docs/DEVELOPMENT.md)和 [Desktop 子系统说明](ui/README.md)。
 
 ## 参与项目
 
 欢迎提交 issue 和 pull request。开始改动前请先阅读 [AGENTS.md](AGENTS.md)、[开发文档](docs/DEVELOPMENT.md)和相关测试；变更 session、memory 或 provider 协议时，需要同时补上回归测试并更新文档。
 
-完成任务也包括清理。测试、调试和构建的临时文件集中放在一个临时目录，验证通过后删除：临时数据、日志、截图、补丁副本和备份目录。只保留要求的交付物，版本用 Git 管理，不另存副本。删除前先核对目标：不要删除用户数据、真实仓库、开发依赖和正在使用的资源。结束前复查 Git 状态，清理不掉的要明确说明。
+将测试日志、临时截图和调试副本集中放在临时目录。验证后核对路径，清理本次生成的临时文件，保留用户数据和开发依赖，再用 `git status --short` 检查改动范围。
 
 本项目采用 [MIT License](LICENSE)。

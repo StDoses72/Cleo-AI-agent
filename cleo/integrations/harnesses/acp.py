@@ -53,6 +53,7 @@ class AcpAgentSpec:
     auto_approve: bool = False
     model_config_id: str | None = None
     replace_env: bool = False
+    approval_mode: str | None = None
 
 
 class _AcpClientHost:
@@ -198,10 +199,18 @@ class _AcpClientHost:
             option = next((o for o in options if o.kind == kind), None)
             if option is not None:
                 decisions.setdefault(decision, option)
+        # Qwen reports a JSON argument preview (often just "{}") as the title.
+        # Keep the actual tool identity visible when the user is asked to approve.
+        command = native.get("title")
+        metadata = native.get("_meta")
+        if isinstance(metadata, dict) and isinstance(metadata.get("toolName"), str):
+            tool_name = metadata["toolName"]
+            if tool_name and tool_name not in (command or ""):
+                command = f"{tool_name} {command}" if command and command != "{}" else tool_name
         request = self.approvals.request(
             method="session/request_permission", threadId=session_id,
             itemId=str(native.get("toolCallId") or ""), cwd=str(self._root),
-            command=str(native.get("title") or "工具请求"), permissions=native.get("rawInput"),
+            command=str(command or "工具请求"), permissions=native.get("rawInput"),
             title="允许此工具操作？", reason="由当前 ACP 服务请求。",
             availableDecisions=[*decisions, "cancel"],
             decisionLabels={key: option.name for key, option in decisions.items()},
@@ -344,6 +353,7 @@ class AcpProvider:
         """
         self.name = name
         self._spec = spec
+        self._client = Path(spec.command).stem.lower()
         self._memory_mcp = memory_mcp
         self._sessions: dict[str, _AcpRuntime] = {}
 
@@ -379,7 +389,11 @@ class AcpProvider:
             models = []
             for value, label, description in self._select_options(payload.get("options", [])):
                 model_options = config_options
-                if value != current:
+                if value != current and self._client in {"qwen", "mcode"}:
+                    # Don't cycle through the user's saved models during discovery.
+                    # These clients expose effort only for the current selection.
+                    model_options = ()
+                elif value != current:
                     response = await connection.set_config_option(
                         model_config_id,
                         created.session_id,
@@ -511,6 +525,65 @@ class AcpProvider:
             )
         return result
 
+    async def _wait_for_qwen_tools(self, connection, session_id: str, servers) -> None:
+        """Qwen returns new/load before MCP discovery finishes. Check this session only."""
+        if self._client != "qwen" or not servers:
+            return
+        names = {server.name for server in servers}
+        # ACP ext_method prefixes "_" but Qwen uses an unprefixed JSON-RPC method.
+        # Keep the wire-level call confined to this client extension.
+        try:
+            async with asyncio.timeout(30):
+                while True:
+                    result = await connection._conn.send_request(
+                        "qwen/status/session/resources", {"sessionId": session_id},
+                    )
+                    mcp = result.get("mcp") or {}
+                    connected = {
+                        row["name"] for row in mcp.get("servers", [])
+                        if row.get("mcpStatus") == "connected" and row.get("name")
+                    }
+                    if names <= connected:
+                        return
+                    if mcp.get("discoveryState") == "completed":
+                        raise RuntimeError("Qwen Code failed to connect to Cleo MCP tools.")
+                    await asyncio.sleep(0.1)
+        except TimeoutError as error:
+            raise RuntimeError("Timed out waiting for Qwen Code MCP discovery.") from error
+
+    async def _interactive_mode(self, connection, session_id: str, options: tuple) -> tuple:
+        """Route native approvals through Cleo, including after session/load."""
+        key = {"qwen": "mode", "mcode": "permissionMode"}.get(self._client)
+        if key is None:
+            return options
+        for option in options:
+            payload = self._config_payload(option)
+            if payload.get("id") != key:
+                continue
+            current = payload.get("currentValue") or payload.get("current_value")
+            if current in {"default", "plan"}:
+                break
+            response = await connection.set_config_option(key, session_id, "default")
+            return tuple(response.config_options or ())
+        return options
+
+    def _model_value(self, model: str, payload: dict) -> str:
+        """Match raw Qwen IDs from earlier tasks to the client's runtime option."""
+        if self._client != "qwen" or model.startswith("$runtime|"):
+            return model
+        choices = [v for v, _, _ in self._select_options(payload.get("options", []))]
+        if model in choices:
+            return model
+        matches = []
+        for value in choices:
+            parts = value.split("|", 2)
+            if len(parts) == 3 and parts[0] == "$runtime":
+                if parts[2].removesuffix(f"({parts[1]})") == model:
+                    matches.append(value)
+        if len(matches) > 1:
+            raise ValueError("Choose a specific Qwen account for this model.")
+        return matches[0] if matches else model
+
     async def create_session(
         self,
         project_path: str,
@@ -531,26 +604,28 @@ class AcpProvider:
         connection, manager, host, _initialize = await self._connect(project_path)
         computer_client = secrets.token_hex(16)
         try:
-            created = await connection.new_session(
-                cwd=project_path,
-                mcp_servers=(
-                    self._memory_mcp.acp_servers(computer_client) if self._memory_mcp else []
-                ),
+            servers = self._memory_mcp.acp_servers(computer_client) if self._memory_mcp else []
+            created = await connection.new_session(cwd=project_path, mcp_servers=servers)
+            await self._wait_for_qwen_tools(connection, created.session_id, servers)
+            config_options = await self._interactive_mode(
+                connection, created.session_id, tuple(created.config_options or ()),
             )
-            config_options = tuple(created.config_options or ())
             model_option = self._config_option(
                 config_options,
                 option_id=self._spec.model_config_id,
                 category="model",
                 fallback_id="model",
             )
+            if model == "default" and self._client in {"qwen", "mcode"}:
+                model = None
             if model and model_option is not None:
-                response = await connection.set_config_option(
-                    str(self._config_payload(model_option).get("id") or ""),
-                    created.session_id,
-                    model,
-                )
-                config_options = tuple(response.config_options or ())
+                payload = self._config_payload(model_option)
+                model = self._model_value(model, payload)
+                if self._client not in {"qwen", "mcode"} or model != payload.get("currentValue"):
+                    response = await connection.set_config_option(
+                        str(payload.get("id") or ""), created.session_id, model,
+                    )
+                    config_options = tuple(response.config_options or ())
         except BaseException:
             await manager.__aexit__(None, None, None)
             raise
@@ -596,18 +671,18 @@ class AcpProvider:
             )
         computer_client = secrets.token_hex(16)
         try:
+            servers = self._memory_mcp.acp_servers(computer_client) if self._memory_mcp else []
             loaded = await connection.load_session(
-                cwd=project_path,
-                session_id=native_session_id,
-                mcp_servers=(
-                    self._memory_mcp.acp_servers(computer_client) if self._memory_mcp else []
-                ),
+                cwd=project_path, session_id=native_session_id, mcp_servers=servers,
+            )
+            await self._wait_for_qwen_tools(connection, native_session_id, servers)
+            config_options = await self._interactive_mode(
+                connection, native_session_id, tuple(loaded.config_options or ()),
             )
         except BaseException:
             await manager.__aexit__(None, None, None)
             raise
 
-        config_options = tuple(loaded.config_options or ())
         self._sessions[native_session_id] = _AcpRuntime(
             connection,
             manager,
@@ -687,6 +762,8 @@ class AcpProvider:
                         f"ACP provider {self.name!r} does not expose a {fallback_id} control."
                     )
                 payload = self._config_payload(option)
+                if category == "model":
+                    value = self._model_value(value, payload)
                 supported = {
                     option_value
                     for option_value, _label, _description in self._select_options(
@@ -811,6 +888,9 @@ class AcpProvider:
             capabilities); 任一阶段失败时清理子进程并向上抛出异常。
         """
         host = _AcpClientHost(self.name, project_path, self._spec.auto_approve)
+        if self._spec.approval_mode:
+            host.approval_mode = self._spec.approval_mode
+            host.approval_mode_explicit = True
         environment = (
             self._spec.env if self._spec.replace_env else {**os.environ, **self._spec.env}
         )

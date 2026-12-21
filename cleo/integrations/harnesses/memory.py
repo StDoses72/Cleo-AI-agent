@@ -36,7 +36,7 @@ class MemoryMcp:
             f"import sys; sys.path.insert(0, {source_root!r}); "
             "from cleo.mcp.memory_server import main; main()"
         )
-        args = ["-I", "-c", bootstrap, *PROTOCOL_ARGS,
+        args = ["-I", "-B", "-c", bootstrap, *PROTOCOL_ARGS,
                 "--memory-root", str(self.root.expanduser().resolve())]
         if self.index_path is not None:
             args.extend(["--session-index-path", str(self.index_path.expanduser().resolve())])
@@ -115,26 +115,25 @@ class MemoryMcp:
             )
         return CodexConfig(config_overrides=(*overrides, *computer, *computer_permissions))
 
-    def claude_servers(self, computer_client: str | None = None) -> dict:
-        """Compose the session's Claude stdio entries."""
+    def stdio_servers(self, computer_client: str | None = None) -> dict:
+        """Resolve commands and session bindings once for all stdio clients."""
         from cleo.integrations.computer import server_configuration
 
         return {
-            "cleo": {"type": "stdio", "command": sys.executable,
-                     "args": self.session_args(computer_client)},
+            "cleo": {"command": sys.executable, "args": self.session_args(computer_client)},
             **server_configuration(self.computer_config_path, computer_client),
         }
+
+    def claude_servers(self, computer_client: str | None = None) -> dict:
+        servers = self.stdio_servers(computer_client)
+        servers["cleo"]["type"] = "stdio"
+        return servers
 
     def acp_servers(self, computer_client: str | None = None) -> list[McpServerStdio]:
         """Compose the session's ACP stdio entries."""
         from acp.schema import McpServerStdio
 
-        from cleo.integrations.computer import server_configuration
-
         return [
-            McpServerStdio(name="cleo", command=sys.executable,
-                           args=self.session_args(computer_client), env=[]),
-            *(McpServerStdio(name=name, env=[], **config)
-              for name, config in server_configuration(
-                  self.computer_config_path, computer_client).items()),
+            McpServerStdio(name=name, env=[], **config)
+            for name, config in self.stdio_servers(computer_client).items()
         ]

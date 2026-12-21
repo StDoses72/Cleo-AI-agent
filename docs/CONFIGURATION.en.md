@@ -2,7 +2,12 @@
 
 [中文](CONFIGURATION.md) | [Documentation](README.en.md)
 
-`cleo.json` configures model connections, directories, and tools. `harnesses.json` configures the harnesses for development tasks. Both files are validated on startup and contain private local configuration.
+| You want to change | Where to look |
+| --- | --- |
+| Client, model and permissions for this task | Composer controls and the [client guide](harness/task-clients.en.md) |
+| Default client, enabled entries or custom ACP commands | `config/harnesses.json` |
+| Model connections for Cleo's own calls | **Settings → Model connections**, backed by `profiles.agents` in `config/cleo.json` |
+| Data directories and the standalone Codex MCP model | `profiles.directories` and `profiles.tools` in `config/cleo.json` |
 
 ## Configuration locations
 
@@ -13,7 +18,7 @@
 | macOS desktop | `~/Library/Application Support/Cleo/config` | `~/Library/Application Support/Cleo` |
 | Linux desktop | `$XDG_DATA_HOME/Cleo/config` | `$XDG_DATA_HOME/Cleo`, default `~/.local/share/Cleo` |
 
-Use `CLEO_CONFIG_PATH` and `CLEO_HARNESSES_CONFIG_PATH` to select configuration files. Packaged applications set `CLEO_HOME`; source checkouts resolve relative paths from the repository.
+`CLEO_HOME` selects the application root. A source checkout defaults to the repository root. `CLEO_CONFIG_PATH` and `CLEO_HARNESSES_CONFIG_PATH` override the two files. Relative overrides resolve from the application root. If you only set the main file, Cleo looks beside it for `harnesses.json`.
 
 ## Native harness homes
 
@@ -25,39 +30,35 @@ Originals remain available for recovery. Credentials, settings, native SQLite fi
 
 ## Model profiles
 
-Start with [the configuration template](../cleo/config/templates/cleo.example.json). `active_profiles` selects named entries from `profiles`:
+Start from the [configuration template](../cleo/config/templates/cleo.example.json). Names in `active_profiles` select entries in `profiles`. This minimal API example uses the default directories and tools.
 
 ```json
 {
-  "active_profiles": {
-    "agent": "primary",
-    "directory": "default",
-    "tools": "default"
-  },
+  "active_profiles": { "agent": "primary" },
   "profiles": {
-    "agents": {},
-    "directories": {},
-    "tools": {}
+    "agents": {
+      "primary": {
+        "provider": "openai",
+        "model": "your-model",
+        "api_key": "YOUR_API_KEY",
+        "base_url": "https://provider.example/v1"
+      }
+    }
   }
 }
 ```
 
-This illustrates the registry structure; fill in the referenced profiles before starting. An API model profile looks like:
+Replace the sample model, key and endpoint with values for your provider. Omit `base_url` for the default endpoint. Development tasks use client sign-in.
 
-```json
-{
-  "provider": "openai",
-  "model": "your-model",
-  "temperature": 0.7,
-  "max_tokens": 100000,
-  "api_key": "YOUR_API_KEY",
-  "base_url": "https://provider.example/v1"
-}
-```
+| Field | Meaning |
+| --- | --- |
+| `active_profiles.agent` | Default connection ID. Cleo can use this to identify task boundaries for usage reports |
+| `backend` | Defaults to `api`, which requires a nonempty `api_key`. [Subscription connections](SUBSCRIPTION_CHAT.en.md) use the official client's login and omit `api_key` and `base_url` |
+| `model` and `models` | Default model and additional models on the same connection |
+| `max_tokens` | Generation limit per reply. Model metadata supplies the context window |
+| `temperature` | Sampling temperature from 0 to 2 |
 
-`agent` selects the default model connection, which serves Cleo's own calls such as tracking usage by task. Development tasks use the harness's own login. Retired DreamAgent and background consolidation settings are ignored. Keys remain plaintext in the configuration file.
-
-A model connection can also be a subscription authenticated through its official CLI. See [subscription connections (Chinese)](SUBSCRIPTION_CHAT.md).
+API keys are plaintext in local configuration. The desktop read API returns `hasApiKey`. See [native memory and history](MEMORY_READING.en.md) for retired settings and backups.
 
 ## Directories and memory
 
@@ -73,21 +74,19 @@ Directory profiles resolve paths relative to `root_dir`:
 | `session_artifacts_dir` | `data/session_artifacts` | Large tool artifacts |
 | `runtime_state_path` | `data/runtime.json` | Navigation state |
 
-Legacy persona configuration is ignored. Existing `PERSONA.md` and `persona.sqlite3` remain untouched, are not read or injected, and are not converted into project preferences.
+Cleo reads Codex and Claude Code memory and history on demand. Earlier `PERSONA.md` and `persona.sqlite3` files stay in place. Cleo ignores the retired `persona_path` setting.
 
-Cleo reads Codex and Claude Code history and preferences on demand. Old memory files are left untouched. There is no synchronization switch.
-
-`space` and `project` group Cleo tasks. `cwd` is the project directory used by a harness.
+Back up project files, Cleo data and the clients’ native directories separately.
 
 ## Tools
 
-The tools profile holds `codex_model`, the default model of `cleo-codex-mcp`. It does not select the model of a development harness.
+The tools profile sets `codex_model` for `cleo-codex-mcp`. Select the coding model below the task composer.
 
-Chat has been removed, so the `shell` profile and the `browser` and `tavily_api_key` fields of the tools profile are no longer used. They are ignored in an existing configuration and need not be deleted.
+Existing configurations can keep the old Chat `shell` profile and the `browser` and `tavily_api_key` tool settings. Cleo ignores these fields.
 
 ## Development harnesses
 
-Start with [the harness template](../cleo/config/templates/harnesses.example.json):
+The [harness template](../cleo/config/templates/harnesses.example.json) selects Codex by default. This example adds an ACP client. Replace `my-agent` and its arguments with the installed client's command. Merge only the entries you need into existing files.
 
 ```json
 {
@@ -96,24 +95,34 @@ Start with [the harness template](../cleo/config/templates/harnesses.example.jso
     "codex": {
       "type": "codex_sdk",
       "enabled": true,
-      "model": "gpt-5.5",
+      "options": { "approval_mode": "user", "sandbox": "workspace-write" }
+    },
+    "local-agent": {
+      "type": "acp",
+      "enabled": true,
       "options": {
-        "approval_mode": "deny_all",
-        "sandbox": "workspace-write"
+        "command": "my-agent",
+        "args": ["acp"],
+        "auto_approve": false
       }
     }
   }
 }
 ```
 
-| Type | Main settings |
-| --- | --- |
-| `codex_sdk` | Model, approval mode, sandbox |
-| `claude_sdk` | Model and permission mode |
-| `acp` | Command, arguments, environment, auto-approval |
-| `antigravity_sdk` | None in the file. Gemini through the Antigravity SDK; exists only as a built-in runtime option and is never written to `harnesses.json` ([ADR 0016](adr/0016-antigravity-sdk-and-cli-harnesses.md), Chinese) |
+`default_provider` must name an enabled ID in `providers`. Cleo uses this ID to associate sessions. A saved entry overrides the built-in entry of the same name, even if disabled. The template disables `opencode`.
 
-The default provider must exist and be enabled. Capabilities and permissions vary by harness.
+| Type | Common settings |
+| --- | --- |
+| `codex_sdk` | `model`, `options.approval_mode`, `options.sandbox` |
+| `claude_sdk` | `model`, `options.permission_mode` |
+| `acp` | `options.command`, `args`, `env`, `auth_method`, `model_config_id`, `auto_approve` |
+
+Qwen Code and MiniMax Code use `acp`. Cleo maps legacy `qwen_sdk` and `minimax_sdk` entries to their ACP clients when loading the configuration.
+
+`antigravity_sdk`, `opencode_sdk` and `copilot_sdk` are runtime presets. Choose them in the [client list](harness/task-clients.en.md). Cleo only writes the three types in the table automatically for compatibility with earlier versions.
+
+### Permissions
 
 Codex supports three approval modes:
 
@@ -123,18 +132,12 @@ Codex supports three approval modes:
 
 The permission control in Cleo Desktop combines them into three presets: Request approval (`user` + `workspace-write`), Review for me (`auto_review` + `workspace-write`), and Full access (`deny_all` + `full-access`).
 
-Besides the providers in the file, development tasks can use these built-in harnesses without configuration. An entry of the same name in the file, including one explicitly disabled, takes precedence:
+`sandbox` controls the scope of operations. `approval_mode` handles requests for approval. With `deny_all`, operations already allowed by the sandbox can still proceed. ACP defaults to `auto_approve: false`.
 
-| Name | Runs as |
-| --- | --- |
-| `claude` | Claude Agent SDK |
-| `gemini` | ACP: `gemini --acp` |
-| `copilot` | ACP: `copilot --acp --stdio` |
-| `grok` | ACP: `grok agent stdio` |
-| `opencode` | ACP: `opencode acp` |
-| `antigravity` | ACP: `agy acp`, on a Google AI Pro or Ultra subscription |
-| `antigravity-sdk` | Antigravity SDK, on a Gemini API key or Google Cloud |
+## Projects and data
 
-Install and sign in to the matching CLI yourself. A harness that fails its check is marked as not connected in the picker.
+Cleo groups tasks by `space + project + session_id`. Development uses `productivity`. The retired `non_productivity` space is used during Chat migration. A project groups tasks, while `cwd` is the working directory. Check it with `/cwd` after moving to a different Git worktree.
 
-Keep credentials, event logs, and artifacts private. Model requests go to the selected provider. When moving data, preserve the complete scoped directory structure and stop Cleo before copying files that may be actively written.
+- For a startup error, check JSON syntax, active profile names, `default_provider` and `enabled`. Keep development client configuration in `harnesses.json`.
+- See [native memory and history](MEMORY_READING.en.md) for backup and recovery. Redact credentials from configuration, environment variables and tool outputs before sharing.
+- See [architecture](ARCHITECTURE.en.md) for configuration snapshots, client registration and message recovery.
