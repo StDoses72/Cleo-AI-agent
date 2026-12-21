@@ -25,28 +25,10 @@ def evaluator_profile(settings, selection):
 async def complete_assessment(profile, instructions, prompt):
     """Purpose: Reuse supported transports without the live task runtime. Output: bounded text."""
     if profile.backend == "api":
-        from langchain.chat_models import init_chat_model
-        from langchain_core.messages import HumanMessage, SystemMessage
+        from cleo.integrations.api_assessment import assess
 
-        model = init_chat_model(
-            model=profile.model, model_provider=profile.provider,
-            api_key=profile.api_key.get_secret_value(), base_url=profile.base_url,
-            max_tokens=min(profile.max_tokens, 2048), temperature=profile.temperature,
-        )
-        reply = await model.ainvoke([SystemMessage(content=instructions),
-                                    HumanMessage(content=prompt)])
-        if reply.response_metadata.get("finish_reason") == "length":
-            raise ValueError("评估输出被截断。")
-        content = reply.content
-        text = content if isinstance(content, str) else "".join(
-            item if isinstance(item, str) else item.get("text", "") for item in content
-        )
-        usage = getattr(reply, "usage_metadata", None) or {}
-        return AssessmentReply(text, {
-            key: value for key in ("input_tokens", "output_tokens", "total_tokens")
-            if isinstance((value := usage.get(key)), int) and not isinstance(value, bool)
-            and value >= 0
-        })
+        text, usage = await assess(profile, instructions, prompt)
+        return AssessmentReply(text, usage)
     # Existing planning transport uses a disposable directory, read-only Codex sandbox,
     # and Claude's disabled native tools. It never receives the live project's cwd/index.
     from cleo.integrations.subscriptions import subscription_text

@@ -1,12 +1,12 @@
 from pathlib import Path
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
 
 import cleo.sessions.manifests as manifests_module
 from cleo.memory.paths import compact_path, events_path, manifest_path
 from cleo.memory.state import get_session_source, mark_consolidated
 from cleo.memory.store import search_conversation_history
+from cleo.sessions.messages import StoredMessage
 from cleo.sessions.store import SessionStore
 
 
@@ -80,8 +80,8 @@ def test_session_store_appends_events_and_updates_manifest(tmp_path: Path) -> No
     store = SessionStore(memory_root)
     session_id = "session-a"
     first_messages = [
-        HumanMessage(content="Design the session store", id="human-1"),
-        AIMessage(content="Use append-only JSONL", id="ai-1"),
+        StoredMessage(type="human", content="Design the session store", id="human-1"),
+        StoredMessage(type="ai", content="Use append-only JSONL", id="ai-1"),
     ]
     store.sync_langchain_messages(
         session_id=session_id,
@@ -97,8 +97,8 @@ def test_session_store_appends_events_and_updates_manifest(tmp_path: Path) -> No
         project="cleo",
         messages=[
             *first_messages,
-            HumanMessage(content="Add a manifest", id="human-2"),
-            AIMessage(content="The manifest is an atomic projection", id="ai-2"),
+            StoredMessage(type="human", content="Add a manifest", id="human-2"),
+            StoredMessage(type="ai", content="The manifest is an atomic projection", id="ai-2"),
         ],
         status="completed",
     )
@@ -250,8 +250,8 @@ def test_session_store_moves_pending_thread_between_projects(tmp_path: Path) -> 
         space="non_productivity",
         project="general",
         messages=[
-            HumanMessage(content="Put this discussion in research", id="human-move"),
-            AIMessage(content="We can move it before consolidation.", id="ai-move"),
+            StoredMessage(type="human", content="Put this discussion in research", id="human-move"),
+            StoredMessage(type="ai", content="We can move it before consolidation.", id="ai-move"),
         ],
     )
 
@@ -316,7 +316,9 @@ def test_session_store_refuses_to_move_consolidated_thread(tmp_path: Path) -> No
         session_id=session_id,
         space="non_productivity",
         project="general",
-        messages=[HumanMessage(content="Remember this decision", id="human-remember")],
+        messages=[
+            StoredMessage(type="human", content="Remember this decision", id="human-remember"),
+        ],
     )
     manifest = store.load_manifest(session_id)
     mark_consolidated(
@@ -341,7 +343,9 @@ def test_session_store_deletes_thread_and_derived_conversation_state(tmp_path: P
         session_id=session_id,
         space="non_productivity",
         project="general",
-        messages=[HumanMessage(content="Delete this local history", id="human-delete")],
+        messages=[
+            StoredMessage(type="human", content="Delete this local history", id="human-delete"),
+        ],
     )
 
     deleted = store.delete_session(session_id)
@@ -393,3 +397,25 @@ def test_rewind_marker_is_fsynced_before_returning(tmp_path, monkeypatch):
                        event_type="rewind", actor="user", data={"turn_id": "turn"})
     assert event_path.stat().st_ino in synced
     assert SessionStore(tmp_path / "memory").read_events("rewind-durable")[-1]["type"] == "rewind"
+
+
+def test_legacy_chat_history_preserves_nested_provider_fields(tmp_path):
+    store = SessionStore(tmp_path)
+    raw = {
+        "type": "ai", "data": {
+            "type": "ai", "id": "old-ai", "content": [{"type": "text", "text": "first"}],
+            "tool_calls": [{"id": "call-1", "name": "read", "args": {"file": "notes"}}],
+            "usage_metadata": {"input_tokens": 18, "output_tokens": 4, "total_tokens": 22},
+            "additional_kwargs": {"custom_field": "retained"},
+        },
+    }
+    scope = {"session_id": "legacy", "project": "general", "space": "non_productivity"}
+    store.create_session(**scope, provider="cleo", owner_type="user")
+    store.append_events(**scope, events=[{
+        "type": "assistant_message", "actor": "assistant", "message": raw,
+        "source_message_id": "old-ai", "content": raw["data"]["content"],
+    }])
+    history = store.load_langchain_messages("legacy")
+    assert history[0].model_dump(exclude_unset=True) == raw["data"]
+    store.sync_langchain_messages(**scope, messages=history)
+    assert [e["message"] for e in store.read_events("legacy") if "message" in e] == [raw]

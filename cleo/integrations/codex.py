@@ -17,8 +17,7 @@ class CodexResult(BaseModel):
     """一次 Codex turn 的最终结果(不可变)。
 
     由 ``CodexAdapter._result`` 从 ``AgentResult`` 转换生成; 经
-    ``model_dump`` 序列化后返回给 MCP 工具(cleo/mcp/codex_server.py)与
-    langchain 工具(cleo/agents/tools/codex_tools.py)的调用方。
+    ``model_dump`` 序列化后返回给 MCP 工具的调用方。
     """
 
     model_config = ConfigDict(frozen=True)
@@ -65,8 +64,7 @@ class CodexAdapter:
     ) -> CodexResult:
         """新建 thread 并执行一个完整 turn, 结束后释放底层会话。
 
-        由 MCP 工具 ``codex``(cleo/mcp/codex_server.py)与 langchain 工具
-        ``codex_tool``(cleo/agents/tools/codex_tools.py)调用。
+        由 MCP 工具 ``codex`` 调用。
         参数:
             prompt: 任务描述文本, 由工具调用方(LLM/agent)提供。
             project_path: Codex 工作目录, 由工具调用方提供(默认 ``.``)。
@@ -93,8 +91,7 @@ class CodexAdapter:
     ) -> CodexResult:
         """在既有 thread 上执行一个后续 turn(必要时先 resume), 结束后释放会话。
 
-        由 MCP 工具 ``codex-reply`` 与 langchain 工具 ``codex_reply_tool``
-        调用。
+        由 MCP 工具 ``codex-reply`` 调用。
         参数:
             thread_id: ``start`` / 上次 ``reply`` 返回结果中的 thread_id;
                 每轮通过 ``AgentAdapter.resume_session`` 恢复,完成后释放

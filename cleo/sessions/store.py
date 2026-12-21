@@ -7,7 +7,7 @@
 - ``event_log.JsonlEventStore``: the append-only ``events.jsonl``;
 - ``index.SqliteSessionIndex``: ``sessions.sqlite3``, rebuildable from the manifests;
 - ``compact.CompactProjection``: ``compact.json``, memory source state and chunks;
-- ``messages``: LangChain history <-> events, and automatic titles.
+- ``messages``: legacy chat history <-> events, and automatic titles.
 
 The facade owns the rules that span them: event/manifest ordering and fsync, identity
 checks, and when projections are refreshed.
@@ -22,7 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, RLock
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from weakref import WeakValueDictionary
 
 from cleo.memory.paths import session_directory, validate_name, validate_space
@@ -38,12 +38,14 @@ from cleo.sessions.event_log import (
 from cleo.sessions.files import fsync_directory, fsync_file
 from cleo.sessions.index import SqliteSessionIndex
 from cleo.sessions.manifests import MANIFEST_SCHEMA_VERSION, JsonManifestRepository
-from cleo.sessions.messages import history_from_events, message_events, title_from_events
+from cleo.sessions.messages import (
+    StoredMessage,
+    history_from_events,
+    message_events,
+    title_from_events,
+)
 from cleo.sessions.native import NativeHistory, journal
 from cleo.sessions.rewind import REWIND_EVENT
-
-if TYPE_CHECKING:
-    from langchain_core.messages import BaseMessage
 
 __all__ = ["EVENT_SCHEMA_VERSION", "MANIFEST_SCHEMA_VERSION", "SessionStore"]
 
@@ -384,14 +386,14 @@ class SessionStore:
         session_id: str,
         space: str,
         project: str,
-        messages: list[BaseMessage],
+        messages: list[StoredMessage],
         provider: str = "cleo",
         owner_type: str = "user",
         cwd: str | None = None,
         status: str = "active",
         materialize: bool = True,
     ) -> dict[str, Any] | None:
-        """Purpose: Record a LangChain history as events, idempotent by message id.
+        """Purpose: Record a legacy chat history as events, idempotent by message id.
 
         Input: Session scope, the full history, creation metadata and the target status
         (a change appends a ``session_<status>`` event). Output: The compact payload.
@@ -426,8 +428,8 @@ class SessionStore:
         )
         return self.refresh_compact(session_id, materialize=materialize)
 
-    def load_langchain_messages(self, session_id: str) -> list[BaseMessage]:
-        """Purpose: Rebuild the LangChain history from the events, skipping rewound turns."""
+    def load_langchain_messages(self, session_id: str) -> list[StoredMessage]:
+        """Purpose: Rebuild the legacy chat history from the events, skipping rewound turns."""
         return history_from_events(self.read_events(session_id))
 
     def set_status(
