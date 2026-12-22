@@ -18,13 +18,15 @@
 | GLM | `glm` | OpenCode SDK | 配置智谱或 Z.ai 编程计划，见[配置 GLM](#配置-glm) |
 | GitHub Copilot | `copilot` | ACP | `copilot login` |
 | GitHub Copilot SDK | `copilot-sdk` | Copilot SDK | `copilot login`，使用 CLI 1.0.112 |
-| Google 个人账号 | `antigravity` | ACP | 安装 Antigravity CLI，运行 `agy acp --login` |
+| Antigravity · Google 账号 | `antigravity` | ACP | 安装 Antigravity CLI，沿用已登录的账号，也可从[账号登录](../reference/model-connections.md#账号登录)授权 |
 | Gemini API、Google Cloud | `antigravity-sdk` | Antigravity SDK | 设置 `GEMINI_API_KEY`，或配置云项目和应用默认凭据 |
 | Gemini CLI | `gemini` | ACP | 在 Gemini CLI 中完成授权 |
 | Grok | `grok` | ACP | `grok login` |
 | OpenCode | `opencode` | ACP | 在 OpenCode 中配置提供方，并在 `harnesses.json` 中设为 `"enabled": true` |
 
 客户端命令需要在桌面进程的 `PATH` 中。其他支持 [Agent Client Protocol](https://agentclientprotocol.com) 的客户端可以在 [`harnesses.json`](../reference/configuration.md#harnessesjson) 里添加。
+
+使用 Google 订阅开发时，从客户端列表选择「Antigravity · Google 账号」，再选 Gemini 模型。打开「用量」可查看客户端提供的五小时和每周已用比例。不同模型组的额度分开显示。
 
 ## 连接状态
 
@@ -59,6 +61,8 @@
 GLM 的每个会话在 `data/opencode/` 下有独立的数据库。
 
 ## 配置 Copilot SDK
+
+如果登录成功但客户端返回空模型列表，选择「Copilot default」即可让客户端决定模型。登录失败时入口仍显示未连接。
 
 SDK 1.0.35 搭配 CLI 1.0.112 使用。查找顺序是 `COPILOT_CLI_PATH`、SDK 缓存、`PATH` 上的 `copilot-1.0.112`、`copilot`。使用其他 CLI 版本时选择 `copilot`（ACP）。两个入口各自保存会话，继续旧任务时沿用原来的入口。
 

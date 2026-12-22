@@ -65,7 +65,8 @@ function UsageDialog({ client, harnesses, onLoadHarnessUsage, canOpenThread, onO
   const [now] = useState(() => Date.now());
   const reads = useRef(0);
 
-  // The plan windows are read once per opening; a harness that cannot be read shows none.
+  const harnessKey = harnesses.map(({ provider }) => provider).join();
+  // The plan windows are read once per opening, and again if the harness list arrives late; a harness that cannot be read shows none.
   useEffect(() => {
     let current = true;
     void Promise.all(harnesses.map(({ provider, label }) => onLoadHarnessUsage(provider)
@@ -75,7 +76,7 @@ function UsageDialog({ client, harnesses, onLoadHarnessUsage, canOpenThread, onO
       .then((result) => { if (current) setQuota(result.filter((item) => item.windows.length)); });
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [harnessKey]);
 
   const load = (target: UsageRange) => {
     const read = ++reads.current;
@@ -107,7 +108,7 @@ function UsageDialog({ client, harnesses, onLoadHarnessUsage, canOpenThread, onO
                     <dl className="usage-meters">
                       {item.windows.map((window, index) => (
                         <div key={`${window.minutes}:${window.scope ?? ""}:${index}`} className={window.percent >= 85 ? "high" : ""}>
-                          <dt>{windowLabel(window)}</dt>
+                          <dt title={windowLabel(window)}>{windowLabel(window)}</dt>
                           <dd>
                             <span className="usage-meter" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={window.percent}
                               aria-label={`${item.label} ${windowLabel(window)}`}><i style={{ width: `${Math.max(0, Math.min(100, window.percent))}%` }} /></span>

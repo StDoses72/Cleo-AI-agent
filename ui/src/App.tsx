@@ -35,11 +35,9 @@ import type { WorkflowDefinition, WorkflowRun } from "./workflow-types";
 import { CREATE_WORKFLOW_SKILL } from "./workflow-command";
 import { projectBranchName, useCleoWorkspace } from "./useCleoWorkspace";
 import { cleoClient } from "./services/cleoClient";
+import { usageHarnesses } from "./task-clients";
 import { useLanguage, setLanguage, type UiLanguage } from "./i18n";
 import type { ConfigStatus, Project, RepositoryFiles, Thread, UpdateState } from "./types";
-
-/** The harnesses whose signed-in accounts report plan windows. */
-const usageHarnesses = [{ provider: "codex", label: "Codex" }, { provider: "claude", label: "Claude" }];
 
 export function App() {
   const language = useLanguage();
@@ -1033,7 +1031,7 @@ export function App() {
         <UsageModal
           client={usageClient}
           open={usageOpen}
-          harnesses={usageHarnesses}
+          harnesses={usageHarnesses(workspace.runtimeCatalog?.productivityProviders)}
           onLoadHarnessUsage={(provider) => cleoClient.getHarnessUsage(provider)}
           canOpenThread={(threadId) => Boolean(workspace.snapshot?.threads.some((thread) => thread.id === threadId))}
           onOpenThread={openThread}

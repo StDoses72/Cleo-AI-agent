@@ -102,8 +102,8 @@
 .conversation-bottom .question-card { pointer-events: auto; }
 .question-card {
   width: min(var(--reading-width), calc(100% - 48px));
-  /* About a third of the window: the questions scroll inside, the conversation stays readable above. */
-  max-height: min(40vh, 380px);
+  /* Only an unusually long individual prompt needs to scroll. */
+  max-height: min(54vh, 460px);
   margin: 0 auto 8px;
   padding: 0;
   overflow: hidden;
@@ -115,19 +115,24 @@
 .question-card form { display: flex; max-height: inherit; flex-direction: column; }
 .question-card header { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--border); }
 .question-card header > svg { color: var(--muted); }
-.question-card h2 { flex: 1; margin: 0; font-size: var(--font-size-control); font-weight: 600; }
+.question-card h2 { flex: 1; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--font-size-control); font-weight: 600; }
+.question-progress { color: var(--muted); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }
 .question-card header button { display: grid; width: 26px; height: 26px; padding: 0; place-items: center; border-radius: var(--radius-sm); color: var(--muted); }
 .question-card header button:hover { color: var(--text); background: var(--surface-hover); }
 .question-card-body { min-height: 0; flex: 1; overflow-y: auto; padding: 4px 14px 8px; }
 .question-card fieldset { margin: 10px 0; }
-.question-card legend { color: var(--muted); font-size: 12px; font-weight: 600; }
-.question-card .question-text { margin: 2px 0 6px; font-size: var(--font-size-control); }
-.question-card .question-option { margin: 4px 0; padding: 8px 10px; border-radius: var(--radius-sm); }
+.question-card .question-text { max-width: 100%; margin: 0 0 6px; padding: 0; color: var(--text); font-size: var(--font-size-body); font-weight: 500; }
+.question-card .question-option { margin: 4px 0; padding: 7px 10px; overflow-wrap: anywhere; border-radius: var(--radius-sm); }
+.question-card .question-option:hover { background: var(--surface-hover); }
+.question-card .question-option small { margin-top: 1px; line-height: 1.4; }
 .question-card .question-option:has(input:checked) { border-color: var(--text); background: var(--surface-hover); }
 .question-card .question-custom { margin-top: 8px; font-size: 12px; }
 .question-card .question-custom textarea, .question-card .question-custom input { padding: 7px 9px; border-radius: var(--radius-sm); background: var(--canvas); }
 .question-card footer { margin: 0; padding: 8px 10px; border-top: 1px solid var(--border); gap: 6px; }
-.question-card footer button { height: 28px; padding: 0 12px; border-radius: var(--radius-sm); font-size: var(--font-size-caption); }
+.question-card footer button { display: inline-flex; align-items: center; gap: 3px; height: 30px; padding: 0 10px; border-radius: var(--radius-sm); font-size: var(--font-size-caption); }
+.question-card footer button:disabled { opacity: .5; cursor: default; }
+.question-card .question-previous { margin-right: auto; padding-left: 4px; border-color: transparent; }
+.question-card .question-error { margin: 0; padding: 4px 14px 10px; overflow-wrap: anywhere; }
 .question-banner { margin: 0 auto 8px; width: min(var(--reading-width), calc(100% - 48px)); border-radius: var(--radius-md); }
 /* Inline demos (#177): the frame is the demo's own page; it sets its own colours. */
 .inline-demo { position: relative; margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }

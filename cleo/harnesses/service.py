@@ -944,6 +944,8 @@ class AgentService:
                     "content": turn.error,
                     # Lets a later edit rewind the native conversation to this exact turn.
                     "data": {"turn_id": turn_key,
+                             **({"continuation_turn_ids": list(turn.continuation_turn_ids)}
+                                if getattr(turn, "continuation_turn_ids", ()) else {}),
                              **({"native_turn_id": turn.turn_id} if turn.turn_id else {})},
                 }
             )
@@ -1106,6 +1108,7 @@ class AgentService:
                 key = str(data.get("turn_id") or "")
                 if data.get("native_turn_id"):
                     known.add(str(data["native_turn_id"]))
+                    known.update(data.get("continuation_turn_ids") or ())
                     if str(event.get("type", "")).startswith("session_") and key:
                         complete.add(key)
                 if event.get("type") == "user_message" and not data.get("steer_id"):

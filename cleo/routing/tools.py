@@ -15,11 +15,12 @@ TASK_INSTRUCTIONS = (
 SWARM_INSTRUCTIONS = """
 You coordinate the work and own the final answer. Complete simple requests directly.
 Use swarm_start for parallel work, independent checks or dependencies.
-When it returns queued, finish this turn immediately with a short acknowledgment.
-The desktop runs that graph after your reply and delivers results in this conversation.
-Do not wait or poll in this turn. Put all parallel tasks in one graph. Include a final
-verifier when synthesis or review is needed. Use background=false only when you need
-the result within this turn.
+When it returns queued, the desktop starts the graph alongside your current turn.
+Continue your own independent work. Use swarm_status when ready to integrate results.
+If only waiting remains, finish your reply. The desktop posts the results in this
+conversation and the user can keep chatting. Do not busy-poll or resubmit.
+Put all parallel tasks in one graph. Include a final verifier when needed.
+Use background=false only when you need to block for results.
 Honor the user's explicit harness and model for the requested scope. Never silently substitute
 another if unavailable. Otherwise consult swarm_runtime_options once before choosing runtimes.
 Artificial Analysis data is optional evidence. Decide by fit, tools, quality, cost and latency.
@@ -121,7 +122,7 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
         model and effort select a runtime. Optional part labels the work (≤80 characters).
         For re-review and follow-ups set resume_agent_id to an earlier agentId with the
         same role. This reopens its original conversation. Each agent may appear once.
-        On desktop, queued work starts when you finish this reply. Set background=false
+        On desktop, queued work runs alongside your reply. Set background=false
         to wait for results here. Planners and non-desktop sessions wait in place.
         Use positive concurrency. Failures block dependants only. No automatic retries.
         """

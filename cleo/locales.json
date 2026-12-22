@@ -1219,6 +1219,10 @@
     "zh-CN": "Codex（ChatGPT 登录，使用 Codex 额度）",
     "en": "Codex (ChatGPT sign-in; uses Codex quota)"
   },
+  "subscriptions.antigravity_no_models": {
+    "zh-CN": "Antigravity 没有返回可选模型。请检查 Google 账号登录状态和客户端版本。",
+    "en": "Antigravity returned no selectable models. Check your Google sign-in and client version."
+  },
   "subscriptions.gemini_choose_sign_in_with_google": {
     "zh-CN": "gemini（选择 Sign in with Google）",
     "en": "gemini (choose Sign in with Google)"

@@ -619,6 +619,8 @@ export interface ModelConnectionProbe {
   status: "connected" | "manual";
   models: string[];
   message?: string;
+  /** The account's plan as the client names it; absent when the client does not say. */
+  plan?: string;
 }
 
 export type ApplyModelSettings = (operation: () => Promise<ModelSettings>) => Promise<ModelSettings>;

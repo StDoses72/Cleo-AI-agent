@@ -190,7 +190,7 @@ export function ConnectionWizard({ existing, settings, busy, onApply, onDone, ac
             <details className="ms-advanced"><summary>{tr("connectionwizard.specify_client_path")}</summary><label className="ms-field"><span>{tr("connectionwizard.client_path")}</span><input value={executable} onChange={e => setExecutable(e.target.value)} placeholder={tr("connectionwizard.automatically_find_a_locally_installed_client")} disabled={busy || login?.status === "pending"} /></label></details>
           </>}
           {step === "models" && <>
-            {probe?.status === "connected" && <div className="ms-connected"><Check />{type === "account" ? tr("connectiondetails.client_checks_passed") : tr("connectionwizard.connection_verified")}</div>}
+            {probe?.status === "connected" && <div className="ms-connected"><Check />{type === "account" ? tr("connectiondetails.client_checks_passed") : tr("connectionwizard.connection_verified")}{probe.plan ? ` · ${probe.plan}` : ""}</div>}
             <label className="ms-field"><span>{tr("connectiondetails.connection_name")}</span><input value={name} onChange={e => setName(e.target.value)} disabled={busy} /></label>
             <div className="ms-models-label">{tr("connectionwizard.select_models_to_add")}<span>{tr("connectionwizard.selected")}{chosen.length}</span></div>
             <input className="ms-model-filter" aria-label={tr("connectionwizard.filter_available_models")} placeholder={tr("connectionwizard.search_available_models")} value={modelQuery} onChange={e => setModelQuery(e.target.value)} />

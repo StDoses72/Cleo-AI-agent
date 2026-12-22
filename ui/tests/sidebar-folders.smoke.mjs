@@ -30,11 +30,8 @@ try {
         ...structuredClone(template), id: `${projectId}-extra-${index}`, projectId, title: `${projectId} 任务 ${index}`, items: [], changes: [], changeHistory: [],
       });
     };
-    // Threads that need the user are listed at the top, not in their folder; delegated subtasks
-    // are not listed at all.
-    const settled = projectId => fixture.threads.filter(thread => thread.projectId === projectId && !thread.parentId
-      && thread.status !== "attention" && thread.status !== "running" && !thread.waitingFor).length;
-    pad("cleo-agent", limit + 3 - settled("cleo-agent"));
+    const listed = fixture.threads.filter(thread => thread.projectId === "cleo-agent" && !thread.parentId).length;
+    pad("cleo-agent", limit + 3 - listed);
     pad("orbit-notes", limit + 2);
     const variant = new URLSearchParams(location.search).get("case");
     // One folder, or none: the other folders are simply not added.
@@ -174,14 +171,13 @@ try {
   await draft.waitFor();
   assert.equal(await page.locator("section[data-project-id]").count(), 0);
 
-  // Delegated subtasks: only their conversation is listed. One waiting on the user brings it to
-  // "Needs you" with the subtask's state and a count of what runs; the row opens that subtask.
+  // Waiting never moves a parent out of its folder. Its row opens the child that asked.
   await page.goto(`${server.resolvedUrls.local[0]}?case=subtasks`);
   await sidebar.waitFor();
-  const needsYou = page.getByRole("region", { name: "需要你处理", exact: true });
-  const parent = needsYou.getByRole("button", { name: "完成独立桌面 UI（等待审批 · 2 个子任务运行中）", exact: true });
+  assert.equal(await page.getByRole("region", { name: "需要你处理", exact: true }).count(), 0);
+  const parent = folder(cleo).getByRole("button", { name: "完成独立桌面 UI（等待审批 · 2 个子任务运行中）", exact: true });
   await parent.waitFor();
-  assert.equal(await folder(cleo).getByText("完成独立桌面 UI", { exact: true }).count(), 0, "Listed once");
+  assert.equal(await sidebar.getByText("完成独立桌面 UI", { exact: true }).count(), 1, "Listed once");
   for (const name of ["侧栏与导航重构", "补充回归测试", "早先失败的子任务"]) assert.equal(await sidebar.getByText(name).count(), 0);
   await sidebar.getByRole("button", { name: /^孤立的子任务/ }).waitFor();
   await parent.click();
@@ -204,12 +200,10 @@ try {
   assert.deepEqual(await page.evaluate(() => window.approvalDecisions),
     [{ thread_id: "desktop-ui", approval_id: "approval-sub", decision: "decline" }]);
   await page.getByTestId("approval-prompt").waitFor({ state: "detached" });
-  // With the approval answered, the earlier failure is what is left for the user: the row says so
-  // and now opens that sibling.
-  const failedLeft = needsYou.getByRole("button", { name: "完成独立桌面 UI（需要查看 · 2 个子任务运行中）", exact: true });
-  await failedLeft.waitFor();
-  await failedLeft.click();
-  await page.locator(".breadcrumb strong").filter({ hasText: "早先失败的子任务" }).waitFor();
+  // A stale failure in a sibling must not hijack navigation after the approval is answered.
+  const original = folder(cleo).getByRole("button", { name: /^完成独立桌面 UI（运行中 · 2 个子任务运行中）/ });
+  await original.click();
+  await page.locator(".breadcrumb strong").filter({ hasText: "完成独立桌面 UI" }).waitFor();
   await page.close();
 
   // A touch screen has no hover to reveal it: the "+" is always shown there.

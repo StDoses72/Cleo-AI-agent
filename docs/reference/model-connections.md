@@ -19,9 +19,14 @@
 | Claude Code | `claude auth login` |
 | GitHub Copilot | `copilot login` |
 | Grok | `grok login` |
+| Google · Antigravity | 安装 [Antigravity CLI](https://antigravity.google/docs/install/)，在 Cleo 选择「Antigravity」并用 Google 账号登录 |
 | Gemini CLI | 在 Gemini CLI 中授权 |
 
 账号连接与官方客户端共用凭据，登录和退出会同时影响两边。用量计入对应的账号。
+
+使用 Google AI Pro 或 Ultra 时，选择 Antigravity 并确认登录的是订阅对应的个人账号。Cleo 从客户端读取可选模型和套餐名称，客户端未提供套餐名称时留空。验证连接不会发送模型消息。可用模型和超额用量以 [Google 套餐规则](https://antigravity.google/docs/plans/) 为准。
+
+在开发任务里直接选择「Antigravity · Google 账号」即可使用 Gemini。保存连接不会切换当前会话的模型。Antigravity 暂不用于按任务统计时的只读评估。
 
 ## 管理连接
 

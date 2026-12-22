@@ -113,10 +113,88 @@ try {
     await page.getByRole("alert").filter({ hasText: "未找到 claude" }).waitFor();
     assert.equal(await page.getByRole("link", { name: "安装官方客户端", exact: true }).isVisible(), true);
   });
-  await check("the sidebar has no chat: Needs you and Development only, old chats come back from settings", async page => {
+  await check("connections: Antigravity is its own Google account, apart from Gemini CLI, and names the plan it reports", async page => {
+    await page.evaluate(async () => {
+      const { cleoClient } = await import("/src/services/cleoClient.ts");
+      window.probeCalls = [];
+      cleoClient.checkModelConnection = async value => { window.probeCalls.push(value); return { status: "connected", models: ["gemini-agy"], ...(window.plan ? { plan: window.plan } : {}) }; };
+      window.plan = "Google AI Pro";
+    });
+    await page.getByRole("button", { name: "设置", exact: true }).click();
+    await page.getByRole("button", { name: "模型连接", exact: true }).click();
+    await page.getByRole("button", { name: "新增连接", exact: true }).first().click();
+    await page.getByRole("tab", { name: "账号登录", exact: true }).click();
+    await page.getByRole("button", { name: /Gemini CLI$/ }).waitFor();
+    await page.getByRole("button", { name: /Antigravity$/ }).click();
+    await page.getByRole("checkbox", { name: "gemini-agy", exact: true }).waitFor();
+    const probe = await page.evaluate(() => window.probeCalls.at(-1));
+    assert.equal(probe.backend, "antigravity");
+    assert.equal(probe.provider, "antigravity");
+    const pane = page.locator(".ms-connect-pane");
+    assert.equal((await pane.locator(".ms-connected").innerText()).trim(), "客户端检查通过 · Google AI Pro");
+    await pane.getByRole("button", { name: "返回", exact: true }).click();
+    await pane.getByText("使用所选 Google 套餐的额度", { exact: true }).waitFor();
+    assert.match(await pane.innerText(), /不使用 Gemini API 密钥/);
+    assert.doesNotMatch(await pane.innerText(), /agy login/);
+    // Signing in runs inside Cleo and leads back to the models.
+    await pane.getByRole("button", { name: "使用 Google 账号登录" }).click();
+    await pane.locator(".ms-connected").waitFor();
+    await page.getByRole("button", { name: "添加连接", exact: true }).click();
+    const details = page.getByRole("dialog", { name: "连接详情", exact: true });
+    const manage = page.getByRole("button", { name: /^管理.*Antigravity/ });
+    await manage.click();
+    await details.getByText("Google AI Pro", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await details.waitFor({ state: "detached" });
+    // A client that names no plan leaves the row out.
+    await page.evaluate(() => { window.plan = ""; });
+    await manage.click();
+    await details.getByText("Google AI Pro", { exact: true }).waitFor({ state: "detached" });
+    await details.getByText("客户端检查通过", { exact: true }).waitFor();
+    assert.equal(await details.getByText("套餐", { exact: true }).count(), 0);
+  });
+  await check("usage: the built-in Antigravity client adds its plan windows", async page => {
+    // The catalog is read while the app starts, so the client is added to the module it is served from.
+    const openUsage = async client => {
+      await page.unroute("**/src/services/mockCleoClient.ts*");
+      await page.route("**/src/services/mockCleoClient.ts*", async route => {
+        const response = await route.fetch();
+        const source = await response.text();
+        const body = source.replace("productivityProviders: [", `productivityProviders: [{ id: "antigravity", type: "acp", client: "${client}", defaultModel: null, modelSource: "dynamic" },`);
+        assert.notEqual(body, source);
+        await route.fulfill({ response, body });
+      });
+      await page.reload();
+      await page.getByTestId("composer-input").waitFor();
+      await page.evaluate(async () => {
+        const { cleoClient } = await import("/src/services/cleoClient.ts");
+        const original = cleoClient.getHarnessUsage.bind(cleoClient);
+        window.usageReads = [];
+        cleoClient.getHarnessUsage = async provider => {
+          window.usageReads.push(provider);
+          return provider === "antigravity" ? { windows: [
+            { minutes: 300, percent: 25, resetsAt: Math.floor(Date.now() / 1000) + 3600, scope: "Gemini Models" },
+            { minutes: 10080, percent: 0, resetsAt: null, scope: "Claude and GPT models" },
+          ] } : original(provider);
+        };
+      });
+      await page.getByTestId("open-usage").click();
+      await page.getByTestId("usage-quota").waitFor();
+      return page.getByTestId("usage-quota").locator(".usage-card");
+    };
+    const cards = await openUsage("agy");
+    assert.deepEqual(await cards.locator("strong").allInnerTexts(), ["Codex", "Claude", "Antigravity"]);
+    assert.match(await cards.last().innerText(), /5 小时 · Gemini Models[\s\S]*25%/);
+    assert.equal(await cards.last().locator("dt, dd").evaluateAll(nodes =>
+      nodes.every(node => node.scrollWidth <= node.clientWidth)), true);
+    // A custom client that borrows the name is not asked for the Google account's usage.
+    assert.equal(await (await openUsage("opencode")).count(), 2);
+    assert.equal(await page.evaluate(() => window.usageReads.includes("antigravity")), false);
+  });
+  await check("the sidebar keeps all tasks under Development, old chats come back from settings", async page => {
     const list = page.getByTestId("thread-list");
     assert.deepEqual(await list.locator(":scope > .sidebar-section").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label"))),
-      ["需要你处理", "开发"]);
+      ["开发"]);
     assert.equal(await page.getByRole("button", { name: /新对话|新建对话/ }).count(), 0);
     // Conversations kept by an earlier reset are offered under storage and maintenance once the backend reports them.
     await page.evaluate(async () => {
@@ -402,7 +480,13 @@ try {
       cleoClient.readTimelineContent = async (_thread, _item, field, offset) => {
         if (field !== "output") throw new Error(`Unexpected field: ${field}`);
         window.readerCalls.push(offset);
-        if (offset && !failed) { failed = true; throw new Error("reader offline"); }
+        if (offset && !failed) {
+          failed = true;
+          queueMicrotask(() => queueMicrotask(() => {
+            document.querySelector(".history-reader-content").dispatchEvent(new Event("scroll", { bubbles: true }));
+          }));
+          throw new Error("reader offline");
+        }
         if (offset === 8192 && !window.repeatedReaderEdge) {
           window.repeatedReaderEdge = true;
           queueMicrotask(() => queueMicrotask(() => {
@@ -420,6 +504,7 @@ try {
     await dialog.getByText(/Tool output/).waitFor();
     await dialog.locator(".history-reader-content").evaluate(element => { element.scrollTop = element.scrollHeight; });
     await dialog.getByRole("alert").filter({ hasText: "reader offline" }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.readerCalls), [0, 4096]);
     await dialog.getByRole("button", { name: "重试", exact: true }).click();
     await page.waitForFunction(() => window.readerCalls.length === 3);
     await dialog.locator(".history-reader-content").evaluate(element => { element.scrollTop = element.scrollHeight; });

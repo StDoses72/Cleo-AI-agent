@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
@@ -53,6 +54,7 @@ from cleo.harnesses.provider import (
     SubmissionUncertainError,
     TurnRejectedError,
 )
+from cleo.harnesses.questions import normalize_questions
 from cleo.harnesses.rewind import locate_turn
 from cleo.i18n import tr
 from cleo.integrations.codex_home import isolated_codex_config
@@ -72,6 +74,38 @@ _SERVICE_TIER_LABELS = {"fast": "Fast", "ultrafast": "Ultrafast"}
 _TOOL_ITEM_TYPES = {
     "commandExecution", "mcpToolCall", "dynamicToolCall", "collabAgentToolCall", "serverRequest",
 }
+
+
+def _async_questions(item: dict) -> list[dict]:
+    """Codex 0.179 sends async questions as structured agent messages, without an RPC."""
+    raw = item.get("questions")
+    if (item.get("delivery") != "async" or not item.get("id")
+            or not isinstance(raw, list) or not 1 <= len(raw) <= 12):
+        return []
+    rows = []
+    for index, question in enumerate(raw):
+        if not isinstance(question, dict):
+            return []
+        options = question.get("options") or []
+        if not isinstance(options, list):
+            return []
+        rows.append({"id": str(index), "question": question.get("title"),
+                     "options": [{"label": label} for label in options]})
+    try:
+        return normalize_questions(rows)
+    except ValueError:
+        return []  # Keep the native text visible for an unsupported shape.
+
+
+def _question_reply(item_id: str, questions: list[dict], answers: dict) -> str:
+    """Send the native question identifiers and custom answers together as user input."""
+    entries = [{
+        "questionItemId": json.dumps(["request_user_input_async", item_id, index],
+                                     separators=(",", ":")),
+        "question": question["question"], "answer": answers[question["id"]][0],
+    } for index, question in enumerate(questions)]
+    payload = json.dumps(entries, ensure_ascii=False).replace("<", "\\u003c")
+    return f"<send_user_message_question_reply>\n{payload}\n</send_user_message_question_reply>"
 
 
 def _missing_rollout(error: JsonRpcError, native_id: str) -> bool:
@@ -403,26 +437,36 @@ class CodexProvider:
                 approval_event if runtime.approvals.questions.enabled and on_event else None,
             )
             turn_started = asyncio.Event()
+            stopping = False
+            followups: list[str] = []
+            waiting: list[asyncio.Task[str | None]] = []
 
-            async def run_turn() -> AsyncTurnHandle:
+            async def answer(turn, item_id: str, questions: list[dict]) -> str | None:
+                if stopping:
+                    return None
+                answers = await runtime.approvals.questions.ask(questions, native_id=item_id)
+                if not answers or stopping:
+                    return None
+                message = _question_reply(item_id, questions, answers)
+                if runtime.active_turn is turn:
+                    try:
+                        await self.steer(session_id, message, turn.id)
+                        return None
+                    except SteerRejected:
+                        # The native turn ended first. A lost acknowledgement, by
+                        # contrast, must propagate rather than send the answer twice.
+                        pass
+                return message
+
+            async def stream(turn: AsyncTurnHandle) -> None:
                 nonlocal final_response, status, error
-                client_id, runtime.next_client_message_id = runtime.next_client_message_id, None
-                try:
-                    turn = await self._start_turn(runtime, prompt, client_id)
-                except JsonRpcError as refused:
-                    # The app-server answered with an error: no turn was started.
-                    raise TurnRejectedError(str(refused)) from refused
-                except (TransportClosedError, OSError, TimeoutError) as lost:
-                    # The request may have reached the app-server before the connection broke.
-                    raise await self._uncertain_submission(runtime, client_id, lost) from lost
-                finally:
-                    turn_started.set()
                 runtime.active_turn = turn
                 await emit_event(on_event, AgentEvent(
                     provider=self.name, type="runtime_turn_started",
                     data={"native_turn_id": turn.id},
                 ))
                 message_phases: dict[str, str] = {}
+                question_ids: set[str] = set()
                 async for notification in turn.stream():
                     data = self._notification_data(notification.payload)
                     started_item = data.get("item")
@@ -430,10 +474,21 @@ class CodexProvider:
                         isinstance(started_item, dict)
                         and started_item.get("type") == "agentMessage"
                     ):
+                        if runtime.approvals.questions.callback and (
+                            questions := _async_questions(started_item)
+                        ):
+                            item_id = str(started_item["id"])
+                            if item_id not in question_ids:
+                                question_ids.add(item_id)
+                                reply = answer(turn, item_id, questions)
+                                waiting.append(asyncio.create_task(reply))
+                            continue
                         message_phases[str(started_item.get("id"))] = str(
                             started_item.get("phase") or "",
                         )
                     if notification.method == "item/agentMessage/delta":
+                        if data.get("itemId") in question_ids:
+                            continue
                         data["phase"] = message_phases.get(str(data.get("itemId")), "")
                     if notification.method == "item/completed":
                         item = data.get("item")
@@ -461,7 +516,38 @@ class CodexProvider:
                     ):
                         response_parts.append(event.text)
                     await emit_event(on_event, event)
-                return turn
+                runtime.active_turn = None
+
+            async def run_turn() -> AsyncTurnHandle:
+                nonlocal final_response, status, error
+                client_id, runtime.next_client_message_id = runtime.next_client_message_id, None
+                try:
+                    first = await self._start_turn(runtime, prompt, client_id)
+                except JsonRpcError as refused:
+                    raise TurnRejectedError(str(refused)) from refused
+                except (TransportClosedError, OSError, TimeoutError) as lost:
+                    raise await self._uncertain_submission(runtime, client_id, lost) from lost
+                finally:
+                    turn_started.set()
+                await stream(first)
+                while waiting and status == "completed" and not stopping:
+                    # Keep the picker alive even when the model finished before the
+                    # user answered. Continue in the same thread and Cleo turn.
+                    replies = await asyncio.gather(*waiting)
+                    waiting.clear()
+                    message = "\n".join(reply for reply in replies if reply)
+                    if stopping or not message:
+                        break
+                    final_response, status, error = None, "failed", None
+                    response_parts.clear()
+                    turn_started.clear()
+                    try:
+                        next_turn = await self._start_turn(runtime, message)
+                    finally:
+                        turn_started.set()
+                    followups.append(next_turn.id)
+                    await stream(next_turn)
+                return first
 
             turn_task = asyncio.create_task(run_turn())
             try:
@@ -469,6 +555,7 @@ class CodexProvider:
                 # until interruption delivers turn/completed and drains it.
                 turn = await asyncio.shield(turn_task)
             except asyncio.CancelledError:
+                stopping = True
                 await runtime.approvals.questions.cancel_all()
                 await runtime.approvals.cancel_pending()
                 await turn_started.wait()
@@ -482,7 +569,10 @@ class CodexProvider:
                     await runtime.client.close()
                     await asyncio.gather(turn_task, return_exceptions=True)
                 runtime.active_turn = None
+                stopping = True
                 await runtime.approvals.questions.cancel_all()
+                if waiting:
+                    await asyncio.gather(*waiting, return_exceptions=True)
                 runtime.approvals.questions.callback = None
                 await runtime.approvals.cancel_pending()
                 runtime.approvals.unbind()
@@ -491,6 +581,7 @@ class CodexProvider:
         return ProviderTurn(
             native_session_id=runtime.thread.id,
             turn_id=turn.id,
+            continuation_turn_ids=tuple(followups),
             status=status,
             response=response,
             error=error,
@@ -1335,6 +1426,12 @@ class CodexProvider:
         config = (memory.codex_config(approval_mode=approval_mode or self._approval_mode,
                                       computer_client=computer_client)
                   if memory else None)
+        # In default mode Codex otherwise omits the question tool from the model's
+        # catalog. Only interactive Cleo roots have a user to answer it.
+        if isinstance(memory, MemoryMcp) and current_swarm_role.get() == "root":
+            config = replace(config, config_overrides=(
+                *config.config_overrides, "features.default_mode_request_user_input=true",
+            ))
         client = self._client(config, legacy=legacy)
         client._cleo_computer_client = computer_client
         async_client = getattr(client, "_client", None)

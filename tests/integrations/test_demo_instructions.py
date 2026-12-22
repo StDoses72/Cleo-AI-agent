@@ -89,6 +89,8 @@ def test_codex_threads_start_and_resume_with_the_users_instructions_then_cleos(
     expected = codex_developer_instructions()
     assert expected.startswith("Answer tersely.\n\n# Running inside Cleo")
     _assert_demo_format(expected)
+    assert "`request_user_input`" in expected and "`AskUserQuestion`" not in expected
+    assert "`AskUserQuestion`" in host_guidance("en")
 
     calls = []
 

@@ -534,9 +534,15 @@ async def run_swarm(service, tasks: list[dict], concurrency: int = 4, *,
                 _launch(db, anchor_item_id, {"tasks": tasks, "concurrency": concurrency}, run=key)
         _save(db, run, states.values(), specs)
         if dispatch_id:
+            # Wake the desktop only after the entire graph has committed. The final
+            # lookup at turn end also handles older MCP processes without this hint.
+            try:
+                (root / f"{key}.ready").touch()
+            except OSError:
+                pass
             return {**_view(db, run, states), "status": "queued",
-                    "guidance": "End this turn now. The desktop will run the graph in the "
-                                "background and post its results. Do not poll or resubmit."}
+                    "guidance": "Continue independent work in parallel. If only waiting "
+                                "remains, finish your reply. Results will be posted here."}
         return await _execute(service, db, run, specs, states, graph)
 
 
@@ -558,6 +564,7 @@ def desktop_slot(state_path, parent):
             finally:
                 desktop_dispatch.reset(token)
     finally:
+        (root / f"{key}.ready").unlink(missing_ok=True)
         # Leave the persistent lease of a real graph intact. An ordinary chat
         # turn has no graph, so its one-shot reservation can be removed.
         if not _has_run(root, key):
@@ -569,6 +576,17 @@ def _has_run(root, key):
         return False
     with _database(root) as db:
         return bool(db.execute("SELECT 1 FROM runs WHERE id=?", (key,)).fetchone())
+
+
+async def wait_for_dispatch(state_path, parent, key, foreground_done):
+    """The MCP tool runs in a separate process. Ordinary chat never needs a database poll."""
+    ready = _root(state_path, parent) / f"{key}.ready"
+    while not foreground_done.is_set() and not ready.is_file():
+        try:
+            await asyncio.wait_for(foreground_done.wait(), 0.2)
+        except TimeoutError:
+            continue
+    return queued_graph(state_path, parent, key)
 
 
 def queued_graph(state_path, parent, key):

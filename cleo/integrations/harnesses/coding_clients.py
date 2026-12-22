@@ -61,6 +61,18 @@ class CopilotProvider(McpProvider):
                 models = await client.list_models()
         except Exception:
             raise RuntimeError(self.setup) from None
+        if not models:
+            # A signed-in CLI can run its default model even without a catalog.
+            # TaskSession.model maps "default" to None for the SDK.
+            default = self.settings.model or "default"
+            return tuple(
+                HarnessModel(
+                    identifier, "Copilot default" if identifier == "default" else identifier,
+                    "GitHub Copilot", identifier == default, None, (),
+                    availability_source="config",
+                )
+                for identifier in dict.fromkeys([default, *self.settings.models])
+            )
         return tuple(
             HarnessModel(m.id, m.name, "GitHub Copilot", self.settings.model == m.id, None, ())
             for m in models

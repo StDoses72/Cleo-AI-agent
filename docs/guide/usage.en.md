@@ -5,7 +5,7 @@
 | To see | Look at |
 | --- | --- |
 | How full the context is | The ring beside the send button: the latest request's input as a share of the context window, cache included |
-| Subscription quota and reset time | Open the ring for the quota windows of your Codex or Claude account |
+| Subscription quota and reset time | Open the ring or **Usage** in the sidebar for the windows reported by Codex, Claude, or Antigravity |
 | Tokens used over time | **Usage** at the bottom of the sidebar |
 
 ## The usage report

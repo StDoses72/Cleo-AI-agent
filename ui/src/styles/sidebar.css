@@ -176,42 +176,6 @@
   background: var(--surface-active);
 }
 
-.thread-context {
-  overflow: hidden;
-  max-width: 90px;
-  flex: 0 0 auto;
-  color: var(--muted);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Rows in "needs you" / "running": the title keeps the full first line; project and state below. */
-.thread-row.two-line .thread-row-select {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  column-gap: 7px;
-  row-gap: 1px;
-  padding-top: 5px;
-  padding-bottom: 5px;
-}
-
-.thread-row.two-line .thread-meta { grid-row: 1; align-self: center; }
-.thread-row.two-line .thread-meta:empty { display: block; width: 0; }
-.thread-row.two-line .thread-title-line { grid-column: 2; }
-
-.thread-subline {
-  display: flex;
-  min-width: 0;
-  grid-column: 2;
-  align-items: center;
-  gap: 6px;
-}
-
-.thread-row.two-line .thread-context { max-width: none; flex: 0 1 auto; }
-.thread-row.two-line .thread-subline .thread-state { visibility: visible; }
-
 /* A workflow's node sessions, once unfolded; deep trees keep enough width for the name. */
 .thread-children { display: flex; flex-direction: column; padding-left: clamp(0px, 100% - 150px, 14px); }
 .thread-row.child-row .thread-row-select { min-height: 26px; }
@@ -230,7 +194,6 @@
   font-variant-numeric: tabular-nums;
 }
 /* On the selected row's darker background, metadata steps up a shade to keep its contrast. */
-.thread-row.active .thread-context,
 .thread-row.active .thread-harness,
 .thread-row.active .thread-state.running { color: var(--text-soft); }
 

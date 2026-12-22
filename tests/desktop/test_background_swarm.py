@@ -9,6 +9,7 @@ import pytest
 from cleo.config.settings import CodexHarnessSettings, ProductivitySettings
 from cleo.desktop.projection import timeline_from_events
 from cleo.harnesses.adapter import AgentAdapter
+from cleo.harnesses.approvals import PermissionBroker
 from cleo.harnesses.capabilities import Capability
 from cleo.harnesses.models import AgentEvent
 from cleo.harnesses.provider import ProviderTurn
@@ -18,8 +19,11 @@ from cleo.routing.tools import tool_functions
 from tests.desktop.test_task_questions import QuestionProvider, _service
 
 
-@pytest.mark.parametrize("automatic", [False, True])
-@pytest.mark.parametrize("stop", ["foreground", "background", "neither"])
+@pytest.mark.parametrize(("automatic", "stop"), [
+    (False, "foreground"), (False, "background"), (False, "neither"),
+    (True, "foreground"), (True, "background"), (True, "neither"),
+    (True, "during_dispatch"), (True, "worker_first"),
+])
 def test_original_conversation_and_worker_steer_and_stop_independently(
     tmp_path, monkeypatch, automatic, stop,
 ):
@@ -29,9 +33,17 @@ def test_original_conversation_and_worker_steer_and_stop_independently(
     key = "c" * 32
     root.delegation_parent_key = lambda _: key
     started, chatting, finish, answer = (asyncio.Event() for _ in range(4))
+    release_parent, detached = asyncio.Event(), asyncio.Event()
     worker = QuestionProvider()
     worker.capabilities = root.capabilities = frozenset({Capability.NATIVE_STEER})
     worker.steer, root.steer = AsyncMock(return_value=None), AsyncMock(return_value=None)
+    check_approval = automatic and stop == "neither"
+    approval_seen = asyncio.Event()
+    broker = PermissionBroker("codex")
+    if check_approval:
+        worker.capabilities |= {Capability.USER_APPROVALS}
+        broker.enabled = True
+        worker.resolve_approval = lambda _, key, decision: broker.resolve(key, decision)
     tasks = [{"id": "check", "prompt": "verify the change", "role": "verifier"}]
 
     def build(path, settings, session_store, **kwargs):
@@ -48,6 +60,9 @@ def test_original_conversation_and_worker_steer_and_stop_independently(
         await on_event(AgentEvent(provider="codex", type="runtime_turn_started",
                                   data={"native_turn_id": "worker-turn"}))
         started.set()
+        if check_approval:
+            broker.callback = on_event
+            assert await broker.ask(broker.request(command="example")) == "decline"
         await finish.wait()
         return ProviderTurn("worker-native", "worker-turn", "completed", response="verified")
 
@@ -59,7 +74,13 @@ def test_original_conversation_and_worker_steer_and_stop_independently(
             tools = {f.__name__: f for f in tool_functions(binding, routing)}
             result = await tools["swarm_start"](tasks)
             assert result["status"] == "queued", result
-            assert not started.is_set()
+            # The coordinator still owns its turn when the worker becomes available.
+            await release_parent.wait()
+            status = await tools["swarm_status"](result["swarm_id"])
+            if stop == "worker_first":
+                assert status["tasks"][0]["output"] == "verified"
+            else:
+                assert status["tasks"][0]["status"] == "running"
             return ProviderTurn("main-native", "dispatch", "completed", response="delegated")
         await on_event(AgentEvent(provider="codex", type="runtime_turn_started",
                                   data={"native_turn_id": "chat-turn"}))
@@ -79,6 +100,10 @@ def test_original_conversation_and_worker_steer_and_stop_independently(
         async def send(token, text):
             async def emit(event):
                 events[token].append(event)
+                if event.get("backgroundRunId") == "team":
+                    detached.set()
+                if event["type"] == "approval-request":
+                    approval_seen.set()
             await desk.stream_turn(thread_id=parent, prompt=text, attachments=[],
                                    emit=emit, run_id=token)
 
@@ -89,10 +114,43 @@ def test_original_conversation_and_worker_steer_and_stop_independently(
         if team.done():
             await team
         assert started.is_set(), events
+        if automatic:
+            assert not detached.is_set()
+            snapshot = await desk.load_thread(thread_id=parent, activate=False)
+            assert snapshot["activeRunId"] == "team"
+            assert desk.store.load_manifest(parent)["undo_checkpoint_shared"]
+            if check_approval:
+                await asyncio.wait_for(approval_seen.wait(), 3)
+            if stop == "worker_first":
+                finish.set()
+                while (await desk.list_swarms(thread_id=parent))[0]["status"] == "running":
+                    await asyncio.sleep(.01)
+                release_parent.set()
+                await team
+                assert not desk._runs.any_running()
+                items = timeline_from_events(desk.store.read_events(parent))
+                assert sum(item.get("content") == "verified" for item in items) == 1
+                return
+            if stop == "during_dispatch":
+                await desk.cancel_run(thread_id=parent, run_id="team")
+                await team
+                assert not desk._runs.any_running()
+                assert not desk.store.load_manifest(parent).get("swarm_background_run_id")
+                run, = await desk.list_swarms(thread_id=parent)
+                assert run["status"] == "cancelled"
+                return
+            release_parent.set()
+        await asyncio.wait_for(detached.wait(), 5)
         snapshot = await desk.load_thread(thread_id=parent, activate=False)
         assert snapshot["backgroundRunId"] == "team" and not snapshot["activeRunId"]
         run, = await desk.list_swarms(thread_id=parent)
         child = run["tasks"][0]["threadId"]
+        if check_approval:
+            request, = desk._runs.pending_approvals(parent)
+            assert request["originThreadId"] == child
+            await desk.resolve_approval(thread_id=parent, approval_id=request["id"],
+                                        decision="decline")
+            assert len([e for e in events["team"] if e["type"] == "approval-request"]) == 1
         view = await desk.load_thread(thread_id=child, activate=False)
         assert view["activeRunId"] and view["steerReady"]
         chat = asyncio.create_task(send("chat", "how is it going?"))

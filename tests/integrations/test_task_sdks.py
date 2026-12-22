@@ -251,6 +251,38 @@ def test_glm_never_uses_an_unrelated_provider(tmp_path, monkeypatch):
     asyncio.run(scenario())
 
 
+def test_copilot_empty_catalog_only_offers_default_after_authentication(tmp_path, monkeypatch):
+    from contextlib import asynccontextmanager
+
+    sdk = provider("copilot-sdk")
+    auth = SimpleNamespace(isAuthenticated=False)
+    client = SimpleNamespace(get_auth_status=AsyncMock(return_value=auth),
+                             list_models=AsyncMock(return_value=[]))
+
+    @asynccontextmanager
+    async def connected():
+        yield client
+
+    monkeypatch.setattr(sdk, "_client", connected)
+    monkeypatch.setattr(sdk, "check_connection", AsyncMock())
+
+    async def scenario():
+        with pytest.raises(RuntimeError):
+            await sdk.list_models()
+        client.list_models.assert_not_awaited()
+        auth.isAuthenticated = True
+        default, = await sdk.list_models()
+        assert default.id == "default" and default.is_default
+        assert default.availability_source == "config"
+        session = await sdk.create_session(str(tmp_path), default.id)
+        assert sdk.sessions[session.id].model is None
+        await sdk.close(session.id)
+        client.list_models.return_value = [SimpleNamespace(id="vendor-id", name="Vendor")]
+        assert [m.id for m in await sdk.list_models()] == ["vendor-id"]
+
+    asyncio.run(scenario())
+
+
 def test_copilot_never_retries_or_leaks_stderr(tmp_path, monkeypatch):
     from contextlib import asynccontextmanager
 

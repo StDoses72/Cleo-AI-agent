@@ -26,6 +26,13 @@ RUNTIMES = {
         "login": "codex login",
         "docs": "https://learn.chatgpt.com/docs/auth",
     },
+    "antigravity": {
+        "label": "Google · Antigravity",
+        "command": "agy",
+        "args": ["acp"],
+        "login": "agy login",
+        "docs": "https://antigravity.google/docs/install/",
+    },
     "gemini": {
         "label": "Google · Gemini CLI",
         "command": "gemini",
@@ -165,6 +172,7 @@ def runtime_environment() -> dict[str, str]:
         "XAI_API_KEY",
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
+        "GOOGLE_GEMINI_BASE_URL",
         "GOOGLE_GENAI_USE_VERTEXAI",
         "GOOGLE_GENAI_USE_GCA",
         "CLAUDE_CODE_OAUTH_TOKEN",
@@ -226,7 +234,7 @@ def create_runtime(profile: AgentProfile, instructions: str = ""):
         return ClaudeCliProvider(profile, instructions)
     preset = RUNTIMES[profile.backend]
     args = list(preset["args"])
-    if profile.model != "default":
+    if profile.model != "default" and profile.backend != "antigravity":
         # Older ACP agents lack session/config_options; the CLI flag still selects the model.
         args = ["--model", profile.model, *args]
     return AcpProvider(
@@ -306,5 +314,11 @@ async def inspect_connection(profile: AgentProfile) -> dict:
     # session/new verifies authentication, whereas initialize alone need not do so.
     provider = create_runtime(profile)
     async with asyncio.timeout(45):
+        if profile.backend == "antigravity":
+            from tempfile import TemporaryDirectory
+
+            # A login check needs neither project customizations nor MCP servers.
+            with TemporaryDirectory() as root:
+                return await provider.inspect_antigravity_account(root)
         models = await provider.list_models(str(settings.active_directory_profile.root_path))
     return {"status": "connected", "models": [item.id for item in models]}
