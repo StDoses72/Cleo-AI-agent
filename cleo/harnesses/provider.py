@@ -75,6 +75,8 @@ class ProviderTurn:
     response: str | None = None
     error: str | None = None
     events: tuple[AgentEvent, ...] = ()
+    # Native turns used to deliver late answers within the original Cleo turn.
+    continuation_turn_ids: tuple[str, ...] = ()
 
 
 class AgentProvider(Protocol):

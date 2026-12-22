@@ -480,7 +480,13 @@ try {
       cleoClient.readTimelineContent = async (_thread, _item, field, offset) => {
         if (field !== "output") throw new Error(`Unexpected field: ${field}`);
         window.readerCalls.push(offset);
-        if (offset && !failed) { failed = true; throw new Error("reader offline"); }
+        if (offset && !failed) {
+          failed = true;
+          queueMicrotask(() => queueMicrotask(() => {
+            document.querySelector(".history-reader-content").dispatchEvent(new Event("scroll", { bubbles: true }));
+          }));
+          throw new Error("reader offline");
+        }
         if (offset === 8192 && !window.repeatedReaderEdge) {
           window.repeatedReaderEdge = true;
           queueMicrotask(() => queueMicrotask(() => {
@@ -498,6 +504,7 @@ try {
     await dialog.getByText(/Tool output/).waitFor();
     await dialog.locator(".history-reader-content").evaluate(element => { element.scrollTop = element.scrollHeight; });
     await dialog.getByRole("alert").filter({ hasText: "reader offline" }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.readerCalls), [0, 4096]);
     await dialog.getByRole("button", { name: "重试", exact: true }).click();
     await page.waitForFunction(() => window.readerCalls.length === 3);
     await dialog.locator(".history-reader-content").evaluate(element => { element.scrollTop = element.scrollHeight; });

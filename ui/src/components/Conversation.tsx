@@ -499,6 +499,7 @@ export function Conversation({
   const [readerError, setReaderError] = useState("");
   const [readerLoading, setReaderLoading] = useState(false);
   const readerRequest = useRef(false);
+  const readerFailed = useRef(false);
   const readerNext = useRef(0);
   const readerDialog = useRef<HTMLDialogElement>(null);
   const readerViewport = useRef<HTMLDivElement>(null);
@@ -506,6 +507,7 @@ export function Conversation({
   const closeReader = () => {
     readerGeneration.current++;
     readerRequest.current = false;
+    readerFailed.current = false;
     readerNext.current = 0;
     setReader(null); setReaderError(""); setReaderLoading(false);
   };
@@ -514,6 +516,7 @@ export function Conversation({
   const readContent = async (item: TimelineItem, field: string, offset = 0) => {
     if (!thread || (offset > 0 && (readerRequest.current || offset !== readerNext.current))) return;
     const generation = ++readerGeneration.current;
+    readerFailed.current = false;
     readerRequest.current = true; setReaderLoading(true);
     setReaderError("");
     if (!offset) {
@@ -528,14 +531,19 @@ export function Conversation({
           text: offset ? (current?.text ?? "") + content.text : content.text }));
       }
     } catch (error) {
-      if (generation === readerGeneration.current) setReaderError(error instanceof Error ? error.message : tr("conversation.could_not_read_the_full_content"));
+      if (generation === readerGeneration.current) {
+        // A queued scroll or animation frame can run before React commits the error.
+        // Leave this offset for the user's explicit retry.
+        readerFailed.current = true;
+        setReaderError(error instanceof Error ? error.message : tr("conversation.could_not_read_the_full_content"));
+      }
     } finally {
       if (generation === readerGeneration.current) { readerRequest.current = false; setReaderLoading(false); }
     }
   };
   const loadReaderEdge = () => {
     const view = readerViewport.current;
-    if (!reader || !view || readerLoading || readerError || reader.next >= reader.total) return;
+    if (!reader || !view || readerLoading || readerFailed.current || reader.next >= reader.total) return;
     if (view.scrollHeight - view.scrollTop - view.clientHeight < 240) void readContent(reader.item, reader.field, reader.next);
   };
   useEffect(() => {

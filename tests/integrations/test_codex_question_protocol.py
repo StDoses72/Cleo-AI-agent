@@ -18,6 +18,11 @@ from cleo.integrations.harnesses.memory import MemoryMcp
 @pytest.mark.parametrize("approval", ["user", "deny_all"])
 def test_default_mode_questions_reach_cleo_and_return_to_codex(tmp_path, monkeypatch, approval):
     requests = []
+    offered = {}
+    async_questions = [
+        {"title": "Which style?", "options": ["Simple", "Detailed"]},
+        {"title": "What name?"},
+    ]
     questions = [
         {"id": "style", "header": "Style", "question": "Which style?", "options": [
             {"label": "Simple", "description": "One page"},
@@ -38,10 +43,23 @@ def test_default_mode_questions_reach_cleo_and_return_to_codex(tmp_path, monkeyp
             if self.headers.get("Content-Encoding") == "gzip":
                 body = gzip.decompress(body)
             requests.append(json.loads(body))
+            if len(requests) == 1:
+                tools = list(requests[0].get("tools", []))
+                for field in requests[0]["input"]:
+                    if field["type"] == "additional_tools":
+                        tools.extend(field["tools"])
+                for tool in tools:
+                    for nested in tool.get("tools", [tool]):
+                        offered[nested.get("name")] = tool["name"] if "tools" in tool else None
+            name = ("request_user_input_async" if "request_user_input_async" in offered
+                    else "request_user_input")
             item = ({
-                "type": "function_call", "name": "request_user_input",
+                "type": "function_call", "name": name,
+                **({"namespace": offered[name]} if offered.get(name) else {}),
                 "id": "fc_choose", "call_id": "choose",
-                "arguments": json.dumps({"questions": questions}),
+                "arguments": json.dumps({
+                    "questions": async_questions if name.endswith("_async") else questions,
+                }),
             } if len(requests) == 1 else {
                 "type": "message", "id": "msg_done", "role": "assistant",
                 "content": [{"type": "output_text", "text": "Done."}],
@@ -85,24 +103,44 @@ def test_default_mode_questions_reach_cleo_and_return_to_codex(tmp_path, monkeyp
         session = await provider.create_session(str(tmp_path), model="gpt-6.3-astra")
         await provider.enable_questions(session.id)
 
+        async def send_answer(request):
+            if "request_user_input_async" in offered and approval == "user":
+                # The same picker must work even after the model has stopped generating.
+                while provider._sessions[session.id].active_turn is not None:
+                    await asyncio.sleep(.01)
+            first, second = request["questions"]
+            await provider.resolve_question(
+                session.id, request["id"], {first["id"]: ["Simple"], second["id"]: ["Lake"]},
+            )
+
+        responses = []
+
         async def emit(event):
             if event.type == "question_request":
                 observed.append(event.data)
-                await provider.resolve_question(
-                    session.id, event.data["id"], {"style": ["Simple"], "name": ["Lake"]},
-                )
+                responses.append(asyncio.create_task(send_answer(event.data)))
 
         try:
             result = await provider.prompt(session.id, "Ask for two details.", emit)
+            await asyncio.gather(*responses)
             assert result.status == "completed", result.error
+            assert result.response == "Done."
+            if "request_user_input_async" in offered and approval == "user":
+                assert len(result.continuation_turn_ids) == 1
         finally:
             await provider.close(session.id)
 
     try:
         asyncio.run(asyncio.wait_for(scenario(), 30))
-        assert "request_user_input" in [tool.get("name") for tool in requests[0]["tools"]]
         request, = observed
-        assert [q["id"] for q in request["questions"]] == ["style", "name"]
+        assert [q["question"] for q in request["questions"]] == ["Which style?", "What name?"]
+        if "request_user_input_async" in offered:
+            assert request["questions"][1]["options"] == []
+            answers = [item for item in requests[-1]["input"]
+                       if item.get("role") == "user" and "Lake" in str(item)]
+            assert len(answers) == 1 and "Simple" in str(answers)
+            return
+        assert "request_user_input" in offered
         output, = [item["output"] for item in requests[-1]["input"]
                    if item["type"] == "function_call_output" and item["call_id"] == "choose"]
         assert json.loads(output)["answers"] == {
@@ -112,3 +150,77 @@ def test_default_mode_questions_reach_cleo_and_return_to_codex(tmp_path, monkeyp
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+@pytest.mark.parametrize("when", ["live", "late", "cancel"])
+def test_async_question_has_one_picker_and_no_duplicate_answer(when):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from cleo.integrations.harnesses.codex import _CodexRuntime
+
+    async def scenario():
+        item = {"id": "choose", "type": "agentMessage", "delivery": "async",
+                "phase": "final_answer", "text": "Which style?",
+                "questions": [{"title": "Which style?", "options": ["Simple", "Detailed"]}]}
+        asked = asyncio.Event()
+        delivered = asyncio.Event()
+        finished = asyncio.Event()
+
+        def notification(method, **params):
+            return SimpleNamespace(method=method, payload=SimpleNamespace(params=params))
+
+        async def steer(text):
+            assert "Simple" in text and "choose" in text
+            delivered.set()
+            return SimpleNamespace(turn_id="first")
+
+        async def stream():
+            yield notification("item/started", item=item)
+            yield notification("item/completed", item=item)
+            if when == "live":
+                await delivered.wait()
+            yield notification("turn/completed", turn={"status": "completed"})
+            finished.set()
+
+        async def followup():
+            yield notification("turn/completed", turn={"status": "completed"})
+
+        start = AsyncMock(side_effect=[
+            SimpleNamespace(id="first", stream=stream, steer=steer),
+            SimpleNamespace(id="second", stream=followup),
+        ])
+        provider = CodexProvider(None)
+        provider._sessions["s"] = _CodexRuntime(
+            SimpleNamespace(), SimpleNamespace(id="s", turn=start),
+        )
+        await provider.enable_questions("s")
+        events = []
+
+        async def receive(event):
+            events.append(event)
+            if event.type == "question_request":
+                asked.set()
+
+        task = asyncio.create_task(provider.prompt("s", "ask", receive))
+        await asked.wait()
+        if when != "live":
+            await finished.wait()
+        request, = provider.pending_questions("s")
+        if when == "cancel":
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        else:
+            await provider.resolve_question("s", request["id"], {"0": ["Simple"]})
+            result = await task
+            assert result.turn_id == "first"
+            assert result.continuation_turn_ids == (("second",) if when == "late" else ())
+        assert delivered.is_set() == (when == "live")
+        assert start.await_count == (2 if when == "late" else 1)
+        assert not provider.pending_questions("s")
+        assert [e.type for e in events if e.type != "runtime_turn_started"] == [
+            "question_request", "question_response",
+        ]
+
+    asyncio.run(asyncio.wait_for(scenario(), 3))
