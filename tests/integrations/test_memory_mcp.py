@@ -328,6 +328,7 @@ def test_codex_create_resume_and_fork_preserve_mcp(tmp_path, codex_clients):
 
         def check(session):
             config = tomllib.loads("\n".join(clients[-1].config.config_overrides))
+            assert config["features"]["default_mode_request_user_input"] is True
             _assert_bound(store, provider, session, config["mcp_servers"]["cleo"]["args"])
 
         created = await provider.create_session(str(tmp_path))
@@ -383,6 +384,8 @@ def test_prewarmed_root_and_resumed_worker_never_share_codex_tools(tmp_path, cod
         config = tomllib.loads("\n".join(client.config.config_overrides))
         assert set(config["mcp_servers"]) == {"cleo"}
         assert ("--swarm-parent-key" in config["mcp_servers"]["cleo"]["args"]) is (index == 0)
+        enabled = config.get("features", {}).get("default_mode_request_user_input", False)
+        assert enabled is (index == 0)
         assert client.closed
 
 

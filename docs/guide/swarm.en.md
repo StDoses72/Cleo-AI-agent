@@ -25,7 +25,9 @@ Workers share the project directory; the planner assigns an owner to each file a
 
 ## Keep talking while it runs
 
-The swarm runs in the background and you can keep sending messages in the same conversation. Each conversation runs one swarm at a time.
+Each conversation runs one swarm at a time. When the main assistant delegates, workers can start before the assistant finishes its reply. For example, ask “Handle the backend while Opus builds the frontend.” You can steer the assistant while it works. Once it finishes replying, you can keep chatting while workers finish. Results appear on the turn that started the work.
+
+Stopping the original turn before the main reply ends also stops the workers it launched. Once that reply ends, you can stop subsequent replies and the background swarm independently.
 
 | To | Do this |
 | --- | --- |
@@ -33,7 +35,7 @@ The swarm runs in the background and you can keep sending messages in the same c
 | Stop the swarm | The stop button on the progress row |
 | Steer the main conversation | Select **Steer** there |
 | Steer one worker | Open its session from the card and select **Steer** there |
-| Handle approvals and questions | Open them from **Needs you** in the sidebar, which goes straight to the subtask |
+| Handle approvals and questions | Select the task marked as waiting in its project to open the conversation that asked |
 
 Swarms run in Cleo's backend: they continue when you close the window and stop when you quit the app.
 

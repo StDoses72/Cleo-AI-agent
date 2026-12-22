@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
@@ -1335,6 +1335,12 @@ class CodexProvider:
         config = (memory.codex_config(approval_mode=approval_mode or self._approval_mode,
                                       computer_client=computer_client)
                   if memory else None)
+        # In default mode Codex otherwise omits the question tool from the model's
+        # catalog. Only interactive Cleo roots have a user to answer it.
+        if isinstance(memory, MemoryMcp) and current_swarm_role.get() == "root":
+            config = replace(config, config_overrides=(
+                *config.config_overrides, "features.default_mode_request_user_input=true",
+            ))
         client = self._client(config, legacy=legacy)
         client._cleo_computer_client = computer_client
         async_client = getattr(client, "_client", None)

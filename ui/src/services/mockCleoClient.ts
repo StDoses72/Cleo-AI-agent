@@ -1200,7 +1200,7 @@ export class MockCleoClient implements CleoClient {
     return this.getModelSettings();
   }
   async getSubscriptionCatalog(): Promise<SubscriptionRuntime[]> {
-    return ["codex", "gemini", "copilot", "grok", "claude_code"].map((backend) => ({ backend, label: backend, login: `${backend} login`, docs: "https://example.com" }));
+    return ["codex", "antigravity", "gemini", "copilot", "grok", "claude_code"].map((backend) => ({ backend, label: backend, login: `${backend === "antigravity" ? "agy" : backend} login`, docs: "https://example.com" }));
   }
   async checkSubscription(_profile: ModelProfileInput): Promise<{ status: string; models: string[] }> {
     return { status: "connected", models: ["demo-model"] };

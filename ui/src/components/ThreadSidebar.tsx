@@ -11,6 +11,7 @@ import {
   ChevronRight,
   CircleAlert,
   CircleDot,
+  MessageCircleQuestion,
   FileClock,
   Folder,
   FolderOpen,
@@ -82,14 +83,9 @@ interface FolderGroup {
   worktrees: FolderGroup[];
 }
 
-/** Waiting on the user (approval, answer) or stopped needing a look. */
-function needsYou(thread: Thread) {
-  return Boolean(thread.waitingFor) || thread.status === "attention";
-}
-
-/** A live request comes before an older failure. Keep the first entry on ties. */
-function attentionTarget(current: Thread, candidate?: Thread) {
-  return candidate && (!needsYou(current) || (!current.waitingFor && candidate.waitingFor)) ? candidate : current;
+/** Only a live request opens a subtask. Old failures never divert a click on its parent. */
+function requestTarget(thread: Thread, child?: Thread) {
+  return thread.waitingFor || !child ? thread : child;
 }
 
 /** What a conversation's folded subtasks add to its row: the first that needs the user, and how many run. */
@@ -103,10 +99,7 @@ function worktreeParentPath(project: Project) {
   return at > 0 ? path.slice(0, at) : null;
 }
 
-/** Purpose: The one navigation column. Primary actions sit at the top; below, every task is listed exactly once:
- * work waiting on the user under "needs you" (with its project named), everything else under
- * development grouped by project. Rows stay flat; indentation alone shows what belongs where.
- */
+/** Tasks stay in their project when they need an answer or an approval. */
 export function ThreadSidebar({
   view,
   projects,
@@ -204,7 +197,7 @@ export function ThreadSidebar({
       for (const child of childrenOf.get(parent.id) ?? []) {
         if (child.workflowSession || seen.has(child.id)) continue;
         seen.add(child.id);
-        if (needsYou(child)) into.waiting = into.waiting ? attentionTarget(into.waiting, child) : child;
+        if (child.waitingFor) into.waiting ??= child;
         if (child.status === "running") into.running += 1;
         collect(child, into, seen);
       }
@@ -216,8 +209,7 @@ export function ThreadSidebar({
     }
     return result;
   }, [threads, childrenOf]);
-  const needsYouHere = (thread: Thread) => needsYou(thread) || Boolean(folded.get(thread.id)?.waiting);
-  const openTarget = (thread: Thread) => attentionTarget(thread, folded.get(thread.id)?.waiting).id;
+  const openTarget = (thread: Thread) => requestTarget(thread, folded.get(thread.id)?.waiting).id;
   /** Work under way, or waiting on the user, cannot be put away until it ends. */
   const busy = (thread: Thread) => thread.status === "running" || Boolean(thread.waitingFor);
   const [rowMenu, setRowMenu] = useState<RowMenuState | null>(null);
@@ -232,12 +224,10 @@ export function ThreadSidebar({
   const development = useMemo(() => {
     const folderProjects = projectsInSpace(projects, "productivity").filter((project) => !isGeneralProject(project));
     const folderIds = new Set(folderProjects.map((project) => project.id));
-    // Work waiting on the user is listed once, at the top; a running thread stays where it lives.
-    const inSpace = topLevel.filter((thread) => !needsYouHere(thread));
     // Folder-less threads, and threads whose folder is no longer listed, are plain rows.
-    const loose = inSpace.filter((thread) => !folderIds.has(thread.projectId));
+    const loose = topLevel.filter((thread) => !folderIds.has(thread.projectId));
     const group = (project: Project): FolderGroup => ({
-      project, threads: inSpace.filter((thread) => thread.projectId === project.id), worktrees: [],
+      project, threads: topLevel.filter((thread) => thread.projectId === project.id), worktrees: [],
     });
     const normalized = (project: Project) => project.path.replaceAll("\\", "/").replace(/\/+$/, "");
     const parents = new Map(folderProjects.map((project) => [normalized(project), project.id]));
@@ -249,11 +239,8 @@ export function ThreadSidebar({
     }
     const nested = new Set([...groups.values()].flatMap((entry) => entry.worktrees.map((child) => child.project.id)));
     const folders = folderProjects.filter((project) => !nested.has(project.id)).map((project) => groups.get(project.id)!);
-    return { loose, folders, count: inSpace.length };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, topLevel, folded]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const waitingOnYou = useMemo(() => topLevel.filter(needsYouHere), [topLevel, folded]);
+    return { loose, folders, count: topLevel.length };
+  }, [projects, topLevel]);
   /** The node sessions of a workflow's conversation, indented under its row once unfolded. */
   const renderChildren = (parent: Thread, visited = new Set<string>()): ReactNode => {
     if (visited.has(parent.id) || !openWorkflows.includes(parent.id)) return null;
@@ -273,7 +260,6 @@ export function ThreadSidebar({
       </div>
     );
   };
-  const projectById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
 
   const renderFolder = (group: FolderGroup, draftProject: Project | undefined, worktree: boolean): ReactNode => {
     const folderLabel = worktree ? (group.project.branch ?? projectLabel(group.project)) : projectLabel(group.project);
@@ -379,29 +365,6 @@ export function ThreadSidebar({
       </nav>
 
       <div className="thread-list" data-testid="thread-list">
-        {([["section:attention", tr("sidebar.needs_you"), waitingOnYou]] as const)
-          .map(([id, label, rows]) => rows.length ? (
-            <SidebarSection key={id} id={id} label={label} count={rows.length}
-              collapsed={collapsed.includes(id)} onToggle={() => toggleCollapsed(id)}>
-              {rows.map((thread) => (
-                <Fragment key={`${id}-${thread.id}`}>
-                  <ThreadRow
-                    thread={thread}
-                    context={projectLabel(projectById.get(thread.projectId))}
-                    active={threadView && thread.id === shownActiveId}
-                    disclosure={disclosureOf(thread)}
-                    subtasks={folded.get(thread.id)}
-                    unread={unreadThreadIds.includes(thread.id)}
-                    onClick={() => onSelectThread(openTarget(thread))}
-                    onDelete={() => onDeleteThread(thread)}
-                    onMenu={openRowMenu(thread)}
-                  />
-                  {renderChildren(thread)}
-                </Fragment>
-              ))}
-            </SidebarSection>
-          ) : null)}
-
         <SidebarSection id={DEVELOPMENT} label={tr("app.development")} count={count}
           collapsed={collapsed.includes(DEVELOPMENT)} onToggle={() => toggleCollapsed(DEVELOPMENT)}
           action={(
@@ -570,11 +533,9 @@ function ThreadRows({
   disclosureOf?: (thread: Thread) => Disclosure | undefined;
   folded?: Map<string, FoldedSubtasks>;
 }) {
-  // The selected thread is never hidden behind "显示更多": past the limit it is listed on its
-  // own, after the short list, rather than unfolding every row.
-  const activeIndex = threads.findIndex((thread) => thread.id === activeThreadId);
-  const shown = expanded.includes(id) ? threads
-    : activeIndex >= limit ? [...threads.slice(0, limit), threads[activeIndex]] : threads.slice(0, limit);
+  // A live prompt remains reachable beyond the short list, in its chronological position.
+  const shown = expanded.includes(id) ? threads : threads.filter((thread, index) =>
+    index < limit || thread.id === activeThreadId || thread.waitingFor || folded?.get(thread.id)?.waiting);
   return (
     <>
       {shown.map((thread) => (
@@ -585,7 +546,7 @@ function ThreadRows({
             disclosure={disclosureOf?.(thread)}
             subtasks={folded?.get(thread.id)}
             unread={unreadThreadIds.includes(thread.id)}
-            onClick={() => onSelectThread(thread.id)}
+            onClick={() => onSelectThread(requestTarget(thread, folded?.get(thread.id)?.waiting).id)}
             onDelete={() => onDeleteThread(thread)}
             onMenu={onMenu?.(thread)}
           />
@@ -603,7 +564,6 @@ function ThreadRows({
 
 function ThreadRow({
   thread,
-  context,
   child = false,
   active,
   unread = false,
@@ -614,9 +574,6 @@ function ThreadRow({
   subtasks,
 }: {
   thread: Thread;
-  /** Where the thread lives, shown in the "in progress" list where rows leave their folders.
-   * Such rows take two lines, so the title is never squeezed by the project and state. */
-  context?: string;
   /** A workflow node session, indented under its conversation with its harness and model. */
   child?: boolean;
   /** The row has sessions folded under it: a workflow's conversation and its node sessions. */
@@ -631,7 +588,7 @@ function ThreadRow({
   onMenu?: (event: MouseEvent<HTMLElement>) => void;
 }) {
   const harness = harnessLabel(thread.runtime);
-  const state = attentionTarget(thread, subtasks?.waiting);
+  const state = requestTarget(thread, subtasks?.waiting);
   const status = state.waitingFor ? "attention" : state.status;
   const identity = thread.swarmRole ? [tr(`swarms.${thread.swarmRole}`), thread.swarmAgentId].filter(Boolean).join(" · ") : "";
   const hint = [identity, thread.summary, thread.runtime?.model
@@ -645,7 +602,7 @@ function ThreadRow({
   const childModel = child ? [thread.runtime?.provider, thread.runtime?.model].filter(Boolean).join(" · ") : "";
   return (
     <div
-      className={`thread-row ${active ? "active" : ""} ${unread ? "unread" : ""} ${context ? "two-line" : ""} ${child ? "child-row" : ""}`}
+      className={`thread-row ${active ? "active" : ""} ${unread ? "unread" : ""} ${child ? "child-row" : ""}`}
       data-status={status}
       data-unread={unread || undefined}
       data-swarm-role={thread.swarmRole}
@@ -664,6 +621,7 @@ function ThreadRow({
         <span className="thread-meta" title={stateLabel || undefined}>
           {child && status !== "running" && status !== "attention" ? <CornerDownRight size={12} className="thread-child-mark" />
             : status === "running" ? <span className="thread-status-dot" />
+            : state.waitingFor === "question" ? <MessageCircleQuestion size={13} />
             : status === "attention" ? <CircleAlert size={13} />
             : unread ? <span className="thread-unread-dot" /> : null}
         </span>
@@ -672,13 +630,8 @@ function ThreadRow({
           {subtasks?.running ? <small className="thread-subtasks" title={running}><Bot size={12} />{subtasks.running}</small> : null}
         </span>
         {/* Work that needs the user says so in words; a run is the dot alone (its label is read aloud). */}
-        {context ? (
-          <span className="thread-subline">
-            <small className="thread-context">{context}</small>
-            {stateLabel && status !== "running" ? <small className={`thread-state ${status}`}>{stateLabel}</small> : null}
-          </span>
-        ) : status === "attention"
-          ? <small className={`thread-state ${status}`}>{stateLabel}</small>
+        {state.waitingFor
+          ? <small className="thread-state attention">{stateLabel}</small>
           : harness ? <small className="thread-harness" title={childModel || undefined}>{harness}</small> : null}
       </button>
       <button

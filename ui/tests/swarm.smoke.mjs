@@ -255,7 +255,7 @@ try {
   await sidebar.getByRole("button", { name: /^完成独立桌面 UI（/ }).click();
   await page.locator(".breadcrumb strong").filter({ hasText: "完成独立桌面 UI" }).waitFor();
   await send(`/swarm ${JSON.stringify({ tasks: [{ id: "gate", part: "提交前确认", prompt: "提交前需要审批" }] })}`);
-  const waiting = page.getByRole("region", { name: "需要你处理", exact: true })
+  const waiting = page.getByRole("region", { name: "开发", exact: true })
     .getByRole("button", { name: /^完成独立桌面 UI（等待审批/ });
   // Asked before the subtask poll lists the worker, the turn's own refresh brings it in: two run now.
   await waiting.and(page.getByRole("button", { name: /2 个子任务运行中/ })).waitFor();

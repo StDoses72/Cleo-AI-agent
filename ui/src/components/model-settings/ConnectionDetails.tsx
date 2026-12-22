@@ -6,7 +6,7 @@ import type { ApplyModelSettings, ModelProfileSummary, ModelSettings } from "../
 import { billingLabel, isAccount, modelLabel, profileLabel, profileModels, providerInfo } from "./catalog";
 import { ModelDialog } from "./ModelDialog";
 
-export type ConnectionStatus = { state: "connected" | "manual" | "error" | "checking"; message?: string };
+export type ConnectionStatus = { state: "connected" | "manual" | "error" | "checking"; message?: string; plan?: string };
 
 export function ConnectionDetails({ profile, settings, busy, status, onStatus, onApply, onReconnect, onClose }: {
   profile: ModelProfileSummary; settings: ModelSettings; busy: boolean; status?: ConnectionStatus;
@@ -19,6 +19,8 @@ export function ConnectionDetails({ profile, settings, busy, status, onStatus, o
   const anchor = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const generation = useRef(0);
+  // The last plan read stays on screen while the connection is checked again.
+  const plan = useRef(status?.plan);
   const used = settings.activeAgent === profile.name;
   // Hovering an unused connection has nothing to say; its popover opens only for the confirmation.
   const popoverShown = popover === "pinned" || (popover === "hint" && used);
@@ -38,11 +40,17 @@ export function ConnectionDetails({ profile, settings, busy, status, onStatus, o
   };
   const check = async () => {
     const request = ++generation.current;
-    onStatus({ state: "checking" });
+    onStatus({ state: "checking", plan: plan.current });
     try {
       const result = await cleoClient.checkModelConnection({ profileId: profile.name });
-      if (alive.current && request === generation.current) onStatus({ state: result.status, message: result.message });
-    } catch (error) { if (alive.current && request === generation.current) onStatus({ state: "error", message: error instanceof Error ? error.message : tr("connectiondetails.verification_failed") }); }
+      if (!alive.current || request !== generation.current) return;
+      plan.current = result.plan;
+      onStatus({ state: result.status, message: result.message, plan: result.plan });
+    } catch (error) {
+      if (!alive.current || request !== generation.current) return;
+      plan.current = undefined;
+      onStatus({ state: "error", message: error instanceof Error ? error.message : tr("connectiondetails.verification_failed") });
+    }
   };
   return <ModelDialog title={tr("connectiondetails.connection_details")} onClose={() => { if (!busy) onClose(); }} onEscape={() => {
     if (popover !== "hidden") setPopover("hidden"); else if (!busy) onClose();
@@ -53,6 +61,7 @@ export function ConnectionDetails({ profile, settings, busy, status, onStatus, o
         <div><dt>{tr("connectiondetails.provider")}</dt><dd>{providerInfo(profile).name}</dd></div>
         <div><dt>{tr("connectiondetails.connection_status")}</dt><dd>{status?.state === "connected" ? (isAccount(profile) ? tr("connectiondetails.client_checks_passed") : tr("connectiondetails.verified")) : status?.state === "checking" ? tr("connectiondetails.verifying") : status?.state === "error" ? tr("connectiondetails.needs_checking") : status?.state === "manual" ? tr("connectiondetails.not_verified") : tr("connectiondetails.configured")}</dd></div>
         <div><dt>{isAccount(profile) ? tr("connectiondetails.usage_source") : "API Key"}</dt><dd>{isAccount(profile) ? billingLabel(profile) : profile.hasApiKey ? tr("connectiondetails.saved") : tr("connectiondetails.not_configured")}</dd></div>
+        {status?.plan && <div><dt>{tr("connectiondetails.plan")}</dt><dd>{status.plan}</dd></div>}
         <div><dt>{tr("connectiondetails.configured_models")}</dt><dd>{profileModels(profile).length} {tr("memoryview.items")}</dd></div>
       </dl>
       <div className="ms-detail-models">{profileModels(profile).map(id => <span key={id}>{modelLabel(id)}</span>)}</div>

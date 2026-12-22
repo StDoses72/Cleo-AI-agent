@@ -2103,6 +2103,14 @@
     "zh-CN": "使用 Gemini CLI 配额",
     "en": "Uses Gemini CLI quota"
   },
+  "catalog.uses_google_plan_quota": {
+    "zh-CN": "使用所选 Google 套餐的额度",
+    "en": "Uses your Google plan's quota"
+  },
+  "catalog.antigravity_sign_in_note": {
+    "zh-CN": "通过 Antigravity 官方客户端登录，不使用 Gemini API 密钥。",
+    "en": "Signs in through the official Antigravity client, without a Gemini API key."
+  },
   "catalog.use_your_account_s_available_cli_quota_through_the_official_client": {
     "zh-CN": "通过官方客户端使用账号可用的 CLI 配额。",
     "en": "Use your account's available CLI quota through the official client."
@@ -2190,6 +2198,10 @@
   "connectiondetails.configured": {
     "zh-CN": "已配置",
     "en": "Configured"
+  },
+  "connectiondetails.plan": {
+    "zh-CN": "套餐",
+    "en": "Plan"
   },
   "connectiondetails.usage_source": {
     "zh-CN": "用量来源",
@@ -3174,6 +3186,14 @@
   "questiondialog.answer_later": {
     "zh-CN": "稍后回答",
     "en": "Answer later"
+  },
+  "questiondialog.previous": {
+    "zh-CN": "上一题",
+    "en": "Back"
+  },
+  "questiondialog.next": {
+    "zh-CN": "下一题",
+    "en": "Next"
   },
   "questiondialog.submit_answer": {
     "zh-CN": "提交答案",
@@ -5751,10 +5771,6 @@
     "zh-CN": "只提交这个任务改动的文件",
     "en": "Commit only the files this task changed"
   },
-  "sidebar.needs_you": {
-    "zh-CN": "需要你处理",
-    "en": "Needs you"
-  },
   "sidebar.running": {
     "zh-CN": "运行中",
     "en": "Running"
@@ -6231,6 +6247,10 @@
     "zh-CN": "在 Qwen Code 中用 /auth 选择账号和模型。默认沿用客户端配置。",
     "en": "Use /auth in Qwen Code to select the account and model. The default follows the CLI."
   },
+  "taskClients.minimaxAcp": {
+    "zh-CN": "运行 mcode login 并确认地区。Cleo 通过 ACP 读取模型并接收审批请求。",
+    "en": "Run mcode login and confirm your region. Cleo reads models and receives approval requests through ACP."
+  },
   "taskClients.minimax": {
     "zh-CN": "运行 mcode login 并确认地区。SDK 使用原生 Smart 策略，不会在 Cleo 中逐次询问。",
     "en": "Run mcode login and confirm your region. The SDK uses native Smart permissions without per-action prompts in Cleo."
@@ -6259,13 +6279,17 @@
     "zh-CN": "在 Claude Code 中用 /login 检查当前账号。",
     "en": "Use /login in Claude Code to confirm the active account."
   },
+  "taskClients.agyLabel": {
+    "zh-CN": "Antigravity · Google 账号",
+    "en": "Antigravity · Google account"
+  },
   "taskClients.agy": {
-    "zh-CN": "个人账号使用 agy acp --login。",
-    "en": "Use agy acp --login for a personal account."
+    "zh-CN": "个人账号用量按所选 Google 套餐计算。在“模型连接”中新增 Antigravity 账号即可登录。",
+    "en": "Personal account usage follows your Google plan. Sign in by adding an Antigravity account under Model connections."
   },
   "taskClients.agySdk": {
-    "zh-CN": "使用 Gemini API 密钥或 Google Cloud 项目。请单独确认计费。",
-    "en": "Uses a Gemini API key or Google Cloud project. Check billing separately."
+    "zh-CN": "使用 Gemini API 密钥或 Google Cloud 项目，按 API 用量计费，不使用 Google 账号的套餐额度。",
+    "en": "Uses a Gemini API key or Google Cloud project. Billed per API usage, separate from your Google account plan."
   },
   "taskClients.gemini": {
     "zh-CN": "检查 Gemini CLI 授权。个人订阅请先查看 Antigravity 客户端。",

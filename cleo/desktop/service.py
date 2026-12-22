@@ -1043,7 +1043,7 @@ class DesktopService:
         (self._handoff_state("named").add if run_id else self._handoff_state("named").discard)(
             thread_id)
         slot = ExitStack()
-        dispatch_id = None
+        dispatch = None
         steering = None
         try:
             if manifest["space"] == "productivity" and prompt.split(maxsplit=1)[0] == "/workflow":
@@ -1090,10 +1090,15 @@ class DesktopService:
             await self._claim_workspace(manifest)
             if (not self._runs.background_id(thread_id) and not manifest.get("parent_session_id")
                     and not authoring and hasattr(self.store, "memory_root")):
+                from cleo.desktop.swarm_runs import dispatched_turn
                 from cleo.routing.swarm import desktop_slot
 
                 state = Path(self.store.memory_root) / ".routing"
                 dispatch_id = slot.enter_context(desktop_slot(state, thread_id))
+                foreground_done = asyncio.Event()
+                dispatch = asyncio.create_task(dispatched_turn(
+                    self, manifest, emit, active_run_id, state, dispatch_id, foreground_done,
+                ))
             terminal = None
 
             async def run_event(event):
@@ -1176,17 +1181,9 @@ class DesktopService:
                 if authoring:
                     await self._workflow_runs.propose(manifest, emit)
                 await emit(terminal)
-                if dispatch_id:
-                    from cleo.desktop.swarm_runs import background_turn
-                    from cleo.routing.swarm import execute_queued, queued_graph
-
-                    graph = queued_graph(state, thread_id, dispatch_id)
-                    if graph:
-                        await background_turn(
-                            self, manifest, emit, active_run_id, graph[0]["anchorItemId"],
-                            lambda service: execute_queued(service, graph),
-                            selection=graph[0].get("selection"),
-                        )
+                if dispatch is not None:
+                    foreground_done.set()
+                    await dispatch
         except asyncio.CancelledError:
             # /archive can be cancelled while opening its replacement task.
             job = self._runs.background.get(thread_id)
@@ -1196,6 +1193,10 @@ class DesktopService:
             await emit({"type": "error", "message": tr("service.the_current_run_was_cancelled")})
         finally:
             try:
+                if dispatch is not None:
+                    if not dispatch.done():
+                        dispatch.cancel()
+                    await asyncio.gather(dispatch, return_exceptions=True)
                 slot.close()
                 if steering is not None:
                     await steering.close()

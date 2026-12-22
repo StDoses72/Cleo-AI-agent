@@ -1236,7 +1236,7 @@ function TimelineEntry({
     saved={savedWorkflows.some((saved) => saved.id === item.definition.id)} onOpen={onOpenWorkflow ? () => onOpenWorkflow(item.definition) : undefined} />;
   if (item.type === "question") return <section className="question-history" data-testid="question-history">
     <strong>{item.request.status === "answered" ? tr("conversation.agent_question_answered") : item.request.status === "pending" ? tr("conversation.waiting_for_an_answer") : item.request.status === "cancelled" ? tr("conversation.question_cancelled") : tr("conversation.this_question_has_expired_ask_the_agent_to_send_it_again")}</strong>
-    {item.request.questions.map(question => <div key={question.id}><p>{question.question}</p>
+    {item.request.status !== "pending" && item.request.questions.map(question => <div key={question.id}><p>{question.question}</p>
       {item.request.answers?.[question.id] && <p className="question-history-answer">{question.secret ? tr("conversation.hidden") : item.request.answers[question.id].join("、")}</p>}</div>)}
   </section>;
   if (item.type === "message") {

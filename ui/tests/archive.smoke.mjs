@@ -149,7 +149,8 @@ try {
   await settings.getByText("没有已归档的项目或任务。").waitFor();
   await settings.getByRole("button", { name: "关闭设置" }).click();
   await cleo.waitFor();
-  await row("完成独立桌面 UI（需要查看）").waitFor();
+  await row("完成独立桌面 UI").waitFor();
+  assert.equal(await row("完成独立桌面 UI（需要查看）").count(), 0, "Old child failures stay in the conversation");
   await row("完成独立桌面 UI").click({ button: "right" });
   assert.equal(await menu.getByRole("menuitem", { name: "归档" }).isDisabled(), false, "A failed subtask does not block archiving");
   await page.keyboard.press("Escape");

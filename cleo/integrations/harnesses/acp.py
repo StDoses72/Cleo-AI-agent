@@ -30,6 +30,7 @@ from cleo.harnesses.capabilities import PROVIDER_CAPABILITIES
 from cleo.harnesses.control import HarnessModel, SessionOptions
 from cleo.harnesses.models import AgentEvent, EventCallback, emit_event
 from cleo.harnesses.provider import ProviderSession, ProviderTurn
+from cleo.i18n import tr
 from cleo.integrations.harnesses.memory import MemoryMcp
 from cleo.routing.scope import can_delegate, current_swarm_role
 
@@ -360,8 +361,41 @@ class AcpProvider:
     async def check_connection(self, project_path: str) -> None:
         """Start the configured command and complete a short-lived ACP handshake."""
         resolved_path = str(Path(project_path).expanduser().resolve())
+        if self._client == "agy":
+            await self.inspect_antigravity_account(resolved_path)
+            return
         _connection, manager, _host, _initialize = await self._connect(resolved_path)
         await manager.__aexit__(None, None, None)
+
+    async def inspect_antigravity_account(self, project_path: str) -> dict:
+        """Only session/new confirms login. Read its catalog without switching models."""
+        connection, manager, _, _ = await self._connect(project_path)
+        try:
+            created = await connection.new_session(cwd=project_path, mcp_servers=[])
+            option = self._config_option(
+                tuple(created.config_options or ()), option_id=self._spec.model_config_id,
+                category="model", fallback_id="model",
+            )
+            payload = self._config_payload(option) if option else {}
+            choices = self._select_options(payload.get("options", []))
+            if not choices:
+                raise ValueError(tr("subscriptions.antigravity_no_models"))
+            result = {"status": "connected", "models": [value for value, _, _ in choices]}
+            # Only expose the optional plan label, never other account metadata.
+            info = (getattr(created, "field_meta", None) or {}).get("antigravity")
+            tier = info.get("tier") if isinstance(info, dict) else None
+            if isinstance(tier, dict) and isinstance(tier.get("name"), str):
+                result["plan"] = tier["name"].strip()[:100]
+            return result
+        finally:
+            await manager.__aexit__(None, None, None)
+
+    async def account_usage(self):
+        if self._client != "agy":
+            raise NotImplementedError("This ACP client has no account usage reader.")
+        from cleo.integrations.harnesses.antigravity_usage import read_usage
+
+        return await read_usage(self._spec.command, self._environment())
 
     async def list_models(self, project_path: str) -> tuple[HarnessModel, ...]:
         """Read model-specific effort levels from a short-lived ACP session."""
@@ -553,7 +587,7 @@ class AcpProvider:
 
     async def _interactive_mode(self, connection, session_id: str, options: tuple) -> tuple:
         """Route native approvals through Cleo, including after session/load."""
-        key = {"qwen": "mode", "mcode": "permissionMode"}.get(self._client)
+        key = {"qwen": "mode", "mcode": "permissionMode", "agy": "mode"}.get(self._client)
         if key is None:
             return options
         for option in options:
@@ -616,12 +650,15 @@ class AcpProvider:
                 category="model",
                 fallback_id="model",
             )
-            if model == "default" and self._client in {"qwen", "mcode"}:
+            if model == "default" and self._client in {"qwen", "mcode", "agy"}:
                 model = None
+            if model and self._client == "agy" and model_option is None:
+                raise ValueError(tr("subscriptions.antigravity_no_models"))
             if model and model_option is not None:
                 payload = self._config_payload(model_option)
                 model = self._model_value(model, payload)
-                if self._client not in {"qwen", "mcode"} or model != payload.get("currentValue"):
+                if (self._client not in {"qwen", "mcode", "agy"}
+                        or model != payload.get("currentValue")):
                     response = await connection.set_config_option(
                         str(payload.get("id") or ""), created.session_id, model,
                     )
@@ -874,6 +911,16 @@ class AcpProvider:
             await runtime.connection.cancel(session_id)
         await runtime.manager.__aexit__(None, None, None)
 
+    def _environment(self) -> dict[str, str]:
+        if self._spec.replace_env:
+            return self._spec.env
+        if self._client == "agy":
+            from cleo.integrations.subscriptions import runtime_environment
+
+            # Use the same GUI search path and account defaults as the login check.
+            return {**runtime_environment(), **self._spec.env}
+        return {**os.environ, **self._spec.env}
+
     async def _connect(self, project_path: str) -> tuple[Any, Any, _AcpClientHost, Any]:
         """spawn agent 子进程并完成 ACP initialize/authenticate 握手。
 
@@ -891,9 +938,7 @@ class AcpProvider:
         if self._spec.approval_mode:
             host.approval_mode = self._spec.approval_mode
             host.approval_mode_explicit = True
-        environment = (
-            self._spec.env if self._spec.replace_env else {**os.environ, **self._spec.env}
-        )
+        environment = self._environment()
         command = shutil.which(self._spec.command, path=environment.get("PATH"))
         if command is None:
             raise FileNotFoundError(

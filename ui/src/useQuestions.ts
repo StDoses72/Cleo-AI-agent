@@ -6,10 +6,11 @@ import { cleoClient } from "./services/cleoClient";
 import type { QuestionRequest, Thread } from "./types";
 
 export type QuestionDraft = Record<string, { selected: string[]; text: string }>;
+type Draft = { step: number; values: QuestionDraft };
 
 export function useQuestions(thread: Thread | null, update: (id: string, fn: (t: Thread) => Thread) => void) {
   const [requests, setRequests] = useState<QuestionRequest[]>([]);
-  const [drafts, setDrafts] = useState<Record<string, QuestionDraft>>({});
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string[]>([]);
@@ -65,12 +66,25 @@ export function useQuestions(thread: Thread | null, update: (id: string, fn: (t:
     for (const id of ids) owners.current.delete(id);
   };
   const current = requests.find(q => q.threadId === thread?.id && q.status === "pending") ?? null;
+  const key = current ? requestKey(current.threadId, current.id) : "";
+  const { step, values: draft } = drafts[key] ?? { step: 0, values: {} };
+  const question = current?.questions[step];
+  const value = question && Object.hasOwn(draft, question.id)
+    ? draft[question.id] : { selected: [], text: "" };
+  const answered = Boolean(value.selected.length || value.text.trim());
+  const last = step + 1 === current?.questions.length;
+  const edit = (values: QuestionDraft, page: number) => {
+    if (!current || sending.current.has(key) || !current.questions[page]) return;
+    setDrafts(d => ({ ...d, [key]: { step: page, values } }));
+    if (errors[key]) setErrors(e => ({ ...e, [key]: "" }));
+  };
   const submit = async () => {
     const request = current;
-    if (!request) return;
-    const key = requestKey(request.threadId, request.id);
-    if (sending.current.has(key)) return;
-    const draft = drafts[key] ?? {};
+    if (!request || !answered || sending.current.has(key)) return;
+    if (!last) {
+      edit(draft, step + 1);
+      return;
+    }
     const answers = Object.fromEntries(request.questions.map(q => {
       const value = draft[q.id] ?? { selected: [], text: "" };
       const text = value.text.trim();
@@ -83,18 +97,22 @@ export function useQuestions(thread: Thread | null, update: (id: string, fn: (t:
     setErrors(errors => ({ ...errors, [key]: "" }));
     try {
       await cleoClient.resolveQuestion(request.threadId, request.id, answers);
-      resolve(request.threadId, { id: request.id, status: "answered", answers });
+      const visible = { ...answers };
+      for (const q of request.questions) if (q.secret) visible[q.id] = [tr("conversation.hidden")];
+      resolve(request.threadId, { id: request.id, status: "answered", answers: visible });
     } catch (failure) {
       setErrors(errors => ({ ...errors, [key]: failure instanceof Error ? failure.message : tr("usequestions.submission_failed_you_can_retry") }));
     } finally { sending.current.delete(key); setBusy(current => current.filter(value => value !== key)); }
   };
-  const key = current ? requestKey(current.threadId, current.id) : "";
   return { current, pending: requests.filter(q => q.status === "pending"), receive, resolve, finish, submit, restore,
     version: (threadId: string) => revision.current.get(threadId),
     open: Boolean(current && !collapsed[key]), busy: busy.includes(key),
     error: current ? errors[key] : undefined,
-    draft: current ? drafts[key] ?? {} : {},
-    setDraft: (draft: QuestionDraft) => { if (current) setDrafts(d => ({ ...d, [key]: draft })); },
+    question, value, step, last, answered,
+    previous: () => edit(draft, step - 1),
+    change: (next: QuestionDraft[string], advance = false) => {
+      if (question) edit({ ...draft, [question.id]: next }, advance && !last ? step + 1 : step);
+    },
     collapse: () => { if (current) setCollapsed(c => ({ ...c, [key]: true })); },
     reopen: () => { if (current) setCollapsed(c => ({ ...c, [key]: false })); },
   };

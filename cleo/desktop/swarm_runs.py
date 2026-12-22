@@ -217,8 +217,22 @@ async def swarm_turn(desktop, manifest, prompt, emit, active_run_id):
     )
 
 
+async def dispatched_turn(desktop, manifest, emit, run_id, state, key, foreground_done):
+    """Receive the desktop reservation while the native coordinator is still working."""
+    from cleo.routing.swarm import execute_queued, wait_for_dispatch
+
+    graph = await wait_for_dispatch(state, manifest["id"], key, foreground_done)
+    if graph:
+        run = graph[0]
+        await background_turn(
+            desktop, manifest, emit, run_id, run["anchorItemId"],
+            lambda service: execute_queued(service, graph), selection=run.get("selection"),
+            foreground_done=foreground_done, dispatch=run,
+        )
+
+
 async def background_turn(desktop, manifest, emit, run_id, turn_id, execute, *,
-                          selection=None, start=None):
+                          selection=None, start=None, foreground_done=None, dispatch=None):
     """The original RPC stays open, including its approval stream and cancel handle."""
     thread_id = manifest["id"]
     try:
@@ -230,22 +244,23 @@ async def background_turn(desktop, manifest, emit, run_id, turn_id, execute, *,
         raise
     service.manual_swarm = start is not None
     service.background = True
-    service.background_goal = desktop.store.load_manifest(thread_id).get("usage_task_id")
-    service.permission_run_id = run_id
+    # A steer can change the foreground goal after submission. Keep the submitted
+    # scope and a distinct approval channel for the entire lifetime of the graph.
+    service.background_goal = (dispatch["binding"]["goal"] if dispatch else
+                               desktop.store.load_manifest(thread_id).get("usage_task_id"))
+    service.permission_run_id = dispatch["id"] if dispatch else run_id
     if selection is not None:
         service.selection = selection
-    desktop._runs.detach_swarm(thread_id)
-    job = desktop._runs.background[thread_id]
-    desktop.store.update_manifest(thread_id, routing_permission_run_id=None,
-                                  swarm_selection=None, swarm_background_run_id=run_id,
-                                  undo_checkpoint_shared=True)
+    job = None
 
     async def forward(event):
+        # detach_swarm transfers any requests still open at the handover.
+        approvals = (job.approvals if job else desktop._runs.approvals.setdefault(thread_id, {}))
         if event["type"] == "approval-request":
             request = event["request"]
-            job.approvals[request["id"]] = request
+            approvals[request["id"]] = request
         else:
-            job.approvals.pop(event["response"]["id"], None)
+            approvals.pop(event["response"]["id"], None)
         await emit(event)
 
     async def worker_prompt(*args):
@@ -253,14 +268,34 @@ async def background_turn(desktop, manifest, emit, run_id, turn_id, execute, *,
 
     service.worker_prompt = worker_prompt
     try:
-        await emit({**(start or {"type": "swarm-background"}), "backgroundRunId": run_id})
-        async with watch_worker_approvals(desktop.store, thread_id, forward, run_id=run_id):
-            run = await execute(service)
+        desktop.store.update_manifest(thread_id, swarm_background_run_id=service.permission_run_id,
+                                      undo_checkpoint_shared=True)
+        async with watch_worker_approvals(
+            desktop.store, thread_id, forward, run_id=service.permission_run_id,
+        ):
+            work = asyncio.create_task(execute(service))
+            try:
+                if foreground_done is not None:
+                    await foreground_done.wait()
+                # Only the foreground completion releases the composer and its
+                # steering route. Keep the same RPC for eventual results.
+                desktop._runs.detach_swarm(thread_id)
+                job = desktop._runs.background[thread_id]
+                desktop.store.update_manifest(thread_id, routing_permission_run_id=None,
+                                              swarm_selection=None)
+                await emit({**(start or {"type": "swarm-background"}), "backgroundRunId": run_id})
+                run = await work
+            finally:
+                if not work.done():
+                    work.cancel()
+                await asyncio.gather(work, return_exceptions=True)
     except Exception:
-        if not job.superseded:
+        if not job or not job.superseded:
             desktop.store.set_status(thread_id, "failed")
         raise
     finally:
+        if job is None:
+            desktop.store.update_manifest(thread_id, swarm_background_run_id=None)
         await asyncio.shield(service.adapter.aclose())
     answer = _answer(run)
     if answer:

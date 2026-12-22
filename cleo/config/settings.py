@@ -105,7 +105,9 @@ class AgentProfile(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=80)
     models: list[Annotated[str, Field(min_length=1)]] = Field(default_factory=list)
     api_key: SecretStr = SecretStr("")
-    backend: Literal["api", "codex", "gemini", "copilot", "grok", "claude_code"] = "api"
+    backend: Literal[
+        "api", "codex", "antigravity", "gemini", "copilot", "grok", "claude_code"
+    ] = "api"
     executable: str | None = None
     base_url: str | None = None
     max_tokens: int = Field(default=100000, gt=0)

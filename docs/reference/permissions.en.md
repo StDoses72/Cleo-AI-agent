@@ -31,7 +31,7 @@ Read-only tools that a client permits by itself run directly. The Antigravity SD
 
 ## Answer a request
 
-Requests appear above the message box. Allow once, allow for the session, or deny; the client provides the exact options. The conversation also appears under **Needs you** in the sidebar.
+Requests appear above the message box. Allow once, allow for the session, or deny; the client provides the exact options. The conversation stays in its project with an approval indicator on its row.
 
 ## Swarms
 

@@ -18,13 +18,15 @@ Open the model menu below the message box, select the top row to go back to the 
 | GLM | `glm` | OpenCode SDK | Set up a Zhipu or Z.ai coding plan, see [Set up GLM](#set-up-glm) |
 | GitHub Copilot | `copilot` | ACP | `copilot login` |
 | GitHub Copilot SDK | `copilot-sdk` | Copilot SDK | `copilot login`, with CLI 1.0.112 |
-| Google personal account | `antigravity` | ACP | Install the Antigravity CLI and run `agy acp --login` |
+| Antigravity · Google account | `antigravity` | ACP | Install the Antigravity CLI. Use the existing login or [sign in from Cleo](../reference/model-connections.en.md#account-sign-in) |
 | Gemini API, Google Cloud | `antigravity-sdk` | Antigravity SDK | Set `GEMINI_API_KEY`, or configure a cloud project and application default credentials |
 | Gemini CLI | `gemini` | ACP | Authorize in Gemini CLI |
 | Grok | `grok` | ACP | `grok login` |
 | OpenCode | `opencode` | ACP | Configure a provider in OpenCode and set `"enabled": true` in `harnesses.json` |
 
 Client commands must be on the desktop process's `PATH`. Add any other client that supports the [Agent Client Protocol](https://agentclientprotocol.com) in [`harnesses.json`](../reference/configuration.en.md#harnessesjson).
+
+To use a Google subscription for coding, select **Antigravity · Google account** and choose a Gemini model. Open **Usage** for the five-hour and weekly percentages used, shown separately for each model group the client reports.
 
 ## Connection status
 
@@ -59,6 +61,8 @@ See [Permissions](../reference/permissions.en.md) for each client's approval opt
 Each GLM session has its own database under `data/opencode/`.
 
 ## Set up the Copilot SDK
+
+If sign-in succeeds but the client returns an empty model list, select **Copilot default** to let the client choose its model. Failed sign-ins still appear as disconnected.
 
 SDK 1.0.35 works with CLI 1.0.112. Cleo looks in `COPILOT_CLI_PATH`, the SDK cache, `copilot-1.0.112` on `PATH`, then `copilot`. With any other CLI version, choose `copilot` (ACP). The two entries store sessions separately, so continue a task with the entry that started it.
 

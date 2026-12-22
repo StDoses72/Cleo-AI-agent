@@ -26,8 +26,10 @@ try {
     const providers = [
       { id: "kimi", type: "acp", client: "kimi" },
       { id: "glm", type: "opencode_sdk" },
-      { id: "minimax", type: "minimax_sdk" },
-      { id: "qwen", type: "qwen_sdk" },
+      { id: "minimax", type: "acp", client: "mcode" },
+      { id: "qwen", type: "acp", client: "qwen" },
+      { id: "legacy-minimax", type: "minimax_sdk" },
+      { id: "legacy-qwen", type: "qwen_sdk" },
       { id: "copilot-sdk", type: "copilot_sdk" },
     ];
     fixture.threads = [];
@@ -38,7 +40,8 @@ try {
         if (method === "get_runtime_catalog") return { defaultProductivityProvider: "kimi", productivityProviders: providers };
         if (method === "get_productivity_models") {
           if (params.provider === "copilot-sdk") throw Error("incompatible");
-          return {provider: params.provider, source: params.provider === "kimi" ? "acp" : "config",
+          const acp = providers.find(item => item.id === params.provider)?.type === "acp";
+          return {provider: params.provider, source: acp ? "acp" : "config",
             models: [{id: "default", label: "Harness default", isDefault: true, supportedEfforts: []}]};
         }
         if (method === "get_model_settings") return {profiles: [], connections: [], activeAgent: "", activeDreamAgent: ""};
@@ -56,11 +59,13 @@ try {
   const row = name => page.getByTestId("runtime-harness").filter({hasText: name});
   await page.locator('[data-connection="unavailable"]').waitFor();
   assert(await row("Copilot SDK").isDisabled());
-  assert.equal(await row("Qwen Code").getAttribute("data-connection"), "configured");
-  await row("MiniMax Code").click();
+  assert.equal(await row("Qwen Code").getAttribute("data-connection"), "connected");
+  assert.match(await row("Qwen Code").getAttribute("title"), /\/auth/);
+  assert.match(await row("MiniMax Code").getAttribute("title"), /mcode login.*ACP/);
+  await row("legacy-minimax").click();
   assert.match(await page.getByTestId("runtime-menu").innerText(), /Smart/);
   await page.getByTestId("runtime-harness-back").click();
-  await row("Qwen Code").click();
+  await row("legacy-qwen").click();
   await page.locator(".rp-model-id input").fill("local-test");
   await page.locator(".rp-model-id button").click();
   await page.getByTestId("runtime-menu").waitFor({state:"detached"});

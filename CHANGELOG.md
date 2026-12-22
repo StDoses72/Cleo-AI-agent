@@ -2,6 +2,13 @@
 
 User-visible changes in each Cleo release. Each version links to its full release notes in [docs/releases](docs/releases/). Releases before v0.8.0 are on [GitHub Releases](https://github.com/StDoses72/Cleo-AI-agent/releases).
 
+## [1.0.1](docs/releases/v1.0.1.md) — 2026-12-22
+
+- Connect a Google account through Antigravity and see the reported plan and usage windows.
+- Swarm workers can start while the main assistant is still working on its own reply.
+- Tasks stay in their project when waiting for input. Codex and Claude Code show one question at a time.
+- Qwen Code and MiniMax Code show ACP setup instructions. A signed-in Copilot SDK client can use its default model when the catalog is empty.
+
 ## [1.0.0](docs/releases/v1.0.0.md) — 2026-12-21
 
 - Kimi Code, Qwen Code, and MiniMax Code connect through ACP, and GLM Coding Plan through the OpenCode SDK.

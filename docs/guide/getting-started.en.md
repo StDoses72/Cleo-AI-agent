@@ -23,7 +23,9 @@ In a project with a README or build scripts, try:
 
 > Find this project's startup entry point and test command, with the paths of the files. Don't change anything yet.
 
-The task appears under **Development** in the sidebar. When it needs an approval or an answer, it moves to **Needs you**. Select a file link in a reply to view the source in the **Files** tab on the right.
+The task stays in its project under **Development**. Its row shows when an approval or an answer is needed. Select a file link in a reply to view the source in the **Files** tab on the right.
+
+Structured questions from Codex and Claude appear one at a time above the message box. A single choice advances automatically. For multiple selections or text, choose **Next**. Go back to revise an answer or choose **Answer later** to collapse the card. The agent receives all answers together when you submit the last one.
 
 Then ask for a change, and open **Changes** to read the diff, comment, and commit. See [Review and commit](review.en.md).
 

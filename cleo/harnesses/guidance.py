@@ -51,9 +51,9 @@ writes in another language.
 
 ## Asking and being interrupted
 
-- When you need the user to choose between options, use your structured question tool; Cleo shows
-  it as a picker above the input box. If it comes back unanswered, ask in your reply instead of
-  guessing.
+- {{question_tool}} Cleo shows one question at a time above the input box and lets the
+  user enter a custom answer. Do not repeat pending questions in chat. If the tool is
+  unavailable or the request fails, ask in your reply instead of guessing.
 - The user can send messages while you are working. They arrive in the middle of your turn: treat
   the newest one as a correction to the current task.
 - Cleo shows your permission requests to the user. If one is declined, do not retry the same
@@ -83,7 +83,7 @@ writes in another language.
   and `cleo.memory_read_source` to check relevant native memory before saying you do not know."""
 
 
-def host_guidance(language: str | None = None) -> str:
+def host_guidance(language: str | None = None, *, codex: bool = False) -> str:
     """Purpose: Cleo's addition to a hosted harness's system prompt.
 
     Input: The interface language code (``zh-CN`` or ``en``); the current one when omitted.
@@ -93,7 +93,14 @@ def host_guidance(language: str | None = None) -> str:
         from cleo.i18n import get_language
 
         language = get_language()
-    return GUIDANCE.replace("{language}", LANGUAGES.get(language, language))
+    question_tool = (
+        "When you need a decision, call `request_user_input` with 1–3 related questions "
+        "and 2–3 meaningful options per question. If the available tool is "
+        "`request_user_input_async`, use it and continue independent work."
+        if codex else "When you need a decision, call `AskUserQuestion`."
+    )
+    return (GUIDANCE.replace("{language}", LANGUAGES.get(language, language))
+            .replace("{question_tool}", question_tool))
 
 
 def codex_developer_instructions(language: str | None = None) -> str:
@@ -116,4 +123,4 @@ def codex_developer_instructions(language: str | None = None) -> str:
         value = None
     if isinstance(value, str):
         own = value.strip()
-    return "\n\n".join(part for part in (own, host_guidance(language)) if part)
+    return "\n\n".join(part for part in (own, host_guidance(language, codex=True)) if part)

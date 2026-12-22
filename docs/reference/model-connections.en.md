@@ -19,9 +19,14 @@ Model connections serve Cleo's own calls, such as judging whether the goal chang
 | Claude Code | `claude auth login` |
 | GitHub Copilot | `copilot login` |
 | Grok | `grok login` |
+| Google · Antigravity | Install the [Antigravity CLI](https://antigravity.google/docs/install/), choose **Antigravity** in Cleo, and sign in with Google |
 | Gemini CLI | Authorization in Gemini CLI |
 
 Account connections share credentials with the official client, so signing in or out affects both. Usage counts towards that account.
+
+For Google AI Pro or Ultra, choose Antigravity and sign in with the personal account that holds the subscription. Cleo reads the available models and, when provided, the plan name from the client. Verification sends no model prompt. See [Google's plan rules](https://antigravity.google/docs/plans/) for model access and overages.
+
+Select **Antigravity · Google account** in a coding task to use Gemini. Saving a connection leaves the current session's model unchanged. Antigravity is currently unavailable for the read-only evaluation used by task tracking.
 
 ## Manage connections
 

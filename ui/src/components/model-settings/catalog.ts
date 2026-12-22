@@ -14,6 +14,8 @@ export const accounts: Record<string, { name: string; mark: string; login: strin
   get codex() { return { name: "Codex", mark: "O", login: tr("catalog.sign_in_with_a_chatgpt_account"), billing: tr("catalog.uses_codex_quota"), note: tr("catalog.sign_in_separately_in_cleo_new_sessions_are_stored_separately_from_codex_app_history_") }; },
   get claude_code() { return { name: "Claude Code", mark: "A", login: tr("catalog.sign_in_with_a_claude_account"), billing: tr("catalog.billed_under_claude_code_rules") }; },
   get gemini() { return { name: "Gemini CLI", mark: "G", login: tr("catalog.sign_in_with_a_google_account"), billing: tr("catalog.uses_gemini_cli_quota") }; },
+  // Separate from the Gemini CLI account and the Google API key: agy draws on the plan of the signed-in Google account.
+  get antigravity() { return { name: "Antigravity", mark: "AG", login: tr("catalog.sign_in_with_a_google_account"), billing: tr("catalog.uses_google_plan_quota"), note: tr("catalog.antigravity_sign_in_note") }; },
   get copilot() { return { name: "GitHub Copilot", mark: "G", login: tr("catalog.sign_in_with_a_github_account"), billing: tr("catalog.uses_copilot_quota") }; },
   get grok() { return { name: "Grok", mark: "x", login: tr("catalog.sign_in_with_a_grok_account"), billing: tr("catalog.uses_grok_subscription_quota") }; },
 };
