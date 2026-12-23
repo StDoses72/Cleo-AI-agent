@@ -171,9 +171,9 @@ try {
   assert.equal(await pill.getAttribute("data-speed"), "default");
   await setSpeed("fast");
   await page.waitForFunction(() => document.querySelector('[data-testid="runtime-selector"]').dataset.speed === "fast");
-  await page.getByText("交互提问", { exact: true }).click();
+  await page.getByTestId("thread-list").getByText("交互提问", { exact: true }).click();
   assert.equal(await pill.getAttribute("data-speed"), "default", "Fast mode leaked into another task");
-  await page.getByText("万条历史", { exact: true }).click();
+  await page.getByTestId("thread-list").getByText("万条历史", { exact: true }).click();
   await page.waitForFunction(() => document.querySelector('[data-testid="runtime-selector"]').dataset.speed === "fast");
   await setSpeed("default");
   await page.waitForFunction(() => document.querySelector('[data-testid="runtime-selector"]').dataset.speed === "default");
@@ -249,7 +249,7 @@ try {
     const row = document.querySelector(`[data-row-id="${id}"]`);
     return row ? row.getBoundingClientRect().top - document.querySelector(".conversation-viewport").getBoundingClientRect().top : null;
   }, id);
-  await page.getByText("长工具组", { exact: true }).click();
+  await page.getByTestId("thread-list").getByText("长工具组", { exact: true }).click();
   await page.getByText("Work message 623", { exact: true }).waitFor();
   await settle();
   // What the page takes up besides its rows, and the height of a folded turn: enough to size the
@@ -360,7 +360,7 @@ try {
   // Tool calls with long output fill the cache by weight: sixty of them, not five hundred, and a
   // page of them pushes every message before the turn out at once. Those messages stay until the
   // reader stands at the edge, and both ways through the turn arrive.
-  await page.getByText("长输出", { exact: true }).click();
+  await page.getByTestId("thread-list").getByText("长输出", { exact: true }).click();
   await page.getByText("Heavy message 225", { exact: true }).waitFor();
   await settle();
   const heavyMessages = [...Array.from({ length: 21 }, (_, i) => i + 1), 222, 223, 224, 225];
@@ -376,7 +376,7 @@ try {
   givesWayAtEdge(heavyDown, true, "long output, down");
   // A page ahead of the reader ends on a user message. It is not one they just sent: the view
   // stays on what they are reading instead of moving that message to the top.
-  await page.getByText("收尾", { exact: true }).click();
+  await page.getByTestId("thread-list").getByText("收尾", { exact: true }).click();
   await page.getByText("Tail message 600", { exact: true }).waitFor();
   await settle();
   for (let step = 0; step < 40 && await cache("first") !== "t-1"; step++) await wheel(-10000000);
@@ -417,7 +417,7 @@ try {
   await arrived("t-600");
   assert(Math.abs(await place("t-579") - (reply - 30)) <= 2, `The last page moved the reader's reply from ${reply} to ${await place("t-579")}`);
   assert(await page.locator(".history-latest").count(), "The last page pinned a reader in the middle of a reply to the newest message");
-  await page.getByText("万条历史", { exact: true }).click();
+  await page.getByTestId("thread-list").getByText("万条历史", { exact: true }).click();
   await page.getByText("History item 9999", { exact: true }).waitFor();
   // A page of earlier history arrives under a reader at the top edge: the message they were on
   // stays where it was, also when they scrolled against the edge again in the meantime (the input
@@ -616,7 +616,7 @@ try {
   await page.getByRole("button", { name: "回到最新", exact: true }).waitFor({ state: "hidden" });
   await page.evaluate(() => { window.delayHistory = true; });
   await viewport.hover(); await page.mouse.wheel(0, -10000000);
-  await page.getByText("交互提问", { exact: true }).click();
+  await page.getByTestId("thread-list").getByText("交互提问", { exact: true }).click();
   await page.waitForTimeout(250);
   assert.equal(await page.getByTestId("conversation").getAttribute("data-cache-count"), "0", "An old history response crossed thread boundaries");
   await page.getByTestId("composer-input").fill("Start");
@@ -690,7 +690,7 @@ try {
   assert.ok(await dialog.getByRole("button", { name: "提交答案" }).isDisabled());
   await dialog.locator("textarea").last().fill("保留我的输入");
   await dialog.getByRole("button", { name: "收起提问" }).click();
-  await page.getByText("万条历史", { exact: true }).click();
+  await page.getByTestId("thread-list").getByText("万条历史", { exact: true }).click();
   assert.equal(await page.getByRole("button", { name: "回答问题", exact: true }).count(), 0);
   await page.locator(".thread-row-select").filter({ hasText: "Start" }).click();
   await page.getByRole("button", { name: "回答问题", exact: true }).click();

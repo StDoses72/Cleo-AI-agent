@@ -8,7 +8,7 @@ import type { QuestionRequest, Thread } from "./types";
 export type QuestionDraft = Record<string, { selected: string[]; text: string }>;
 type Draft = { step: number; values: QuestionDraft };
 
-export function useQuestions(thread: Thread | null, update: (id: string, fn: (t: Thread) => Thread) => void) {
+export function useQuestions(visible: (Thread | null)[], update: (id: string, fn: (t: Thread) => Thread) => void) {
   const [requests, setRequests] = useState<QuestionRequest[]>([]);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -25,18 +25,18 @@ export function useQuestions(thread: Thread | null, update: (id: string, fn: (t:
   };
 
   useEffect(() => {
-    if (!thread) return;
     let active = true;
-    const version = revision.current.get(thread.id);
-    void cleoClient.getPendingQuestions(thread.id).then(pending => {
-      if (!active || version !== revision.current.get(thread.id)) return;
-      for (const request of pending) owners.current.set(requestKey(request.threadId, request.id), request.threadId);
-      setRequests(current => [...current.filter(q => q.threadId !== thread.id), ...pending]);
-    }).catch(() => {
-      if (active && version === revision.current.get(thread.id)) setRequests(current => current.map(q => q.threadId === thread.id ? { ...q, status: "unavailable" } : q));
-    });
+    for (const thread of visible) {
+      if (!thread) continue;
+      const version = revision.current.get(thread.id);
+      void cleoClient.getPendingQuestions(thread.id).then(pending => {
+        if (active) restore(thread.id, pending, version);
+      }).catch(() => {
+        if (active && version === revision.current.get(thread.id)) setRequests(current => current.map(q => q.threadId === thread.id ? { ...q, status: "unavailable" } : q));
+      });
+    }
     return () => { active = false; };
-  }, [thread?.id]);
+  }, [visible[0]?.id, visible[1]?.id]);
 
   const receive = (request: QuestionRequest, turnId?: string, showInTimeline = true) => {
     bump(request.threadId);
@@ -65,55 +65,58 @@ export function useQuestions(thread: Thread | null, update: (id: string, fn: (t:
     setErrors(current => Object.fromEntries(Object.entries(current).filter(([id]) => !ids.includes(id))));
     for (const id of ids) owners.current.delete(id);
   };
-  const current = requests.find(q => q.threadId === thread?.id && q.status === "pending") ?? null;
-  const key = current ? requestKey(current.threadId, current.id) : "";
-  const { step, values: draft } = drafts[key] ?? { step: 0, values: {} };
-  const question = current?.questions[step];
-  const value = question && Object.hasOwn(draft, question.id)
-    ? draft[question.id] : { selected: [], text: "" };
-  const answered = Boolean(value.selected.length || value.text.trim());
-  const last = step + 1 === current?.questions.length;
-  const edit = (values: QuestionDraft, page: number) => {
-    if (!current || sending.current.has(key) || !current.questions[page]) return;
-    setDrafts(d => ({ ...d, [key]: { step: page, values } }));
-    if (errors[key]) setErrors(e => ({ ...e, [key]: "" }));
+  const forThread = (thread: Thread | null) => {
+    const current = requests.find(q => q.threadId === thread?.id && q.status === "pending") ?? null;
+    const key = current ? requestKey(current.threadId, current.id) : "";
+    const { step, values: draft } = drafts[key] ?? { step: 0, values: {} };
+    const question = current?.questions[step];
+    const value = question && Object.hasOwn(draft, question.id)
+      ? draft[question.id] : { selected: [], text: "" };
+    const answered = Boolean(value.selected.length || value.text.trim());
+    const last = step + 1 === current?.questions.length;
+    const edit = (values: QuestionDraft, page: number) => {
+      if (!current || sending.current.has(key) || !current.questions[page]) return;
+      setDrafts(d => ({ ...d, [key]: { step: page, values } }));
+      if (errors[key]) setErrors(e => ({ ...e, [key]: "" }));
+    };
+    const submit = async () => {
+      const request = current;
+      if (!request || !answered || sending.current.has(key)) return;
+      if (!last) {
+        edit(draft, step + 1);
+        return;
+      }
+      const answers = Object.fromEntries(request.questions.map(q => {
+        const value = draft[q.id] ?? { selected: [], text: "" };
+        const text = value.text.trim();
+        return [q.id, q.multiple ? [...value.selected, ...(text ? [text] : [])] : text ? [text] : value.selected];
+      }));
+      if (Object.values(answers).some(values => !values.length)) {
+        setErrors(errors => ({ ...errors, [key]: tr("usequestions.answer_every_question_before_submitting") })); return;
+      }
+      sending.current.add(key); setBusy(current => [...current, key]);
+      setErrors(errors => ({ ...errors, [key]: "" }));
+      try {
+        await cleoClient.resolveQuestion(request.threadId, request.id, answers);
+        const visible = { ...answers };
+        for (const q of request.questions) if (q.secret) visible[q.id] = [tr("conversation.hidden")];
+        resolve(request.threadId, { id: request.id, status: "answered", answers: visible });
+      } catch (failure) {
+        setErrors(errors => ({ ...errors, [key]: failure instanceof Error ? failure.message : tr("usequestions.submission_failed_you_can_retry") }));
+      } finally { sending.current.delete(key); setBusy(current => current.filter(value => value !== key)); }
+    };
+    return { current, submit,
+      open: Boolean(current && !collapsed[key]), busy: busy.includes(key),
+      error: current ? errors[key] : undefined,
+      question, value, step, last, answered,
+      previous: () => edit(draft, step - 1),
+      change: (next: QuestionDraft[string], advance = false) => {
+        if (question) edit({ ...draft, [question.id]: next }, advance && !last ? step + 1 : step);
+      },
+      collapse: () => { if (current) setCollapsed(c => ({ ...c, [key]: true })); },
+      reopen: () => { if (current) setCollapsed(c => ({ ...c, [key]: false })); },
+    };
   };
-  const submit = async () => {
-    const request = current;
-    if (!request || !answered || sending.current.has(key)) return;
-    if (!last) {
-      edit(draft, step + 1);
-      return;
-    }
-    const answers = Object.fromEntries(request.questions.map(q => {
-      const value = draft[q.id] ?? { selected: [], text: "" };
-      const text = value.text.trim();
-      return [q.id, q.multiple ? [...value.selected, ...(text ? [text] : [])] : text ? [text] : value.selected];
-    }));
-    if (Object.values(answers).some(values => !values.length)) {
-      setErrors(errors => ({ ...errors, [key]: tr("usequestions.answer_every_question_before_submitting") })); return;
-    }
-    sending.current.add(key); setBusy(current => [...current, key]);
-    setErrors(errors => ({ ...errors, [key]: "" }));
-    try {
-      await cleoClient.resolveQuestion(request.threadId, request.id, answers);
-      const visible = { ...answers };
-      for (const q of request.questions) if (q.secret) visible[q.id] = [tr("conversation.hidden")];
-      resolve(request.threadId, { id: request.id, status: "answered", answers: visible });
-    } catch (failure) {
-      setErrors(errors => ({ ...errors, [key]: failure instanceof Error ? failure.message : tr("usequestions.submission_failed_you_can_retry") }));
-    } finally { sending.current.delete(key); setBusy(current => current.filter(value => value !== key)); }
-  };
-  return { current, pending: requests.filter(q => q.status === "pending"), receive, resolve, finish, submit, restore,
-    version: (threadId: string) => revision.current.get(threadId),
-    open: Boolean(current && !collapsed[key]), busy: busy.includes(key),
-    error: current ? errors[key] : undefined,
-    question, value, step, last, answered,
-    previous: () => edit(draft, step - 1),
-    change: (next: QuestionDraft[string], advance = false) => {
-      if (question) edit({ ...draft, [question.id]: next }, advance && !last ? step + 1 : step);
-    },
-    collapse: () => { if (current) setCollapsed(c => ({ ...c, [key]: true })); },
-    reopen: () => { if (current) setCollapsed(c => ({ ...c, [key]: false })); },
-  };
+  return { forThread, pending: requests.filter(q => q.status === "pending"), receive, resolve, finish, restore,
+    version: (threadId: string) => revision.current.get(threadId) };
 }

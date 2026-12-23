@@ -272,9 +272,9 @@ class TimelineIndex:
                     turn_id = state["turn_id"]
                     db.execute("INSERT OR IGNORE INTO turns VALUES (?,0)", (turn_id,))
                     for item in {item["id"]: item for item in projected}.values():
-                        if not slot and item["type"] not in {"message", "question"} and not item[
-                            "id"
-                        ].startswith(item["turnId"] + ":"):
+                        if (not slot and item["type"] not in {"message", "question"}
+                                and item["id"] != item["turnId"]
+                                and not item["id"].startswith(item["turnId"] + ":")):
                             item["id"] = f"{item['turnId']}:{item['id']}"
                         if (item["type"] == "message" and item["role"] == "assistant"
                                 and item["content"].strip()):
@@ -360,6 +360,7 @@ class TimelineIndex:
                 "json_extract(body,'$.data.provider_event_type'),"
                 "json_extract(body,'$.data.turn_id'),"
                 "json_extract(body,'$.data.steer_id') IS NOT NULL "
+                "OR json_extract(body,'$.data.swarm_wakeup') IS NOT NULL "
                 "OR json_extract(body,'$.data.steer_ids') IS NOT NULL "
                 "FROM events WHERE type IN ('user_message','provider_event',?) ORDER BY offset",
                 (REWIND_EVENT,),

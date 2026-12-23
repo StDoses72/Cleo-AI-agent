@@ -1,9 +1,10 @@
-import { Ban, ChevronRight, Circle, CircleAlert, CircleCheck, GitFork, LoaderCircle, RotateCcw, Square, Workflow } from "lucide-react";
+import { Ban, ChevronRight, CircleDashed, CircleAlert, CircleCheck, GitFork, LoaderCircle, RotateCcw, Square, Workflow } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { t as tr } from "../../electron/i18n.mjs";
 import { harnessLabel } from "../runtime-labels";
 import { cleoClient } from "../services/cleoClient";
 import type { SwarmRun, SwarmTask, Thread } from "../types";
+import type { SubtaskGroup } from "./useSubtaskBoard";
 import type { WorkflowDefinition } from "../workflow-types";
 import { modelLabel } from "./model-settings/catalog";
 
@@ -52,11 +53,11 @@ interface Row {
   /** The status icon and its visible caption share the same localized label. */
   label: string;
   /** Who does it: role, harness and model. */
-  by: string;
+  by: string; provider?: string;
   threadId?: string; failure?: string; hint?: string;
 }
 
-const icons = { queued: Circle, running: LoaderCircle, completed: CircleCheck, failed: CircleAlert, attention: CircleAlert, blocked: Ban, cancelled: Ban };
+const icons = { queued: CircleDashed, running: LoaderCircle, completed: CircleCheck, failed: CircleAlert, attention: CircleAlert, blocked: Ban, cancelled: Ban };
 
 function taskState(status: SwarmTask["status"]) {
   switch (status) {
@@ -87,6 +88,7 @@ function threadRow(thread: Thread): Row {
     : thread.status === "attention" ? "attention" : "queued";
   return {
     key: thread.id, part: thread.title, threadId: thread.id, hint: thread.summary,
+    provider: thread.runtime?.provider,
     by: doneBy(thread.swarmRole, thread.runtime?.provider, thread.runtime?.model),
     state, label: state === "attention" ? tr("threadsidebar.needs_attention") : taskState(state),
     ...threadState(thread),
@@ -97,10 +99,67 @@ function taskRow(task: SwarmTask, thread: Thread | undefined): Row {
   return {
     key: task.id, part: task.part || thread?.title || task.id, threadId: task.threadId, failure: task.error,
     hint: thread?.summary || task.output,
+    provider: task.provider ?? thread?.runtime?.provider,
     by: doneBy(task.role ?? thread?.swarmRole, task.provider ?? thread?.runtime?.provider, task.model ?? thread?.runtime?.model),
     state: task.status, label: taskState(task.status),
     ...(thread ? threadState(thread) : null),
   };
+}
+
+function subtaskRows(run: SwarmRun | undefined, subtasks: Thread[]) {
+  const threads = new Map(subtasks.map(thread => [thread.id, thread]));
+  const tasks = (run?.tasks ?? []).map(task => taskRow(task, task.threadId ? threads.get(task.threadId) : undefined));
+  const assigned = new Set(tasks.map(row => row.threadId));
+  const rows = [...subtasks.filter(thread => !assigned.has(thread.id)).map(threadRow), ...tasks];
+  return { tasks, rows };
+}
+
+function ClientIcon({ provider }: { provider?: string }) {
+  const key = provider?.toLowerCase();
+  const glyph = key === "claude"
+    ? <path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M5.6 18.4 18.4 5.6M8.4 3.6l7.2 16.8M3.6 8.4l16.8 7.2M3.6 15.6l16.8-7.2M8.4 20.4l7.2-16.8" />
+    : key === "codex"
+      ? <><rect x="2" y="4" width="20" height="16" rx="4" /><path d="m6.5 9 3 3-3 3m6 0h4.5" /></>
+      : ["gemini", "antigravity", "antigravity-sdk"].includes(key ?? "")
+        ? <path d="M12 2Q13 11 22 12 13 13 12 22 11 13 2 12 11 11 12 2Z" fill="currentColor" />
+        : <><rect x="3" y="6" width="18" height="14" rx="4" /><path d="M12 2v4M8 12v2m8-2v2" /></>;
+  return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{glyph}</svg>;
+}
+
+/** Recent batches first, original assignment order within each batch, including queued work. */
+export function SubtaskDetails({ groups, onOpen }: { groups: SubtaskGroup[]; onOpen?: (id: string) => void }) {
+  const batches = groups.map(group => ({ group, ...subtaskRows(group.run, group.threads) }));
+  const all = batches.flatMap(batch => batch.rows);
+  const completed = (rows: Row[]) => rows.filter(row => row.state === "completed").length;
+  return <section className="inspector-section task-details" data-testid="subtask-details">
+    <div className="section-kicker"><GitFork size={14} /><span>{tr("conversation.subtasks")}</span>
+      {all.length > 0 && <small>{tr("swarms.completed")} {completed(all)}/{all.length}</small>}
+    </div>
+    {!all.length && <p className="muted details-empty">{tr("swarms.none")}</p>}
+    {batches.map(({ group, rows }) => {
+      const title = group.title || group.run?.tasks[0]?.part || tr("conversation.subtasks");
+      return <details key={group.id} open className="task-batch">
+        <summary title={title}><ChevronRight size={14} /><strong>{title}</strong>
+          {group.number ? <small>{tr("swarms.turn", {p0: group.number})}</small> : null}
+          <small>{completed(rows)}/{rows.length}</small>
+        </summary>
+        {rows.map(row => {
+          const Icon = icons[row.state];
+          const name = row.provider === "antigravity" && /gemini/i.test(row.by) ? "Gemini"
+            : row.provider ? harnessLabel({ provider: row.provider, model: "" }) : "";
+          return <button type="button" key={row.key} className="task-entry" data-status={row.state}
+            title={[row.part, row.by, row.failure || row.hint].filter(Boolean).join("\n")}
+            disabled={!row.threadId || !onOpen} onClick={() => row.threadId && onOpen?.(row.threadId)}>
+            <Icon aria-hidden="true" size={15} className={row.state === "running" ? "spin" : ""} />
+            <strong>{row.part}</strong>
+            {name && <small><ClientIcon provider={row.provider} />{name}</small>}
+            <em>{row.label}</em>
+          </button>;
+        })}
+      </details>;
+    })}
+  </section>;
 }
 
 /** Purpose: The work a conversation handed out in one swarm, as a card where the swarm was started:
@@ -124,10 +183,7 @@ export function SubtaskList({ run, subtasks, onOpen, swarm, open, onToggle }: {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const listId = useId();
 
-  const threads = new Map(subtasks.map(thread => [thread.id, thread]));
-  const tasks = (run?.tasks ?? []).map(task => taskRow(task, task.threadId ? threads.get(task.threadId) : undefined));
-  const assigned = new Set(tasks.map(row => row.threadId));
-  const rows = [...subtasks.filter(thread => !assigned.has(thread.id)).map(threadRow), ...tasks];
+  const { tasks, rows } = subtaskRows(run, subtasks);
   if (!rows.length) return null;
 
   // A swarm is counted by its tasks; whoever planned it is listed with them, not counted.
@@ -185,7 +241,7 @@ export function SubtaskList({ run, subtasks, onOpen, swarm, open, onToggle }: {
               onClick={() => row.threadId && onOpen?.(row.threadId)}>
               <Icon size={13} className={row.state === "running" ? "spin" : undefined} role="img" aria-label={row.label} />
               <strong>{row.part}</strong>
-              <small>{row.by}</small>
+              <small>{row.provider && <ClientIcon provider={row.provider} />}{row.by}</small>
               <em aria-hidden="true" data-label={row.label} />
               {row.threadId ? <ChevronRight size={13} aria-hidden="true" /> : <span />}
               {row.failure ? <p>{row.failure}</p> : null}
@@ -198,7 +254,7 @@ export function SubtaskList({ run, subtasks, onOpen, swarm, open, onToggle }: {
   );
 }
 
-/** Purpose: One line above the composer while a swarm runs: how far it is, and the way to its card. */
+/** Purpose: A shortcut in the header while a swarm runs: how far it is, and the way to its card. */
 export function SwarmProgress({ run, onShow, onStop }: { run?: SwarmRun; onShow: () => void; onStop?: () => void }) {
   const done = run?.tasks.filter(task => task.status === "completed").length;
   return (

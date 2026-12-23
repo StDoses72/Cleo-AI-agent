@@ -1,3 +1,4 @@
+import { dragSessions, worktreeParentPath } from "../session-tabs";
 import { t as tr } from "../../electron/i18n.mjs";
 import { modifierKey } from "../platform";
 import { harnessLabel, isGeneralProject, projectLabel, projectsInSpace } from "../runtime-labels";
@@ -59,6 +60,7 @@ interface ThreadSidebarProps {
   onOpenUsage?: () => void;
   backendMode: "local" | "mock";
   unreadThreadIds?: string[];
+  visibleSessions?: string[];
 }
 
 const COLLAPSED_KEY = "cleo-collapsed-folders";
@@ -91,14 +93,6 @@ function requestTarget(thread: Thread, child?: Thread) {
 /** What a conversation's folded subtasks add to its row: the first that needs the user, and how many run. */
 interface FoldedSubtasks { waiting?: Thread; running: number }
 
-const WORKTREE_MARK = "/.cleo/worktrees/";
-/** The repository a Cleo worktree belongs to, from its path (`<repo>/.cleo/worktrees/<slug>`). */
-function worktreeParentPath(project: Project) {
-  const path = project.path.replaceAll("\\", "/");
-  const at = path.indexOf(WORKTREE_MARK);
-  return at > 0 ? path.slice(0, at) : null;
-}
-
 /** Tasks stay in their project when they need an answer or an approval. */
 export function ThreadSidebar({
   view,
@@ -121,6 +115,7 @@ export function ThreadSidebar({
   onOpenUsage,
   backendMode,
   unreadThreadIds = [],
+  visibleSessions = [],
 }: ThreadSidebarProps) {
   const [collapsed, setCollapsed] = useState<string[]>(readCollapsed);
   const [expanded, setExpanded] = useState<string[]>([]);
@@ -251,7 +246,7 @@ export function ThreadSidebar({
       <div className="thread-children" role="group" aria-label={tr("sidebar.subtasks_of_value", { p0: parent.title })}>
         {children.map((child) => (
           <Fragment key={child.id}>
-            <ThreadRow thread={child} child active={threadView && child.id === shownActiveId} disclosure={disclosureOf(child)}
+            <ThreadRow pane={visibleSessions.indexOf(child.id)} thread={child} child active={threadView && child.id === shownActiveId} disclosure={disclosureOf(child)}
               subtasks={folded.get(child.id)} unread={unreadThreadIds.includes(child.id)}
               onClick={() => onSelectThread(openTarget(child))} onDelete={() => onDeleteThread(child)} onMenu={openRowMenu(child)} />
             {renderChildren(child, visited)}
@@ -327,6 +322,7 @@ export function ThreadSidebar({
       expanded={expanded}
       onExpand={(value) => setExpanded((current) => [...current, value])}
       activeThreadId={threadView ? shownActiveId : null}
+      visibleSessions={visibleSessions}
       unreadThreadIds={unreadThreadIds}
       onSelectThread={onSelectThread}
       onDeleteThread={onDeleteThread}
@@ -512,6 +508,7 @@ function ThreadRows({
   onExpand,
   activeThreadId,
   unreadThreadIds,
+  visibleSessions,
   onSelectThread,
   onDeleteThread,
   onMenu,
@@ -526,6 +523,7 @@ function ThreadRows({
   onExpand: (id: string) => void;
   activeThreadId: string | null;
   unreadThreadIds: string[];
+  visibleSessions: string[];
   onSelectThread: (threadId: string) => void;
   onDeleteThread: (thread: Thread) => void;
   onMenu?: (thread: Thread) => (event: MouseEvent<HTMLElement>) => void;
@@ -535,12 +533,13 @@ function ThreadRows({
 }) {
   // A live prompt remains reachable beyond the short list, in its chronological position.
   const shown = expanded.includes(id) ? threads : threads.filter((thread, index) =>
-    index < limit || thread.id === activeThreadId || thread.waitingFor || folded?.get(thread.id)?.waiting);
+    index < limit || visibleSessions.includes(thread.id) || thread.id === activeThreadId || thread.waitingFor || folded?.get(thread.id)?.waiting);
   return (
     <>
       {shown.map((thread) => (
         <Fragment key={thread.id}>
           <ThreadRow
+            pane={visibleSessions.indexOf(thread.id)}
             thread={thread}
             active={thread.id === activeThreadId}
             disclosure={disclosureOf?.(thread)}
@@ -563,6 +562,7 @@ function ThreadRows({
 }
 
 function ThreadRow({
+  pane,
   thread,
   child = false,
   active,
@@ -573,6 +573,7 @@ function ThreadRow({
   disclosure,
   subtasks,
 }: {
+  pane: number;
   thread: Thread;
   /** A workflow node session, indented under its conversation with its harness and model. */
   child?: boolean;
@@ -603,6 +604,7 @@ function ThreadRow({
   return (
     <div
       className={`thread-row ${active ? "active" : ""} ${unread ? "unread" : ""} ${child ? "child-row" : ""}`}
+      data-side={pane < 0 ? undefined : pane === 0 ? tr("tabs.left") : tr("tabs.right")}
       data-status={status}
       data-unread={unread || undefined}
       data-swarm-role={thread.swarmRole}
@@ -615,7 +617,8 @@ function ThreadRow({
           {disclosure.open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
         </button>
       ) : null}
-      <button className="thread-row-select" type="button" onClick={onClick} title={hint} aria-current={active ? "true" : undefined}
+      <button className="thread-row-select" type="button" draggable data-session-id={thread.id}
+        onDragStart={event => dragSessions(event.dataTransfer, [thread.id])} onClick={onClick} title={hint} aria-current={active ? "true" : undefined}
         aria-label={stateLabel || running ? `${thread.title}（${[stateLabel, running].filter(Boolean).join(" · ")}）` : undefined}>
         {/* Status sits before the title so running and waiting rows read at a glance. */}
         <span className="thread-meta" title={stateLabel || undefined}>

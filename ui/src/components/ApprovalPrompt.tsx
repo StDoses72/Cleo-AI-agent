@@ -1,5 +1,5 @@
 import { t as tr } from "../../electron/i18n.mjs";
-import { useEffect, useRef, useState } from "react";
+import { useId, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, GitBranch, LoaderCircle, ShieldCheck, Terminal, X } from "lucide-react";
 import type { ApprovalDecision, ApprovalRequest } from "../types";
 
@@ -26,6 +26,8 @@ export function ApprovalPrompt({ request, pending, error, onResolve }: ApprovalP
     : decisions.has("cancel") ? "cancel" : null;
   const [allowMode, setAllowMode] = useState<AllowMode>("accept");
   const [menuOpen, setMenuOpen] = useState(false);
+  const titleId = useId();
+  const promptRef = useRef<HTMLElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   // A new request starts from the conservative choice again.
@@ -42,6 +44,7 @@ export function ApprovalPrompt({ request, pending, error, onResolve }: ApprovalP
 
   useEffect(() => {
     const decideFromKeyboard = (event: globalThis.KeyboardEvent) => {
+      if (!promptRef.current || promptRef.current.closest('[data-pane-focus="false"]')) return;
       if (!request || pending || event.defaultPrevented || event.isComposing
           || event.ctrlKey || event.metaKey || event.altKey || document.querySelector("dialog[open]")) return;
       if (event.target instanceof HTMLInputElement
@@ -95,12 +98,12 @@ export function ApprovalPrompt({ request, pending, error, onResolve }: ApprovalP
   const footerCancel = denyCard === "decline" && decisions.has("cancel");
 
   return (
-    <section className="approval-prompt" aria-labelledby="approval-title" data-testid="approval-prompt">
+    <section ref={promptRef} className="approval-prompt" aria-labelledby={titleId} data-testid="approval-prompt">
       <header className="approval-header">
         <span className="approval-mark" aria-hidden="true"><ShieldCheck size={18} /></span>
         <div>
           <span className="approval-kicker">{tr("approvalprompt.your_confirmation_is_required")}</span>
-          <h3 id="approval-title">{request.title || titleByKind[request.kind]}</h3>
+          <h3 id={titleId}>{request.title || titleByKind[request.kind]}</h3>
         </div>
         <span className="approval-context" title={request.cwd || request.method}>
           <GitBranch size={12} />{request.kind === "command" ? tr("approvalprompt.command") : request.kind === "file_change" ? tr("approvalprompt.file") : tr("approvalprompt.permissions")}

@@ -6,7 +6,7 @@ interface Row { id: string }
 export type { TimelineGaps };
 
 export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomInset = 0, threadId, render, onScroll, footer,
-  hidden = { before: 0, after: 0 }, items = rows.length, gaps, pin }: {
+  hidden = { before: 0, after: 0 }, items = rows.length, gaps, pin, readingPlaces }: {
   rows: T[]; viewport: RefObject<HTMLDivElement | null>; follow: RefObject<boolean>;
   bottomInset?: number;
   footer?: ReactNode;
@@ -18,6 +18,7 @@ export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomI
   items?: number;
   /** Filled in on every render with where the rows and the held space are. */
   gaps?: RefObject<TimelineGaps>;
+  readingPlaces?: Map<string, { id: string; top: number }>;
   /** Pin the row at its viewport offset and optional scrollbar fraction. */
   pin?: RefObject<{ id: string; top: number; ratio?: number } | null>;
 }) {
@@ -28,7 +29,7 @@ export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomI
   // The reading position: the rows in view, top to bottom, each with its distance from the top of
   // the view. The first one still loaded is held in place when the rows around it change.
   const anchor = useRef<{ id: string; top: number }[]>([]);
-  const previousThread = useRef(threadId);
+  const previousThread = useRef<string | null>(null);
   // The position this component last saw or set. Anything else is the reader's scrolling.
   const observedScrollTop = useRef<number | null>(null);
   const onScrollRef = useRef(onScroll);
@@ -122,7 +123,10 @@ export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomI
   }, []);
 
   if (previousThread.current !== threadId) {
-    heights.current.clear(); anchor.current = []; follow.current = true;
+    const saved = readingPlaces?.get(threadId);
+    anchor.current = saved && rows.some(row => row.id === saved.id) ? [saved] : [];
+    heights.current.clear();
+    follow.current = !anchor.current.length;
     observedScrollTop.current = null; pivot.current = null; laidOut.current = null;
     previousThread.current = threadId;
   }
@@ -227,6 +231,8 @@ export function VirtualTimeline<T extends Row>({ rows, viewport, follow, bottomI
     // listener does to the page in turn is seen here as well.
     if (delta) { onScrollRef.current(delta); observedScrollTop.current = element.scrollTop; }
     if (!follow.current && !anchor.current.length) remember();
+    if (follow.current) readingPlaces?.delete(threadId);
+    else if (anchor.current[0]) readingPlaces?.set(threadId, anchor.current[0]);
   });
 
   return <div className="timeline virtual-timeline" ref={container} data-testid="timeline"

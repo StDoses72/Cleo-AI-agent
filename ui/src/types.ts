@@ -357,6 +357,7 @@ export interface SwarmRun {
    * swarm_start tool item (its parent turn until reported). Retries keep the anchor.
    * Use legacy matching only when this field is absent. */
   anchorItemId?: string;
+  anchorTurnId?: string;
   planned?: boolean;
   id: string; status: string; manual: boolean; createdAt: number; updatedAt: number;
   concurrency: number; tasks: SwarmTask[];
@@ -377,6 +378,7 @@ export interface Thread {
   /** For a delegated task, the conversation that started it. */
   parentId?: string | null;
   routingTaskId?: string | null;
+  swarmTurnId?: string;
   swarmAgentId?: string;
   swarmRole?: "planner" | "worker" | "verifier";
   /** For the session of a workflow node: which run, node and session it is. Its parent is the
@@ -674,6 +676,7 @@ export type StreamEvent =
   | { type: "upsert-item"; item: TimelineItem }
   | { type: "turn-started"; item: TimelineItem; backgroundRunId?: string }
   | { type: "swarm-background"; backgroundRunId: string }
+  | { type: "swarm-resumed"; runId: string }
   | { type: "question-request"; request: QuestionRequest }
   | { type: "question-resolved"; request: Pick<QuestionRequest, "id" | "status" | "answers"> }
   | { type: "changes"; changes: ChangeFile[] }

@@ -92,7 +92,19 @@ async function boot() {
   ipcMain.handle("cleo:program:healthy", async (event) => {
     const handoff = process.platform === "win32" && /^[a-f0-9-]{36}$/i.test(transactionId || "")
       ? await readJson(join(root, "handoffs", `${transactionId}.json`)).catch(() => null) : null;
-    await store.exclusive(() => store.healthy(transactionId, { beforePrune: () => waitForRestartController(handoff?.pid) }));
+    await store.exclusive(() => store.healthy(transactionId, { beforePrune: async () => {
+      await waitForRestartController(handoff?.pid);
+      if (process.platform === "darwin") {
+        // The Dock can pin the managed child instead of the installed launcher.
+        // Repair that reference while the previous bundle still exists.
+        try {
+          const { repairMacDock } = await import("./macos-dock.mjs");
+          await repairMacDock({ store });
+        } catch (error) {
+          console.error("Cleo Dock shortcut:", error.message);
+        }
+      }
+    } }));
     if (process.platform === "win32") {
       // The Start Menu entry (Programs\Cleo) must carry the icon and version of the program that actually runs.
       const window = BrowserWindow.fromWebContents(event.sender);

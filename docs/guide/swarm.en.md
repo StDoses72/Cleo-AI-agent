@@ -19,7 +19,7 @@ A swarm divides one goal between several agents: a planner splits the work, work
 2. Independent tasks start together, each in its own session. A task starts as soon as everything it depends on is done.
 3. The verifier checks the actual output, fixes omissions within scope, and gives the conclusion.
 
-The swarm appears as a **Subtasks** card in the turn that started it. Each row shows status, part, role, client, and model. Select a row to open the full session.
+The **Subtasks** card stays in the turn that started the swarm. **Details** lists all subtasks in this conversation, most recent batch first. Expand a batch to see the original assignment order. Select a row to open its session. Older tasks with no known starting turn appear only in **Details**.
 
 Workers share the project directory; the planner assigns an owner to each file and orders the work. To keep the whole swarm apart from your current directory, start the task in a [separate worktree](review.en.md#work-in-a-separate-worktree).
 
@@ -29,10 +29,14 @@ Each conversation runs one swarm at a time. When the main assistant delegates, w
 
 Stopping the original turn before the main reply ends also stops the workers it launched. Once that reply ends, you can stop subsequent replies and the background swarm independently.
 
+When an assistant-dispatched background batch finishes, including a batch with failures, Cleo starts one review turn in the original session. This uses the main assistant's model quota. If you are chatting, the review waits for the current reply. Cancellation, a client switch, or a change to the tracked goal suppresses the review. The review cannot delegate again.
+
+Manual `/swarm` commands still deliver their own results. Synchronous calls receive no extra review turn.
+
 | To | Do this |
 | --- | --- |
 | Stop the current reply | The stop button in the message box |
-| Stop the swarm | The stop button on the progress row |
+| Stop the swarm | The stop button beside subtask progress in the conversation header |
 | Steer the main conversation | Select **Steer** there |
 | Steer one worker | Open its session from the card and select **Steer** there |
 | Handle approvals and questions | Select the task marked as waiting in its project to open the conversation that asked |

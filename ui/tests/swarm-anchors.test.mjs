@@ -134,3 +134,12 @@ test("an agent's swarm is anchored to its call, or to the call's turn until the 
   // Started from history that is not loaded: it is loose, not given to another starting point.
   assert.deepEqual(places(anchorSwarms(items, [{ ...run, anchorItemId: "earlier" }])), { placed: {}, loose: ["swarm_a"] });
 });
+
+test("compacted tool IDs still locate the original reply, never a later turn", () => {
+  const run = { ...swarm("batch", "15:12"), anchorItemId: "gone-tool", anchorTurnId: "original" };
+  const second = user("next", "Another topic");
+  assert.deepEqual(places(anchorSwarms([user("original", "Build"), second], [run])), {
+    placed: { original: ["batch"] }, loose: [],
+  });
+  assert.deepEqual(places(anchorSwarms([second], [run], true)), { placed: {}, loose: ["batch"] });
+});

@@ -1,3 +1,4 @@
+import { DRAFT, initialTabs, selectedTab, syncTabs, type Tabs } from "./session-tabs";
 import { getLanguage } from "../electron/i18n.mjs";
 import { t as tr } from "../electron/i18n.mjs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -107,15 +108,14 @@ export function useCleoWorkspace() {
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
   /** Threads whose latest reply finished while the user was not looking at them. */
   const [unreadThreadIds, setUnreadThreadIds] = useState<string[]>([]);
-  const focusRef = useRef<{ activeThreadId: string | null; attentive: () => boolean }>({ activeThreadId: null, attentive: () => true });
+  const visibleIds = useRef<string[]>([]);
   const markThreadRead = useCallback((threadId: string | null) => {
     if (!threadId) return;
     setUnreadThreadIds(current => (current.includes(threadId) ? current.filter(id => id !== threadId) : current));
   }, []);
   /** Purpose: Count a finished reply as unread unless the user is already looking at that thread. */
   const markReplyFinished = useCallback((threadId: string) => {
-    const { activeThreadId: visible, attentive } = focusRef.current;
-    if (visible === threadId && attentive()) return;
+    if (visibleIds.current.includes(threadId) && document.hasFocus() && !document.hidden) return;
     setUnreadThreadIds(current => (current.includes(threadId) ? current : [...current, threadId]));
   }, []);
   const [loadingError, setLoadingError] = useState<string | null>(null);
@@ -148,7 +148,6 @@ export function useCleoWorkspace() {
   const usageRevisions = useRef(new Map<string, string>());
   const [startingKeys, setStartingKeys] = useState<string[]>([]);
   const runningThreadIds = Object.keys({ ...backgroundRuns, ...runs });
-  const running = Boolean(activeThreadId && runs[activeThreadId]);
   const anyRunning = runningThreadIds.length > 0 || startingKeys.length > 0;
   const [drafts, setDrafts] = useState<Record<string, ComposerDraft>>({});
   const [harnessSwitches, setHarnessSwitches] = useState<Record<string, string>>({});
@@ -164,12 +163,6 @@ export function useCleoWorkspace() {
     setPendingSwitches(next);
   };
   const pendingHarnessSwitch = activeThreadId ? pendingSwitches[activeThreadId] ?? null : null;
-  const harnessSwitchTarget = activeThreadId ? harnessSwitches[activeThreadId] : undefined;
-  const harnessSwitchStatus = harnessSwitchTarget
-    ? running
-      ? tr("usecleoworkspace.selected_value_waiting_for_the_current_turn_to_finish_before_handing_off", { p0: harnessSwitchTarget })
-      : tr("usecleoworkspace.connecting_to_value_and_handing_off_context", { p0: harnessSwitchTarget })
-    : null;
   const [modelSettings, setModelSettings] = useState<ModelSettings | null>(null);
   const [modelSettingsLoading, setModelSettingsLoading] = useState(false);
   const [modelSettingsError, setModelSettingsError] = useState<string | null>(null);
@@ -235,14 +228,6 @@ export function useCleoWorkspace() {
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
   const draftKey = activeThreadId ?? `new:${activeSpace}:${activeProjectId}`;
-  const startingRun = startingKeys.includes(draftKey);
-  // A worker's approval is answered through the conversation that owns it (`threadId`) but asked
-  // from the worker (`originThreadId`): it shows there first, and in its owner while no worker of its own is open.
-  const activeApproval = activeThreadId ? pendingApprovals.find(request => approvalOrigin(request) === activeThreadId)
-    ?? pendingApprovals.find(request => request.threadId === activeThreadId) ?? null : null;
-  const approvalPendingId = activeApproval && approvalPending.includes(requestKey(activeApproval.threadId, activeApproval.id))
-    ? activeApproval.id : null;
-  const approvalError = activeThreadId ? approvalErrors[activeApproval?.threadId ?? activeThreadId] ?? null : null;
   const draft = drafts[draftKey] ?? emptyDraft;
   const updateDraft = (key: string, update: (draft: ComposerDraft) => ComposerDraft) => {
     setDrafts((current) => ({ ...current, [key]: update(current[key] ?? emptyDraft) }));
@@ -259,13 +244,6 @@ export function useCleoWorkspace() {
     preparedThreads.current.set(thread.id, now);
     void cleoClient.prepareThread(thread.id).catch(() => preparedThreads.current.delete(thread.id));
   };
-  const setPrompt = (prompt: string) => {
-    updateDraft(draftKey, (current) => ({ ...current, prompt, error: undefined }));
-    if (prompt.trim()) {
-      if (activeThread) prepareAhead(activeThread);
-      else prepareDraftAhead();
-    }
-  };
   // Coming back to a task with a message waiting (written, attached or queued): it is likely sent
   // next, without another keystroke.
   const prepareOnReturn = useRef(() => {});
@@ -274,10 +252,6 @@ export function useCleoWorkspace() {
     if (activeThread) prepareAhead(activeThread);
     else prepareDraftAhead();
   };
-  const appendAttachments = (selected: Attachment[], key = draftKey) => {
-    updateDraft(key, (current) => ({ ...current, attachments: mergeAttachments(current.attachments, selected) }));
-  };
-
   useEffect(() => {
     let active = true;
     Promise.all([cleoClient.loadWorkspace(), cleoClient.getRuntimeCatalog()])
@@ -323,15 +297,24 @@ export function useCleoWorkspace() {
     };
   }, [bootstrapVersion]);
 
-  const activeThread = useMemo(
-    () => {
-      const selected = snapshot?.threads.find(thread => thread.id === activeThreadId);
-      if (!selected) return null;
-      const backgroundRunId = backgroundRuns[selected.id];
-      return backgroundRunId === selected.backgroundRunId ? selected : { ...selected, backgroundRunId };
-    },
-    [activeThreadId, snapshot, backgroundRuns],
-  );
+  const recent = useRef<string[]>([]);
+  const readingPlaces = useRef(new Map<string, { id: string; top: number }>());
+  const [layout, setLayout] = useState(initialTabs);
+  const threads = useMemo(() => new Map(snapshot?.threads.map(t => [t.id, t])), [snapshot]);
+  const tabs = useMemo(() => {
+    if (!snapshot) return layout;
+    const selected = activeThreadId && threads.has(activeThreadId) ? activeThreadId : DRAFT;
+    return syncTabs(layout, threads, selected, activeProjectId);
+  }, [layout, threads, activeThreadId, activeProjectId, snapshot]);
+  if (tabs !== layout) setLayout(tabs);
+  const visible = useMemo(() => tabs.panes.map(p => {
+    const thread = threads.get(p.selected);
+    if (!thread) return null;
+    const backgroundRunId = backgroundRuns[thread.id];
+    return backgroundRunId === thread.backgroundRunId ? thread : { ...thread, backgroundRunId };
+  }), [tabs, threads, backgroundRuns]);
+  const activeThread = visible[tabs.focus];
+  visibleIds.current = tabs.panes.map(p => p.selected);
   const activeProject = useMemo(
     () => snapshot?.projects.find((project) => project.id === activeProjectId) ?? null,
     [activeProjectId, snapshot],
@@ -407,16 +390,10 @@ export function useCleoWorkspace() {
     return () => { cancelled = true; };
   }, [activeThread?.id, skillKey, runtimeCatalog]);
 
-  useEffect(() => {
-    focusRef.current = {
-      activeThreadId,
-      attentive: () => document.hasFocus() && !document.hidden,
-    };
-  }, [activeThreadId]);
   // A finished thread on screen while the window has focus counts as read: on arrival
   // (rail or project switch restores it) and on returning to the window.
   useEffect(() => {
-    const settle = () => { if (document.hasFocus() && !document.hidden) markThreadRead(activeThreadId); };
+    const settle = () => { if (document.hasFocus() && !document.hidden) visibleIds.current.forEach(markThreadRead); };
     settle();
     window.addEventListener("focus", settle);
     document.addEventListener("visibilitychange", settle);
@@ -424,7 +401,7 @@ export function useCleoWorkspace() {
       window.removeEventListener("focus", settle);
       document.removeEventListener("visibilitychange", settle);
     };
-  }, [activeThreadId, markThreadRead]);
+  }, [visible[0]?.id, visible[1]?.id, markThreadRead]);
 
   const updateThread = (threadId: string, update: (thread: Thread) => Thread) => {
     threadVersions.current.set(threadId, (threadVersions.current.get(threadId) ?? 0) + 1);
@@ -470,9 +447,24 @@ export function useCleoWorkspace() {
       if (!current) return refreshed;
       const live = new Map(current.threads.filter(thread => runLocks.current.has(thread.id) || backgroundLocks.current.has(thread.id)
         || threadVersions.current.get(thread.id) !== versions.get(thread.id)).map(thread => [thread.id, thread]));
-      const usage = new Map(current.threads.map(thread => [thread.id, thread.taskUsage]));
+      const cached = new Map(current.threads.map(thread => [thread.id, thread]));
       return { ...refreshed, threads: [
-        ...refreshed.threads.map(thread => live.get(thread.id) ?? { ...thread, taskUsage: thread.taskUsage ?? usage.get(thread.id) }),
+        ...refreshed.threads.map(thread => {
+          const running = live.get(thread.id);
+          if (running) return running;
+          const previous = cached.get(thread.id);
+          if (!previous) return thread;
+          // The desktop only sends a full view for one task. A sidebar preview
+          // must not erase the other pane's history, permissions or changes.
+          const preview = thread.id !== refreshed.activeThreadId && !thread.items.length;
+          const detailed = preview && previous.projectId === thread.projectId && recent.current.includes(thread.id)
+            ? { ...previous, title: thread.title, updatedAt: thread.updatedAt, status: thread.status, lastQueryAt: thread.lastQueryAt }
+            : thread;
+          const keepPlace = readingPlaces.current.has(thread.id) && previous.history
+            && previous.history.revision === detailed.history?.revision;
+          return { ...detailed, ...(keepPlace ? { items: previous.items, history: previous.history } : {}),
+            taskUsage: thread.taskUsage ?? previous.taskUsage };
+        }),
         ...[...live.values()].filter(thread => !refreshed.threads.some(saved => saved.id === thread.id)),
       ] };
     });
@@ -514,8 +506,8 @@ export function useCleoWorkspace() {
             : thread) : [...current.threads, { ...loaded, status }] };
         });
         // A node that ended on screen is shown as saved, as it reads when opened again.
-        if (session.status !== "running" && history.isActive(id)) {
-          void history.load("latest", { keepPosition: !history.isPinned(id) });
+        if (session.status !== "running" && historyFor(id).isActive(id)) {
+          void historyFor(id).load("latest", { keepPosition: !historyFor(id).isPinned(id) });
         }
       }).catch(() => {
         if (workflowSessions.current.get(id) === session.status) workflowSessions.current.delete(id);
@@ -548,7 +540,9 @@ export function useCleoWorkspace() {
         runtime: (thread.runtime?.settingsRevision ?? 0) > (fresh.runtime?.settingsRevision ?? 0)
           ? thread.runtime : fresh.runtime };
     }) });
-    await history.load("latest", { preserveUnpersisted: runLocks.current.has(activeThread?.id ?? "") });
+    await Promise.all(visible.map((thread, i) => thread && histories[i].load("latest", {
+      preserveUnpersisted: runLocks.current.has(thread.id),
+    })));
   };
 
   /** Purpose: Read what a conversation's task has consumed, off the path that opens it.
@@ -563,7 +557,11 @@ export function useCleoWorkspace() {
     }).catch(() => {});
   };
 
-  const history = useTimelineHistory(activeThread, updateThread);
+  const positions = useRef(new Map<string, boolean>());
+  const left = useTimelineHistory(visible[0], updateThread, readingPlaces.current, positions.current);
+  const right = useTimelineHistory(visible[1] ?? null, updateThread, readingPlaces.current, positions.current);
+  const histories = [left, right];
+  const historyFor = (id: string) => right.isActive(id) ? right : left;
   const acknowledgeSteer = (threadId: string, item: TimelineItem) => {
     if (item.type !== "message" || !item.steer || item.steer.threadId !== threadId) return;
     const receipt = item.steer;
@@ -578,8 +576,8 @@ export function useCleoWorkspace() {
   const upsertTimelineItem = (threadId: string, projected: TimelineItem) => {
     if (projected.type === "message" && projected.steer && projected.steer.threadId !== threadId) return;
     acknowledgeSteer(threadId, projected);
-    const following = history.isFollowing(threadId);
-    if (!following || !history.isPinned(threadId)) history.notify(threadId);
+    const following = historyFor(threadId).isFollowing(threadId);
+    if (!following || !historyFor(threadId).isPinned(threadId)) historyFor(threadId).notify(threadId);
     updateThread(threadId, current => {
       const previous = current.items.find(item => item.id === projected.id);
       if (previous?.type === "message" && previous.steer && projected.type === "message"
@@ -591,7 +589,7 @@ export function useCleoWorkspace() {
       history: current.history && { ...current.history, hasAfter: current.history.hasAfter || !following } };
     });
   };
-  const questions = useQuestions(activeThread, updateThread);
+  const questions = useQuestions(visible, updateThread);
   useEffect(() => {
     if (!Object.keys(restoredRuns).length) return;
     let active = true;
@@ -605,7 +603,7 @@ export function useCleoWorkspace() {
           if (!active || runLocks.current.get(id) !== token) return;
           loaded.items.forEach(item => acknowledgeSteer(id, item));
           loaded.items.forEach(noteWorkflowRun);
-          updateThread(id, current => history.isFollowing(id) ? loaded : { ...loaded,
+          updateThread(id, current => historyFor(id).isFollowing(id) ? loaded : { ...loaded,
             items: current.items, history: current.history && { ...current.history,
               total: Math.max(current.history.total, loaded.history?.total ?? 0),
               hasAfter: current.history.hasAfter || loaded.history?.revision !== current.history.revision } });
@@ -667,7 +665,12 @@ export function useCleoWorkspace() {
         backgroundLocks.current.delete(id);
         setBackgroundRuns(current => withoutRun(current, id, token));
         setRestoredBackgrounds(current => withoutRun(current, id, token));
-        if (!runLocks.current.has(id)) updateThread(id, current => history.isFollowing(id)
+        if (loaded.activeRunId && !runLocks.current.has(id)) {
+          runLocks.current.set(id, loaded.activeRunId);
+          setRuns(current => ({ ...current, [id]: loaded.activeRunId! }));
+          setRestoredRuns(current => ({ ...current, [id]: loaded.activeRunId! }));
+        }
+        if (!runLocks.current.has(id)) updateThread(id, current => historyFor(id).isFollowing(id)
           ? loaded : { ...current, status: loaded.status, backgroundRunId: null });
         void refreshWorkspace(() => cleoClient.loadWorkspace()).catch(() => {});
       }));
@@ -676,40 +679,48 @@ export function useCleoWorkspace() {
     void refresh();
     return () => { active = false; window.clearTimeout(timer); };
   }, [restoredBackgrounds]);
-  const openedThread = useRef<string | null>(null);
+  // Keep bounded timeline windows for the most recently used tabs so a reader
+  // can return to the same line. Never evict a visible pane or a streaming run.
+  const opened = useRef<string[]>([]);
   useEffect(() => {
+    const open = new Set(tabs.panes.flatMap(p => p.ids));
+    const ids = visibleIds.current.filter(Boolean);
+    recent.current = [...ids, ...recent.current.filter(id => open.has(id) && !ids.includes(id))].slice(0, 6);
+    const keep = new Set(recent.current);
+    for (const id of readingPlaces.current.keys()) if (!keep.has(id)) readingPlaces.current.delete(id);
     setSnapshot(current => current && { ...current, threads: current.threads.map(thread =>
-      thread.id === activeThreadId || runLocks.current.has(thread.id)
+      keep.has(thread.id) || runLocks.current.has(thread.id) || !thread.items.length
         ? thread : { ...thread, items: [] }) });
-    // A workflow node's session follows its node only while it is on screen, so what this window
-    // still holds of it may be behind: it is read anew when opened. What the node has shown of its
-    // current turn goes on top once the page is asked for, and output that arrives meanwhile as
-    // well: both are newer than the page and stay when it arrives (mergeTimelinePage).
-    const opened = openedThread.current !== activeThreadId;
-    openedThread.current = activeThreadId;
-    if ((opened && activeThread?.workflowSession)
-        || (activeThread?.history?.total && !activeThread.items.length)) void history.load("latest");
-    const live = opened && activeThreadId ? nodeLive.current.get(activeThreadId) : undefined;
-    for (const item of live?.values() ?? []) upsertTimelineItem(activeThreadId!, item);
-  }, [activeThreadId, runs]);
-  // A Codex task may have run turns in another Codex client meanwhile (#210). Its saved history
-  // is read, never resumed, when the task is opened and whenever Cleo comes back to the front.
+    visible.forEach((thread, i) => {
+      if (!thread) return;
+      const entering = !opened.current.includes(thread.id);
+      // Moving a tab may uncover a neighbour in the other pane without selecting it.
+      if (entering && i !== tabs.focus && !runLocks.current.has(thread.id)) selectThread(thread.id, false);
+      if ((entering && thread.workflowSession) || (thread.history?.total && !thread.items.length))
+        void histories[i].load("latest");
+      if (entering) for (const item of nodeLive.current.get(thread.id)?.values() ?? []) upsertTimelineItem(thread.id, item);
+    });
+    opened.current = ids;
+  }, [visible[0]?.id, visible[1]?.id, runs, tabs.panes.flatMap(p => p.ids).length]);
+
+  // Other clients can update the native log of either visible task.
   useEffect(() => {
-    const thread = activeThread;
-    if (!thread || thread.space !== "productivity") return;
     let active = true;
     const sync = () => {
-      if (document.hidden || runLocks.current.has(thread.id)) return;
-      void cleoClient.syncNativeHistory(thread.id).then(result => {
-        if (!active || !result.imported || runLocks.current.has(thread.id)) return;
-        if (history.isActive(thread.id) && history.isFollowing(thread.id)) void history.load("latest", { keepPosition: true });
-        else history.notify(thread.id);
-      }).catch(() => {});
+      for (const thread of visible) {
+        if (!thread || thread.space !== "productivity" || document.hidden || runLocks.current.has(thread.id)) continue;
+        void cleoClient.syncNativeHistory(thread.id).then(result => {
+          if (!active || !result.imported || runLocks.current.has(thread.id)) return;
+          const history = historyFor(thread.id);
+          if (history.isActive(thread.id) && history.isFollowing(thread.id)) void history.load("latest", { keepPosition: true });
+          else history.notify(thread.id);
+        }).catch(() => {});
+      }
     };
     sync();
     window.addEventListener("focus", sync);
     return () => { active = false; window.removeEventListener("focus", sync); };
-  }, [activeThreadId]);
+  }, [visible[0]?.id, visible[1]?.id]);
   // Going to the back lets go of idle Codex sessions, so another Codex client can resume them;
   // coming back opens the session of a task with a message waiting.
   useEffect(() => {
@@ -740,24 +751,29 @@ export function useCleoWorkspace() {
     setActiveThreadId(null);
   };
 
-  const selectThread = (threadId: string) => {
-    clearLoadingError();
+  const selectThread = (threadId: string, activate = true) => {
+    if (activate) clearLoadingError();
     const thread = snapshot?.threads.find((candidate) => candidate.id === threadId);
     // The swarm board may get a new worker's id before the next workspace refresh.
     // Keep the current task visible until that worker has actually been loaded.
     if (!thread && activeThread?.space !== "productivity") return;
-    const selection = ++selectionRef.current;
+    const selection = activate ? ++selectionRef.current : selectionRef.current;
     const version = threadVersions.current.get(threadId);
-    if (thread) {
+    if (thread && activate) {
+      if (thread.id === activeThreadId && tabs.panes[tabs.focus].folded.includes(thread.projectId)) {
+        setLayout({ ...tabs, panes: tabs.panes.map((p, i) => i !== tabs.focus ? p
+          : { ...p, folded: p.folded.filter(id => id !== thread.projectId) }) });
+      }
       setActiveProjectId(thread.projectId);
       setActiveThreadId(threadId);
       markThreadRead(threadId);
     }
     void cleoClient
-      .loadThread(threadId)
+      .loadThread(threadId, activate)
       .then(async (loaded) => {
         loaded.items.forEach(item => acknowledgeSteer(threadId, item));
-        if (selectionRef.current !== selection || runLocks.current.has(threadId)) return;
+        if (runLocks.current.has(threadId)) return;
+        if ((!activate || selectionRef.current !== selection) && (!thread || !visibleIds.current.includes(threadId))) return;
         if (!thread) {
           if (!activeThread || loaded.id !== threadId) return;
           // A planner can delegate again before the sidebar has seen either session.
@@ -802,22 +818,40 @@ export function useCleoWorkspace() {
         const moved = threadVersions.current.get(threadId) !== version;
         const asked = (thread ?? loaded) as unknown as Record<string, unknown>;
         updateThread(threadId, current => {
-          if (!moved) return loaded;
+          // A tab left in the middle of a long conversation already holds
+          // the page containing its anchor. A metadata read returns the tail.
+          if (!moved) return readingPlaces.current.has(threadId) && current.items.length && current.history
+            && current.history.revision === loaded.history?.revision
+            ? { ...loaded, items: current.items, history: current.history } : loaded;
           const newer = Object.fromEntries(Object.entries(current).filter(([field, value]) =>
             field !== "items" && field !== "history" && value !== asked[field]));
           const timeline = current.items.length && current.history ? { items: current.items,
             history: { ...current.history, total: Math.max(current.history.total, loaded.history?.total ?? 0) } } : {};
           return { ...loaded, ...newer, ...timeline };
         });
-        setActiveProjectId(loaded.projectId);
+        if (activate && selectionRef.current === selection) setActiveProjectId(loaded.projectId);
         // Last, with the conversation on screen.
         readTaskUsage(threadId);
       })
       .catch((error: unknown) => {
         if (selectionRef.current !== selection || threadVersions.current.get(threadId) !== version || runLocks.current.has(threadId)) return;
-        loadingRetry.current = () => selectThread(threadId);
+        loadingRetry.current = () => selectThread(threadId, activate);
         setLoadingError(error instanceof Error ? error.message : tr("usecleoworkspace.could_not_restore_history"));
       });
+  };
+
+  const changeTabs = (next: Tabs) => {
+    const id = selectedTab(next);
+    setLayout(next);
+    if (id === selectedTab(tabs)) return;
+    if (id && !visibleIds.current.includes(id)) { selectThread(id); return; }
+    // A focus change between two live views must not reload either timeline.
+    selectionRef.current++;
+    clearLoadingError();
+    setActiveThreadId(id || null);
+    const existingDraft = tabs.panes.some(p => p.selected === DRAFT);
+    setActiveProjectId(threads.get(id)?.projectId ?? (existingDraft ? next.draftProject : activeProjectId));
+    markThreadRead(id);
   };
 
   /** Purpose: Open an empty task.
@@ -846,10 +880,10 @@ export function useCleoWorkspace() {
 
   /** What creating a task from the draft on screen asks for. `prepareDraftAhead` asks for the
    * same, so the session it opens is the one creating the task takes. */
-  const newThreadRequest = () => {
+  const newThreadRequest = (target = activeProjectId) => {
     const space: ThreadSpace = activeSpace;
     const project = snapshot?.projects.find(
-      (candidate) => candidate.id === activeProjectId && candidate.space === space,
+      (candidate) => candidate.id === target && candidate.space === space,
     ) ?? snapshot?.projects.find((candidate) => candidate.id === GENERAL_PRODUCTIVITY_PROJECT)
       ?? snapshot?.projects.find((candidate) => candidate.space === space);
     // Development work binds no folder by default: it belongs to the general project.
@@ -887,9 +921,9 @@ export function useCleoWorkspace() {
   const draftRequestKey = activeThreadId === null && snapshot && runtimeCatalog ? JSON.stringify(newThreadRequest().options) : "";
   useEffect(() => { if (draftRequestKey) prepareChangedDraft.current(); }, [draftRequestKey, activeProjectId]);
 
-  const createThread = async () => {
+  const createThread = async (target: string) => {
     const selection = ++selectionRef.current;
-    const { space, project, projectId, options } = newThreadRequest();
+    const { space, project, projectId, options } = newThreadRequest(target);
     const thread = await cleoClient.createThread(space, projectId, options);
     rememberPermissions(draftProvider || runtimeCatalog?.defaultProductivityProvider,
       draftPermissionUpdate.access, draftPermissionUpdate.approval);
@@ -905,6 +939,14 @@ export function useCleoWorkspace() {
       );
     }
     if (selectionRef.current === selection) setActiveThreadId(thread.id);
+    else {
+      // Focus changed while creating a task. Replace its draft in the original
+      // pane if still visible, without pulling the reader away from the other.
+      setLayout(current => current.draftProject !== projectId ? current : {
+        ...current, panes: current.panes.map((p, i) => i !== current.focus && p.selected === DRAFT
+          ? { ...p, selected: thread.id, ids: p.ids.map(id => id || thread.id) } : p),
+      });
+    }
     return thread;
   };
 
@@ -941,918 +983,982 @@ export function useCleoWorkspace() {
     }
   };
 
-  /** Purpose: Stream a user turn or diagnostic follow-up into a task.
-   * Input: prompt, optional task, and draft preservation for controller-generated diagnostics.
-   * Output: whether the turn was submitted; diagnostic follow-ups leave draft text and attachments untouched.
-   */
-  const sendPrompt = async (rawPrompt: string, targetThread?: Thread, { preserveDraft = false, deliveryId = "",
-    attachments }: { preserveDraft?: boolean; deliveryId?: string; attachments?: Attachment[] } = {}): Promise<boolean> => {
-    const prompt = rawPrompt.trim();
-    const lockKey = targetThread?.id ?? activeThread?.id ?? draftKey;
-    if (!prompt || runLocks.current.has(lockKey)
-      || harnessSwitchRef.current.has(targetThread?.id ?? activeThreadId ?? "")) return false;
-    const token = deliveryId || crypto.randomUUID();
-    // The send's own timing starts at the click (#183); the backend adds its stages to it.
-    const clickedAt = Date.now();
-    const windowStages: Record<string, number> = {};
-    runLocks.current.set(lockKey, token);
-    setStartingKeys(keys => [...keys, lockKey]);
-    // A commit, revert or push is changing this checkout: the agent must not start editing it now.
-    // (Checked under the run lock, so a second Enter cannot slip past while git is asked.)
-    const targetProject = projectById(targetThread?.projectId ?? activeThread?.projectId ?? activeProjectId);
-    if (targetProject && gitMutations.current.size) await resolveRunningRoots(targetProject);
-    if (targetProject && gitMutationBusy(targetProject)) {
-      updateDraft(targetThread?.id ?? draftKey, (current) => ({ ...current, error: tr("sourcecontrol.git_action_in_progress") }));
-      if (runLocks.current.get(lockKey) === token) runLocks.current.delete(lockKey);
-      setStartingKeys(keys => keys.filter(key => key !== lockKey));
-      return false;
-    }
-    const sourceDraftKey = targetThread?.id ?? draftKey;
-    // Queued and edited messages carry their own attachments and leave the composer alone.
-    const fromDraft = !preserveDraft && !attachments;
-    const pendingAttachments = attachments ?? (preserveDraft ? [] : draft.attachments);
-    updateDraft(sourceDraftKey, (current) => ({ ...current, error: undefined }));
-
-    let thread = targetThread ?? activeThread;
-    const selection = selectionRef.current + (thread ? 0 : 1);
-    try {
-      if (!thread) {
-        const creating = Date.now();
-        thread = await createThread();
-        windowStages.createThreadMs = Date.now() - creating;
+  // Bind both panes to the same store. Commands capture the task that rendered
+  // them, even if focus moves while a picker, permission or network call is open.
+  function conversationFor(activeThread: Thread | null, activeProjectId: string, history: typeof left) {
+    const activeThreadId = activeThread?.id ?? null;
+    const activeProject = snapshot?.projects.find(p => p.id === activeProjectId) ?? null;
+    const draftKey = activeThreadId ?? `new:${activeSpace}:${activeProjectId}`;
+    const draft = drafts[draftKey] ?? emptyDraft;
+    const pendingHarnessSwitch = activeThreadId ? pendingSwitches[activeThreadId] ?? null : null;
+    const activeThreadRuntime = activeThread?.runtime
+      ? runtimeWithPendingSwitch(activeThread.runtime, pendingHarnessSwitch, runtimeCatalog) : activeThread?.runtime;
+    const running = Boolean(activeThreadId && runs[activeThreadId]);
+    const harnessSwitchTarget = activeThreadId ? harnessSwitches[activeThreadId] : undefined;
+    const harnessSwitchStatus = harnessSwitchTarget
+      ? running
+        ? tr("usecleoworkspace.selected_value_waiting_for_the_current_turn_to_finish_before_handing_off", { p0: harnessSwitchTarget })
+        : tr("usecleoworkspace.connecting_to_value_and_handing_off_context", { p0: harnessSwitchTarget })
+      : null;
+    const startingRun = startingKeys.includes(draftKey);
+    // A worker's approval is answered through the conversation that owns it (`threadId`) but asked
+    // from the worker (`originThreadId`): it shows there first, and in its owner while no worker of its own is open.
+    const activeApproval = activeThreadId ? pendingApprovals.find(request => approvalOrigin(request) === activeThreadId)
+      ?? pendingApprovals.find(request => request.threadId === activeThreadId
+        && !visibleIds.current.includes(approvalOrigin(request))) ?? null : null;
+    const approvalPendingId = activeApproval && approvalPending.includes(requestKey(activeApproval.threadId, activeApproval.id))
+      ? activeApproval.id : null;
+    const approvalError = activeThreadId ? approvalErrors[activeApproval?.threadId ?? activeThreadId] ?? null : null;
+    const setPrompt = (prompt: string) => {
+      updateDraft(draftKey, (current) => ({ ...current, prompt, error: undefined }));
+      if (prompt.trim()) {
+        if (activeThread) prepareAhead(activeThread);
+        else prepareDraftAhead();
       }
-      if (!preserveDraft && history.isActive(thread.id)) {
-        if (thread.history?.hasAfter && !await history.load("latest")) {
-          throw new Error(tr("usecleoworkspace.could_not_load_the_latest_conversation_retry_sending"));
-        }
-        history.follow(true);
-      }
-    } catch (error) {
-      updateDraft(sourceDraftKey, (current) => ({
-        ...current,
-        error: error instanceof Error ? error.message : tr("usecleoworkspace.could_not_create_the_conversation_try_again"),
-      }));
-      if (runLocks.current.get(lockKey) === token) runLocks.current.delete(lockKey);
-      setStartingKeys(keys => keys.filter(key => key !== lockKey));
-      return false;
-    }
+    };
+    const appendAttachments = (selected: Attachment[]) => {
+      updateDraft(draftKey, (current) => ({ ...current, attachments: mergeAttachments(current.attachments, selected) }));
+    };
 
-    const threadId = thread.id;
-    // A message goes up at once; a command waits for the backend's "queried": /rename is not a
-    // message, but a skill or /create-workflow is.
-    if (!prompt.startsWith("/")) touchThread(threadId);
-    // A harness picked for this task is handed off now, right before the message it was picked for.
-    // A failed handoff leaves the task on its live harness with the draft untouched.
-    const pendingSwitch = pendingSwitchesRef.current[threadId];
-    if (pendingSwitch) {
-      harnessSwitchRef.current.add(threadId);
-      setHarnessSwitches(current => ({ ...current, [threadId]: pendingSwitch.provider }));
+    /** Purpose: Stream a user turn or diagnostic follow-up into a task.
+     * Input: prompt, optional task, and draft preservation for controller-generated diagnostics.
+     * Output: whether the turn was submitted; diagnostic follow-ups leave draft text and attachments untouched.
+     */
+    const sendPrompt = async (rawPrompt: string, targetThread?: Thread, { preserveDraft = false, deliveryId = "",
+      attachments }: { preserveDraft?: boolean; deliveryId?: string; attachments?: Attachment[] } = {}): Promise<boolean> => {
+      const prompt = rawPrompt.trim();
+      const lockKey = targetThread?.id ?? activeThread?.id ?? draftKey;
+      if (!prompt || runLocks.current.has(lockKey)
+        || harnessSwitchRef.current.has(targetThread?.id ?? activeThreadId ?? "")) return false;
+      const token = deliveryId || crypto.randomUUID();
+      // The send's own timing starts at the click (#183); the backend adds its stages to it.
+      const clickedAt = Date.now();
+      const windowStages: Record<string, number> = {};
+      runLocks.current.set(lockKey, token);
+      setStartingKeys(keys => [...keys, lockKey]);
+      // A commit, revert or push is changing this checkout: the agent must not start editing it now.
+      // (Checked under the run lock, so a second Enter cannot slip past while git is asked.)
+      const targetProject = projectById(targetThread?.projectId ?? activeThread?.projectId ?? activeProjectId);
+      if (targetProject && gitMutations.current.size) await resolveRunningRoots(targetProject);
+      if (targetProject && gitMutationBusy(targetProject)) {
+        updateDraft(targetThread?.id ?? draftKey, (current) => ({ ...current, error: tr("sourcecontrol.git_action_in_progress") }));
+        if (runLocks.current.get(lockKey) === token) runLocks.current.delete(lockKey);
+        setStartingKeys(keys => keys.filter(key => key !== lockKey));
+        return false;
+      }
+      const sourceDraftKey = targetThread?.id ?? draftKey;
+      // Queued and edited messages carry their own attachments and leave the composer alone.
+      const fromDraft = !preserveDraft && !attachments;
+      const pendingAttachments = attachments ?? (preserveDraft ? [] : draft.attachments);
+      updateDraft(sourceDraftKey, (current) => ({ ...current, error: undefined }));
+
+      let thread = targetThread ?? activeThread;
+      const selection = selectionRef.current + (thread ? 0 : 1);
       try {
-        const switching = Date.now();
-        let runtime = await cleoClient.switchHarness(
-          threadId, pendingSwitch.provider, pendingSwitch.model, pendingSwitch.effort ?? undefined,
-          pendingSwitch.permissions,
-        );
-        setPendingSwitch(threadId, null);
-        if (pendingSwitch.permissions) {
-          rememberPermissions(runtime.provider, pendingSwitch.permissions.access, pendingSwitch.permissions.approval);
+        if (!thread) {
+          const creating = Date.now();
+          thread = await createThread(activeProjectId);
+          windowStages.createThreadMs = Date.now() - creating;
         }
-        windowStages.switchHarnessMs = Date.now() - switching;
-        updateThread(threadId, current => ({ ...current, runtime, skills: [] }));
-        void refreshSkills(thread, pendingSwitch.provider);
-        if (pendingSwitch.serviceTier && runtime.supportsFastMode) {
-          runtime = await cleoClient.updateRuntime(threadId, { serviceTier: pendingSwitch.serviceTier });
-          updateThread(threadId, current => ({ ...current, runtime }));
+        if (!preserveDraft && historyFor(thread.id).isActive(thread.id)) {
+          if (thread.history?.hasAfter && !await historyFor(thread.id).load("latest")) {
+            throw new Error(tr("usecleoworkspace.could_not_load_the_latest_conversation_retry_sending"));
+          }
+          if (historyFor(thread.id).isActive(thread.id)) historyFor(thread.id).follow(true);
         }
       } catch (error) {
-        if (!pendingSwitch.permissions) setPendingSwitch(threadId, null);
         updateDraft(sourceDraftKey, (current) => ({
           ...current,
-          error: error instanceof Error ? error.message : tr("usecleoworkspace.switch_failed_the_original_session_remains_available"),
+          error: error instanceof Error ? error.message : tr("usecleoworkspace.could_not_create_the_conversation_try_again"),
         }));
         if (runLocks.current.get(lockKey) === token) runLocks.current.delete(lockKey);
         setStartingKeys(keys => keys.filter(key => key !== lockKey));
         return false;
-      } finally {
-        harnessSwitchRef.current.delete(threadId);
-        setHarnessSwitches(current => {
-          const next = { ...current }; delete next[threadId]; return next;
-        });
       }
-    }
-    const canNavigate = () => selectionRef.current === selection;
-    // Creating the conversation took time; a git action may have started in this checkout since.
-    // Checked again right before the turn starts, so the agent never edits files under it.
-    const startingProject = projectById(thread.projectId) ?? targetProject;
-    if (startingProject && gitMutationBusy(startingProject)) {
-      updateDraft(sourceDraftKey, (current) => ({ ...current, error: tr("sourcecontrol.git_action_in_progress") }));
-      if (runLocks.current.get(lockKey) === token) runLocks.current.delete(lockKey);
-      setStartingKeys(keys => keys.filter(key => key !== lockKey));
-      return false;
-    }
-    if (lockKey !== threadId) runLocks.current.delete(lockKey);
-    runLocks.current.set(threadId, token);
-    // A workflow command shows as the task it was given, here as in the saved conversation.
-    const workflow = workflowCommand(prompt);
-    const paused = thread.items.findLast((item) => item.type === "workflow")?.run.status === "paused";
-    const shown = workflow?.target === "@fork" ? displayCommand(prompt) : workflow?.target === "@review"
-      ? tr(workflow.task.split(/\s+/, 3)[2] === "approve" ? "workflows.approved_by_user" : "workflows.rejected_by_user")
-      : workflow ? workflow.task || tr(paused ? "workflows.continue_run" : "workflows.retry_failed") : displayCommand(prompt);
-    const userItem: TimelineItem = {
-      id: `${threadId}-user-${Date.now()}`,
-      type: "message",
-      role: "user",
-      content: shown,
-      time: currentTime(),
-      // Chips show at once; the backend's turn-started item carries the saved records.
-      ...(pendingAttachments.length ? { attachments: pendingAttachments.map(({ base64: _bytes, ...chip }) => chip) } : {}),
-    };
-    let turnId = userItem.id;
-    userItem.turnId = turnId;
-    setRuns(current => ({ ...current, [threadId]: token }));
-    setStartingKeys(keys => keys.filter(key => key !== lockKey));
-    if (fromDraft) updateDraft(sourceDraftKey, (current) => ({
-      prompt: current.prompt === draft.prompt ? "" : current.prompt,
-      attachments: current.attachments.filter((item) => !pendingAttachments.some((sent) => sent.path === item.path)),
-    }));
-    updateThread(threadId, (current) => ({
-      ...current,
-      // A conversation that opens by asking for a workflow is named after what was asked for.
-      title: current.items.length === 0 ? (workflowNeeds(prompt) || shown).slice(0, 26) : current.title,
-      summary: (workflowNeeds(prompt) || shown).slice(0, 64),
-      status: "running",
-      steerReady: false,
-      updatedAt: tr("memoryview.just_now"),
-      items: !preserveDraft || history.isFollowing(threadId) ? [...current.items, userItem] : current.items,
-    }));
 
-    let failed = false;
-    // Why the send failed, as the backend put it; shown at the composer when nothing was delivered.
-    let failure = "";
-    // Whether the backend took the message (it started a turn or sent anything back). A run that
-    // fails before that delivered nothing, and callers keep what they sent (queued messages, notes).
-    let accepted = false;
-    // The backend's word on whether the harness got the message; "not-received" overrides the
-    // events above (the task logs the message before the harness is asked).
-    let delivery: "received" | "not-received" | "unknown" | "already-delivered" | null = null;
-    // Refresh the task list as a swarm creates child sessions and reports their progress.
-    let detached = false;
-    let delegating = /^\/swarm\s/.test(prompt) && thread.space === "productivity" && !thread.parentId
-      && !thread.routingTaskId && !thread.workflowSession;
-    let lastListRefresh = 0;
-    const refreshSubtasks = () => {
-      lastListRefresh = Date.now();
-      void refreshWorkspace(() => cleoClient.loadWorkspace()).catch(() => {});
-    };
-    let removed: { listed: Set<string>; refreshed: WorkspaceSnapshot } | null = null;
-    const subtaskPoll = window.setInterval(() => { if (delegating && Date.now() - lastListRefresh > 4000) refreshSubtasks(); }, 4000);
-    // The workflow node sessions this run carried live output for.
-    const nodeThreads = new Set<string>();
-    try {
-      const timing = { clickedAt, requestedAt: Date.now(), stages: windowStages };
-      for await (const event of cleoClient.streamTurn(threadId, prompt, pendingAttachments, token, timing)) {
+      const threadId = thread.id;
+      // A message goes up at once; a command waits for the backend's "queried": /rename is not a
+      // message, but a skill or /create-workflow is.
+      if (!prompt.startsWith("/")) touchThread(threadId);
+      // A harness picked for this task is handed off now, right before the message it was picked for.
+      // A failed handoff leaves the task on its live harness with the draft untouched.
+      const pendingSwitch = pendingSwitchesRef.current[threadId];
+      if (pendingSwitch) {
+        harnessSwitchRef.current.add(threadId);
+        setHarnessSwitches(current => ({ ...current, [threadId]: pendingSwitch.provider }));
+        try {
+          const switching = Date.now();
+          let runtime = await cleoClient.switchHarness(
+            threadId, pendingSwitch.provider, pendingSwitch.model, pendingSwitch.effort ?? undefined,
+            pendingSwitch.permissions,
+          );
+          setPendingSwitch(threadId, null);
+          if (pendingSwitch.permissions) {
+            rememberPermissions(runtime.provider, pendingSwitch.permissions.access, pendingSwitch.permissions.approval);
+          }
+          windowStages.switchHarnessMs = Date.now() - switching;
+          updateThread(threadId, current => ({ ...current, runtime, skills: [] }));
+          void refreshSkills(thread, pendingSwitch.provider);
+          if (pendingSwitch.serviceTier && runtime.supportsFastMode) {
+            runtime = await cleoClient.updateRuntime(threadId, { serviceTier: pendingSwitch.serviceTier });
+            updateThread(threadId, current => ({ ...current, runtime }));
+          }
+        } catch (error) {
+          if (!pendingSwitch.permissions) setPendingSwitch(threadId, null);
+          updateDraft(sourceDraftKey, (current) => ({
+            ...current,
+            error: error instanceof Error ? error.message : tr("usecleoworkspace.switch_failed_the_original_session_remains_available"),
+          }));
+          if (runLocks.current.get(lockKey) === token) runLocks.current.delete(lockKey);
+          setStartingKeys(keys => keys.filter(key => key !== lockKey));
+          return false;
+        } finally {
+          harnessSwitchRef.current.delete(threadId);
+          setHarnessSwitches(current => {
+            const next = { ...current }; delete next[threadId]; return next;
+          });
+        }
+      }
+      const canNavigate = () => selectionRef.current === selection;
+      // Creating the conversation took time; a git action may have started in this checkout since.
+      // Checked again right before the turn starts, so the agent never edits files under it.
+      const startingProject = projectById(thread.projectId) ?? targetProject;
+      if (startingProject && gitMutationBusy(startingProject)) {
+        updateDraft(sourceDraftKey, (current) => ({ ...current, error: tr("sourcecontrol.git_action_in_progress") }));
+        if (runLocks.current.get(lockKey) === token) runLocks.current.delete(lockKey);
+        setStartingKeys(keys => keys.filter(key => key !== lockKey));
+        return false;
+      }
+      if (lockKey !== threadId) runLocks.current.delete(lockKey);
+      runLocks.current.set(threadId, token);
+      // A workflow command shows as the task it was given, here as in the saved conversation.
+      const workflow = workflowCommand(prompt);
+      const paused = thread.items.findLast((item) => item.type === "workflow")?.run.status === "paused";
+      const shown = workflow?.target === "@fork" ? displayCommand(prompt) : workflow?.target === "@review"
+        ? tr(workflow.task.split(/\s+/, 3)[2] === "approve" ? "workflows.approved_by_user" : "workflows.rejected_by_user")
+        : workflow ? workflow.task || tr(paused ? "workflows.continue_run" : "workflows.retry_failed") : displayCommand(prompt);
+      const userItem: TimelineItem = {
+        id: `${threadId}-user-${Date.now()}`,
+        type: "message",
+        role: "user",
+        content: shown,
+        time: currentTime(),
+        // Chips show at once; the backend's turn-started item carries the saved records.
+        ...(pendingAttachments.length ? { attachments: pendingAttachments.map(({ base64: _bytes, ...chip }) => chip) } : {}),
+      };
+      let turnId = userItem.id;
+      userItem.turnId = turnId;
+      setRuns(current => ({ ...current, [threadId]: token }));
+      setStartingKeys(keys => keys.filter(key => key !== lockKey));
+      if (fromDraft) updateDraft(sourceDraftKey, (current) => ({
+        prompt: current.prompt === draft.prompt ? "" : current.prompt,
+        attachments: current.attachments.filter((item) => !pendingAttachments.some((sent) => sent.path === item.path)),
+      }));
+      updateThread(threadId, (current) => ({
+        ...current,
+        // A conversation that opens by asking for a workflow is named after what was asked for.
+        title: current.items.length === 0 ? (workflowNeeds(prompt) || shown).slice(0, 26) : current.title,
+        summary: (workflowNeeds(prompt) || shown).slice(0, 64),
+        status: "running",
+        steerReady: false,
+        updatedAt: tr("memoryview.just_now"),
+        items: !preserveDraft || historyFor(threadId).isFollowing(threadId) ? [...current.items, userItem] : current.items,
+      }));
+
+      let failed = false;
+      // Why the send failed, as the backend put it; shown at the composer when nothing was delivered.
+      let failure = "";
+      // Whether the backend took the message (it started a turn or sent anything back). A run that
+      // fails before that delivered nothing, and callers keep what they sent (queued messages, notes).
+      let accepted = false;
+      // The backend's word on whether the harness got the message; "not-received" overrides the
+      // events above (the task logs the message before the harness is asked).
+      let delivery: "received" | "not-received" | "unknown" | "already-delivered" | null = null;
+      // Refresh the task list as a swarm creates child sessions and reports their progress.
+      let detached = false;
+      let delegating = /^\/swarm\s/.test(prompt) && thread.space === "productivity" && !thread.parentId
+        && !thread.routingTaskId && !thread.workflowSession;
+      let lastListRefresh = 0;
+      const refreshSubtasks = () => {
+        lastListRefresh = Date.now();
+        void refreshWorkspace(() => cleoClient.loadWorkspace()).catch(() => {});
+      };
+      let removed: { listed: Set<string>; refreshed: WorkspaceSnapshot } | null = null;
+      const subtaskPoll = window.setInterval(() => { if (delegating && Date.now() - lastListRefresh > 4000) refreshSubtasks(); }, 4000);
+      // The workflow node sessions this run carried live output for.
+      const nodeThreads = new Set<string>();
+      try {
+        const timing = { clickedAt, requestedAt: Date.now(), stages: windowStages };
+        for await (const event of cleoClient.streamTurn(threadId, prompt, pendingAttachments, token, timing)) {
+          if ((detached ? backgroundLocks : runLocks).current.get(threadId) !== token) return true;
+          if (event.type === "swarm-resumed" && detached && event.runId === token) {
+            detached = false;
+            backgroundLocks.current.delete(threadId);
+            setBackgroundRuns(current => withoutRun(current, threadId, token));
+            runLocks.current.set(threadId, token);
+            setRuns(current => ({ ...current, [threadId]: token }));
+            updateThread(threadId, current => ({ ...current, status: "running", steerReady: false }));
+            continue;
+          }
+          if (event.type === "swarm-background" || (event.type === "turn-started" && event.backgroundRunId)) {
+            if (event.backgroundRunId !== token) continue;
+            detached = delegating = true;
+            backgroundLocks.current.set(threadId, token);
+            setBackgroundRuns(current => ({ ...current, [threadId]: token }));
+            runLocks.current.delete(threadId);
+            setRuns(current => withoutRun(current, threadId, token));
+            questions.finish(threadId);
+            const waiting = queuesRef.current[threadId] ?? [];
+            if (waiting.length && !waiting.some(item => item.deliveryId) && !cancellingRuns.current.has(token)) {
+              setQueues(current => ({ ...current, [threadId]: [] }));
+              void sendQueuedMessages(thread, waiting);
+            }
+            if (event.type === "swarm-background") continue;
+          }
+          // Only the turn itself acknowledges the message; runtime or usage updates can precede a
+          // failure to start, and do not mean the message was delivered.
+          if (event.type === "turn-started" || event.type === "upsert-item" || event.type === "done"
+            || event.type === "approval-request" || event.type === "question-request") accepted = true;
+          if (event.type === "delivery") {
+            delivery = event.status;
+          } else if (event.type === "queried") {
+            touchThread(threadId, event.lastQueryAt);
+          } else if (event.type === "turn-started") {
+            turnId = event.item.turnId ?? event.item.id;
+            updateThread(threadId, current => ({ ...current, steerReady: !detached,
+              items: event.item.type === "notice"
+                ? placeLiveItem(current.items, event.item, historyFor(threadId).isFollowing(threadId), event.item.id, current.history?.epoch)
+                : placeLiveItem(current.items, event.item, false, userItem.id, current.history?.epoch) }));
+          } else if (event.type === "upsert-item") {
+            const projected = { ...event.item, turnId: event.item.turnId ?? turnId };
+            upsertTimelineItem(threadId, projected);
+            noteWorkflowRun(projected);
+            if (event.item.type === "tool" && /subtask|swarm/i.test(event.item.name)) {
+              delegating = true;
+              if (Date.now() - lastListRefresh > 1500) refreshSubtasks();
+            }
+          } else if (event.type === "node-event") {
+            // A node's session follows along while it is on screen; opened later, it shows what it
+            // kept of the turn so far over what was saved (see openedThread).
+            const { item } = event.event;
+            const live = event.event.type === "turn-started" ? new Map<string, TimelineItem>()
+              : nodeLive.current.get(event.threadId) ?? new Map<string, TimelineItem>();
+            nodeLive.current.set(event.threadId, live.set(item.id, item));
+            nodeThreads.add(event.threadId);
+            if (historyFor(event.threadId).isActive(event.threadId)) upsertTimelineItem(event.threadId, item);
+          } else if (event.type === "timing") {
+            if (event.timing.sessionId !== threadId) continue;
+            updateThread(threadId, current => {
+              const matching = current.items.filter(item => item.type === "message" && item.turnId === event.timing.turnId);
+              const last = matching.findLast(item => item.type === "message" && item.role === "assistant")?.id
+                ?? matching.at(-1)?.id;
+              return { ...current, currentTiming: event.timing,
+                items: current.items.map(item => item.id === last ? { ...item, timing: event.timing }
+                  : item.timing?.id === event.timing.id ? { ...item, timing: undefined } : item) };
+            });
+          } else if (event.type === "question-request") {
+            if (!historyFor(threadId).isFollowing(threadId)) {
+              historyFor(threadId).notify(threadId);
+              updateThread(threadId, current => ({ ...current, history: current.history && { ...current.history, hasAfter: true } }));
+            }
+            questions.receive({ ...event.request, threadId }, turnId, historyFor(threadId).isFollowing(threadId));
+          } else if (event.type === "question-resolved") {
+            questions.resolve(threadId, event.request);
+          } else if (event.type === "changes") {
+            updateThread(threadId, (current) => ({ ...current, changes: event.changes }));
+          } else if (event.type === "change-history") {
+            updateThread(threadId, (current) => ({
+              ...current,
+              changeHistory: [
+                event.changeSet,
+                ...(current.changeHistory ?? []).filter(
+                  (changeSet) => changeSet.id !== event.changeSet.id,
+                ),
+              ],
+            }));
+          } else if (event.type === "task-usage") {
+            usageReads.current.set(threadId, (usageReads.current.get(threadId) ?? 0) + 1);
+            updateThread(threadId, (current) => ({ ...current, taskUsage: event.usage }));
+          } else if (event.type === "usage") {
+            updateThread(threadId, (current) => ({ ...current, usage: event.usage }));
+          } else if (event.type === "runtime") {
+            updateThread(threadId, (current) => ({ ...current, runtime: event.runtime }));
+          } else if (event.type === "terminal") {
+            updateThread(threadId, (current) => ({
+              ...current,
+              terminal: [...(current.terminal ?? []), event.chunk],
+            }));
+          } else if (event.type === "refresh") {
+            const listed = new Set(snapshotRef.current?.threads.map(item => item.id));
+            const refreshed = await refreshWorkspace(() => cleoClient.loadWorkspace());
+            // The command took this conversation away (`/archive`); this turn's lock still keeps it
+            // listed, so it is put away once the lock is released.
+            removed = refreshed.threads.some(item => item.id === threadId) ? null : { listed, refreshed };
+            const next = refreshed.threads.find((item) => item.id === event.activeThreadId);
+            if (canNavigate()) {
+              setActiveThreadId(event.activeThreadId);
+              if (next) setActiveProjectId(next.projectId);
+            }
+          } else if (event.type === "approval-request") {
+            approvalVersions.current.set(threadId, (approvalVersions.current.get(threadId) ?? 0) + 1);
+            const request = { ...event.request, threadId };
+            // A worker can ask before the subtask poll has listed it.
+            if (request.originThreadId && !snapshotRef.current?.threads.some(thread => thread.id === request.originThreadId)) refreshSubtasks();
+            setPendingApprovals((current) => [
+              ...current.filter((candidate) => candidate.threadId !== threadId || candidate.id !== request.id),
+              request,
+            ]);
+            setApprovalErrors(current => ({ ...current, [threadId]: "" }));
+          } else if (event.type === "approval-resolved") {
+            approvalVersions.current.set(threadId, (approvalVersions.current.get(threadId) ?? 0) + 1);
+            setPendingApprovals((current) => current.filter(
+              (candidate) => candidate.threadId !== threadId || candidate.id !== event.response.id,
+            ));
+          } else if (event.type === "done") {
+            if (detached) continue;
+            updateThread(threadId, (current) => ({
+              ...current,
+              summary: event.summary,
+              status: "completed",
+            }));
+            markReplyFinished(threadId);
+          } else if (event.type === "error") {
+            failed = true;
+            failure = event.message;
+            updateThread(threadId, (current) => ({
+              ...current,
+              status: detached ? current.status : "attention",
+              items: [
+                ...current.items,
+                {
+                  id: `${threadId}-error-${Date.now()}`,
+                  type: "notice",
+                  tone: "warning",
+                  // Same title as the persisted error notice shows after a reload.
+                  title: tr("usecleoworkspace.run_needs_attention"),
+                  detail: event.message,
+                },
+              ],
+            }));
+          }
+        }
+      } catch (error) {
         if ((detached ? backgroundLocks : runLocks).current.get(threadId) !== token) return true;
-        if (event.type === "swarm-background" || (event.type === "turn-started" && event.backgroundRunId)) {
-          if (event.backgroundRunId !== token) continue;
-          detached = delegating = true;
-          backgroundLocks.current.set(threadId, token);
-          setBackgroundRuns(current => ({ ...current, [threadId]: token }));
+        failed = true;
+        failure = error instanceof Error
+          ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : tr("usecleoworkspace.try_again_later");
+        updateThread(threadId, (current) => ({
+          ...current,
+          status: detached ? current.status : "attention",
+          items: [
+            ...current.items,
+            {
+              id: `${threadId}-error-${Date.now()}`,
+              type: "notice",
+              tone: "warning",
+              title: tr("usecleoworkspace.runtime_temporarily_unavailable"),
+              detail: error instanceof Error ? error.message : tr("usecleoworkspace.try_again_later"),
+            },
+          ],
+        }));
+      } finally {
+        window.clearInterval(subtaskPoll);
+        // Nothing of theirs comes live any more; what they did is read as saved.
+        for (const id of nodeThreads) nodeLive.current.delete(id);
+        if (detached && backgroundLocks.current.get(threadId) === token) {
+          backgroundLocks.current.delete(threadId);
+          setBackgroundRuns(current => withoutRun(current, threadId, token));
+          setPendingApprovals(current => current.filter(request => request.threadId !== threadId || !request.originThreadId));
+          if (!runLocks.current.has(threadId)) {
+            updateThread(threadId, current => ({ ...current, status: failed ? "attention" : "completed" }));
+            if (historyFor(threadId).isActive(threadId) && historyFor(threadId).isFollowing(threadId) && thread.history)
+              await historyFor(threadId).load("latest", { keepPosition: true, preserveUnpersisted: true });
+          }
+          markReplyFinished(threadId);
+        }
+        // The final states of this turn's subtasks.
+        if (delegating) refreshSubtasks();
+        if (delivery === "not-received") accepted = false;
+        // A retry of a message that had arrived after all: nothing to send again; its reply is in
+        // the conversation now.
+        if (delivery === "already-delivered") accepted = true;
+        if (delivery === "unknown" && runLocks.current.get(threadId) === token) {
+          // Whether the harness got it is not known yet: it waits at the head of the queue under
+          // this send's id, so sending it again is checked instead of run twice (#210).
+          updateQueue(threadId, current => [{ id: crypto.randomUUID(), text: prompt,
+            attachments: pendingAttachments, deliveryId: token }, ...current]);
+        }
+        if (failed && !accepted && runLocks.current.get(threadId) === token) {
+          // Nothing reached the harness (another client holds the session, or the harness refused
+          // the turn): the message goes back to the composer of its task (a new task's, once it
+          // exists) with its attachments, ahead of anything typed meanwhile, so sending again
+          // retries it once. Queued messages return to the queue (sendQueuedMessages).
+          updateThread(threadId, current => ({ ...current, items: current.items.filter(item => item.id !== userItem.id) }));
+          // The reason stays at the composer: nothing was logged for this send, so the notice
+          // above is gone as soon as the conversation is read again (found on a real machine).
+          updateDraft(threadId, current => ({
+            ...current,
+            error: failure || undefined,
+            ...(fromDraft ? {
+              prompt: current.prompt.trim() ? `${prompt}\n\n${current.prompt}` : prompt,
+              attachments: mergeAttachments(pendingAttachments, current.attachments),
+            } : {}),
+          }));
+        }
+        if (runLocks.current.get(threadId) === token) {
+          if (!failed) {
+            updateThread(threadId, (current) =>
+              current.status === "running" ? { ...current, status: cancellingRuns.current.has(token) ? "attention" : "completed" } : current,
+            );
+            if (!cancellingRuns.current.has(token)) markReplyFinished(threadId);
+          }
           runLocks.current.delete(threadId);
-          setRuns(current => withoutRun(current, threadId, token));
+          setRuns(current => { const next = { ...current }; if (next[threadId] === token) delete next[threadId]; return next; });
+          if (removed) forgetRemoved(removed.listed, removed.refreshed);
+          setPendingApprovals((current) => current.filter(
+            (candidate) => candidate.threadId !== threadId || Boolean(candidate.originThreadId && backgroundLocks.current.has(threadId)),
+          ));
           questions.finish(threadId);
+          if (historyFor(threadId).isActive(threadId) && historyFor(threadId).isFollowing(threadId) && thread.history) await historyFor(threadId).load("latest", { keepPosition: true });
+          // Messages queued during a run go next; a stopped or failed run keeps them for the user.
+          // A message whose delivery is unknown waits for the user to send it again, and the
+          // messages queued with it wait too: none is sent ahead of it on its own (#210).
           const waiting = queuesRef.current[threadId] ?? [];
-          if (waiting.length && !waiting.some(item => item.deliveryId) && !cancellingRuns.current.has(token)) {
+          if (!removed && !failed && !cancellingRuns.current.has(token) && waiting.length
+              && !waiting.some(item => item.deliveryId) && !runLocks.current.has(threadId)) {
             setQueues(current => ({ ...current, [threadId]: [] }));
             void sendQueuedMessages(thread, waiting);
           }
-          if (event.type === "swarm-background") continue;
-        }
-        // Only the turn itself acknowledges the message; runtime or usage updates can precede a
-        // failure to start, and do not mean the message was delivered.
-        if (event.type === "turn-started" || event.type === "upsert-item" || event.type === "done"
-          || event.type === "approval-request" || event.type === "question-request") accepted = true;
-        if (event.type === "delivery") {
-          delivery = event.status;
-        } else if (event.type === "queried") {
-          touchThread(threadId, event.lastQueryAt);
-        } else if (event.type === "turn-started") {
-          turnId = event.item.turnId ?? event.item.id;
-          updateThread(threadId, current => ({ ...current, steerReady: !detached,
-            items: placeLiveItem(current.items, event.item, false, userItem.id, current.history?.epoch) }));
-        } else if (event.type === "upsert-item") {
-          const projected = { ...event.item, turnId: event.item.turnId ?? turnId };
-          upsertTimelineItem(threadId, projected);
-          noteWorkflowRun(projected);
-          if (event.item.type === "tool" && /subtask|swarm/i.test(event.item.name)) {
-            delegating = true;
-            if (Date.now() - lastListRefresh > 1500) refreshSubtasks();
-          }
-        } else if (event.type === "node-event") {
-          // A node's session follows along while it is on screen; opened later, it shows what it
-          // kept of the turn so far over what was saved (see openedThread).
-          const { item } = event.event;
-          const live = event.event.type === "turn-started" ? new Map<string, TimelineItem>()
-            : nodeLive.current.get(event.threadId) ?? new Map<string, TimelineItem>();
-          nodeLive.current.set(event.threadId, live.set(item.id, item));
-          nodeThreads.add(event.threadId);
-          if (history.isActive(event.threadId)) upsertTimelineItem(event.threadId, item);
-        } else if (event.type === "timing") {
-          if (event.timing.sessionId !== threadId) continue;
-          updateThread(threadId, current => {
-            const matching = current.items.filter(item => item.type === "message" && item.turnId === event.timing.turnId);
-            const last = matching.findLast(item => item.type === "message" && item.role === "assistant")?.id
-              ?? matching.at(-1)?.id;
-            return { ...current, currentTiming: event.timing,
-              items: current.items.map(item => item.id === last ? { ...item, timing: event.timing }
-                : item.timing?.id === event.timing.id ? { ...item, timing: undefined } : item) };
-          });
-        } else if (event.type === "question-request") {
-          if (!history.isFollowing(threadId)) {
-            history.notify(threadId);
-            updateThread(threadId, current => ({ ...current, history: current.history && { ...current.history, hasAfter: true } }));
-          }
-          questions.receive({ ...event.request, threadId }, turnId, history.isFollowing(threadId));
-        } else if (event.type === "question-resolved") {
-          questions.resolve(threadId, event.request);
-        } else if (event.type === "changes") {
-          updateThread(threadId, (current) => ({ ...current, changes: event.changes }));
-        } else if (event.type === "change-history") {
-          updateThread(threadId, (current) => ({
-            ...current,
-            changeHistory: [
-              event.changeSet,
-              ...(current.changeHistory ?? []).filter(
-                (changeSet) => changeSet.id !== event.changeSet.id,
-              ),
-            ],
-          }));
-        } else if (event.type === "task-usage") {
-          usageReads.current.set(threadId, (usageReads.current.get(threadId) ?? 0) + 1);
-          updateThread(threadId, (current) => ({ ...current, taskUsage: event.usage }));
-        } else if (event.type === "usage") {
-          updateThread(threadId, (current) => ({ ...current, usage: event.usage }));
-        } else if (event.type === "runtime") {
-          updateThread(threadId, (current) => ({ ...current, runtime: event.runtime }));
-        } else if (event.type === "terminal") {
-          updateThread(threadId, (current) => ({
-            ...current,
-            terminal: [...(current.terminal ?? []), event.chunk],
-          }));
-        } else if (event.type === "refresh") {
-          const listed = new Set(snapshotRef.current?.threads.map(item => item.id));
-          const refreshed = await refreshWorkspace(() => cleoClient.loadWorkspace());
-          // The command took this conversation away (`/archive`); this turn's lock still keeps it
-          // listed, so it is put away once the lock is released.
-          removed = refreshed.threads.some(item => item.id === threadId) ? null : { listed, refreshed };
-          const next = refreshed.threads.find((item) => item.id === event.activeThreadId);
-          if (canNavigate()) {
-            setActiveThreadId(event.activeThreadId);
-            if (next) setActiveProjectId(next.projectId);
-          }
-        } else if (event.type === "approval-request") {
-          approvalVersions.current.set(threadId, (approvalVersions.current.get(threadId) ?? 0) + 1);
-          const request = { ...event.request, threadId };
-          // A worker can ask before the subtask poll has listed it.
-          if (request.originThreadId && !snapshotRef.current?.threads.some(thread => thread.id === request.originThreadId)) refreshSubtasks();
-          setPendingApprovals((current) => [
-            ...current.filter((candidate) => candidate.threadId !== threadId || candidate.id !== request.id),
-            request,
-          ]);
-          setApprovalErrors(current => ({ ...current, [threadId]: "" }));
-        } else if (event.type === "approval-resolved") {
-          approvalVersions.current.set(threadId, (approvalVersions.current.get(threadId) ?? 0) + 1);
-          setPendingApprovals((current) => current.filter(
-            (candidate) => candidate.threadId !== threadId || candidate.id !== event.response.id,
-          ));
-        } else if (event.type === "done") {
-          if (detached) continue;
-          updateThread(threadId, (current) => ({
-            ...current,
-            summary: event.summary,
-            status: "completed",
-          }));
-          markReplyFinished(threadId);
-        } else if (event.type === "error") {
-          failed = true;
-          failure = event.message;
-          updateThread(threadId, (current) => ({
-            ...current,
-            status: detached ? current.status : "attention",
-            items: [
-              ...current.items,
-              {
-                id: `${threadId}-error-${Date.now()}`,
-                type: "notice",
-                tone: "warning",
-                // Same title as the persisted error notice shows after a reload.
-                title: tr("usecleoworkspace.run_needs_attention"),
-                detail: event.message,
-              },
-            ],
-          }));
         }
       }
-    } catch (error) {
-      if ((detached ? backgroundLocks : runLocks).current.get(threadId) !== token) return true;
-      failed = true;
-      failure = error instanceof Error
-        ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : tr("usecleoworkspace.try_again_later");
+      return accepted || !failed;
+    };
+
+    const sendQueuedMessages = async (thread: Thread, queued: QueuedMessage[]) => {
+      const retry = queued.find(item => item.deliveryId);
+      if (retry) {
+        // A message whose delivery was unknown goes alone, under its first send's id. Until its
+        // outcome is known it stays saved, so a window reload brings it back to the queue.
+        const rest = queued.filter(item => item !== retry);
+        setRetrying(current => ({ ...current, [thread.id]: retry }));
+        let submitted = false;
+        try {
+          submitted = await sendPrompt(retry.text || tr("conversation.please_analyze_these_attachments"), thread, {
+            attachments: retry.attachments, deliveryId: retry.deliveryId,
+          });
+        } finally {
+          // Batched with the queue update below: the saved copy never misses the message.
+          setRetrying(current => {
+            const { [thread.id]: _sent, ...others } = current;
+            return others;
+          });
+          if (!submitted) updateQueue(thread.id, current => [...queued, ...current]);
+          // Still unconfirmed after this try, it keeps its place ahead of the rest.
+          else if (rest.length) updateQueue(thread.id, current => [
+            ...current.filter(item => item.deliveryId), ...rest, ...current.filter(item => !item.deliveryId)]);
+        }
+        return;
+      }
+      const submitted = await sendPrompt(queued.map(item => item.text).filter(Boolean).join("\n\n") || tr("conversation.please_analyze_these_attachments"), thread, {
+        attachments: queued.flatMap(item => item.attachments),
+      });
+      if (!submitted) updateQueue(thread.id, current => [...queued, ...current]);
+    };
+
+    const cancelBackground = async () => {
+      const id = activeThreadId;
+      const token = id && backgroundLocks.current.get(id);
+      if (!id || !token || cancellingRuns.current.has(token)) return;
+      cancellingRuns.current.add(token);
+      try {
+        await cleoClient.cancelRun(id, token);
+      } catch (error) {
+        if (backgroundLocks.current.get(id) === token) updateDraft(id, current => ({
+          ...current, error: error instanceof Error ? error.message : tr("usecleoworkspace.could_not_stop"),
+        }));
+      } finally {
+        cancellingRuns.current.delete(token);
+      }
+    };
+
+    const cancelRun = async () => {
+      const threadId = activeThreadId;
+      const token = threadId ? runLocks.current.get(threadId) : undefined;
+      if (!threadId || !token || cancellingRuns.current.has(token)) return;
+      cancellingRuns.current.add(token);
+      try {
+        const cancelled = await cleoClient.cancelRun(threadId, token);
+        if (cancelled === false) return; // Recovery polling will reconcile a newer or completed run.
+      } catch (error) {
+        if (runLocks.current.get(threadId) !== token) return;
+        updateThread(threadId, (current) => ({
+          ...current,
+          items: [...current.items, {
+            id: `${threadId}-cancel-error-${Date.now()}`,
+            type: "notice",
+            tone: "warning",
+            title: tr("usecleoworkspace.could_not_stop"),
+            detail: error instanceof Error ? error.message : tr("usecleoworkspace.retry_the_stop_operation"),
+          }],
+        }));
+        return;
+      } finally {
+        cancellingRuns.current.delete(token);
+      }
+      // A completed stream may already have allowed a newer run to start.
+      if (runLocks.current.get(threadId) !== token) return;
+      runLocks.current.delete(threadId);
+      setRuns(current => { const next = { ...current }; if (next[threadId] === token) delete next[threadId]; return next; });
+      setRestoredRuns(current => { const next = { ...current }; if (next[threadId] === token) delete next[threadId]; return next; });
+      setRecoveryErrors(current => ({ ...current, [threadId]: "" }));
+      questions.finish(threadId);
+      setPendingApprovals((current) => current.filter(
+        (candidate) => candidate.threadId !== threadId || Boolean(candidate.originThreadId && backgroundLocks.current.has(threadId)),
+      ));
       updateThread(threadId, (current) => ({
         ...current,
-        status: detached ? current.status : "attention",
+        status: "attention",
         items: [
           ...current.items,
           {
-            id: `${threadId}-error-${Date.now()}`,
+            id: `${threadId}-cancelled-${Date.now()}`,
             type: "notice",
-            tone: "warning",
-            title: tr("usecleoworkspace.runtime_temporarily_unavailable"),
-            detail: error instanceof Error ? error.message : tr("usecleoworkspace.try_again_later"),
+            tone: "info",
+            title: tr("usecleoworkspace.current_run_stopped"),
+            detail: "",
           },
         ],
       }));
-    } finally {
-      window.clearInterval(subtaskPoll);
-      // Nothing of theirs comes live any more; what they did is read as saved.
-      for (const id of nodeThreads) nodeLive.current.delete(id);
-      if (detached && backgroundLocks.current.get(threadId) === token) {
-        backgroundLocks.current.delete(threadId);
-        setBackgroundRuns(current => withoutRun(current, threadId, token));
-        setPendingApprovals(current => current.filter(request => request.threadId !== threadId || !request.originThreadId));
-        if (!runLocks.current.has(threadId)) {
-          updateThread(threadId, current => ({ ...current, status: failed ? "attention" : "completed" }));
-          if (history.isActive(threadId) && history.isFollowing(threadId) && thread.history)
-            await history.load("latest", { keepPosition: true, preserveUnpersisted: true });
+      if (historyFor(threadId).isActive(threadId) && historyFor(threadId).isFollowing(threadId)) await historyFor(threadId).load("latest", { keepPosition: true });
+    };
+
+    const resolveApproval = async (decision: ApprovalDecision) => {
+      const request = activeApproval;
+      if (!request) return;
+      const key = requestKey(request.threadId, request.id);
+      if (approvalSending.current.has(key)) return;
+      approvalVersions.current.set(request.threadId, (approvalVersions.current.get(request.threadId) ?? 0) + 1);
+      approvalSending.current.add(key);
+      setApprovalPending(current => [...current, key]);
+      setApprovalErrors(current => ({ ...current, [request.threadId]: "" }));
+      try {
+        await cleoClient.resolveApproval(request.threadId, request.id, decision);
+        setPendingApprovals((current) => current.filter(
+          (candidate) => candidate.threadId !== request.threadId || candidate.id !== request.id,
+        ));
+      } catch (error) {
+        setApprovalErrors(current => ({ ...current, [request.threadId]: error instanceof Error ? error.message : tr("usecleoworkspace.could_not_submit_the_approval_decision") }));
+      } finally {
+        approvalSending.current.delete(key);
+        approvalVersions.current.set(request.threadId, (approvalVersions.current.get(request.threadId) ?? 0) + 1);
+        setApprovalPending(current => current.filter(value => value !== key));
+      }
+    };
+
+    const renameThread = async (title: string) => {
+      const threadId = activeThreadId;
+      if (!threadId || !title.trim()) throw new Error(tr("usecleoworkspace.enter_a_conversation_name"));
+      if (runLocks.current.has(threadId)) throw new Error(tr("usecleoworkspace.wait_for_the_current_run_to_finish_before_renaming"));
+      const token = crypto.randomUUID();
+      runLocks.current.set(threadId, token);
+      setStartingKeys(keys => [...keys, threadId]);
+      try {
+        for await (const event of cleoClient.streamTurn(threadId, `/rename ${title.trim()}`)) {
+          if (event.type === "error") throw new Error(event.message);
         }
-        markReplyFinished(threadId);
+        const renamed = await cleoClient.loadThread(threadId);
+        updateThread(threadId, () => renamed);
+      } finally {
+        if (runLocks.current.get(threadId) === token) runLocks.current.delete(threadId);
+        setStartingKeys(keys => keys.filter(key => key !== threadId));
       }
-      // The final states of this turn's subtasks.
-      if (delegating) refreshSubtasks();
-      if (delivery === "not-received") accepted = false;
-      // A retry of a message that had arrived after all: nothing to send again; its reply is in
-      // the conversation now.
-      if (delivery === "already-delivered") accepted = true;
-      if (delivery === "unknown" && runLocks.current.get(threadId) === token) {
-        // Whether the harness got it is not known yet: it waits at the head of the queue under
-        // this send's id, so sending it again is checked instead of run twice (#210).
-        updateQueue(threadId, current => [{ id: crypto.randomUUID(), text: prompt,
-          attachments: pendingAttachments, deliveryId: token }, ...current]);
+    };
+
+    const updatePermissions = async (threadId: string, update: RuntimeUpdate) => {
+      const pending = pendingSwitchesRef.current[threadId];
+      if (pending && update.permissionProvider === pending.provider && update.approval) {
+        if (harnessSwitchRef.current.has(threadId)) {
+          throw new Error(tr("usecleoworkspace.connecting_to_value_and_handing_off_context", { p0: pending.provider }));
+        }
+        setPendingSwitch(threadId, { ...pending, permissions: { approval: update.approval, access: update.access } });
+        return;
       }
-      if (failed && !accepted && runLocks.current.get(threadId) === token) {
-        // Nothing reached the harness (another client holds the session, or the harness refused
-        // the turn): the message goes back to the composer of its task (a new task's, once it
-        // exists) with its attachments, ahead of anything typed meanwhile, so sending again
-        // retries it once. Queued messages return to the queue (sendQueuedMessages).
-        updateThread(threadId, current => ({ ...current, items: current.items.filter(item => item.id !== userItem.id) }));
-        // The reason stays at the composer: nothing was logged for this send, so the notice
-        // above is gone as soon as the conversation is read again (found on a real machine).
-        updateDraft(threadId, current => ({
-          ...current,
-          error: failure || undefined,
-          ...(fromDraft ? {
-            prompt: current.prompt.trim() ? `${prompt}\n\n${current.prompt}` : prompt,
-            attachments: mergeAttachments(pendingAttachments, current.attachments),
-          } : {}),
+      const runtime = await cleoClient.updateRuntime(threadId, update);
+      updateThread(threadId, current => ({ ...current, runtime }));
+      if (!update.discardPendingPermissions) rememberPermissions(update.permissionProvider ?? runtime.provider, update.access, update.approval);
+    };
+
+    const submitSteer = async (threadId: string, runId: string, text: string, requestId: string, retry = false) => {
+      const item = await cleoClient.steerRun(threadId, runId, requestId, text, retry);
+      if (item.type !== "message" || !item.steer || item.steer.id !== requestId
+          || item.steer.threadId !== threadId || item.steer.runId !== runId || item.steer.text !== text) {
+        throw new Error(tr("usecleoworkspace.the_steering_receipt_does_not_match_the_target_run"));
+      }
+      upsertTimelineItem(threadId, item);
+      return item;
+    };
+
+    /** Purpose: Deliver one message into the active run. Input: text. Output: whether it was submitted. */
+    const sendSteer = async (text: string) => {
+      const threadId = activeThreadId;
+      const runId = threadId ? runLocks.current.get(threadId) : undefined;
+      if (!threadId || !runId || !text.trim() || steeringLocks.current.has(threadId)) return false;
+      const previous = steeringRequests.current.get(threadId);
+      const requestId = previous?.runId === runId && previous.text === text ? previous.id : crypto.randomUUID();
+      steeringRequests.current.set(threadId, { id: requestId, runId, text });
+      steeringLocks.current.add(threadId);
+      setSteeringThreads(current => [...current, threadId]);
+      updateDraft(threadId, current => ({ ...current, error: undefined }));
+      try {
+        await submitSteer(threadId, runId, text, requestId);
+        touchThread(threadId);
+        return true;
+      } catch (error) {
+        if (steeringRequests.current.get(threadId)?.id === requestId) {
+          updateDraft(threadId, current => ({ ...current, error: error instanceof Error
+            ? tr("usecleoworkspace.value_retrying_will_verify_the_same_message", { p0: error.message }) : tr("usecleoworkspace.submission_is_not_confirmed_retrying_will_verify_the_same_message") }));
+        }
+        return false;
+      } finally {
+        steeringLocks.current.delete(threadId);
+        setSteeringThreads(current => current.filter(id => id !== threadId));
+      }
+    };
+
+    const updateQueue = (threadId: string, update: (queue: QueuedMessage[]) => QueuedMessage[]) => {
+      setQueues(current => ({ ...current, [threadId]: update(current[threadId] ?? []) }));
+    };
+
+    /** Purpose: Hold a message typed during a run. Input: composer text. Output: queue entry; draft cleared. */
+    /** Queue a message for after the current run. By default it is the composer's draft (text and
+     * attachments), which is then cleared; `fromDraft: false` queues only the given text and leaves
+     * the draft alone (review notes sent from the details panel). Returns whether it was queued. */
+    const queueMessage = (text: string, { fromDraft = true }: { fromDraft?: boolean } = {}) => {
+      const threadId = activeThreadId;
+      const prompt = text.trim();
+      const attachments = fromDraft ? draft.attachments : [];
+      if (!threadId || (!prompt && !attachments.length)) return false;
+      updateQueue(threadId, queue => [...queue, { id: crypto.randomUUID(), text: prompt, attachments }]);
+      if (fromDraft) updateDraft(draftKey, current => ({ ...current, prompt: "", attachments: [], error: undefined }));
+      return true;
+    };
+
+    const takeQueued = (id: string) => {
+      const threadId = activeThreadId;
+      const queued = threadId ? queuesRef.current[threadId]?.find(item => item.id === id) : undefined;
+      if (!threadId || !queued) return null;
+      updateQueue(threadId, queue => queue.filter(item => item.id !== id));
+      return { threadId, queued };
+    };
+
+    const removeQueued = (id: string) => { takeQueued(id); };
+
+    /** Purpose: Return a queued message to the composer for further editing. */
+    const editQueued = (id: string) => {
+      // An unconfirmed message keeps its send's id: as a new draft it could run twice (#210).
+      if (queuesRef.current[activeThreadId ?? ""]?.find(item => item.id === id)?.deliveryId) return;
+      const taken = takeQueued(id);
+      if (!taken) return;
+      updateDraft(taken.threadId, current => ({ ...current, error: undefined,
+        prompt: current.prompt.trim() ? `${current.prompt}\n\n${taken.queued.text}` : taken.queued.text,
+        attachments: mergeAttachments(current.attachments, taken.queued.attachments) }));
+    };
+
+    /** Purpose: Steer a queued message into the active run; it returns to the queue if submission fails. */
+    const steerQueued = async (id: string) => {
+      const threadId = activeThreadId;
+      const queue = threadId ? queuesRef.current[threadId] ?? [] : [];
+      const position = queue.findIndex(item => item.id === id);
+      // An unconfirmed message is not steered in: that would send it under a new id (#210).
+      if (!threadId || position < 0 || queue[position].attachments.length || queue[position].deliveryId
+        || steeringLocks.current.has(threadId)) return;
+      const queued = queue[position];
+      updateQueue(threadId, current => current.filter(item => item.id !== id));
+      if (!await sendSteer(queued.text)) {
+        updateQueue(threadId, current => [...current.slice(0, position), queued, ...current.slice(position)]);
+      }
+    };
+
+    /** Purpose: Insert the composer's text into the running turn now (Steer) instead of queueing it.
+     * Input: the text. Output: the draft is cleared once the harness accepts it; on failure it is put
+     * back so nothing typed is lost. Attachments cannot be steered and keep the message queued. */
+    const steerDraft = async (text: string) => {
+      const threadId = activeThreadId;
+      const prompt = text.trim();
+      if (!threadId || !prompt || draft.attachments.length) return false;
+      updateDraft(draftKey, current => ({ ...current, prompt: "", error: undefined }));
+      const accepted = await sendSteer(prompt);
+      if (!accepted) updateDraft(threadId, current => ({ ...current, prompt: current.prompt.trim() ? `${prompt}\n\n${current.prompt}` : prompt }));
+      return accepted;
+    };
+
+    /** Purpose: Send a queued message now when no run is active (for example after a stop). */
+    const sendQueued = (id: string) => {
+      const taken = runLocks.current.has(activeThreadId ?? "") ? null : takeQueued(id);
+      if (!taken) return;
+      const thread = snapshotRef.current?.threads.find(item => item.id === taken.threadId);
+      if (thread) void sendQueuedMessages(thread, [taken.queued]);
+    };
+
+    /** Purpose: Resend an earlier user message after rewinding the conversation to just before it.
+     * Input: message ID and edited text. Output: rewound thread and a new turn; refusals throw.
+     */
+    const editMessage = async (itemId: string, text: string) => {
+      const threadId = activeThreadId;
+      const prompt = text.trim();
+      if (!threadId || !prompt) return;
+      if (runLocks.current.has(threadId)) throw new Error(tr("usecleoworkspace.wait_for_the_current_run_to_finish_before_editing_a_message"));
+      const rewound = await cleoClient.rewindThread(threadId, itemId);
+      updateThread(threadId, () => rewound);
+      await sendPrompt(prompt, rewound, { attachments: [] });
+    };
+
+    const retrySteer = async (receipt: SteerReceipt) => {
+      if (steeringLocks.current.has(receipt.threadId)) return;
+      steeringLocks.current.add(receipt.threadId);
+      setSteeringThreads(current => [...current, receipt.threadId]);
+      try {
+        await submitSteer(receipt.threadId, receipt.runId, receipt.text, receipt.id, true);
+      } catch (error) {
+        updateDraft(receipt.threadId, current => ({ ...current,
+          error: error instanceof Error ? error.message : tr("usecleoworkspace.could_not_verify_the_steering_message_try_again"),
+        }));
+      } finally {
+        steeringLocks.current.delete(receipt.threadId);
+        setSteeringThreads(current => current.filter(id => id !== receipt.threadId));
+      }
+    };
+
+    const restoreSteer = (receipt: SteerReceipt) => {
+      updateDraft(receipt.threadId, current => ({ ...current, error: undefined,
+        prompt: current.prompt.trim() && current.prompt !== receipt.text
+          ? `${current.prompt}\n\n${receipt.text}` : receipt.text,
+      }));
+    };
+
+    const updateRuntime = (update: RuntimeUpdate) => {
+      const pendingSwitch = activeThreadId ? pendingSwitchesRef.current[activeThreadId] : undefined;
+      if (activeThreadId && pendingSwitch && (update.effort || update.serviceTier)) {
+        // Effort and speed for a harness that has not been handed off yet travel with the handoff.
+        setPendingSwitch(activeThreadId, {
+          ...pendingSwitch,
+          ...(update.effort ? { effort: update.effort } : {}),
+          ...(update.serviceTier ? { serviceTier: update.serviceTier } : {}),
+        });
+        return;
+      }
+      if (update.serviceTier) setDraftServiceTier(update.serviceTier);
+      if (update.effort) setDraftEffort(update.effort);
+      const threadId = activeThreadId;
+      if (!threadId) return;
+      const selection = selectionRef.current;
+      return cleoClient
+        .updateRuntime(threadId, update)
+        .then((runtime) => {
+          updateThread(threadId, current => ({ ...current, runtime }));
+        })
+        .catch((error: unknown) => {
+          if (selectionRef.current !== selection) return;
+          loadingRetry.current = () => updateRuntime(update);
+          setLoadingError(error instanceof Error ? error.message : tr("usecleoworkspace.could_not_update_run_settings"));
+        });
+    };
+
+    /** Purpose: Discover models in the task directory without mixing provider responses.
+     * Input: harness, project path and explicit refresh. Output: catalog or visible error.
+     */
+    const loadProductivityModels = async (
+      provider: string, projectPath = activeProject?.path, refresh = false, background = false,
+    ) => {
+      // Picker probes must not replace another provider's loading/error/effort state.
+      if (background) return cleoClient.getProductivityModels(provider, projectPath);
+      const request = ++modelRequestRef.current;
+      const cacheKey = JSON.stringify([provider, projectPath]);
+      const cached = refresh ? undefined : modelCacheRef.current.get(cacheKey);
+      if (cached) {
+        setProductivityModels((current) => ({ ...current, [provider]: cached }));
+        setRuntimeModelsError(null);
+        setRuntimeModelsLoading(null);
+        return cached;
+      }
+      setRuntimeModelsLoading(provider);
+      setRuntimeModelsError(null);
+      try {
+        const loaded = await cleoClient.getProductivityModels(provider, projectPath);
+        modelCacheRef.current.set(cacheKey, loaded);
+        if (modelRequestRef.current !== request) {
+          // A newer request owns loading and errors, but a harness whose models are still unknown
+          // gets them: its effort control waits for them (#221).
+          setProductivityModels((current) => current[provider] ? current : { ...current, [provider]: loaded });
+          return loaded;
+        }
+        setProductivityModels((current) => ({ ...current, [provider]: loaded }));
+        if (provider === draftProvider) {
+          const selectedModel = loaded.models.find((candidate) => candidate.id === draftModel);
+          if (selectedModel) {
+            setDraftEffort((current) =>
+              current && selectedModel.supportedEfforts.includes(current)
+                ? current
+                : selectedModel.defaultEffort ?? selectedModel.supportedEfforts[0] ?? null,
+            );
+          }
+        }
+        return loaded;
+      } catch (error) {
+        const message = error instanceof Error && error.message ? error.message : tr("usecleoworkspace.could_not_load_the_model_list_try_again");
+        if (modelRequestRef.current === request) setRuntimeModelsError(message);
+        throw error;
+      } finally {
+        if (modelRequestRef.current === request) setRuntimeModelsLoading(null);
+      }
+    };
+
+    /** Purpose: Refresh a task's capabilities after a handoff; the timeline and draft stay in place. */
+    const refreshSkills = async (thread: Thread, provider: string) => {
+      const projectPath = snapshotRef.current?.projects.find(project => project.id === thread.projectId)?.path
+        ?? activeProject?.path;
+      try {
+        const skills = await cleoClient.getLocalSkills(provider, projectPath);
+        updateThread(thread.id, current => ({ ...current, skills }));
+      } catch {
+        updateDraft(thread.id, current => ({ ...current,
+          error: tr("usecleoworkspace.harness_switched_the_skills_list_is_temporarily_unavailable"),
         }));
       }
-      if (runLocks.current.get(threadId) === token) {
-        if (!failed) {
-          updateThread(threadId, (current) =>
-            current.status === "running" ? { ...current, status: cancellingRuns.current.has(token) ? "attention" : "completed" } : current,
-          );
-          if (!cancellingRuns.current.has(token)) markReplyFinished(threadId);
-        }
-        runLocks.current.delete(threadId);
-        setRuns(current => { const next = { ...current }; if (next[threadId] === token) delete next[threadId]; return next; });
-        if (removed) forgetRemoved(removed.listed, removed.refreshed);
-        setPendingApprovals((current) => current.filter(
-          (candidate) => candidate.threadId !== threadId || Boolean(candidate.originThreadId && backgroundLocks.current.has(threadId)),
-        ));
-        questions.finish(threadId);
-        if (history.isActive(threadId) && history.isFollowing(threadId) && thread.history) await history.load("latest", { keepPosition: true });
-        // Messages queued during a run go next; a stopped or failed run keeps them for the user.
-        // A message whose delivery is unknown waits for the user to send it again, and the
-        // messages queued with it wait too: none is sent ahead of it on its own (#210).
-        const waiting = queuesRef.current[threadId] ?? [];
-        if (!removed && !failed && !cancellingRuns.current.has(token) && waiting.length
-            && !waiting.some(item => item.deliveryId) && !runLocks.current.has(threadId)) {
-          setQueues(current => ({ ...current, [threadId]: [] }));
-          void sendQueuedMessages(thread, waiting);
-        }
+    };
+
+    /** Purpose: Record which harness and model a task should use from its next message on.
+     * Input: the picked harness and model. Output: an existing task keeps running on its live
+     * harness and shows the pick as pending; picking the live harness back cancels the pick.
+     * The handoff itself happens in sendPrompt. New drafts only change their initial selection.
+     */
+    const selectProductivityRuntime = (provider: string, model: string) => {
+      const selectedModel = productivityModels[provider]?.models.find(
+        (candidate) => candidate.id === model,
+      );
+      if (activeThread?.space === "productivity") {
+        const threadId = activeThread.id;
+        if (harnessSwitchRef.current.has(threadId)) return;
+        const previous = pendingSwitchesRef.current[threadId];
+        setPendingSwitch(threadId, nextPendingSwitch(activeThread.runtime, {
+          permissions: previous?.provider === provider ? previous.permissions : undefined,
+          provider, model, effort: selectedModel?.defaultEffort ?? null,
+        }));
+        updateDraft(threadId, current => ({ ...current, error: undefined }));
+        return;
       }
-    }
-    return accepted || !failed;
-  };
+      setDraftProvider(provider);
+      setDraftModel(model);
+      setDraftEffort(selectedModel?.defaultEffort ?? null);
+    };
 
-  const sendQueuedMessages = async (thread: Thread, queued: QueuedMessage[]) => {
-    const retry = queued.find(item => item.deliveryId);
-    if (retry) {
-      // A message whose delivery was unknown goes alone, under its first send's id. Until its
-      // outcome is known it stays saved, so a window reload brings it back to the queue.
-      const rest = queued.filter(item => item !== retry);
-      setRetrying(current => ({ ...current, [thread.id]: retry }));
-      let submitted = false;
-      try {
-        submitted = await sendPrompt(retry.text || tr("conversation.please_analyze_these_attachments"), thread, {
-          attachments: retry.attachments, deliveryId: retry.deliveryId,
-        });
-      } finally {
-        // Batched with the queue update below: the saved copy never misses the message.
-        setRetrying(current => {
-          const { [thread.id]: _sent, ...others } = current;
-          return others;
-        });
-        if (!submitted) updateQueue(thread.id, current => [...queued, ...current]);
-        // Still unconfirmed after this try, it keeps its place ahead of the rest.
-        else if (rest.length) updateQueue(thread.id, current => [
-          ...current.filter(item => item.deliveryId), ...rest, ...current.filter(item => !item.deliveryId)]);
-      }
-      return;
-    }
-    const submitted = await sendPrompt(queued.map(item => item.text).filter(Boolean).join("\n\n") || tr("conversation.please_analyze_these_attachments"), thread, {
-      attachments: queued.flatMap(item => item.attachments),
-    });
-    if (!submitted) updateQueue(thread.id, current => [...queued, ...current]);
-  };
+    const pickAttachments = async () => {
+      const selected = await cleoClient.pickAttachments();
+      appendAttachments(selected);
+    };
 
-  const cancelBackground = async () => {
-    const id = activeThreadId;
-    const token = id && backgroundLocks.current.get(id);
-    if (!id || !token || cancellingRuns.current.has(token)) return;
-    cancellingRuns.current.add(token);
-    try {
-      await cleoClient.cancelRun(id, token);
-    } catch (error) {
-      if (backgroundLocks.current.get(id) === token) updateDraft(id, current => ({
-        ...current, error: error instanceof Error ? error.message : tr("usecleoworkspace.could_not_stop"),
-      }));
-    } finally {
-      cancellingRuns.current.delete(token);
-    }
-  };
+    const prepareAttachments = async (files: File[]) => {
+      const selected = await cleoClient.prepareAttachments(files);
+      appendAttachments(selected);
+    };
 
-  const cancelRun = async () => {
-    const threadId = activeThreadId;
-    const token = threadId ? runLocks.current.get(threadId) : undefined;
-    if (!threadId || !token || cancellingRuns.current.has(token)) return;
-    cancellingRuns.current.add(token);
-    try {
-      const cancelled = await cleoClient.cancelRun(threadId, token);
-      if (cancelled === false) return; // Recovery polling will reconcile a newer or completed run.
-    } catch (error) {
-      if (runLocks.current.get(threadId) !== token) return;
-      updateThread(threadId, (current) => ({
+    const removeAttachment = (path: string) => {
+      updateDraft(draftKey, (current) => ({
         ...current,
-        items: [...current.items, {
-          id: `${threadId}-cancel-error-${Date.now()}`,
-          type: "notice",
-          tone: "warning",
-          title: tr("usecleoworkspace.could_not_stop"),
-          detail: error instanceof Error ? error.message : tr("usecleoworkspace.retry_the_stop_operation"),
-        }],
+        attachments: current.attachments.filter((item) => item.path !== path),
       }));
-      return;
-    } finally {
-      cancellingRuns.current.delete(token);
-    }
-    // A completed stream may already have allowed a newer run to start.
-    if (runLocks.current.get(threadId) !== token) return;
-    runLocks.current.delete(threadId);
-    setRuns(current => { const next = { ...current }; if (next[threadId] === token) delete next[threadId]; return next; });
-    setRestoredRuns(current => { const next = { ...current }; if (next[threadId] === token) delete next[threadId]; return next; });
-    setRecoveryErrors(current => ({ ...current, [threadId]: "" }));
-    questions.finish(threadId);
-    setPendingApprovals((current) => current.filter(
-      (candidate) => candidate.threadId !== threadId || Boolean(candidate.originThreadId && backgroundLocks.current.has(threadId)),
-    ));
-    updateThread(threadId, (current) => ({
-      ...current,
-      status: "attention",
-      items: [
-        ...current.items,
-        {
-          id: `${threadId}-cancelled-${Date.now()}`,
-          type: "notice",
-          tone: "info",
-          title: tr("usecleoworkspace.current_run_stopped"),
-          detail: "",
-        },
-      ],
-    }));
-    if (history.isActive(threadId) && history.isFollowing(threadId)) await history.load("latest", { keepPosition: true });
-  };
+    };
 
-  const resolveApproval = async (decision: ApprovalDecision) => {
-    const request = activeApproval;
-    if (!request) return;
-    const key = requestKey(request.threadId, request.id);
-    if (approvalSending.current.has(key)) return;
-    approvalVersions.current.set(request.threadId, (approvalVersions.current.get(request.threadId) ?? 0) + 1);
-    approvalSending.current.add(key);
-    setApprovalPending(current => [...current, key]);
-    setApprovalErrors(current => ({ ...current, [request.threadId]: "" }));
-    try {
-      await cleoClient.resolveApproval(request.threadId, request.id, decision);
-      setPendingApprovals((current) => current.filter(
-        (candidate) => candidate.threadId !== request.threadId || candidate.id !== request.id,
-      ));
-    } catch (error) {
-      setApprovalErrors(current => ({ ...current, [request.threadId]: error instanceof Error ? error.message : tr("usecleoworkspace.could_not_submit_the_approval_decision") }));
-    } finally {
-      approvalSending.current.delete(key);
-      approvalVersions.current.set(request.threadId, (approvalVersions.current.get(request.threadId) ?? 0) + 1);
-      setApprovalPending(current => current.filter(value => value !== key));
-    }
-  };
-
-  const renameThread = async (title: string) => {
-    const threadId = activeThreadId;
-    if (!threadId || !title.trim()) throw new Error(tr("usecleoworkspace.enter_a_conversation_name"));
-    if (runLocks.current.has(threadId)) throw new Error(tr("usecleoworkspace.wait_for_the_current_run_to_finish_before_renaming"));
-    const token = crypto.randomUUID();
-    runLocks.current.set(threadId, token);
-    setStartingKeys(keys => [...keys, threadId]);
-    try {
-      for await (const event of cleoClient.streamTurn(threadId, `/rename ${title.trim()}`)) {
-        if (event.type === "error") throw new Error(event.message);
-      }
-      const renamed = await cleoClient.loadThread(threadId);
-      updateThread(threadId, () => renamed);
-    } finally {
-      if (runLocks.current.get(threadId) === token) runLocks.current.delete(threadId);
-      setStartingKeys(keys => keys.filter(key => key !== threadId));
-    }
-  };
-
-  const updatePermissions = async (threadId: string, update: RuntimeUpdate) => {
-    const pending = pendingSwitchesRef.current[threadId];
-    if (pending && update.permissionProvider === pending.provider && update.approval) {
-      if (harnessSwitchRef.current.has(threadId)) {
-        throw new Error(tr("usecleoworkspace.connecting_to_value_and_handing_off_context", { p0: pending.provider }));
-      }
-      setPendingSwitch(threadId, { ...pending, permissions: { approval: update.approval, access: update.access } });
-      return;
-    }
-    const runtime = await cleoClient.updateRuntime(threadId, update);
-    updateThread(threadId, current => ({ ...current, runtime }));
-    if (!update.discardPendingPermissions) rememberPermissions(update.permissionProvider ?? runtime.provider, update.access, update.approval);
-  };
-
-  const submitSteer = async (threadId: string, runId: string, text: string, requestId: string, retry = false) => {
-    const item = await cleoClient.steerRun(threadId, runId, requestId, text, retry);
-    if (item.type !== "message" || !item.steer || item.steer.id !== requestId
-        || item.steer.threadId !== threadId || item.steer.runId !== runId || item.steer.text !== text) {
-      throw new Error(tr("usecleoworkspace.the_steering_receipt_does_not_match_the_target_run"));
-    }
-    upsertTimelineItem(threadId, item);
-    return item;
-  };
-
-  /** Purpose: Deliver one message into the active run. Input: text. Output: whether it was submitted. */
-  const sendSteer = async (text: string) => {
-    const threadId = activeThreadId;
-    const runId = threadId ? runLocks.current.get(threadId) : undefined;
-    if (!threadId || !runId || !text.trim() || steeringLocks.current.has(threadId)) return false;
-    const previous = steeringRequests.current.get(threadId);
-    const requestId = previous?.runId === runId && previous.text === text ? previous.id : crypto.randomUUID();
-    steeringRequests.current.set(threadId, { id: requestId, runId, text });
-    steeringLocks.current.add(threadId);
-    setSteeringThreads(current => [...current, threadId]);
-    updateDraft(threadId, current => ({ ...current, error: undefined }));
-    try {
-      await submitSteer(threadId, runId, text, requestId);
-      touchThread(threadId);
-      return true;
-    } catch (error) {
-      if (steeringRequests.current.get(threadId)?.id === requestId) {
-        updateDraft(threadId, current => ({ ...current, error: error instanceof Error
-          ? tr("usecleoworkspace.value_retrying_will_verify_the_same_message", { p0: error.message }) : tr("usecleoworkspace.submission_is_not_confirmed_retrying_will_verify_the_same_message") }));
-      }
-      return false;
-    } finally {
-      steeringLocks.current.delete(threadId);
-      setSteeringThreads(current => current.filter(id => id !== threadId));
-    }
-  };
-
-  const updateQueue = (threadId: string, update: (queue: QueuedMessage[]) => QueuedMessage[]) => {
-    setQueues(current => ({ ...current, [threadId]: update(current[threadId] ?? []) }));
-  };
-
-  /** Purpose: Hold a message typed during a run. Input: composer text. Output: queue entry; draft cleared. */
-  /** Queue a message for after the current run. By default it is the composer's draft (text and
-   * attachments), which is then cleared; `fromDraft: false` queues only the given text and leaves
-   * the draft alone (review notes sent from the details panel). Returns whether it was queued. */
-  const queueMessage = (text: string, { fromDraft = true }: { fromDraft?: boolean } = {}) => {
-    const threadId = activeThreadId;
-    const prompt = text.trim();
-    const attachments = fromDraft ? draft.attachments : [];
-    if (!threadId || (!prompt && !attachments.length)) return false;
-    updateQueue(threadId, queue => [...queue, { id: crypto.randomUUID(), text: prompt, attachments }]);
-    if (fromDraft) updateDraft(draftKey, current => ({ ...current, prompt: "", attachments: [], error: undefined }));
-    return true;
-  };
-
-  const takeQueued = (id: string) => {
-    const threadId = activeThreadId;
-    const queued = threadId ? queuesRef.current[threadId]?.find(item => item.id === id) : undefined;
-    if (!threadId || !queued) return null;
-    updateQueue(threadId, queue => queue.filter(item => item.id !== id));
-    return { threadId, queued };
-  };
-
-  const removeQueued = (id: string) => { takeQueued(id); };
-
-  /** Purpose: Return a queued message to the composer for further editing. */
-  const editQueued = (id: string) => {
-    // An unconfirmed message keeps its send's id: as a new draft it could run twice (#210).
-    if (queuesRef.current[activeThreadId ?? ""]?.find(item => item.id === id)?.deliveryId) return;
-    const taken = takeQueued(id);
-    if (!taken) return;
-    updateDraft(taken.threadId, current => ({ ...current, error: undefined,
-      prompt: current.prompt.trim() ? `${current.prompt}\n\n${taken.queued.text}` : taken.queued.text,
-      attachments: mergeAttachments(current.attachments, taken.queued.attachments) }));
-  };
-
-  /** Purpose: Steer a queued message into the active run; it returns to the queue if submission fails. */
-  const steerQueued = async (id: string) => {
-    const threadId = activeThreadId;
-    const queue = threadId ? queuesRef.current[threadId] ?? [] : [];
-    const position = queue.findIndex(item => item.id === id);
-    // An unconfirmed message is not steered in: that would send it under a new id (#210).
-    if (!threadId || position < 0 || queue[position].attachments.length || queue[position].deliveryId
-      || steeringLocks.current.has(threadId)) return;
-    const queued = queue[position];
-    updateQueue(threadId, current => current.filter(item => item.id !== id));
-    if (!await sendSteer(queued.text)) {
-      updateQueue(threadId, current => [...current.slice(0, position), queued, ...current.slice(position)]);
-    }
-  };
-
-  /** Purpose: Insert the composer's text into the running turn now (Steer) instead of queueing it.
-   * Input: the text. Output: the draft is cleared once the harness accepts it; on failure it is put
-   * back so nothing typed is lost. Attachments cannot be steered and keep the message queued. */
-  const steerDraft = async (text: string) => {
-    const threadId = activeThreadId;
-    const prompt = text.trim();
-    if (!threadId || !prompt || draft.attachments.length) return false;
-    updateDraft(draftKey, current => ({ ...current, prompt: "", error: undefined }));
-    const accepted = await sendSteer(prompt);
-    if (!accepted) updateDraft(threadId, current => ({ ...current, prompt: current.prompt.trim() ? `${prompt}\n\n${current.prompt}` : prompt }));
-    return accepted;
-  };
-
-  /** Purpose: Send a queued message now when no run is active (for example after a stop). */
-  const sendQueued = (id: string) => {
-    const taken = runLocks.current.has(activeThreadId ?? "") ? null : takeQueued(id);
-    if (!taken) return;
-    const thread = snapshotRef.current?.threads.find(item => item.id === taken.threadId);
-    if (thread) void sendQueuedMessages(thread, [taken.queued]);
-  };
-
-  /** Purpose: Resend an earlier user message after rewinding the conversation to just before it.
-   * Input: message ID and edited text. Output: rewound thread and a new turn; refusals throw.
-   */
-  const editMessage = async (itemId: string, text: string) => {
-    const threadId = activeThreadId;
-    const prompt = text.trim();
-    if (!threadId || !prompt) return;
-    if (runLocks.current.has(threadId)) throw new Error(tr("usecleoworkspace.wait_for_the_current_run_to_finish_before_editing_a_message"));
-    const rewound = await cleoClient.rewindThread(threadId, itemId);
-    updateThread(threadId, () => rewound);
-    await sendPrompt(prompt, rewound, { attachments: [] });
-  };
-
-  const retrySteer = async (receipt: SteerReceipt) => {
-    if (steeringLocks.current.has(receipt.threadId)) return;
-    steeringLocks.current.add(receipt.threadId);
-    setSteeringThreads(current => [...current, receipt.threadId]);
-    try {
-      await submitSteer(receipt.threadId, receipt.runId, receipt.text, receipt.id, true);
-    } catch (error) {
-      updateDraft(receipt.threadId, current => ({ ...current,
-        error: error instanceof Error ? error.message : tr("usecleoworkspace.could_not_verify_the_steering_message_try_again"),
-      }));
-    } finally {
-      steeringLocks.current.delete(receipt.threadId);
-      setSteeringThreads(current => current.filter(id => id !== receipt.threadId));
-    }
-  };
-
-  const restoreSteer = (receipt: SteerReceipt) => {
-    updateDraft(receipt.threadId, current => ({ ...current, error: undefined,
-      prompt: current.prompt.trim() && current.prompt !== receipt.text
-        ? `${current.prompt}\n\n${receipt.text}` : receipt.text,
-    }));
-  };
-
-  const updateRuntime = (update: RuntimeUpdate) => {
-    const pendingSwitch = activeThreadId ? pendingSwitchesRef.current[activeThreadId] : undefined;
-    if (activeThreadId && pendingSwitch && (update.effort || update.serviceTier)) {
-      // Effort and speed for a harness that has not been handed off yet travel with the handoff.
-      setPendingSwitch(activeThreadId, {
-        ...pendingSwitch,
-        ...(update.effort ? { effort: update.effort } : {}),
-        ...(update.serviceTier ? { serviceTier: update.serviceTier } : {}),
-      });
-      return;
-    }
-    if (update.serviceTier) setDraftServiceTier(update.serviceTier);
-    if (update.effort) setDraftEffort(update.effort);
-    const threadId = activeThreadId;
-    if (!threadId) return;
-    const selection = selectionRef.current;
-    return cleoClient
-      .updateRuntime(threadId, update)
-      .then((runtime) => {
-        updateThread(threadId, current => ({ ...current, runtime }));
-      })
-      .catch((error: unknown) => {
-        if (selectionRef.current !== selection) return;
-        loadingRetry.current = () => updateRuntime(update);
-        setLoadingError(error instanceof Error ? error.message : tr("usecleoworkspace.could_not_update_run_settings"));
-      });
-  };
-
-  /** Purpose: Discover models in the task directory without mixing provider responses.
-   * Input: harness, project path and explicit refresh. Output: catalog or visible error.
-   */
-  const loadProductivityModels = async (
-    provider: string, projectPath = activeProject?.path, refresh = false, background = false,
-  ) => {
-    // Picker probes must not replace another provider's loading/error/effort state.
-    if (background) return cleoClient.getProductivityModels(provider, projectPath);
-    const request = ++modelRequestRef.current;
-    const cacheKey = JSON.stringify([provider, projectPath]);
-    const cached = refresh ? undefined : modelCacheRef.current.get(cacheKey);
-    if (cached) {
-      setProductivityModels((current) => ({ ...current, [provider]: cached }));
-      setRuntimeModelsError(null);
-      setRuntimeModelsLoading(null);
-      return cached;
-    }
-    setRuntimeModelsLoading(provider);
-    setRuntimeModelsError(null);
-    try {
-      const loaded = await cleoClient.getProductivityModels(provider, projectPath);
-      modelCacheRef.current.set(cacheKey, loaded);
-      if (modelRequestRef.current !== request) {
-        // A newer request owns loading and errors, but a harness whose models are still unknown
-        // gets them: its effort control waits for them (#221).
-        setProductivityModels((current) => current[provider] ? current : { ...current, [provider]: loaded });
-        return loaded;
-      }
-      setProductivityModels((current) => ({ ...current, [provider]: loaded }));
-      if (provider === draftProvider) {
-        const selectedModel = loaded.models.find((candidate) => candidate.id === draftModel);
-        if (selectedModel) {
-          setDraftEffort((current) =>
-            current && selectedModel.supportedEfforts.includes(current)
-              ? current
-              : selectedModel.defaultEffort ?? selectedModel.supportedEfforts[0] ?? null,
-          );
-        }
-      }
-      return loaded;
-    } catch (error) {
-      const message = error instanceof Error && error.message ? error.message : tr("usecleoworkspace.could_not_load_the_model_list_try_again");
-      if (modelRequestRef.current === request) setRuntimeModelsError(message);
-      throw error;
-    } finally {
-      if (modelRequestRef.current === request) setRuntimeModelsLoading(null);
-    }
-  };
-
-  /** Purpose: Refresh a task's capabilities after a handoff; the timeline and draft stay in place. */
-  const refreshSkills = async (thread: Thread, provider: string) => {
-    const projectPath = snapshotRef.current?.projects.find(project => project.id === thread.projectId)?.path
-      ?? activeProject?.path;
-    try {
-      const skills = await cleoClient.getLocalSkills(provider, projectPath);
-      updateThread(thread.id, current => ({ ...current, skills }));
-    } catch {
-      updateDraft(thread.id, current => ({ ...current,
-        error: tr("usecleoworkspace.harness_switched_the_skills_list_is_temporarily_unavailable"),
-      }));
-    }
-  };
-
-  /** Purpose: Record which harness and model a task should use from its next message on.
-   * Input: the picked harness and model. Output: an existing task keeps running on its live
-   * harness and shows the pick as pending; picking the live harness back cancels the pick.
-   * The handoff itself happens in sendPrompt. New drafts only change their initial selection.
-   */
-  const selectProductivityRuntime = (provider: string, model: string) => {
-    const selectedModel = productivityModels[provider]?.models.find(
-      (candidate) => candidate.id === model,
+    const copyText = (value: string) => cleoClient.copyText(value);
+    const revealPath = (value: string) => cleoClient.revealPath(value);
+    const openLocalPath = (href: string, workspacePath: string) => (
+      cleoClient.openLocalPath(href, workspacePath)
     );
-    if (activeThread?.space === "productivity") {
-      const threadId = activeThread.id;
-      if (harnessSwitchRef.current.has(threadId)) return;
-      const previous = pendingSwitchesRef.current[threadId];
-      setPendingSwitch(threadId, nextPendingSwitch(activeThread.runtime, {
-        permissions: previous?.provider === provider ? previous.permissions : undefined,
-        provider, model, effort: selectedModel?.defaultEffort ?? null,
-      }));
-      updateDraft(threadId, current => ({ ...current, error: undefined }));
-      return;
-    }
-    setDraftProvider(provider);
-    setDraftModel(model);
-    setDraftEffort(selectedModel?.defaultEffort ?? null);
-  };
-
-  const pickAttachments = async () => {
-    const selected = await cleoClient.pickAttachments();
-    appendAttachments(selected);
-  };
-
-  const prepareAttachments = async (files: File[]) => {
-    const selected = await cleoClient.prepareAttachments(files);
-    appendAttachments(selected);
-  };
-
-  const removeAttachment = (path: string) => {
-    updateDraft(draftKey, (current) => ({
-      ...current,
-      attachments: current.attachments.filter((item) => item.path !== path),
-    }));
-  };
-
-  const copyText = (value: string) => cleoClient.copyText(value);
-  const revealPath = (value: string) => cleoClient.revealPath(value);
-  const openLocalPath = (href: string, workspacePath: string) => (
-    cleoClient.openLocalPath(href, workspacePath)
-  );
-  const showLinkMenu = cleoClient.showLinkMenu
-    ? (href: string, workspacePath: string) => cleoClient.showLinkMenu!(href, workspacePath) : undefined;
-  const copyConfigTemplate = async (kind: "cleo" | "harnesses") => {
-    const templates = await cleoClient.getConfigTemplates();
-    await cleoClient.copyText(templates[kind]);
-  };
-  const resetWorkspace = async () => {
-    await cleoClient.resetWorkspace();
-    await refreshWorkspace(() => cleoClient.loadWorkspace());
-  };
-  const undoChanges = async () => {
-    if (!activeThread || activeThread.space !== "productivity") {
-      throw new Error(tr("usecleoworkspace.only_development_tasks_can_revert_git_changes"));
-    }
-    if (runLocks.current.has(activeThread.id)) {
-      throw new Error(tr("usecleoworkspace.the_task_is_running_stop_it_before_reverting"));
-    }
-    // Undoing the latest turn rewrites files like any git action: it takes the same reservation, so
-    // a commit, revert or new task cannot overlap it in this checkout.
-    const project = projectById(activeThread.projectId);
-    if (project) {
-      await resolveRunningRoots(project);
-      if (gitMutationBusy(project)) throw new Error(tr("sourcecontrol.checkout_busy"));
-    } else if (gitMutations.current.has(activeThread.projectId)) {
-      throw new Error(tr("sourcecontrol.checkout_busy"));
-    }
-    // The reservation is held by project id even when the project is not listed.
-    const reservation = activeThread.projectId;
-    gitMutations.current.add(reservation);
-    try {
-      let result: Awaited<ReturnType<typeof cleoClient.undoChanges>>;
-      await refreshWorkspace(async () => { result = await cleoClient.undoChanges(activeThread.id); return result.workspace; });
-      return result!;
-    } finally {
-      gitMutations.current.delete(reservation);
-    }
-  };
-  /** Purpose: Run a git action on the current task's folder, then reload what it changed.
-   * Input: the operation and its parameters (the folder and task are filled in).
-   * Output: the bridge's result; the workspace and the task's change list are refreshed afterwards.
-   */
-  const runSourceControl = async <T = unknown>(op: SourceControlOp, params: Record<string, unknown> = {}): Promise<T> => {
-    const project = activeProject;
-    if (!project?.path || project.managed) throw new Error(tr("sourcecontrol.no_repository"));
-    const readOnly = op === "status" || op === "root" || op === "pullRequest" || op === "listFiles";
-    // Any task still running in the same checkout could lose or leak work to a revert or commit,
-    // and while the action runs no task may start there. Which projects share the checkout is
-    // settled with git first, not guessed from folder names.
-    if (!readOnly) {
-      await resolveRunningRoots(project);
-      if (checkoutBusy(project.id) || gitMutationBusy(project)) throw new Error(tr("sourcecontrol.checkout_busy"));
-      gitMutations.current.add(project.id);
-    }
-    try {
-      const result = await cleoClient.sourceControl<T>(op, { root: project.path, threadId: activeThread?.id ?? null, ...params });
-      const root = op === "status" ? (result as { root?: string } | null)?.root : undefined;
-      if (root) checkoutRoots.current[normalizedPath(project.path)] = normalizedPath(root);
-      if (op === "status") noteLiveBranch(project, result as { repository?: boolean; branch?: string | null } | null);
-      if (!readOnly) {
-        await refreshWorkspace(() => cleoClient.loadWorkspace()).catch(() => {});
-        const threadId = activeThread?.id;
-        // A background refresh: the user may have moved to another task while git worked (activate=false).
-        if (threadId) await cleoClient.loadThread(threadId, false).then(loaded => updateThread(threadId, () => loaded)).catch(() => {});
+    const showLinkMenu = cleoClient.showLinkMenu
+      ? (href: string, workspacePath: string) => cleoClient.showLinkMenu!(href, workspacePath) : undefined;
+    const copyConfigTemplate = async (kind: "cleo" | "harnesses") => {
+      const templates = await cleoClient.getConfigTemplates();
+      await cleoClient.copyText(templates[kind]);
+    };
+    const resetWorkspace = async () => {
+      await cleoClient.resetWorkspace();
+      await refreshWorkspace(() => cleoClient.loadWorkspace());
+    };
+    const undoChanges = async () => {
+      if (!activeThread || activeThread.space !== "productivity") {
+        throw new Error(tr("usecleoworkspace.only_development_tasks_can_revert_git_changes"));
       }
-      return result;
-    } finally {
-      if (!readOnly) gitMutations.current.delete(project.id);
-    }
-  };
+      if (runLocks.current.has(activeThread.id)) {
+        throw new Error(tr("usecleoworkspace.the_task_is_running_stop_it_before_reverting"));
+      }
+      // Undoing the latest turn rewrites files like any git action: it takes the same reservation, so
+      // a commit, revert or new task cannot overlap it in this checkout.
+      const project = projectById(activeThread.projectId);
+      if (project) {
+        await resolveRunningRoots(project);
+        if (gitMutationBusy(project)) throw new Error(tr("sourcecontrol.checkout_busy"));
+      } else if (gitMutations.current.has(activeThread.projectId)) {
+        throw new Error(tr("sourcecontrol.checkout_busy"));
+      }
+      // The reservation is held by project id even when the project is not listed.
+      const reservation = activeThread.projectId;
+      gitMutations.current.add(reservation);
+      try {
+        let result: Awaited<ReturnType<typeof cleoClient.undoChanges>>;
+        await refreshWorkspace(async () => { result = await cleoClient.undoChanges(activeThread.id); return result.workspace; });
+        return result!;
+      } finally {
+        gitMutations.current.delete(reservation);
+      }
+    };
+    /** Purpose: Run a git action on the current task's folder, then reload what it changed.
+     * Input: the operation and its parameters (the folder and task are filled in).
+     * Output: the bridge's result; the workspace and the task's change list are refreshed afterwards.
+     */
+    const runSourceControl = async <T = unknown>(op: SourceControlOp, params: Record<string, unknown> = {}): Promise<T> => {
+      const project = activeProject;
+      if (!project?.path || project.managed) throw new Error(tr("sourcecontrol.no_repository"));
+      const readOnly = op === "status" || op === "root" || op === "pullRequest" || op === "listFiles";
+      // Any task still running in the same checkout could lose or leak work to a revert or commit,
+      // and while the action runs no task may start there. Which projects share the checkout is
+      // settled with git first, not guessed from folder names.
+      if (!readOnly) {
+        await resolveRunningRoots(project);
+        if (checkoutBusy(project.id) || gitMutationBusy(project)) throw new Error(tr("sourcecontrol.checkout_busy"));
+        gitMutations.current.add(project.id);
+      }
+      try {
+        const result = await cleoClient.sourceControl<T>(op, { root: project.path, threadId: activeThread?.id ?? null, ...params });
+        const root = op === "status" ? (result as { root?: string } | null)?.root : undefined;
+        if (root) checkoutRoots.current[normalizedPath(project.path)] = normalizedPath(root);
+        if (op === "status") noteLiveBranch(project, result as { repository?: boolean; branch?: string | null } | null);
+        if (!readOnly) {
+          await refreshWorkspace(() => cleoClient.loadWorkspace()).catch(() => {});
+          const threadId = activeThread?.id;
+          // A background refresh: the user may have moved to another task while git worked (activate=false).
+          if (threadId) await cleoClient.loadThread(threadId, false).then(loaded => updateThread(threadId, () => loaded)).catch(() => {});
+        }
+        return result;
+      } finally {
+        if (!readOnly) gitMutations.current.delete(project.id);
+      }
+    };
+
+    return {
+      activeThread, activeThreadId, activeProject, activeProjectId, activeThreadRuntime, history,
+      questions: questions.forThread(activeThread), running, startingRun,
+      skills: activeThread?.skills ?? (draftSkills?.key === skillKey ? draftSkills.skills : []),
+      attachments: draft.attachments, prompt: draft.prompt, setPrompt,
+      sendError: draft.error || (activeThreadId ? recoveryErrors[activeThreadId] : undefined),
+      harnessSwitchStatus, pendingHarnessSwitch, activeApproval, approvalPendingId, approvalError,
+      sendPrompt, queuedMessages: activeThreadId ? queues[activeThreadId] ?? [] : [],
+      queueMessage, steerDraft, steerQueued, sendQueued, editQueued, removeQueued, editMessage, retrySteer, restoreSteer,
+      steeringBusy: activeThreadId ? steeringThreads.includes(activeThreadId) : false,
+      renameThread, cancelRun, cancelBackground, resolveApproval, updateRuntime, updatePermissions,
+      loadProductivityModels, selectProductivityRuntime, pickAttachments, prepareAttachments, removeAttachment,
+      copyText, revealPath, openLocalPath, showLinkMenu, copyConfigTemplate, undoChanges, runSourceControl, resetWorkspace,
+    };
+  }
 
   /** Purpose: Start the draft as a task isolated in a new git worktree of the draft's project.
    * Input: the prompt. Output: a `cleo/<slug>` worktree is created and added as a project, the draft
@@ -1860,7 +1966,7 @@ export function useCleoWorkspace() {
    */
   const sendInWorktree = async (prompt: string) => {
     const project = activeProject;
-    if (!project?.path || project.managed || activeThreadId !== null) return sendPrompt(prompt);
+    if (!project?.path || project.managed || activeThreadId !== null) return focused.sendPrompt(prompt);
     // One worktree per send: a second Enter while git is still working does nothing.
     if (creatingWorktreeRef.current) return false;
     creatingWorktreeRef.current = true;
@@ -1908,7 +2014,7 @@ export function useCleoWorkspace() {
    * differs, reload the workspace again (the once-per-branch limit is lifted for this request). */
   const recheckBranch = async () => {
     reconciledBranch.current = "";
-    await runSourceControl("status").catch(() => {});
+    await focused.runSourceControl("status").catch(() => {});
   };
   /** Each checkout's top folder by project path ("" outside git), learned from git. */
   const checkoutRoots = useRef<Record<string, string>>({});
@@ -2001,7 +2107,7 @@ export function useCleoWorkspace() {
     const pending = pendingWorktreeSend.current;
     if (!pending || pending.projectId !== activeProjectId || activeThreadId !== null) return;
     pendingWorktreeSend.current = null;
-    void sendPrompt(pending.prompt);
+    void focused.sendPrompt(pending.prompt);
   }, [activeProjectId, activeThreadId]);
 
   /** Purpose: Bring back conversations kept by an earlier reset; they return as standalone tasks. */
@@ -2020,6 +2126,7 @@ export function useCleoWorkspace() {
     }
     const refreshed = await refreshWorkspace(() => cleoClient.moveThread(threadId, projectId));
     const moved = refreshed.threads.find((thread) => thread.id === threadId);
+    if (moved && !moved.items.length && visibleIds.current.includes(threadId)) selectThread(threadId, false);
     // Stay on the same thread; only its project (and so the sidebar group) changed.
     if (moved && activeThreadId === threadId) setActiveProjectId(moved.projectId);
     return refreshed;
@@ -2140,11 +2247,12 @@ export function useCleoWorkspace() {
   const waitingFor = (thread: Thread) => pendingApprovals.some(request => waitingAt(request) === thread.id) ? "approval" as const
     : questions.pending.some(request => request.threadId === thread.id) ? "question" as const : undefined;
 
+  const panes = visible.map((thread, i) => conversationFor(thread,
+    thread?.projectId ?? (i === tabs.focus ? activeProjectId : tabs.draftProject), histories[i]));
+  const focused = panes[tabs.focus];
   return {
-    history,
+    ...focused, panes, tabs, changeTabs,
     refreshLanguage,
-    questions,
-    skills: activeThread?.skills ?? (draftSkills?.key === skillKey ? draftSkills.skills : []),
     snapshot: snapshot && { ...snapshot, threads: snapshot.threads.map(thread => ({
       ...thread, status: backgroundRuns[thread.id] ? "running" as const : thread.status, waitingFor: waitingFor(thread),
     })) },
@@ -2152,25 +2260,11 @@ export function useCleoWorkspace() {
     clearLoadingError,
     retryLoading,
     activeSpace,
-    activeProject,
-    activeProjectId,
-    activeThread,
-    activeThreadId,
-    cancelBackground,
     unreadThreadIds,
     markThreadRead,
-    running,
     runningThreadIds,
     anyRunning,
     draftRuntime,
-    attachments: draft.attachments,
-    prompt: draft.prompt,
-    setPrompt,
-    sendError: draft.error || (activeThreadId ? recoveryErrors[activeThreadId] : undefined),
-    startingRun,
-    harnessSwitchStatus,
-    pendingHarnessSwitch,
-    activeThreadRuntime,
     modelSettings,
     modelSettingsLoading,
     modelSettingsError,
@@ -2180,51 +2274,18 @@ export function useCleoWorkspace() {
     runtimeModelsLoading,
     runtimeModelsError,
     pendingApprovals,
-    activeApproval,
-    approvalPendingId,
-    approvalError,
     retargetDraft,
     selectThread,
     createThread: startNewThread,
     chooseWorkspace,
     choosingWorkspace,
-    sendPrompt,
-    queuedMessages: activeThreadId ? queues[activeThreadId] ?? [] : [],
-    queueMessage,
-    steerDraft,
-    steerQueued,
-    sendQueued,
-    editQueued,
-    removeQueued,
-    editMessage,
-    retrySteer,
-    restoreSteer,
-    steeringBusy: activeThreadId ? steeringThreads.includes(activeThreadId) : false,
-    renameThread,
-    cancelRun,
-    resolveApproval,
-    updateRuntime,
-    updatePermissions,
     setDraftPermissions,
-    loadProductivityModels,
-    selectProductivityRuntime,
-    pickAttachments,
-    prepareAttachments,
-    removeAttachment,
-    copyText,
-    revealPath,
-    openLocalPath,
-    showLinkMenu,
-    copyConfigTemplate,
-    undoChanges,
-    runSourceControl,
     liveBranches,
     recheckBranch,
     sendInWorktree,
     creatingWorktree,
     checkoutBusy,
     removeWorktreeProject,
-    resetWorkspace,
     restoreChatHistory,
     deleteThread,
     moveThread,

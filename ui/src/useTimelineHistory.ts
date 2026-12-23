@@ -24,11 +24,11 @@ interface LoadOptions {
   stillAtTarget?: () => boolean;
 }
 
-export function useTimelineHistory(thread: Thread | null, update: (id: string, fn: (t: Thread) => Thread) => void) {
+export function useTimelineHistory(thread: Thread | null, update: (id: string, fn: (t: Thread) => Thread) => void,
+  readingPlaces: Map<string, { id: string; top: number }>, positions: Map<string, boolean>) {
   const latest = useRef({ thread, update });
   const follow = useRef(true);
-  const positions = useRef(new Map<string, boolean>());
-  if (latest.current.thread) positions.current.set(latest.current.thread.id,
+  if (latest.current.thread) positions.set(latest.current.thread.id,
     !latest.current.thread.history?.hasAfter);
   latest.current = { thread, update };
   const generation = useRef(0);
@@ -48,8 +48,7 @@ export function useTimelineHistory(thread: Thread | null, update: (id: string, f
     inFlight.current = false;
     failed.current = false;
     applied.current = null;
-    follow.current = true;
-    setFollowing(true);
+    setFollowing(follow.current);
     setBusy(null); setError(null); setUnread(false);
   }, [thread?.id]);
 
@@ -125,14 +124,14 @@ export function useTimelineHistory(thread: Thread | null, update: (id: string, f
   };
 
   return {
-    busy, error, unread, following, followRef: follow, load, seek,
+    busy, error, unread, following, followRef: follow, load, seek, readingPlaces,
     isActive: (id: string) => latest.current.thread?.id === id,
     retry: () => request(retried.current.direction, retried.current.options),
     follow: (value: boolean) => { follow.current = value; setFollowing(value); if (value) setUnread(false); },
     /** The loaded window ends at the newest item, so live output belongs in it wherever the view is. */
     isFollowing: (id: string) => latest.current.thread?.id === id
       ? !latest.current.thread.history?.hasAfter
-      : positions.current.get(id) ?? true,
+      : positions.get(id) ?? true,
     /** The view is pinned to the end and moves with new output. */
     isPinned: (id: string) => latest.current.thread?.id !== id || follow.current,
     notify: (id: string) => { if (latest.current.thread?.id === id) setUnread(true); },

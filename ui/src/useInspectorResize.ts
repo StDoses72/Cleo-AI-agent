@@ -4,7 +4,7 @@ import { useLayoutEffect, useEffect, useRef, useState, type CSSProperties, type 
 /** Purpose: Resize the shared inspector without storing user data.
  * Input: layout changes and visibility. Output: bounded width and accessible drag-handle events.
  */
-export function useInspectorResize(layoutKey: string, visible: boolean) {
+export function useInspectorResize(layoutKey: string, visible: boolean, split = false) {
   const [shell, setShell] = useState<HTMLDivElement | null>(null);
   const [preferredWidth, setPreferredWidth] = useState(370);
   const [bounds, setBounds] = useState({ min: 280, max: 600 });
@@ -18,14 +18,15 @@ export function useInspectorResize(layoutKey: string, visible: boolean) {
     const measure = () => {
       const sidebar = parseFloat(getComputedStyle(shell).getPropertyValue("--sidebar-width")) || 0;
       const available = Math.max(0, shell.clientWidth - sidebar);
-      const max = Math.floor(available >= 280 + 360 ? available - 360 : available / 2);
+      const reserve = split ? 720 : 360;
+      const max = Math.floor(available >= 280 + reserve ? available - reserve : split ? Math.min(280, available / 3) : available / 2);
       setBounds({ min: Math.min(280, max), max });
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(shell);
     return () => observer.disconnect();
-  }, [shell, layoutKey, visible]);
+  }, [shell, layoutKey, visible, split]);
 
   /** Purpose: End capture on release, cancellation, focus loss, or panel closure. */
   const stop = () => {

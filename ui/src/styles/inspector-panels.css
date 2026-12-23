@@ -907,3 +907,36 @@ button.diff-comment-add { cursor: pointer; }
 .diff-outdated span { display: flex; align-items: center; gap: 6px; }
 .diff-outdated button { color: var(--muted); }
 .source-control-note { margin: 0; padding: 0 12px 8px; color: var(--warning); font-size: var(--font-size-caption); }
+
+/* Details keeps the assignment order even as a worker changes state. */
+.task-details { container-type: inline-size; font-variant-numeric: tabular-nums; }
+.task-details .section-kicker { margin-bottom: 8px; }
+.task-batch + .task-batch { margin-top: 5px; border-top: 1px solid var(--border); padding-top: 5px; }
+.task-batch summary, .task-entry {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 37px; padding: 5px 6px;
+  font-size: var(--font-size-control); line-height: 1.4; text-align: left; border-radius: var(--radius-sm);
+}
+.task-batch summary { cursor: pointer; list-style: none; }
+.task-batch summary::-webkit-details-marker { display: none; }
+.task-batch summary > svg { color: var(--muted); }
+.task-batch[open] summary > svg { transform: rotate(90deg); }
+.task-batch summary:hover, .task-entry:enabled:hover { background: var(--surface-hover); }
+.task-batch summary:focus-visible, .task-entry:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.task-batch strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.task-batch small, .task-entry em { color: var(--muted); font-size: var(--font-size-caption); white-space: nowrap; font-style: normal; }
+.task-batch summary small:last-child, .task-entry em { margin-left: auto; }
+.task-batch svg { flex: none; }
+.task-entry strong { font-weight: 450; }
+.task-entry small { display: flex; gap: 4px; align-items: center; max-width: 36%; overflow: hidden; }
+.task-entry:disabled { opacity: 1; cursor: default; }
+.task-entry > svg { color: var(--muted); }
+.task-entry[data-status="completed"] > svg { color: var(--success); }
+.task-entry[data-status="running"] > svg, .task-entry[data-status="running"] em { color: var(--success); }
+.task-entry[data-status="attention"] > svg, .task-entry[data-status="attention"] em { color: var(--warning); }
+.task-entry[data-status="attention"] em { padding: 2px 6px; border-radius: 5px; background: color-mix(in srgb, var(--warning) 12%, transparent); }
+.task-entry[data-status="failed"] > svg, .task-entry[data-status="failed"] em { color: var(--danger); }
+.subtask-row small svg { margin-right: 4px; vertical-align: -2px; }
+@container (max-width: 265px) {
+  .task-entry small { font-size: 0; gap: 0; }
+  .task-entry, .task-batch summary { gap: 5px; }
+}

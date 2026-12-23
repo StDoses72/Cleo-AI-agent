@@ -71,7 +71,9 @@ export function anchorSwarms(items: TimelineItem[], runs: SwarmRun[], fromEnd = 
     // Its turn, until the call is reported: the call in that turn, or else where the turn begins.
     const launch = launches.find(({ item }) => item.id === anchor)
       ?? launches.find(({ item }) => item.turnId === anchor && !used.has(item.id));
-    const item = launch?.item ?? items.find(candidate => candidate.id === anchor || candidate.turnId === anchor);
+    const turn = run.anchorTurnId ?? anchor;
+    const item = launch?.item ?? items.find(candidate => candidate.id === anchor)
+      ?? items.find(candidate => candidate.id === turn || candidate.turnId === turn);
     if (!item) continue;
     used.add(item.id);
     placed.set(item.id, [...placed.get(item.id) ?? [], run]);

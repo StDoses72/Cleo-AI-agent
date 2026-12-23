@@ -443,6 +443,11 @@ app.whenReady().then(async () => {
     const params = payload?.params || {};
     let tracksTurn = method === "stream_turn" && typeof params.thread_id === "string";
     const onEvent = (streamEvent) => {
+      if (!tracksTurn && method === "stream_turn" && streamEvent.type === "swarm-resumed"
+          && streamEvent.runId === params.run_id) {
+        computer.broker.turnStarted(params.thread_id, params.run_id);
+        tracksTurn = true;
+      }
       if (tracksTurn && streamEvent.backgroundRunId && streamEvent.backgroundRunId === params.run_id) {
         // The native foreground turn is over. Its eventual background cleanup
         // must not revoke a newer foreground turn's computer session.

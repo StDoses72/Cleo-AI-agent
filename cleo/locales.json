@@ -31,6 +31,14 @@
     "zh-CN": "/swarm · 重试未完成的任务",
     "en": "/swarm · Retry unfinished tasks"
   },
+  "swarms.wake_done": {
+    "zh-CN": "子任务已完成，主助手正在复核",
+    "en": "Subtasks complete. The main assistant is reviewing the results."
+  },
+  "swarms.wake_failed": {
+    "zh-CN": "部分子任务未完成，主助手正在检查",
+    "en": "The main assistant is checking unfinished subtasks."
+  },
   "swarms.failed": {
     "zh-CN": "{p0} 未完成。可以在 Swarm 看板重试，成功的任务将保留。",
     "en": "{p0} did not finish. Retry from Swarm to keep the completed work."
