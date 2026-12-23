@@ -232,6 +232,9 @@ def _cancel(db, run, states):
 
 def _view(db, run, states):
     if not run["manual"] and run.get("anchorItemId"):
+        # The tool item can disappear when the native client compacts its log.
+        # Retain the original turn as a second, stable placement key.
+        run = {**run, "anchorTurnId": run["anchorItemId"]}
         launch = db.execute("SELECT item FROM launches WHERE run=?", (run["id"],)).fetchone()
         if launch and launch[0]:
             run = {**run, "anchorItemId": launch[0]}
@@ -604,6 +607,25 @@ async def execute_queued(service, graph):
     _check(service, run)
     with _database(_location(service, run["id"])) as db:
         return await _execute(service, db, run, specs, states, _graph(specs))
+
+
+def claim_completion(state_path, parent, key):
+    """Claim an automatic graph once, even if a window reload races its live stream."""
+    if not isinstance(key, str) or not _ID.fullmatch(key):
+        return None
+    with _database(_root(state_path, parent["id"])) as db, db:
+        run, states, _ = _load(db, key, replies=True)
+        binding = run["binding"]
+        if (run["manual"] or run["status"] not in {"completed", "failed"}
+                or any(row["status"] == "cancelled" for row in states.values())
+                or binding["parent"] != parent["id"]
+                or binding["goal"] != parent.get("usage_task_id")
+                or any(binding[k] != parent.get(k) for k in ("cwd", "space", "project"))):
+            return None
+        db.execute("CREATE TABLE IF NOT EXISTS completion_claims (run TEXT PRIMARY KEY)")
+        if not db.execute("INSERT OR IGNORE INTO completion_claims VALUES (?)", (key,)).rowcount:
+            return None
+        return _view(db, run, states)
 
 
 async def retry_swarm(service, swarm_id: str) -> dict:

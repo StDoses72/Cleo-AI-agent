@@ -9,7 +9,7 @@ import secrets
 import sqlite3
 import sys
 from collections.abc import Awaitable, Callable
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from functools import cached_property
 from itertools import count
 from pathlib import Path
@@ -263,6 +263,11 @@ class DesktopService:
             records.append(manifest)
             previews[manifest["id"]] = page
         manifests = records
+        for manifest in manifests:
+            if manifest.get("pending_swarm_wake") and not self._runs.is_running(manifest["id"]):
+                self._recover_wakeup(manifest["id"])
+        if any(m.get("pending_swarm_wake") for m in manifests):
+            await asyncio.sleep(0)  # Publish recovered run IDs before the window starts polling.
         self._debug("load projects and threads")
         selected = next((m["id"] for m in manifests if m["id"] == self.runtime.current_thread_id),
                         manifests[0]["id"] if manifests else None)
@@ -979,14 +984,41 @@ class DesktopService:
         during the turn apply to the next one.
         """
         client_timing = client_send_timing(timing)
-        if self._config is None:
-            return await self._stream_turn(thread_id=thread_id, prompt=prompt,
-                                           attachments=attachments, emit=emit, run_id=run_id,
-                                           client_timing=client_timing)
-        with self._config.bind_run():
-            return await self._stream_turn(thread_id=thread_id, prompt=prompt,
-                                           attachments=attachments, emit=emit, run_id=run_id,
-                                           client_timing=client_timing)
+        with self._config.bind_run() if self._config else nullcontext():
+            token = await self._stream_turn(thread_id=thread_id, prompt=prompt,
+                                            attachments=attachments, emit=emit, run_id=run_id,
+                                            client_timing=client_timing)
+            if token:
+                await self._wake_swarm(thread_id, token, emit)
+
+    def _recover_wakeup(self, thread_id):
+        async def discard(_event):
+            # The window follows restored runs through load_thread.
+            pass
+
+        async def resume():
+            try:
+                with self._config.bind_run() if self._config else nullcontext():
+                    await self._wake_swarm(thread_id, secrets.token_hex(16), discard)
+            except Exception as exc:
+                self._debug(f"Swarm completion unavailable: {type(exc).__name__}")
+
+        task = asyncio.create_task(resume())
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    async def _wake_swarm(self, thread_id, token, emit):
+        from cleo.desktop.swarm_runs import take_completion
+
+        if self._runs.is_running(thread_id) or self._runs.is_switching(thread_id):
+            return
+        manifest = self.store.load_manifest(thread_id)
+        completion = take_completion(self, manifest)
+        if not completion:
+            return
+        key, prompt, label = completion
+        await self._stream_turn(thread_id=thread_id, prompt=prompt, attachments=[],
+                                emit=emit, run_id=token, wake=(key, label))
 
     async def _stream_turn(
         self,
@@ -997,7 +1029,8 @@ class DesktopService:
         emit: Emit,
         run_id: str | None = None,
         client_timing: dict[str, Any] | None = None,
-    ) -> None:
+        wake: tuple[str, str] | None = None,
+    ) -> str | None:
         if run_id is not None and (not isinstance(run_id, str) or not run_id or len(run_id) > 128):
             raise ValueError(tr("service.invalid_run_id"))
         if self._runs.is_switching(thread_id):
@@ -1014,16 +1047,17 @@ class DesktopService:
         authoring = (manifest["space"] == "productivity"
                      and prompt.split(maxsplit=1)[0] == WorkflowAuthor.COMMAND)
         request = TurnRequest(manifest, prompt, emit)
-        hooks = self._turn_hooks()
+        hooks = [] if wake else self._turn_hooks()
         for hook in hooks:
             hook.check(request)
         if self._runs.unfinished(thread_id, foreground_only=True) is not None:
             raise RuntimeError(tr("service.the_current_run_has_not_ended_wait_for_the_stop"))
-        self._activate(manifest)
+        if not wake:
+            self._activate(manifest)
         for hook in hooks:
             if not await hook.prepare(request):
                 return
-        prompt, display_prompt = request.prompt, request.display_prompt
+        prompt, display_prompt = request.prompt, wake[1] if wake else request.display_prompt
         # Reading selected examples may yield while another turn starts.
         if self._runs.unfinished(thread_id, foreground_only=True) is not None:
             raise RuntimeError(tr("service.the_current_run_has_not_ended_wait_for_the_stop"))
@@ -1040,12 +1074,14 @@ class DesktopService:
             raise ValueError(tr("service.the_current_run_has_not_ended_wait_for_the_stop"))
         active_run_id = self._runs.start(thread_id, asyncio.current_task(), run_id)
         # Only an id the caller chose can be sent again; one made up here names no operation.
-        (self._handoff_state("named").add if run_id else self._handoff_state("named").discard)(
-            thread_id)
+        named = self._handoff_state("named")
+        (named.add if run_id and not wake else named.discard)(thread_id)
         slot = ExitStack()
         dispatch = None
         steering = None
         try:
+            if wake:
+                await emit({"type": "swarm-resumed", "runId": active_run_id})
             if manifest["space"] == "productivity" and prompt.split(maxsplit=1)[0] == "/workflow":
                 await self._note_query(thread_id, emit)
                 await self._workflow_runs.turn(manifest, prompt, emit)
@@ -1061,7 +1097,8 @@ class DesktopService:
             if prompt.startswith("/"):
                 await self._run_command(manifest, prompt, emit)
                 return
-            await self._note_query(thread_id, emit)
+            if not wake:
+                await self._note_query(thread_id, emit)
             from cleo.desktop.steering import SteeringRun
 
             async def deliver_native(text, native_turn_id):
@@ -1084,11 +1121,14 @@ class DesktopService:
             productivity = getattr(self.settings, "productivity", None)
             self.store.update_manifest(
                 thread_id, routing_permission_run_id=active_run_id,
-                swarm_selection=user_selection(task_prompt, productivity),
+                swarm_selection={} if wake else user_selection(task_prompt, productivity),
+                **({"swarm_waking": wake[0] if wake else None}
+                   if wake or manifest.get("swarm_waking") else {}),
             )
             manifest = self.store.load_manifest(thread_id)
             await self._claim_workspace(manifest)
-            if (not self._runs.background_id(thread_id) and not manifest.get("parent_session_id")
+            if (not wake and not self._runs.background_id(thread_id)
+                    and not manifest.get("parent_session_id")
                     and not authoring and hasattr(self.store, "memory_root")):
                 from cleo.desktop.swarm_runs import dispatched_turn
                 from cleo.routing.swarm import desktop_slot
@@ -1137,10 +1177,11 @@ class DesktopService:
                     policy = (load_policy(Path(profile_dir).with_name("routing.json"))
                               if profile_dir else RoutingSettings())
                     try:
-                        await begin_task_turn(
-                            self.store, self.settings, self.store.load_manifest(thread_id),
-                            task_prompt, policy,
-                        )
+                        if not wake or steer_ids:
+                            await begin_task_turn(
+                                self.store, self.settings, self.store.load_manifest(thread_id),
+                                task_prompt, policy,
+                            )
                     finally:
                         if self.store.load_manifest(thread_id).get("usage_task_id"):
                             await emit({"type": "task-usage", "usage": await asyncio.to_thread(
@@ -1183,7 +1224,7 @@ class DesktopService:
                 await emit(terminal)
                 if dispatch is not None:
                     foreground_done.set()
-                    await dispatch
+                    return await dispatch
         except asyncio.CancelledError:
             # /archive can be cancelled while opening its replacement task.
             job = self._runs.background.get(thread_id)
@@ -1230,6 +1271,7 @@ class DesktopService:
                     self.store.update_manifest(
                         thread_id, routing_permission_run_id=None,
                         swarm_selection=None,
+                        **({"swarm_waking": None} if manifest.get("swarm_waking") else {}),
                     )
                 self._runs.finish(thread_id)
                 if manifest["space"] == "productivity":
@@ -2314,6 +2356,8 @@ class DesktopService:
         try:
             result = await self._adapter().prompt(
                 manifest["id"], prompt, on_event=on_event,
+                **({"swarm_wakeup": manifest["swarm_waking"]}
+                   if manifest.get("swarm_waking") and not steer_ids else {}),
                 **({"display_prompt": display_prompt} if display_prompt else {}),
                 **({"steer_ids": steer_ids} if steer_ids else {}),
                 **({"attachments": attachment_items} if attachment_items else {}),

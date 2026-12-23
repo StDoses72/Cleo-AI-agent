@@ -612,6 +612,7 @@ class AgentService:
         steer_ids: list[str] | None = None,
         display_prompt: str | None = None,
         attachments: list[dict[str, Any]] | None = None,
+        swarm_wakeup: str | None = None,
     ) -> AgentResult:
         """Purpose: Run a model prompt while optionally presenting the user's concise request.
 
@@ -632,6 +633,7 @@ class AgentService:
                 return await observed_turn(evidence, scope, model, effort, lambda: self._prompt(
                     session_id, prompt, on_event, steer_ids=steer_ids,
                     display_prompt=display_prompt, attachments=attachments,
+                    swarm_wakeup=swarm_wakeup,
                 ))
 
     async def _prompt(
@@ -643,6 +645,7 @@ class AgentService:
         steer_ids: list[str] | None = None,
         display_prompt: str | None = None,
         attachments: list[dict[str, Any]] | None = None,
+        swarm_wakeup: str | None = None,
     ) -> AgentResult:
         """向已存在的会话发送一轮 prompt,并把事件/状态写入 SessionStore。"""
         session_id = self._required_text(session_id, "session_id")
@@ -667,8 +670,12 @@ class AgentService:
             project=route.project,
             session_id=session_id,
             events=[
-                {"id": turn_key, "type": "user_message", "actor": "agent", "content": prompt,
+                {"id": turn_key, "type": "user_message",
+                 "actor": "system" if swarm_wakeup else "agent",
+                 "content": display_prompt if swarm_wakeup else prompt,
                  "data": {**({"steer_ids": steer_ids} if steer_ids else {}),
+                          **({"swarm_wakeup": swarm_wakeup, "swarm_local": True}
+                             if swarm_wakeup else {}),
                           **({"tagged": True} if tagged else {}),
                           **({"display_prompt": display_prompt} if display_prompt else {}),
                           **({"attachments": attachments} if attachments else {})}},
@@ -683,6 +690,7 @@ class AgentService:
                 type="turn_started",
                 text=display_prompt or prompt,
                 data={"turnId": turn_key,
+                      **({"swarm_wakeup": swarm_wakeup} if swarm_wakeup else {}),
                       **({"attachments": attachments} if attachments else {})},
             ),
         )

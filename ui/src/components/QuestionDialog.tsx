@@ -4,13 +4,13 @@ import { ChevronLeft, ChevronRight, MessageCircleQuestion, X } from "lucide-reac
 import type { useQuestions } from "../useQuestions";
 
 /** One prompt at a time. The agent receives one complete set of answers on final submission. */
-export function QuestionDialog({ questions }: { questions: ReturnType<typeof useQuestions> }) {
+export function QuestionDialog({ questions }: { questions: ReturnType<ReturnType<typeof useQuestions>["forThread"]> }) {
   const card = useRef<HTMLElement>(null);
   const navigating = useRef(false);
   const { current: request, question, value, step, last, change } = questions;
   useEffect(() => {
     navigating.current = false;
-    if (!questions.open) return;
+    if (!questions.open || card.current?.closest('[data-pane-focus="false"]')) return;
     const body = card.current?.querySelector<HTMLElement>(".question-card-body");
     const field = body?.querySelector<HTMLElement>("input:checked") ?? body?.querySelector<HTMLElement>("input, textarea");
     field?.focus({ preventScroll: true });

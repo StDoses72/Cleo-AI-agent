@@ -12,6 +12,8 @@ Cleo checks for a new version every six hours, and you decide when to download a
 
 Unchanged dependencies are reused and only the differences are installed. Packages are verified by platform, version, length, and SHA-256.
 
+On macOS, pin Cleo from Applications to the Dock. If an existing pin points into a version folder due for cleanup, Cleo redirects it to the installed launcher for the same release channel after a successful startup. The Dock briefly refreshes and the icon stays in place.
+
 **Other versions** lists earlier versions and prereleases, with the same steps. All versions share one set of data; switching changes only the program.
 
 ## If the new version fails to start

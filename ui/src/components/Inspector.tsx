@@ -7,7 +7,6 @@ import {
   CircleCheck,
   Clock3,
   Copy,
-  Cpu,
   FileCode2,
   FolderOpen,
   GitBranch,
@@ -25,7 +24,8 @@ import {
 } from "lucide-react";
 import type { ChangeFile, Project, RuntimeProfile, RuntimeUpdate, Thread } from "../types";
 import { accessLabel, approvalLabel, effortLabels, isGeneralProject, projectLabel, projectPathLabel } from "../runtime-labels";
-import { TaskTokenUsage } from "./TaskTokenUsage";
+import { SubtaskDetails } from "./SubtaskList";
+import type { SubtaskGroup } from "./useSubtaskBoard";
 import { ComputerPanel } from "./ComputerPanel";
 import { FilesPanel, type FileReveal } from "./FilesPanel";
 import { BranchHoldNotice, CommentForm, ReviewCommentsBar, SourceControlRow, type BranchHold, type ReviewComment, type RunSourceControl } from "./ReviewActions";
@@ -33,12 +33,13 @@ import { RuntimePermissions } from "./Overlays";
 import type { WorkflowRun } from "../workflow-types";
 import { WorkflowRunPanel } from "./workflows/WorkflowRun";
 
-/** What can be looked at beside a conversation. "details" is the run: its state, output, usage and settings. */
+/** What can be looked at beside a conversation. "details" is the run: its state, output, subtasks and settings. */
 export type InspectorTab = "changes" | "details" | "files" | "computer" | "workflow";
 
 const tabIcons = { changes: GitBranch, details: Info, files: FolderOpen, computer: Monitor, workflow: Workflow };
 
 interface InspectorProps {
+  groups?: SubtaskGroup[];
   /** The workflow run this conversation shows: its own, or the one a node session belongs to. */
   workflowRun?: WorkflowRun | null;
   onSwarmModeChange?: (mode: "manual" | "auto") => Promise<void>;
@@ -91,6 +92,7 @@ interface InspectorProps {
  * is doing and using, and (in the desktop app) the live browser or computer view.
  */
 export function Inspector({
+  groups = [],
   workflowRun = null,
   onSwarmModeChange,
   onWorkflowCommand,
@@ -189,7 +191,7 @@ export function Inspector({
             comments={reviewComments} branchHold={branchHold} onAddComment={onAddReviewComment} onRemoveComment={onRemoveReviewComment}
             onSendComments={onSendReviewComments} onClearComments={onClearReviewComments} />
         ) : (
-          <DetailsPanel thread={thread} project={project} runtime={runtime} onRevealPath={onRevealPath}
+          <DetailsPanel groups={groups} onOpenThread={onOpenThread} thread={thread} project={project} runtime={runtime} onRevealPath={onRevealPath}
             onPermissionsChange={onPermissionsChange} onSwarmModeChange={onSwarmModeChange} />
         )}
       </div>
@@ -577,6 +579,8 @@ function DiffViewer({ file, onNotify, onCopyText, onOpenFile, comments = [], onA
  * already in the conversation and the composer, and are not repeated here.
  */
 function DetailsPanel({
+  groups,
+  onOpenThread,
   thread,
   project,
   runtime,
@@ -584,6 +588,8 @@ function DetailsPanel({
   onPermissionsChange,
   onSwarmModeChange,
 }: {
+  groups: SubtaskGroup[];
+  onOpenThread?: (id: string) => void;
   thread: Thread | null;
   project: Project | null;
   runtime: RuntimeProfile;
@@ -611,10 +617,7 @@ function DetailsPanel({
           <pre className="terminal-output" tabIndex={0} role="region" aria-label={tr("inspector.terminal_output")}>{thread.terminal.join("")}{running && <span className="cursor">▋</span>}</pre>
         ) : <p className="muted details-empty">{tr("inspector.no_execution_output_yet")}</p>}
       </section>
-      <section className="inspector-section">
-        <div className="section-kicker"><Cpu size={14} /><span>{tr("routing.task_usage")}</span></div>
-        <TaskTokenUsage usage={thread?.taskUsage} />
-      </section>
+      <SubtaskDetails key={thread?.id} groups={groups} onOpen={onOpenThread} />
       <section className="inspector-section">
         <div className="section-kicker"><ShieldCheck size={14} /><span>{tr("inspector.run_settings")}</span></div>
         {/* A task's harness, model and effort are the composer pill; an unsent draft lists what it will start with. */}

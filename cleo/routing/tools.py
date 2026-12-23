@@ -17,8 +17,8 @@ You coordinate the work and own the final answer. Complete simple requests direc
 Use swarm_start for parallel work, independent checks or dependencies.
 When it returns queued, the desktop starts the graph alongside your current turn.
 Continue your own independent work. Use swarm_status when ready to integrate results.
-If only waiting remains, finish your reply. The desktop posts the results in this
-conversation and the user can keep chatting. Do not busy-poll or resubmit.
+If only waiting remains, finish your reply. The desktop will resume this session
+once with the batch results. The user can keep chatting. Do not busy-poll or resubmit.
 Put all parallel tasks in one graph. Include a final verifier when needed.
 Use background=false only when you need to block for results.
 Honor the user's explicit harness and model for the requested scope. Never silently substitute
@@ -54,7 +54,7 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
     """The host binds the caller. Task arguments can assign roles only to new children."""
 
     async def invoke(operation, **kwargs):
-        from cleo.routing.swarm import coordinator_error, run_swarm
+        from cleo.routing.swarm import coordinator_error, retry_swarm, run_swarm
 
         service = None
         try:
@@ -77,6 +77,8 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
             manifest = service.store.load_manifest(parent)
             if coordinator_error(service, manifest):
                 return {"status": "routing_disabled"}
+            if manifest.get("swarm_waking") and operation in (run_swarm, retry_swarm):
+                return {"status": "busy", "guidance": "Review this batch without re-delegating."}
             if (operation is run_swarm and manifest.get("swarm_background_run_id")
                     and not kwargs.get("dispatch_id") and not manifest.get("parent_session_id")):
                 return {"status": "busy", "guidance": "A background Swarm is already running. "

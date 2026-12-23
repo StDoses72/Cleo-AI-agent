@@ -6,6 +6,8 @@ import { useInspectorResize } from "./useInspectorResize";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { renderBadge } from "./badge";
 import { harnessLabel, projectLabel } from "./runtime-labels";
+import { useSubtaskBoard } from "./components/useSubtaskBoard";
+import { SessionDeck } from "./components/SessionDeck";
 import { Conversation } from "./components/Conversation";
 import { Inspector, noteVersion, type InspectorTab } from "./components/Inspector";
 import { reviewCommentsPrompt, type BranchHold, type ReviewComment } from "./components/ReviewActions";
@@ -93,7 +95,7 @@ export function App() {
     if (!pendingPrompt || workspace.activeThreadId !== null || showWorkflows) return;
     workspace.setPrompt(pendingPrompt);
     setPendingPrompt(null);
-    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer [data-testid="composer-input"]')?.focus());
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('[data-pane-focus="true"] .composer [data-testid="composer-input"]')?.focus());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingPrompt, workspace.activeThreadId, workspace.activeProjectId, showWorkflows]);
   /** New task, ⌘N and the development section's "+": an empty task where the user is. */
@@ -128,8 +130,14 @@ export function App() {
   const drafting = Boolean(workspace.snapshot) && !workspace.activeThread;
   const [draftInspectorOpen, setDraftInspectorOpen] = useState(false);
   useEffect(() => { if (drafting) setDraftInspectorOpen(false); }, [drafting, workspace.activeProjectId]);
-  const inspectorOpen = drafting ? draftInspectorOpen : savedInspectorOpen;
+  const split = workspace.tabs.panes.length > 1;
+  // Opening a split gives both conversations space. Merging brings the user's
+  // regular Inspector preference back, without overwriting it.
+  const [splitInspector, setSplitInspector] = useState(false);
+  useEffect(() => { if (!split) setSplitInspector(false); }, [split]);
+  const inspectorOpen = split ? splitInspector : drafting ? draftInspectorOpen : savedInspectorOpen;
   const setInspectorOpen = (value: boolean | ((open: boolean) => boolean)) => {
+    if (split) { setSplitInspector(value); return; }
     if (drafting) {
       setDraftInspectorOpen((current) => typeof value === "function" ? value(current) : value);
       return;
@@ -175,7 +183,7 @@ export function App() {
       if (cancelled) return;
       previewOpenedFor.current = computerRun;
       setInspectorTab("computer");
-      setSavedInspectorOpen(true);
+      if (split) setSplitInspector(true); else setSavedInspectorOpen(true);
     }).catch(() => { /* The task timeline reports connection failures. */ });
     return () => { cancelled = true; };
   }, [computerRun]);
@@ -201,11 +209,11 @@ export function App() {
     shownRun.current = activeRun.id;
     tabChosenFor.current = inspectedThreadId;
     setInspectorTab("workflow");
-    if (activeRun.status === "running") setSavedInspectorOpen(true);
+    if (activeRun.status === "running") (split ? setSplitInspector : setSavedInspectorOpen)(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeRun?.id, activeRun?.status]);
-  const sidebarHidden = sidebarCollapsed || (compactColumns && showInspector);
-  const inspectorResize = useInspectorResize(String(sidebarHidden), showInspector);
+  const sidebarHidden = sidebarCollapsed || ((compactColumns || split) && showInspector);
+  const inspectorResize = useInspectorResize(String(sidebarHidden), showInspector, split);
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -330,7 +338,7 @@ export function App() {
       const before = threadStates.current.get(thread.id);
       threadStates.current.set(thread.id, state);
       if (before !== "running" || state === "running" || !notificationsOn || typeof Notification === "undefined") continue;
-      const watching = !document.hidden && document.hasFocus() && thread.id === workspace.activeThreadId;
+      const watching = !document.hidden && document.hasFocus() && workspace.tabs.panes.some(p => p.selected === thread.id);
       if (watching) continue;
       const body = state === "waiting:approval" ? tr("notify.needs_approval") : state === "waiting:question" ? tr("notify.needs_answer")
         : state === "attention" ? tr("notify.needs_attention") : tr("notify.finished");
@@ -401,25 +409,26 @@ export function App() {
   };
 
   const toggleSidebar = () => {
-    if (compactColumns && showInspector) { setInspectorOpen(false); setSidebarCollapsed(false); }
+    if ((compactColumns || split) && showInspector) { setInspectorOpen(false); setSidebarCollapsed(false); }
     else setSidebarCollapsed(collapsed => !collapsed);
   };
-  /** Step through conversations in the order the palette lists them (newest first). */
+  /** Cycle open conversations, falling back to the sidebar order with a single tab. */
   const cycleThread = (step: number) => {
-    const ids = (workspace.snapshot?.threads ?? []).map(thread => thread.id);
+    const open = workspace.tabs.panes.flatMap(p => p.ids).filter(Boolean);
+    const ids = open.length > 1 ? open : (workspace.snapshot?.threads ?? []).map(thread => thread.id);
     if (!ids.length) return;
     const index = ids.indexOf(workspace.activeThreadId ?? "");
     const next = ids[(index + step + ids.length) % ids.length] ?? ids[0];
     openThread(next);
   };
   const openComposerMenu = (selector: string) => {
-    const trigger = document.querySelector<HTMLButtonElement>(`.composer ${selector}`);
+    const trigger = document.querySelector<HTMLButtonElement>(`[data-pane-focus="true"] .composer ${selector}`);
     if (!trigger) { notify(tr("app.open_a_task_first"), "error"); return; }
     if (trigger.disabled) return;
     if (trigger.getAttribute("aria-expanded") !== "true") trigger.click();
   };
   const focusComposer = () => {
-    const input = document.querySelector<HTMLTextAreaElement>('.composer [data-testid="composer-input"]');
+    const input = document.querySelector<HTMLTextAreaElement>('[data-pane-focus="true"] .composer [data-testid="composer-input"]');
     if (!input) { notify(tr("app.open_a_task_first"), "error"); return; }
     input.focus();
   };
@@ -468,23 +477,23 @@ export function App() {
     setInspectorOpen(true);
   };
   /** Revert the latest reply's file changes after confirmation; changes that predate it stay. */
-  const undoLatestTurn = () => {
-            if (!workspace.activeProject?.branch) {
-              notify(tr("app.the_working_directory_is_not_a_git_repository_so_changes_cannot_be_reverted"), "error");
-              return;
-            }
-            if (!window.confirm(tr("app.revert_the_file_changes_made_by_the_latest_reply_while_preserving_changes_that_existe"))) return;
-            setUndoingChanges(true);
-            void workspace.undoChanges()
-              .then((result) => {
-                notify(result.restoredFiles > 0
-                  ? tr("app.reverted_this_reply_s_changes_to_value_files", { p0: result.restoredFiles })
-                  : tr("app.the_latest_reply_made_no_file_changes"));
-              })
-              .catch((error: unknown) => {
-                notify(error instanceof Error ? error.message : tr("app.could_not_revert_git_changes"), "error");
-              })
-              .finally(() => setUndoingChanges(false));
+  const undoLatestTurn = (target: typeof workspace.panes[number]) => {
+    if (!target.activeProject?.branch) {
+      notify(tr("app.the_working_directory_is_not_a_git_repository_so_changes_cannot_be_reverted"), "error");
+      return;
+    }
+    if (!window.confirm(tr("app.revert_the_file_changes_made_by_the_latest_reply_while_preserving_changes_that_existe"))) return;
+    setUndoingChanges(true);
+    void target.undoChanges()
+      .then((result) => {
+        notify(result.restoredFiles > 0
+          ? tr("app.reverted_this_reply_s_changes_to_value_files", { p0: result.restoredFiles })
+          : tr("app.the_latest_reply_made_no_file_changes"));
+      })
+      .catch((error: unknown) => {
+        notify(error instanceof Error ? error.message : tr("app.could_not_revert_git_changes"), "error");
+      })
+      .finally(() => setUndoingChanges(false));
   };
 
   const commandActions = useMemo<CommandAction[]>(
@@ -641,6 +650,14 @@ export function App() {
     requestAnimationFrame(() => void window.cleoDesktop?.startup?.("input-ready").catch(() => {}));
   }, [workspace.snapshot]);
 
+  const left = workspace.panes[0];
+  const right = workspace.panes[1];
+  const showingDetails = inspectorOpen && inspectorTab === "details";
+  const boards = [
+    useSubtaskBoard(left.activeThread, workspace.snapshot?.threads ?? [], left.running, showingDetails && workspace.tabs.focus === 0),
+    useSubtaskBoard(right?.activeThread ?? null, workspace.snapshot?.threads ?? [], Boolean(right?.running), showingDetails && workspace.tabs.focus === 1),
+  ];
+  const board = boards[workspace.tabs.focus];
   if (!workspace.snapshot) return <><DependencySetup /><LoadingScreen error={workspace.loadingError} onRetry={workspace.retryLoading} /></>;
 
   const activeRuntime = workspace.activeThreadRuntime ?? workspace.draftRuntime;
@@ -699,17 +716,149 @@ export function App() {
   const settingsRuntime = activeRuntime.effort || !selectedRuntimeModel?.defaultEffort
     ? activeRuntime
     : { ...activeRuntime, effort: selectedRuntimeModel.defaultEffort };
-  let composerBlocked: string | null = workspace.harnessSwitchStatus || null;
-  if (!composerBlocked && updateState.blocksTasks) composerBlocked = tr("app.wait_for_the_current_version_operation_to_finish");
-  if (!composerBlocked && workspace.startingRun) composerBlocked = tr("app.submitting_please_wait");
-  if (!composerBlocked && workspace.creatingWorktree) composerBlocked = tr("sourcecontrol.creating_worktree");
-  // A delegated subtask that is running belongs to its parent's run: it is stopped or continued
-  // from the parent, so its own composer waits instead of starting a second, unrelated run.
-  if (!composerBlocked && conversationThread?.routingTaskId && conversationThread.status === "running" && !workspace.running) {
-    composerBlocked = tr("conversation.subtask_runs_in_parent");
-  }
+  const root = workspace;
+  const snapshot = workspace.snapshot;
+  const renderPane = (index: number) => {
+    const workspace = { ...root, ...root.panes[index], snapshot };
+    const focused = index === root.tabs.focus;
+    const conversationThread = workspace.activeThread;
+    const conversationProject = workspace.activeProject;
+    const activeRuntime = workspace.activeThreadRuntime ?? workspace.draftRuntime;
+    const drafting = !conversationThread;
+    const gitProject = Boolean(conversationProject && !conversationProject.managed && conversationProject.branch);
+    const board = boards[index];
+    let composerBlocked: string | null = workspace.harnessSwitchStatus || null;
+    if (!composerBlocked && updateState.blocksTasks) composerBlocked = tr("app.wait_for_the_current_version_operation_to_finish");
+    if (!composerBlocked && workspace.startingRun) composerBlocked = tr("app.submitting_please_wait");
+    if (!composerBlocked && drafting && workspace.creatingWorktree) composerBlocked = tr("sourcecontrol.creating_worktree");
+    // A delegated subtask that is running belongs to its parent's run: it is stopped or continued
+    // from the parent, so its own composer waits instead of starting a second, unrelated run.
+    if (!composerBlocked && conversationThread?.routingTaskId && conversationThread.status === "running" && !workspace.running) {
+      composerBlocked = tr("conversation.subtask_runs_in_parent");
+    }
+    return (
+      <Conversation
+        prompt={workspace.prompt}
+        skills={workspace.skills}
+        onPromptChange={workspace.setPrompt}
+        sendError={workspace.sendError}
+        harnessSwitchStatus={workspace.harnessSwitchStatus}
+        pendingHarnessSwitch={workspace.pendingHarnessSwitch}
+        sendBlocked={composerBlocked}
+        onRename={workspace.renameThread}
+        onMoveToProject={conversationThread ? async (projectId) => {
+          const target = workspace.snapshot?.projects.find((project) => project.id === projectId);
+          await workspace.moveThread(conversationThread.id, projectId);
+          notify(tr("app.conversation_moved_to_value", { p0: target ? projectLabel(target) : projectId }));
+        } : undefined}
+        thread={conversationThread}
+        project={conversationProject}
+        projects={workspace.snapshot.projects}
+        activeProjectId={workspace.activeProjectId}
+        onSelectProject={workspace.retargetDraft}
+        onChooseWorkspace={() => void workspace.chooseWorkspace().catch((error: unknown) => notify(error instanceof Error ? error.message : tr("app.could_not_open_the_working_directory"), "error"))}
+        choosingWorkspace={workspace.choosingWorkspace}
+        runtime={activeRuntime}
+        runtimeCatalog={workspace.runtimeCatalog}
+        productivityModels={workspace.productivityModels}
+        runtimeModelsLoading={workspace.runtimeModelsLoading}
+        runtimeModelsError={workspace.runtimeModelsError}
+        running={workspace.running || Boolean(conversationThread?.workflowSession && conversationThread.status === "running")}
+        waitingForAnswer={Boolean(workspace.questions.current)}
+        undoing={undoingChanges}
+        sidebarCollapsed={sidebarHidden}
+        inspectorOpen={showInspector}
+        onToggleSidebar={toggleSidebar}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onToggleInspector={() => setInspectorOpen((open) => !open)}
+        onOpenCommand={() => setCommandOpen(true)}
+        onSend={(prompt) => void (workspace.running ? workspace.queueMessage(prompt)
+          : (issueTasks.sending(prompt), drafting && isolateDraft && gitProject) ? workspace.sendInWorktree(prompt).then((sent) => {
+            // The worktree choice belongs to this one draft; the next new task starts in the folder again.
+            if (sent) setIsolateDraft(false);
+          }).catch((error: unknown) => {
+            notify(error instanceof Error ? error.message : tr("app.operation_failed"), "error");
+          })
+          : workspace.sendPrompt(prompt))}
+        worktree={drafting && gitProject
+          ? { enabled: isolateDraft, onToggle: () => setIsolateDraft((value) => !value) } : undefined}
+        onListFiles={gitProject
+          ? () => workspace.runSourceControl<RepositoryFiles>("listFiles").then((result) => result.files) : undefined}
+        onSteerDraft={(text) => void workspace.steerDraft(text)}
+        board={board}
+        // A workflow node's session is driven by the workflow: it is read, and shows as at work while its node runs.
+        readOnly={Boolean(conversationThread?.workflowSession)}
+        parentThread={conversationThread?.parentId && (conversationThread.routingTaskId || conversationThread.workflowSession)
+          ? workspace.snapshot.threads.find((thread) => thread.id === conversationThread.parentId) ?? null : null}
+        onOpenThread={(threadId) => workspace.selectThread(threadId)}
+        changesVisible={focused && showInspector && inspectorTab === "changes"}
+        queuedMessages={workspace.queuedMessages}
+        onSteerQueued={id => void workspace.steerQueued(id)}
+        onSendQueued={workspace.sendQueued}
+        onEditQueued={workspace.editQueued}
+        onRemoveQueued={workspace.removeQueued}
+        onEditMessage={workspace.editMessage}
+        onRetrySteer={receipt => void workspace.retrySteer(receipt)}
+        onRestoreSteer={workspace.restoreSteer}
+        steeringBusy={workspace.steeringBusy}
+        onCancel={workspace.cancelRun}
+        onCancelBackground={workspace.cancelBackground}
+        onUndo={() => undoLatestTurn(workspace)}
+        onLoadProductivityModels={(provider, refresh, background) => workspace.loadProductivityModels(
+          provider, conversationProject?.path, refresh, background,
+        )}
+        onSelectProductivityRuntime={(provider, model) => {
+          void workspace.selectProductivityRuntime(provider, model);
+        }}
+        onEffortChange={(effort) => workspace.updateRuntime({ effort })}
+        onServiceTierChange={(serviceTier) => workspace.updateRuntime({ serviceTier })}
+        onPermissionChange={workspace.activeThread?.id ? (update) => workspace.updatePermissions(workspace.activeThread!.id, update)
+          : workspace.setDraftPermissions}
+        attachments={workspace.attachments}
+        onPickAttachments={workspace.pickAttachments}
+        onPrepareAttachments={workspace.prepareAttachments}
+        onRemoveAttachment={workspace.removeAttachment}
+        onShowContext={() => showInspectorTab("details")}
+        onShowChanges={() => showInspectorTab("changes")}
+        onShowChangeFile={(path) => { setChangeReveal({ path, nonce: Date.now() }); showInspectorTab("changes"); }}
+        onRevealPath={(path) => void workspace.revealPath(path)}
+        onOpenPath={(href, workspacePath) => {
+          void (async () => {
+            // Files inside the task workspace open in the Files sidebar; others use the system app.
+            const located = workspacePath && window.cleoDesktop?.files
+              ? await window.cleoDesktop.files<{ path: string; line: number | null } | null>("locate", { root: workspacePath, href }).catch(() => null)
+              : null;
+            if (located) {
+              if (workspaceRef.current.activeThreadId !== conversationThread?.id) return;
+              setFileReveal({ ...located, nonce: Date.now() });
+              setInspectorTab("files");
+              setInspectorOpen(true);
+              return;
+            }
+            await workspace.openLocalPath(href, workspacePath);
+          })().catch((error: unknown) => {
+            notify(error instanceof Error ? error.message : tr("app.could_not_open_the_local_file"), "error");
+          });
+        }}
+        onLinkMenu={workspace.showLinkMenu && ((href, workspacePath) => void workspace.showLinkMenu!(href, workspacePath)
+          .catch((error: unknown) => notify(error instanceof Error ? error.message : tr("app.could_not_open_the_local_file"), "error")))}
+        onThreadCommand={(command) => void workspace.sendPrompt(command, undefined, { preserveDraft: true })}
+        commands={workspace.snapshot.backend?.commands.productivity ?? []}
+        workflows={workflowChoices}
+        onShowWorkflow={id => { setSelectedRun(id); showInspectorTab("workflow"); }}
+        onOpenWorkflow={workflowClient ? openWorkflow : undefined}
+        history={workspace.history}
+        questionUI={<QuestionDialog questions={workspace.questions} />}
+        approvalRequest={workspace.activeApproval}
+        approvalPending={workspace.approvalPendingId !== null}
+        approvalError={workspace.approvalError}
+        onResolveApproval={(decision) => void workspace.resolveApproval(decision)}
+      />
+    );
+  };
   const appClasses = [
     "app-shell",
+    split && !showWorkflows ? "split-open" : "",
     sidebarHidden ? "sidebar-collapsed" : "",
     showInspector ? "inspector-open" : "inspector-closed",
     inspectorResize.dragging ? "inspector-resizing" : "",
@@ -748,6 +897,7 @@ export function App() {
                 .catch((forced: unknown) => notify(forced instanceof Error ? forced.message : tr("app.operation_failed"), "error"));
             });
         }}
+        visibleSessions={split && !showWorkflows ? workspace.tabs.panes.map(p => p.selected) : []}
         onSelectThread={openThread}
         onDeleteThread={thread => { setDeleteError(null); setThreadPendingDeletion(thread); }}
         onArchiveThread={thread => archive("thread", thread.id, thread.title)}
@@ -780,126 +930,13 @@ export function App() {
           onNotify={notify}
         />
       ) : (
-          <Conversation
-          prompt={workspace.prompt}
-          skills={workspace.skills}
-          onPromptChange={workspace.setPrompt}
-          sendError={workspace.sendError}
-          harnessSwitchStatus={workspace.harnessSwitchStatus}
-          pendingHarnessSwitch={workspace.pendingHarnessSwitch}
-          sendBlocked={composerBlocked}
-          onRename={workspace.renameThread}
-          onMoveToProject={conversationThread ? async (projectId) => {
-            const target = workspace.snapshot?.projects.find((project) => project.id === projectId);
-            await workspace.moveThread(conversationThread.id, projectId);
-            notify(tr("app.conversation_moved_to_value", { p0: target ? projectLabel(target) : projectId }));
-          } : undefined}
-          thread={conversationThread}
-          project={conversationProject}
-          projects={workspace.snapshot.projects}
-          activeProjectId={workspace.activeProjectId}
-          onSelectProject={workspace.retargetDraft}
-          onChooseWorkspace={() => void workspace.chooseWorkspace().catch((error: unknown) => notify(error instanceof Error ? error.message : tr("app.could_not_open_the_working_directory"), "error"))}
-          choosingWorkspace={workspace.choosingWorkspace}
-          runtime={activeRuntime}
-          runtimeCatalog={workspace.runtimeCatalog}
-          productivityModels={workspace.productivityModels}
-          runtimeModelsLoading={workspace.runtimeModelsLoading}
-          runtimeModelsError={workspace.runtimeModelsError}
-          running={workspace.running || Boolean(conversationThread?.workflowSession && conversationThread.status === "running")}
-          waitingForAnswer={Boolean(workspace.questions.current)}
-          undoing={undoingChanges}
-          sidebarCollapsed={sidebarHidden}
-          inspectorOpen={showInspector}
-          onToggleSidebar={toggleSidebar}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onToggleInspector={() => setInspectorOpen((open) => !open)}
-          onOpenCommand={() => setCommandOpen(true)}
-          onSend={(prompt) => void (workspace.running ? workspace.queueMessage(prompt)
-            : (issueTasks.sending(prompt), drafting && isolateDraft && gitProject) ? workspace.sendInWorktree(prompt).then((sent) => {
-              // The worktree choice belongs to this one draft; the next new task starts in the folder again.
-              if (sent) setIsolateDraft(false);
-            }).catch((error: unknown) => {
-              notify(error instanceof Error ? error.message : tr("app.operation_failed"), "error");
-            })
-            : workspace.sendPrompt(prompt))}
-          worktree={drafting && gitProject
-            ? { enabled: isolateDraft, onToggle: () => setIsolateDraft((value) => !value) } : undefined}
-          onListFiles={gitProject
-            ? () => workspace.runSourceControl<RepositoryFiles>("listFiles").then((result) => result.files) : undefined}
-          onSteerDraft={(text) => void workspace.steerDraft(text)}
-          // Delegated subtasks carry a routing task id; a fork records its parent too but is not a subtask.
-          subtasks={conversationThread ? workspace.snapshot.threads.filter((thread) => thread.parentId === conversationThread.id && thread.routingTaskId) : []}
-          // A workflow node's session is driven by the workflow: it is read, and shows as at work while its node runs.
-          readOnly={Boolean(conversationThread?.workflowSession)}
-          parentThread={conversationThread?.parentId && (conversationThread.routingTaskId || conversationThread.workflowSession)
-            ? workspace.snapshot.threads.find((thread) => thread.id === conversationThread.parentId) ?? null : null}
-          onOpenThread={(threadId) => workspace.selectThread(threadId)}
-          changesVisible={showInspector && inspectorTab === "changes"}
-          queuedMessages={workspace.queuedMessages}
-          onSteerQueued={id => void workspace.steerQueued(id)}
-          onSendQueued={workspace.sendQueued}
-          onEditQueued={workspace.editQueued}
-          onRemoveQueued={workspace.removeQueued}
-          onEditMessage={workspace.editMessage}
-          onRetrySteer={receipt => void workspace.retrySteer(receipt)}
-          onRestoreSteer={workspace.restoreSteer}
-          steeringBusy={workspace.steeringBusy}
-          onCancel={workspace.cancelRun}
-          onCancelBackground={workspace.cancelBackground}
-          onUndo={undoLatestTurn}
-          onLoadProductivityModels={(provider, refresh, background) => workspace.loadProductivityModels(
-            provider, conversationProject?.path, refresh, background,
-          )}
-          onSelectProductivityRuntime={(provider, model) => {
-            void workspace.selectProductivityRuntime(provider, model);
-          }}
-          onEffortChange={(effort) => workspace.updateRuntime({ effort })}
-          onServiceTierChange={(serviceTier) => workspace.updateRuntime({ serviceTier })}
-          onPermissionChange={workspace.activeThread?.id ? (update) => workspace.updatePermissions(workspace.activeThread!.id, update)
-            : workspace.setDraftPermissions}
-          attachments={workspace.attachments}
-          onPickAttachments={workspace.pickAttachments}
-          onPrepareAttachments={workspace.prepareAttachments}
-          onRemoveAttachment={workspace.removeAttachment}
-          onShowContext={() => showInspectorTab("details")}
-          onShowChanges={() => showInspectorTab("changes")}
-          onShowChangeFile={(path) => { setChangeReveal({ path, nonce: Date.now() }); showInspectorTab("changes"); }}
-          onRevealPath={(path) => void workspace.revealPath(path)}
-          onOpenPath={(href, workspacePath) => {
-            void (async () => {
-              // Files inside the task workspace open in the Files sidebar; others use the system app.
-              const located = workspacePath && window.cleoDesktop?.files
-                ? await window.cleoDesktop.files<{ path: string; line: number | null } | null>("locate", { root: workspacePath, href }).catch(() => null)
-                : null;
-              if (located) {
-                setFileReveal({ ...located, nonce: Date.now() });
-                setInspectorTab("files");
-                setInspectorOpen(true);
-                return;
-              }
-              await workspace.openLocalPath(href, workspacePath);
-            })().catch((error: unknown) => {
-              notify(error instanceof Error ? error.message : tr("app.could_not_open_the_local_file"), "error");
-            });
-          }}
-          onLinkMenu={workspace.showLinkMenu && ((href, workspacePath) => void workspace.showLinkMenu!(href, workspacePath)
-            .catch((error: unknown) => notify(error instanceof Error ? error.message : tr("app.could_not_open_the_local_file"), "error")))}
-          onThreadCommand={(command) => void workspace.sendPrompt(command, undefined, { preserveDraft: true })}
-          commands={workspace.snapshot.backend?.commands.productivity ?? []}
-          workflows={workflowChoices}
-          onShowWorkflow={id => { setSelectedRun(id); showInspectorTab("workflow"); }}
-          onOpenWorkflow={workflowClient ? openWorkflow : undefined}
-          history={workspace.history}
-          questionUI={<QuestionDialog questions={workspace.questions} />}
-          approvalRequest={workspace.activeApproval}
-          approvalPending={workspace.approvalPendingId !== null}
-          approvalError={workspace.approvalError}
-          onResolveApproval={(decision) => void workspace.resolveApproval(decision)}
-        />
+        <SessionDeck tabs={workspace.tabs} onChange={workspace.changeTabs} onNew={newTask}
+          threads={workspace.snapshot.threads} projects={workspace.snapshot.projects}
+          unread={workspace.unreadThreadIds} renderPane={renderPane} />
       )}
       {showInspector ? (
         <Inspector
+          groups={board.groups}
           onKeepVariant={workflowClient ? openWorkflow : undefined}
           onSwarmModeChange={async routingMode => workspace.updateRuntime({ routingMode })}
           onWorkflowCommand={command => workspace.sendPrompt(command, undefined, { preserveDraft: true, attachments: [] })}
@@ -926,7 +963,7 @@ export function App() {
             notify(error instanceof Error ? error.message : tr("app.could_not_open_the_local_file"), "error");
           })}
           onOpenFile={(path) => { setFileReveal({ path, line: null, nonce: Date.now() }); setInspectorTab("files"); }}
-          onUndo={conversationThread?.space === "productivity" && conversationThread.canUndo ? undoLatestTurn : undefined}
+          onUndo={conversationThread?.space === "productivity" && conversationThread.canUndo ? () => undoLatestTurn(workspace) : undefined}
           undoing={undoingChanges}
           computerAvailable={Boolean(window.cleoDesktop?.computer)}
           sourceBusy={Boolean(conversationProject && workspace.checkoutBusy(conversationProject.id) && !workspace.running)}

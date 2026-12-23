@@ -32,6 +32,7 @@ class RunSupervisor:
         self.tasks: dict[str, asyncio.Task[Any]] = {}
         self.run_ids: dict[str, str] = {}
         self.background: dict[str, BackgroundRun] = {}
+        self._idle: dict[str, asyncio.Event] = {}
         self.steering: dict[str, Any] = {}
         self.approvals: dict[str, dict[str, dict[str, Any]]] = {}
         self.workspaces: dict[str, str] = {}
@@ -61,6 +62,11 @@ class RunSupervisor:
     def run_id(self, thread_id: str) -> str | None:
         return self.run_ids.get(thread_id) or self.background_id(thread_id)
 
+    async def wait_for_foreground(self, thread_id: str) -> None:
+        """Wait for the slot, not the lifetime of the RPC task that used it."""
+        while self.unfinished(thread_id, foreground_only=True):
+            await self._idle.setdefault(thread_id, asyncio.Event()).wait()
+
     def background_id(self, thread_id: str) -> str | None:
         job = self.background.get(thread_id)
         return job.token if job else None
@@ -74,6 +80,8 @@ class RunSupervisor:
             self.run_ids.pop(thread_id), self.tasks.pop(thread_id),
             self.workspaces.pop(thread_id), self.approvals.pop(thread_id, {}),
         )
+        if idle := self._idle.pop(thread_id, None):
+            idle.set()
 
     def steering_for(self, thread_id: str) -> Any | None:
         return self.steering.get(thread_id)
@@ -139,6 +147,8 @@ class RunSupervisor:
         self.tasks.pop(thread_id, None)
         self.run_ids.pop(thread_id, None)
         self.approvals.pop(thread_id, None)
+        if idle := self._idle.pop(thread_id, None):
+            idle.set()
 
     async def cancel(self, thread_id: str, run_id: str | None = None) -> dict[str, Any]:
         """Purpose: Cancel the thread's run and wait until it has cleaned up.

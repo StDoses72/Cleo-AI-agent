@@ -1379,8 +1379,9 @@
 .subtask-row[data-status="failed"] > svg:first-child,
 .subtask-row[data-status="failed"] em { color: var(--danger); }
 
-/* While a swarm runs, one line above the input leads back to its card. */
-.swarm-progress { display: flex; width: var(--reading-width); margin: 0 auto 8px; }
+/* A compact jump and stop control in the header leaves the composer clear. */
+.swarm-progress { display: flex; align-items: center; gap: 3px; }
+@media (max-width: 800px) { .swarm-progress span { display: none; } }
 
 .swarm-progress button {
   display: inline-flex;

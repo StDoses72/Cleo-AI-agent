@@ -1,4 +1,68 @@
 {
+  "tabs.sessions": {
+    "zh-CN": "会话标签",
+    "en": "Conversation tabs"
+  },
+  "tabs.close": {
+    "zh-CN": "关闭标签，保留会话",
+    "en": "Close tab, keep conversation"
+  },
+  "tabs.close_name": {
+    "zh-CN": "关闭标签 {p0}",
+    "en": "Close tab {p0}"
+  },
+  "tabs.new": {
+    "zh-CN": "新建会话标签",
+    "en": "New task tab"
+  },
+  "tabs.pin": {
+    "zh-CN": "固定标签",
+    "en": "Pin tab"
+  },
+  "tabs.unpin": {
+    "zh-CN": "取消固定",
+    "en": "Unpin tab"
+  },
+  "tabs.split": {
+    "zh-CN": "在右侧分屏",
+    "en": "Split right"
+  },
+  "tabs.merge": {
+    "zh-CN": "合并分屏",
+    "en": "Merge panes"
+  },
+  "tabs.resize": {
+    "zh-CN": "调整分屏宽度",
+    "en": "Resize panes"
+  },
+  "tabs.open": {
+    "zh-CN": "在这里打开",
+    "en": "Open here"
+  },
+  "tabs.other": {
+    "zh-CN": "移至另一栏",
+    "en": "Move to other pane"
+  },
+  "tabs.drag": {
+    "zh-CN": "拖动另一个会话到右侧分屏",
+    "en": "Drag another conversation to the right edge to split"
+  },
+  "tabs.main": {
+    "zh-CN": "主目录",
+    "en": "Main"
+  },
+  "tabs.isolated": {
+    "zh-CN": "独立",
+    "en": "Worktree"
+  },
+  "tabs.left": {
+    "zh-CN": "左",
+    "en": "Left"
+  },
+  "tabs.right": {
+    "zh-CN": "右",
+    "en": "Right"
+  },
   "experiments.remember": {
     "zh-CN": "留下经验",
     "en": "Save lesson"
@@ -7186,6 +7250,14 @@
   "swarms.keep": {
     "zh-CN": "保存为工作流",
     "en": "Save as workflow"
+  },
+  "swarms.none": {
+    "zh-CN": "这个会话还没有子任务",
+    "en": "No subtasks in this conversation yet"
+  },
+  "swarms.turn": {
+    "zh-CN": "第 {p0} 轮",
+    "en": "Turn {p0}"
   },
   "swarms.queued": {
     "zh-CN": "排队中",

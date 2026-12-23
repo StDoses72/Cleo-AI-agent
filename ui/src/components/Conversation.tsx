@@ -9,12 +9,13 @@ import "./timeline.css";
 import type { WorkflowDefinition } from "../workflow-types";
 import { WorkflowProposalCard } from "./workflows/WorkflowProposal";
 import { WorkflowRunCard } from "./workflows/WorkflowRun";
-import { SubtaskList, SwarmProgress, useSwarms } from "./SubtaskList";
-import { anchorSwarms, swarmLaunches } from "../swarm-anchors";
+import { SubtaskList, SwarmProgress } from "./SubtaskList";
+import type { SubtaskBoard, SubtaskGroup } from "./useSubtaskBoard";
 import { cleoToolGroup, currentToolName, type CleoToolGroup } from "../cleo-tools.mjs";
 import {
   createContext,
   useContext,
+  useId,
   useEffect,
   useMemo,
   useRef,
@@ -78,7 +79,6 @@ import type {
   RuntimeProfile,
   RuntimeUpdate,
   SteerReceipt,
-  SwarmRun,
   Thread,
   TimelineItem,
   ApprovalDecision,
@@ -183,7 +183,7 @@ interface ConversationProps {
   /** Insert the composer's text into the running turn now instead of queueing it. */
   onSteerDraft?: (text: string) => void;
   /** Subtasks delegated from this conversation, and (for a subtask) the conversation that started it. */
-  subtasks?: Thread[];
+  board?: SubtaskBoard;
   parentThread?: Thread | null;
   /** The conversation is shown without a composer: the session of a workflow node, which the workflow drives. */
   readOnly?: boolean;
@@ -271,7 +271,7 @@ export function Conversation({
   worktree,
   onListFiles,
   onSteerDraft,
-  subtasks = [],
+  board,
   parentThread = null,
   readOnly = false,
   onOpenThread,
@@ -359,7 +359,7 @@ export function Conversation({
       void history.seek(target, { stillAtTarget, beforeApply: () => { seekTarget.current = target; } });
     }, SEEK_DELAY);
   };
-  useLayoutEffect(() => { stickToBottomRef.current = true; rest(); }, [thread?.id]);
+  useLayoutEffect(() => { if (!thread?.items.length) stickToBottomRef.current = true; rest(); }, [thread?.id]);
   // Reading position of the turn just sent: the question is placed once, then the view stays put
   // while the reply grows. `turnSpace` pads a short turn so the question can sit near the top.
   const turnSpaceRef = useRef<HTMLDivElement>(null);
@@ -388,38 +388,10 @@ export function Conversation({
     workIds.current.groups = ids.known;
     return blocks;
   }, [thread?.items]);
-  // A development task that is nobody's subtask can hold swarms. They are read once the conversation
-  // has started one or has the subtasks of one, and from then on wherever the reader pages to.
-  const swarmedThread = useRef<string | undefined>(undefined);
-  const swarmStarts = useMemo(() => swarmLaunches(thread?.items ?? []).map(launch => launch.item.id).join("\n"), [thread?.items]);
-  if (thread && !thread.parentId && !thread.routingTaskId && !thread.workflowSession
-    && (thread.backgroundRunId || subtasks.some(item => item.routingTaskId) || swarmStarts
-      || thread.items.some(item => item.type === "message" && item.role === "user" && /^\/swarm\s/.test(item.content)))) swarmedThread.current = thread.id;
-  const swarm = thread && swarmedThread.current === thread.id
-    ? { threadId: thread.id, running: running || Boolean(thread.backgroundRunId), onCommand: onThreadCommand, onKeep: onOpenWorkflow } : undefined;
-  const swarms = useSwarms(swarm, swarmStarts);
-  // Each swarm has one card, at the item that started it.
-  const swarmPlaces = useMemo(() => anchorSwarms(thread?.items ?? [], swarms ?? [], Boolean(thread?.history?.hasBefore)),
-    [thread?.items, swarms, thread?.history?.hasBefore]);
-  // A subtask is listed in the card of the swarm it is a task of. Whoever planned a swarm is not
-  // one of its tasks: it was started just before, and joins the first swarm made after it. Any
-  // other subtask (delegated without a swarm, or planning one that is not there yet) is listed
-  // at the end of the conversation.
-  const swarmSubtasks = useMemo(() => {
-    const oldestFirst = [...swarms ?? []].sort((a, b) => a.createdAt - b.createdAt);
-    const owner = new Map(oldestFirst.flatMap(run => run.tasks.flatMap(task => task.threadId ? [[task.threadId, run.id] as const] : [])));
-    const of = new Map<string, Thread[]>();
-    const other: Thread[] = [];
-    for (const subtask of subtasks) {
-      const run = owner.get(subtask.id) ?? (subtask.swarmRole === "planner" && subtask.lastQueryAt
-        ? oldestFirst.find(item => item.createdAt >= subtask.lastQueryAt!)?.id : undefined);
-      if (run) of.set(run, [...of.get(run) ?? [], subtask]);
-      // Until the swarms are read nobody knows which subtasks are theirs.
-      else if (!swarm || swarms) other.push(subtask);
-    }
-    return { of, other };
-  }, [subtasks, swarms, Boolean(swarm)]);
-  const activeSwarm = swarms?.find(run => run.status === "running");
+  const swarm = board?.host && !thread?.parentId && !thread?.routingTaskId
+    ? { ...board.host, onCommand: onThreadCommand, onKeep: onOpenWorkflow } : undefined;
+  const activeSwarm = board?.active;
+  const subtasks = board?.children ?? [];
   const currentTurn = timelineItems.slice(timelineItems.findLastIndex(item => item.type === "message" && item.role === "user") + 1);
   const waiting = Boolean(approvalRequest || waitingForAnswer);
   const live = running && !thread?.history?.hasAfter;
@@ -446,7 +418,7 @@ export function Conversation({
   const rows: TimelineRow[] = [];
   const runIds = keepWorkIds(workIds.current.runs);
   const pushSwarms = (starters: TimelineItem[]) => {
-    for (const at of starters) for (const run of swarmPlaces.placed.get(at.id) ?? []) rows.push({ id: `swarm-${run.id}`, type: "swarm", run, at });
+    for (const at of starters) for (const group of board?.placed.get(at.id) ?? []) rows.push({ id: `swarm-${group.id}`, type: "swarm", group, at });
   };
   for (const block of timelineItems) {
     if (block.type !== "work-group") { rows.push(block); pushSwarms([block]); continue; }
@@ -475,12 +447,13 @@ export function Conversation({
    * from there the reader is no longer following the output. */
   const showSwarm = (id: string) => {
     const row = `swarm-${id}`;
+    if (!rows.some(item => item.id === row)) { onShowContext(); return; }
     stickToBottomRef.current = false;
     history?.follow(false);
     placedTop.current = null;
     rest();
-    if (rows.some(item => item.id === row)) { pin.current = { id: row, top: QUESTION_TOP }; redraw(count => count + 1); }
-    else viewportRef.current?.querySelector(`[data-swarm="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
+    pin.current = { id: row, top: QUESTION_TOP };
+    redraw(count => count + 1);
   };
   // Recheck the viewport after a seek or page update, including when the reader has stopped scrolling.
   useEffect(() => { if (!history?.busy && !seekTimer.current) scheduleSeek(); }, [thread?.items, history?.busy, history?.error]);
@@ -751,7 +724,7 @@ export function Conversation({
           ? <ThoughtEntry item={row.item} projectPath={project?.path ?? null} onOpenPath={onOpenPath} />
           : <ToolProcess tool={row.item} active={spinning([row.item])}
             open={expansion[stateKey(row.id)]} onToggle={open => toggle(row.id, open)} />}</WorkLine>;
-    } else if (row.type === "swarm") content = <SubtaskList run={row.run} subtasks={swarmSubtasks.of.get(row.run.id) ?? []} onOpen={onOpenThread}
+    } else if (row.type === "swarm") content = <SubtaskList run={row.group.run} subtasks={row.group.threads} onOpen={onOpenThread}
       swarm={swarm} open={expansion[stateKey(row.id)]} onToggle={open => toggle(row.id, open)} />;
     else { item = row; content = <TimelineEntry item={row} projectPath={project?.path ?? null} onOpenPath={onOpenPath}
       threadId={thread?.id ?? ""} activeTurnId={running ? thread?.currentTiming?.turnId : null}
@@ -772,6 +745,9 @@ export function Conversation({
     <LinkMenu.Provider value={onLinkMenu}>
     <main className="conversation-shell" data-testid="conversation" data-cache-count={thread?.items.length ?? 0} data-cache-first={thread?.items[0]?.id ?? ""} data-cache-last={thread?.items.at(-1)?.id ?? ""}>
       <div className="conversation-chrome"><ConversationHeader
+        swarmProgress={activeSwarm || thread?.backgroundRunId ? <SwarmProgress run={activeSwarm}
+          onShow={() => activeSwarm && showSwarm(activeSwarm.id)}
+          onStop={thread?.backgroundRunId ? onCancelBackground : undefined} /> : null}
         thread={thread}
         project={project}
         running={running}
@@ -801,16 +777,9 @@ export function Conversation({
           onKeyDown={event => { if (event.target === event.currentTarget) push(KEY_PUSH[event.key] ?? 0); }}>
         {thread?.items.length ? (
           <>
-            <VirtualTimeline rows={rows} viewport={viewportRef} follow={stickToBottomRef} bottomInset={bottomInset} threadId={thread.id} render={renderRow} onScroll={trackScrollPosition}
+            <VirtualTimeline readingPlaces={history?.readingPlaces} rows={rows} viewport={viewportRef} follow={stickToBottomRef} bottomInset={bottomInset} threadId={thread.id} render={renderRow} onScroll={trackScrollPosition}
               hidden={unloaded} items={thread.items.length} gaps={gaps} pin={pin}
               footer={<>{showActivity && <div className="turn-activity" role="status"><LoaderCircle className="spin" size={14} /><span>{tr("conversation.working")}</span></div>}
-                {/* A swarm whose starting point is not among the loaded items: a running one is
-                    always in reach, a finished one only where nothing earlier is left to load. */}
-                {swarmPlaces.loose.filter(run => run.status === "running" || !thread.history?.hasBefore).map(run =>
-                  <SubtaskList key={run.id} run={run} subtasks={swarmSubtasks.of.get(run.id) ?? []} onOpen={onOpenThread} swarm={swarm}
-                    open={expansion[stateKey(`swarm-${run.id}`)]} onToggle={open => toggle(`swarm-${run.id}`, open)} />)}
-                <SubtaskList key={thread.id} subtasks={swarmSubtasks.other} onOpen={onOpenThread}
-                  open={expansion[stateKey("subtasks")]} onToggle={open => toggle("subtasks", open)} />
                 {/* Who is doing the work shows while the run is live too. */}
                 <CollaborationLine usage={thread.taskUsage} listed={subtasks} onOpen={onShowContext} />
                 {/* The one way from the conversation into review. With the Changes tab open beside
@@ -901,9 +870,6 @@ export function Conversation({
         approvalError={approvalError}
         onResolveApproval={onResolveApproval}
         computerThreadId={thread?.id ?? null}
-        progress={activeSwarm || thread?.backgroundRunId ? <SwarmProgress run={activeSwarm}
-          onShow={() => activeSwarm && showSwarm(activeSwarm.id)}
-          onStop={thread?.backgroundRunId ? onCancelBackground : undefined} /> : null}
       />}
       </div>
       </div>
@@ -913,6 +879,7 @@ export function Conversation({
 }
 
 function ConversationHeader({
+  swarmProgress,
   thread,
   project,
   running,
@@ -952,7 +919,7 @@ function ConversationHeader({
   | "onRename"
   | "onMoveToProject"
   | "onOpenSettings"
-> & { busy: boolean }) {
+> & { busy: boolean; swarmProgress?: ReactNode }) {
   const [threadMenuOpen, setThreadMenuOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -1017,6 +984,7 @@ function ConversationHeader({
         </div>
       </div>
       <div className="header-actions">
+        {swarmProgress}
         {project?.branch ? (
           <button className="branch-button" type="button" onClick={() => onRevealPath(project.path)}
             title={project.dirtyFiles ? tr("threadsidebar.value_value_changed_files", { p0: project.branch, p1: project.dirtyFiles }) : project.branch}>
@@ -1091,7 +1059,7 @@ type ToolRunRow = { id: string; type: "tool-run"; items: ToolTimelineItem[]; inF
 type TimelineRow = TimelineBlock | ToolRunRow
   | { id: string; type: "work-row"; item: ProcessItem; inFold: boolean; inRun: boolean; end?: boolean }
   /** A swarm's card, under the item `at` that started it. */
-  | { id: string; type: "swarm"; run: SwarmRun; at: TimelineItem };
+  | { id: string; type: "swarm"; group: SubtaskGroup; at: TimelineItem };
 
 const isProcess = (item: TimelineItem): item is ProcessItem => item.type === "thought" || item.type === "tool";
 
@@ -1256,9 +1224,9 @@ function TimelineEntry({
       {item.steer.retryable && onRetrySteer && <button type="button" disabled={steeringBusy}
         onClick={() => onRetrySteer(item.steer!)}>{tr("app.retry")}</button>}
       {["failed", "cancelled", "uncertain"].includes(item.steer.status) && onRestoreSteer
-        && <button type="button" onClick={() => {
+        && <button type="button" onClick={event => {
           onRestoreSteer(item.steer!);
-          document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')?.focus();
+          event.currentTarget.closest(".conversation-shell")?.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')?.focus();
         }}>{tr("conversation.restore_to_composer")}</button>}
     </>;
     // Text that never reached the model is a status line, not a message; it opens on its content.
@@ -1849,9 +1817,9 @@ function WelcomeState({ onUseSuggestion }: { onUseSuggestion: (prompt: string) =
       <h2>{tr("conversation.start_a_new_task")}</h2>
       <div className="suggestion-list">
         {prompts.map((suggestion) => (
-          <button type="button" key={suggestion} onClick={() => {
+          <button type="button" key={suggestion} onClick={event => {
             onUseSuggestion(suggestion);
-            document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')?.focus();
+            event.currentTarget.closest(".conversation-shell")?.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')?.focus();
           }}>
             <span>{suggestion}</span>
             <ArrowUp size={14} />
@@ -1912,7 +1880,6 @@ function Composer({
   fileListKey = "",
   onSteerDraft,
   computerThreadId = null,
-  progress,
 }: Pick<
   ConversationProps,
   | "prompt"
@@ -1958,9 +1925,7 @@ function Composer({
   | "choosingWorkspace"
 > & { steerReady?: boolean; drafting?: boolean; worktree?: ConversationProps["worktree"]; usage?: Usage;
   onListFiles?: ConversationProps["onListFiles"]; fileListKey?: string; onSteerDraft?: ConversationProps["onSteerDraft"];
-  computerThreadId?: string | null;
-  /** One line above the input for work that goes on elsewhere in the conversation. */
-  progress?: ReactNode }) {
+  computerThreadId?: string | null }) {
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   // @-mentions: the caret position, the project's file list (read once per project) and the menu.
   const [caret, setCaret] = useState(0);
@@ -1968,6 +1933,7 @@ function Composer({
   const [fileIndexRequest, setFileIndexRequest] = useState(0);
   const [selectedFile, setSelectedFile] = useState(0);
   const [dismissedMention, setDismissedMention] = useState<string | null>(null);
+  const menuId = useId();
   const [draggingFiles, setDraggingFiles] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
@@ -2110,7 +2076,7 @@ function Composer({
   useEffect(() => { setSelectedCommand(0); }, [prompt, candidateKey, runtime.provider]);
   useEffect(() => { setDismissedPrefix(null); }, [runtime.provider]);
   useEffect(() => {
-    document.getElementById(`slash-option-${selectedCommand}`)?.scrollIntoView({ block: "nearest" });
+    document.getElementById(`${menuId}-slash-option-${selectedCommand}`)?.scrollIntoView({ block: "nearest" });
   }, [selectedCommand]);
   /** Insert the selected command without sending; arguments remain editable. */
   const chooseCommand = (command: string) => {
@@ -2141,7 +2107,7 @@ function Composer({
     [mentionOpen, mentionId, filesReady, fileIndex]);
   useEffect(() => { setSelectedFile(0); }, [mentionId, fileMatches.length]);
   useEffect(() => {
-    if (fileMatches.length) document.getElementById(`mention-option-${selectedFile}`)?.scrollIntoView({ block: "nearest" });
+    if (fileMatches.length) document.getElementById(`${menuId}-mention-option-${selectedFile}`)?.scrollIntoView({ block: "nearest" });
   }, [selectedFile, fileMatches.length]);
   /** Replace the typed "@query" with the chosen path and put the caret after it. */
   const chooseFile = (path: string) => {
@@ -2163,7 +2129,6 @@ function Composer({
         onResolve={onResolveApproval}
       />
       <ComputerApprovals threadId={computerThreadId} />
-      {progress}
       <div
         className={`composer ${running ? "running" : ""} ${draggingFiles ? "dragging-files" : ""}`}
         data-testid="composer"
@@ -2180,22 +2145,22 @@ function Composer({
           </div>
         ) : null}
         {matchingCommands.length || matchingSkills.length || matchingWorkflows.length ? (
-          <div className="slash-menu surface-popover" data-testid="slash-menu" id="slash-options" role="listbox" aria-label={tr("conversation.current_harness_skills_and_commands")}>
+          <div className="slash-menu surface-popover" data-testid="slash-menu" id={`${menuId}-slash-options`} role="listbox" aria-label={tr("conversation.current_harness_skills_and_commands")}>
             <span>{tr("conversation.commands_and_skills")}</span>
             {matchingSkills.map((skill, index) => (
-              <button type="button" role="option" aria-selected={selectedCommand === index} id={`slash-option-${index}`} key={skill.command} title={skill.path} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseCommand(skill.command)}>
+              <button type="button" role="option" aria-selected={selectedCommand === index} id={`${menuId}-slash-option-${index}`} key={skill.command} title={skill.path} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseCommand(skill.command)}>
                 <code>/{skill.name}</code><small>{skill.source}{skill.command !== `/${skill.name}` ? ` · ${skill.command}` : ""}</small>
               </button>
             ))}
             {matchingCommands.map((command, index) => (
-              <button type="button" role="option" aria-selected={selectedCommand === matchingSkills.length + index} id={`slash-option-${matchingSkills.length + index}`} key={command} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseCommand(command)}>
+              <button type="button" role="option" aria-selected={selectedCommand === matchingSkills.length + index} id={`${menuId}-slash-option-${matchingSkills.length + index}`} key={command} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseCommand(command)}>
                 <code>{command}</code>
               </button>
             ))}
             {matchingWorkflows.map((workflow, index) => {
               const position = matchingSkills.length + matchingCommands.length + index;
               return (
-                <button type="button" role="option" aria-selected={selectedCommand === position} id={`slash-option-${position}`} key={workflow.id} data-testid="slash-workflow"
+                <button type="button" role="option" aria-selected={selectedCommand === position} id={`${menuId}-slash-option-${position}`} key={workflow.id} data-testid="slash-workflow"
                   onMouseDown={(event) => event.preventDefault()} onClick={() => chooseCommand(`/workflow ${workflow.id}`)}>
                   <code>/workflow</code><small>{workflow.name}</small>
                 </button>
@@ -2208,10 +2173,10 @@ function Composer({
             <p>{commands.length || skills.length ? tr("conversation.no_matching_commands") : tr("conversation.no_commands_for_this_harness")}</p>
           </div>
         ) : mentionOpen && fileMatches.length ? (
-          <div className="slash-menu mention-menu surface-popover" data-testid="mention-menu" id="mention-options" role="listbox" aria-label={tr("conversation.project_files")}>
+          <div className="slash-menu mention-menu surface-popover" data-testid="mention-menu" id={`${menuId}-mention-options`} role="listbox" aria-label={tr("conversation.project_files")}>
             <span>{tr("conversation.project_files")}</span>
             {fileMatches.map((path, index) => (
-              <button type="button" role="option" aria-selected={selectedFile === index} id={`mention-option-${index}`} key={path} title={path}
+              <button type="button" role="option" aria-selected={selectedFile === index} id={`${menuId}-mention-option-${index}`} key={path} title={path}
                 onMouseDown={(event) => event.preventDefault()} onClick={() => chooseFile(path)}>
                 <code>{path.split("/").at(-1)}</code><small>{path.split("/").slice(0, -1).join("/")}</small>
               </button>
@@ -2261,9 +2226,9 @@ function Composer({
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={Boolean(candidates.length || fileMatches.length)}
-          aria-controls={candidates.length ? "slash-options" : fileMatches.length ? "mention-options" : undefined}
-          aria-activedescendant={candidates.length ? `slash-option-${selectedCommand % candidates.length}`
-            : fileMatches.length ? `mention-option-${selectedFile % fileMatches.length}` : undefined}
+          aria-controls={candidates.length ? `${menuId}-slash-options` : fileMatches.length ? `${menuId}-mention-options` : undefined}
+          aria-activedescendant={candidates.length ? `${menuId}-slash-option-${selectedCommand % candidates.length}`
+            : fileMatches.length ? `${menuId}-mention-option-${selectedFile % fileMatches.length}` : undefined}
           onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={() => { composing.current = false; }}
           value={composerText}

@@ -180,6 +180,11 @@ def last_query_ms(record: dict[str, Any]) -> int:
     return int(stamp.timestamp() * 1000)
 
 
+def _swarm_notice(identifier: str, text: str) -> dict:
+    return {"id": identifier, "type": "notice", "title": text, "detail": "",
+            "tone": "info", "turnId": identifier}
+
+
 def timeline_from_events(
     events: list[dict[str, Any]], *, state: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
@@ -210,7 +215,9 @@ def timeline_from_events(
             if data.get("steer_id"):
                 continue
             current_turn_key = event_id
-            if not data.get("steer_ids"):
+            if data.get("swarm_wakeup"):
+                items.append(_swarm_notice(event_id, content))
+            elif not data.get("steer_ids"):
                 item = _message(event_id, "user", content, event.get("created_at"))
                 records = attachment_records(data.get("attachments"))
                 if records:
@@ -525,6 +532,10 @@ def stream_event_item(event: AgentEvent, state: dict[str, Any]) -> list[dict[str
     payload = event_payload(event)
     if event.type == "turn_started":
         state["run_id"] = payload["turnId"]
+        if payload.get("swarm_wakeup"):
+            return [{"type": "turn-started", "item": _swarm_notice(
+                payload["turnId"], event.text or "",
+            )}]
         records = attachment_records(event.data.get("attachments"))
         return [{"type": "turn-started", "item": {
             **_message(payload["turnId"], "user", visible_user_prompt(event.text or ""), None),

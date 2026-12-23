@@ -17,6 +17,8 @@ def task_abstract(text):
 
 def user_request_text(event):
     """Purpose: Read user text without image/file payloads. Input: event. Output: text or None."""
+    if (event.get("data") or {}).get("swarm_wakeup"):
+        return None
     text = (event.get("data") or {}).get("display_prompt") or event.get("content")
     if isinstance(text, str):
         return text
