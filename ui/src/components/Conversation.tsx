@@ -1295,6 +1295,7 @@ function TimelineEntry({
       <span>{({ queued: item.steer.mode === "native" ? tr("conversation.waiting_for_delivery") : tr("conversation.send_after_the_current_reply"),
         sending: tr("conversation.delivering"), received: tr("conversation.received"), failed: tr("conversation.not_delivered"),
         cancelled: tr("conversation.delivery_cancelled"), uncertain: tr("conversation.receipt_not_confirmed") })[item.steer.status]}</span>
+      {item.steer.imagesAsPaths && <span className="steer-paths">{tr("conversation.steer_images_as_paths")}</span>}
       {item.steer.error && <span className="steer-error">{item.steer.error}</span>}
       {item.steer.retryable && onRetrySteer && <button type="button" disabled={steeringBusy}
         onClick={() => onRetrySteer(item.steer!)}>{tr("app.retry")}</button>}
@@ -1309,6 +1310,8 @@ function TimelineEntry({
       <details className="steer-receipt steer-undelivered" data-testid="steer-receipt" data-status={item.steer.status}>
         <summary><ChevronRight className="steer-undelivered-chevron" size={13} aria-hidden="true" />{receipt}</summary>
         <p>{item.content}</p>
+        {item.attachments?.length ? <AttachmentChips attachments={item.attachments}
+          testId="message-attachments" onReveal={onRevealPath} /> : null}
       </details>
     );
     return (
@@ -1921,6 +1924,9 @@ function WelcomeState({ onUseSuggestion }: { onUseSuggestion: (prompt: string) =
   );
 }
 
+const canSteerFiles = (files: Attachment[]) => files.every(file =>
+  ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(file.mimeType));
+
 function Composer({
   prompt,
   drafting = false,
@@ -2018,6 +2024,7 @@ function Composer({
   onListFiles?: ConversationProps["onListFiles"]; fileListKey?: string; onSteerDraft?: ConversationProps["onSteerDraft"];
   computerThreadId?: string | null }) {
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [preparingFiles, setPreparingFiles] = useState(0);
   // @-mentions: the caret position, the project's file list (read once per project) and the menu.
   const [caret, setCaret] = useState(0);
   const [fileIndex, setFileIndex] = useState<{ key: string; files: string[]; at: number; failed?: boolean } | null>(null);
@@ -2049,7 +2056,7 @@ function Composer({
   const submit = () => {
     const content = prompt.trim() || (attachments.length ? tr("conversation.please_analyze_these_attachments") : "");
     // A workflow is started with a task: the chip alone is not sent.
-    if (!content || sendBlocked || (/^\/workflow \S+$/.test(content) && workflows.length)) return;
+    if (!content || preparingFiles || sendBlocked || (/^\/workflow \S+$/.test(content) && workflows.length)) return;
     onSend(content);
   };
   const boundarySteer = runtime.steerMode === "boundary";
@@ -2088,7 +2095,7 @@ function Composer({
     // Ctrl/Cmd+Enter submits through the active harness’s delivery mode.
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && canSteer && onSteerDraft) {
       event.preventDefault();
-      if (prompt.trim() && !attachments.length && !steeringBusy) onSteerDraft(composerText);
+      if (canSteerDraft) onSteerDraft(composerText);
       return;
     }
     if (event.key === "Enter" && !event.shiftKey) {
@@ -2096,23 +2103,19 @@ function Composer({
       submit();
     }
   };
-  const addFiles = async (files: File[]) => {
-    if (!files.length) return;
+  const prepareFiles = async (prepare: () => Promise<void>) => {
     setAttachmentError(null);
+    setPreparingFiles(count => count + 1);
     try {
-      await onPrepareAttachments(files);
+      await prepare();
     } catch (error) {
       setAttachmentError(error instanceof Error ? error.message : tr("conversation.could_not_add_the_attachment"));
+    } finally {
+      setPreparingFiles(count => count - 1);
     }
   };
-  const pickFiles = async () => {
-    setAttachmentError(null);
-    try {
-      await onPickAttachments();
-    } catch (error) {
-      setAttachmentError(error instanceof Error ? error.message : tr("conversation.could_not_add_the_attachment"));
-    }
-  };
+  const addFiles = (files: File[]) => files.length && prepareFiles(() => onPrepareAttachments(files));
+  const pickFiles = () => prepareFiles(onPickAttachments);
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const files = Array.from(event.clipboardData.items)
       .filter((item) => item.kind === "file")
@@ -2123,13 +2126,13 @@ function Composer({
     void addFiles(files);
   };
   const onDragEnter = (event: DragEvent<HTMLDivElement>) => {
-    if (!event.dataTransfer.types.includes("Files") || running) return;
+    if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
     dragDepth.current += 1;
     setDraggingFiles(true);
   };
   const onDragOver = (event: DragEvent<HTMLDivElement>) => {
-    if (!event.dataTransfer.types.includes("Files") || running) return;
+    if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
   };
@@ -2140,7 +2143,7 @@ function Composer({
     if (dragDepth.current === 0) setDraggingFiles(false);
   };
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
-    if (!event.dataTransfer.types.includes("Files") || running) return;
+    if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
     dragDepth.current = 0;
     setDraggingFiles(false);
@@ -2154,6 +2157,9 @@ function Composer({
   const chosenWorkflow = workflowPrefix ? workflows.find((workflow) => workflow.id === workflowPrefix[1]) : undefined;
   const prefix = computerUseSelected ? "/computeruse " : chosenWorkflow ? workflowPrefix![0] : "";
   const composerText = prompt.slice(prefix.length);
+  const steerFilesSupported = canSteerFiles(attachments);
+  const canSteerDraft = !steeringBusy && !preparingFiles && steerFilesSupported
+    && Boolean(composerText.trim() || attachments.length);
   const matchingCommands = showCommands
     ? commands.filter((command) => command.startsWith(prompt))
     : [];
@@ -2290,7 +2296,7 @@ function Composer({
             {message.attachments.length ? <span className="queued-attachments" title={message.attachments.map(item => item.name).join("\n")}>
               {message.attachments.filter(item => item.thumbnail).slice(0, 3).map(item => <img key={item.path} src={item.thumbnail} alt="" />)}
               <Paperclip size={12} />{message.attachments.length}</span> : null}
-            {canSteer && !message.attachments.length && !message.deliveryId && onSteerQueued && <button type="button" className="queued-steer"
+            {canSteer && canSteerFiles(message.attachments) && !message.deliveryId && onSteerQueued && <button type="button" className="queued-steer"
               title={boundarySteer ? steerLabel : tr("conversation.insert_into_the_current_run_now")} disabled={steeringBusy} onClick={() => onSteerQueued(message.id)} data-testid="steer-queued">
               <CornerDownRight size={13} />{steerLabel}</button>}
             {!running && onSendQueued && <button type="button" aria-label={tr("conversation.send")} title={tr("conversation.send")} disabled={Boolean(sendBlocked)}
@@ -2394,8 +2400,8 @@ function Composer({
             onLoadUsage={(provider) => cleoClient.getHarnessUsage(provider)} />
           {canSteer && onSteerDraft ? (
             <button className="steer-button" type="button" data-testid="steer-now"
-              disabled={steeringBusy || !prompt.trim() || attachments.length > 0}
-              title={attachments.length ? undefined : tr(boundarySteer ? "conversation.send_next_turn_hint" : "conversation.steer_now_hint", { p0: modifierKey })}
+              disabled={!canSteerDraft}
+              title={!steerFilesSupported ? tr("conversation.steer_images_only") : tr(boundarySteer ? "conversation.send_next_turn_hint" : "conversation.steer_now_hint", { p0: modifierKey })}
               onClick={() => onSteerDraft(composerText)}>
               <CornerDownRight size={13} />{steerLabel}
             </button>
@@ -2410,7 +2416,7 @@ function Composer({
             type="button"
             aria-label={running ? tr("conversation.add_to_queue") : tr("conversation.send")}
             title={sendBlocked || (running ? tr("conversation.add_to_queue_enter") : tr("conversation.send_enter"))}
-            disabled={Boolean(sendBlocked) || (!prompt.trim() && attachments.length === 0)}
+            disabled={Boolean(sendBlocked) || Boolean(preparingFiles) || (!prompt.trim() && attachments.length === 0)}
             onClick={submit}
             data-testid={running ? "queue-button" : "send-button"}
           >

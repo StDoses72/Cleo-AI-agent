@@ -143,6 +143,8 @@ export interface TimelinePage extends TimelinePageInfo { items: TimelineItem[]; 
 export interface TimelineContent { text: string; offset: number; next: number; total: number }
 
 export interface SteerReceipt {
+  attachments?: Attachment[];
+  imagesAsPaths?: boolean;
   id: string;
   threadId: string;
   runId: string;
@@ -752,7 +754,7 @@ export interface CleoClient {
   restoreChatBackups(): Promise<WorkspaceSnapshot>;
   streamTurn(threadId: string, prompt: string, attachments?: Attachment[], runId?: string, timing?: SendTiming): AsyncGenerator<StreamEvent>;
   cancelRun(threadId: string, runId?: string): Promise<boolean>;
-  steerRun(threadId: string, runId: string, requestId: string, text: string, retry?: boolean): Promise<TimelineItem>;
+  steerRun(threadId: string, runId: string, requestId: string, text: string, retry?: boolean, attachments?: Attachment[]): Promise<TimelineItem>;
   rewindThread(threadId: string, itemId: string): Promise<Thread>;
   resolveApproval(threadId: string, approvalId: string, decision: ApprovalDecision): Promise<void>;
   updateRuntime(threadId: string, update: RuntimeUpdate): Promise<RuntimeProfile>;

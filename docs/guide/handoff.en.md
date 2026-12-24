@@ -39,6 +39,10 @@ To refer to a discussion in another task, ask the agent to search the [history](
 | Undo the file changes of the last turn | Select **Undo last turn** under **Changes** |
 | Stop | Press Esc |
 
+During a run, paste, drop or select images, add your instructions and choose **Steer** or press ⌘Enter / Ctrl+Enter. You can also press Enter to queue a message and steer it from the queue later. PNG, JPEG, GIF and WebP are supported. Queue other file types normally.
+
+Codex and Claude Code receive the images and text together in the current turn. If images exceed the Claude limit, Cleo sends the local paths with your instructions and shows a note on the receipt. Keep the files available and make sure the assistant can read them. When the button says **Send next turn**, the assistant gets the instructions and local file paths after the current reply. If submission fails, restore the message with its attachments. Temporary images may need to be attached again after quitting Cleo.
+
 Every message since the latest handoff can be edited.
 
 ## Resume an interrupted handoff

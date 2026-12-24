@@ -48,6 +48,11 @@ function mergeAttachments(current: Attachment[], selected: Attachment[]) {
   })];
 }
 
+function sameSteerFiles(a: Attachment[] = [], b: Attachment[] = []) {
+  return a.length === b.length && a.every((file, index) => file.path === b[index].path
+    && file.size === b[index].size && file.mimeType === b[index].mimeType);
+}
+
 interface ComposerDraft {
   prompt: string;
   attachments: Attachment[];
@@ -203,7 +208,7 @@ export function useCleoWorkspace() {
     });
   };
   const cancellingRuns = useRef(new Set<string>());
-  const steeringRequests = useRef(new Map<string, { id: string; runId: string; text: string }>());
+  const steeringRequests = useRef(new Map<string, { id: string; runId: string; text: string; attachments: Attachment[] }>());
   const steeringLocks = useRef(new Set<string>());
   const [steeringThreads, setSteeringThreads] = useState<string[]>([]);
   const [queues, renderQueues] = useState<Record<string, QueuedMessage[]>>(readUnconfirmedSends);
@@ -573,7 +578,7 @@ export function useCleoWorkspace() {
     const receipt = item.steer;
     const pending = steeringRequests.current.get(receipt.threadId);
     if (!pending || pending.id !== receipt.id || pending.runId !== receipt.runId
-        || pending.text !== receipt.text) return;
+        || pending.text !== receipt.text || !sameSteerFiles(pending.attachments, receipt.attachments)) return;
     steeringRequests.current.delete(receipt.threadId);
     if (!["queued", "sending", "received"].includes(receipt.status)) {
       updateDraft(receipt.threadId, current => ({ ...current, error: receipt.error ?? undefined }));
@@ -1645,36 +1650,40 @@ export function useCleoWorkspace() {
       if (!update.discardPendingPermissions) rememberPermissions(update.permissionProvider ?? runtime.provider, update.access, update.approval);
     };
 
-    const submitSteer = async (threadId: string, runId: string, text: string, requestId: string, retry = false) => {
-      const item = await cleoClient.steerRun(threadId, runId, requestId, text, retry);
+    const submitSteer = async (threadId: string, runId: string, text: string, requestId: string,
+      attachments: Attachment[], retry = false) => {
+      const item = await cleoClient.steerRun(threadId, runId, requestId, text, retry, attachments);
       if (item.type !== "message" || !item.steer || item.steer.id !== requestId
-          || item.steer.threadId !== threadId || item.steer.runId !== runId || item.steer.text !== text) {
+          || item.steer.threadId !== threadId || item.steer.runId !== runId || item.steer.text !== text
+          || !sameSteerFiles(attachments, item.steer.attachments)) {
         throw new Error(tr("usecleoworkspace.the_steering_receipt_does_not_match_the_target_run"));
       }
       upsertTimelineItem(threadId, item);
       return item;
     };
 
-    /** Purpose: Deliver one message into the active run. Input: text. Output: whether it was submitted. */
-    const sendSteer = async (text: string) => {
+    /** Purpose: Deliver one message into the active run. Keep the same request ID on transport retries. */
+    const sendSteer = async (text: string, attachments: Attachment[]) => {
       const threadId = activeThreadId;
       const runId = threadId ? runLocks.current.get(threadId) : undefined;
       if (!threadId || !runId || !text.trim() || steeringLocks.current.has(threadId)) return false;
       const previous = steeringRequests.current.get(threadId);
-      const requestId = previous?.runId === runId && previous.text === text ? previous.id : crypto.randomUUID();
-      steeringRequests.current.set(threadId, { id: requestId, runId, text });
+      const requestId = previous?.runId === runId && previous.text === text
+        && sameSteerFiles(previous.attachments, attachments) ? previous.id : crypto.randomUUID();
+      steeringRequests.current.set(threadId, { id: requestId, runId, text, attachments });
       steeringLocks.current.add(threadId);
       setSteeringThreads(current => [...current, threadId]);
       updateDraft(threadId, current => ({ ...current, error: undefined }));
       try {
-        await submitSteer(threadId, runId, text, requestId);
+        await submitSteer(threadId, runId, text, requestId, attachments);
         touchThread(threadId);
         return true;
       } catch (error) {
-        if (steeringRequests.current.get(threadId)?.id === requestId) {
-          updateDraft(threadId, current => ({ ...current, error: error instanceof Error
-            ? tr("usecleoworkspace.value_retrying_will_verify_the_same_message", { p0: error.message }) : tr("usecleoworkspace.submission_is_not_confirmed_retrying_will_verify_the_same_message") }));
-        }
+        // An acknowledgement can arrive on the stream before the IPC reply is lost.
+        // In that case the receipt already owns the message and its attachments.
+        if (steeringRequests.current.get(threadId)?.id !== requestId) return true;
+        updateDraft(threadId, current => ({ ...current, error: error instanceof Error
+          ? tr("usecleoworkspace.value_retrying_will_verify_the_same_message", { p0: error.message }) : tr("usecleoworkspace.submission_is_not_confirmed_retrying_will_verify_the_same_message") }));
         return false;
       } finally {
         steeringLocks.current.delete(threadId);
@@ -1727,25 +1736,27 @@ export function useCleoWorkspace() {
       const queue = threadId ? queuesRef.current[threadId] ?? [] : [];
       const position = queue.findIndex(item => item.id === id);
       // An unconfirmed message is not steered in: that would send it under a new id (#210).
-      if (!threadId || position < 0 || queue[position].attachments.length || queue[position].deliveryId
+      if (!threadId || position < 0 || queue[position].deliveryId
         || steeringLocks.current.has(threadId)) return;
       const queued = queue[position];
       updateQueue(threadId, current => current.filter(item => item.id !== id));
-      if (!await sendSteer(queued.text)) {
+      if (!await sendSteer(queued.text, queued.attachments)) {
         updateQueue(threadId, current => [...current.slice(0, position), queued, ...current.slice(position)]);
       }
     };
 
-    /** Purpose: Insert the composer's text into the running turn now (Steer) instead of queueing it.
-     * Input: the text. Output: the draft is cleared once the harness accepts it; on failure it is put
-     * back so nothing typed is lost. Attachments cannot be steered and keep the message queued. */
+    /** Restore both the prompt and its images alongside any newer draft if submission fails. */
     const steerDraft = async (text: string) => {
       const threadId = activeThreadId;
-      const prompt = text.trim();
-      if (!threadId || !prompt || draft.attachments.length) return false;
-      updateDraft(draftKey, current => ({ ...current, prompt: "", error: undefined }));
-      const accepted = await sendSteer(prompt);
-      if (!accepted) updateDraft(threadId, current => ({ ...current, prompt: current.prompt.trim() ? `${prompt}\n\n${current.prompt}` : prompt }));
+      const { attachments } = draft;
+      const prompt = text.trim() || (attachments.length ? tr("conversation.please_analyze_these_attachments") : "");
+      if (!threadId || !prompt || steeringLocks.current.has(threadId)) return false;
+      updateDraft(draftKey, current => ({ ...current, prompt: "", error: undefined,
+        attachments: current.attachments.filter(file => !attachments.some(sent => sent.path === file.path)) }));
+      const accepted = await sendSteer(prompt, attachments);
+      if (!accepted) updateDraft(threadId, current => ({ ...current,
+        prompt: [text, current.prompt].filter(Boolean).join("\n\n"),
+        attachments: mergeAttachments(attachments, current.attachments) }));
       return accepted;
     };
 
@@ -1775,7 +1786,7 @@ export function useCleoWorkspace() {
       steeringLocks.current.add(receipt.threadId);
       setSteeringThreads(current => [...current, receipt.threadId]);
       try {
-        await submitSteer(receipt.threadId, receipt.runId, receipt.text, receipt.id, true);
+        await submitSteer(receipt.threadId, receipt.runId, receipt.text, receipt.id, receipt.attachments ?? [], true);
       } catch (error) {
         updateDraft(receipt.threadId, current => ({ ...current,
           error: error instanceof Error ? error.message : tr("usecleoworkspace.could_not_verify_the_steering_message_try_again"),
@@ -1790,6 +1801,7 @@ export function useCleoWorkspace() {
       updateDraft(receipt.threadId, current => ({ ...current, error: undefined,
         prompt: current.prompt.trim() && current.prompt !== receipt.text
           ? `${current.prompt}\n\n${receipt.text}` : receipt.text,
+        attachments: mergeAttachments(current.attachments, receipt.attachments ?? []),
       }));
     };
 

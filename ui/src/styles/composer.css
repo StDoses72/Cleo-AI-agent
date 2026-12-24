@@ -830,6 +830,7 @@ select.text-control:hover {
 .steer-undelivered[open] .steer-undelivered-chevron { transform: rotate(90deg); }
 .steer-undelivered > p { margin: 6px 0 0 19px; color: var(--text-soft); font-size: var(--font-size-control); white-space: pre-wrap; overflow-wrap: anywhere; }
 .steer-error { flex-basis: 100%; }
+.steer-paths { color: var(--warning); }
 .tool-permission { margin: 8px 0; color: var(--muted); font-size: var(--font-size-caption); }
 
 /* ---------- Worktree toggle and context ring ---------- */

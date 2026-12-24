@@ -61,3 +61,14 @@ def test_transport_uncertainty_is_not_mislabeled_as_a_safe_rejection(error, reje
     method.side_effect = error
     with pytest.raises(SteerRejected if rejected else type(error)):
         asyncio.run(provider.steer("session", "new input", "native-turn"))
+
+
+def test_steer_sends_typed_local_images_with_text_on_the_same_turn():
+    provider, _, method = fixture()
+    images = [{"path": "/tmp/first.png"}, {"path": "/tmp/another picture.jpeg"}]
+    asyncio.run(provider.steer("session", "compare", "native-turn", attachments=images))
+    method.assert_awaited_once_with("native-thread", "native-turn", [
+        {"type": "text", "text": "compare"},
+        {"type": "localImage", "path": images[0]["path"]},
+        {"type": "localImage", "path": images[1]["path"]},
+    ])

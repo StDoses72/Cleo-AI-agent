@@ -1392,7 +1392,7 @@ class AgentService:
         method = self._capability(route.provider, "resolve_approval")
         return await method(route.provider_session_id, approval_id, decision)
 
-    async def steer(self, session_id: str, text: str, expected_turn_id: str):
+    async def steer(self, session_id: str, text: str, expected_turn_id: str, *, attachments=None):
         """Purpose: Add a user message to the session's running turn.
 
         Input: Session, message and the native turn it is meant for. Output: None when the
@@ -1402,7 +1402,8 @@ class AgentService:
         """
         route = self._route(session_id)
         method = self._capability(route.provider, "steer")
-        return await method(route.provider_session_id, text, expected_turn_id)
+        return await method(route.provider_session_id, text, expected_turn_id,
+                            **({"attachments": attachments} if attachments else {}))
 
     async def enable_user_approvals(self, session_id: str) -> None:
         """Route permission requests to the user; save the options if that changed them."""

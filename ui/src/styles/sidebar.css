@@ -372,23 +372,24 @@
   opacity: 0;
   pointer-events: none;
 }
-.folder-add { left: 3px; z-index: 1; }
-.folder-adjust { right: 3px; }
+.folder-add { right: 3px; }
+.folder-adjust { right: 29px; }
+.folder-group-header { --actions-width: 30px; }
+.folder-group-header:has(.folder-adjust) { --actions-width: 56px; }
 .folder-group-header:is(:hover, :focus-within, .adjusting) :is(.folder-add, .folder-adjust) {
   opacity: 1;
   pointer-events: auto;
 }
-.folder-group-header:is(:hover, :focus-within, .adjusting) .folder-group-toggle > svg { opacity: 0; }
-.folder-group-header:is(:hover, :focus-within, .adjusting):has(.folder-adjust) .folder-group-toggle { padding-right: 30px; }
-.folder-group-header:is(:hover, :focus-within, .adjusting):has(.folder-adjust) .folder-group-toggle small { display: none; }
+.folder-group-header:is(:hover, :focus-within, .adjusting) .folder-group-toggle { padding-right: var(--actions-width); }
+.folder-group-header:is(:hover, :focus-within, .adjusting) .folder-group-toggle small { display: none; }
 .folder-add:hover, .folder-adjust:hover, .folder-adjust[aria-expanded="true"] {
   color: var(--text);
   background: var(--surface-active);
 }
 @media (pointer: coarse) {
   .folder-add, .folder-adjust { opacity: 1; pointer-events: auto; }
-  .folder-group-toggle > svg { opacity: 0; }
-  .folder-group-header:has(.folder-adjust) .folder-group-toggle { padding-right: 30px; }
+  .folder-group-toggle { padding-right: var(--actions-width); }
+  .folder-group-toggle small { display: none; }
 }
 
 /* Indentation is the only cue that a row belongs to the folder above it. */

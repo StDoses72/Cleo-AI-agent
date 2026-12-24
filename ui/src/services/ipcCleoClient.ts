@@ -265,9 +265,10 @@ export class IpcCleoClient implements CleoClient {
     return this.bridge.request("get_timing", { timing_id: timingId });
   }
 
-  steerRun(threadId: string, runId: string, requestId: string, text: string, retry = false): Promise<TimelineItem> {
+  steerRun(threadId: string, runId: string, requestId: string, text: string, retry = false, attachments: Attachment[] = []): Promise<TimelineItem> {
     return this.bridge.request("steer_run", {
       thread_id: threadId, run_id: runId, request_id: requestId, text, retry,
+      ...(attachments.length ? { attachments: attachments.map(({ base64: _data, ...record }) => record) } : {}),
     });
   }
 

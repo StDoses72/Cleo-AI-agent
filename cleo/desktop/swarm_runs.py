@@ -392,8 +392,8 @@ async def _worker_prompt(desktop, service, child, task_id, prompt, observe):
         # Child views follow the durable receipts through load_thread.
         pass
 
-    async def native(text, turn):
-        return await adapter.steer(child, text, turn)
+    async def native(text, turn, **options):
+        return await adapter.steer(child, text, turn, **options)
 
     steering = SteeringRun(service.store, service.store.load_manifest(child),
                            task_id, mode, emit, native)
@@ -414,7 +414,12 @@ async def _worker_prompt(desktop, service, child, task_id, prompt, observe):
     try:
         ids = None
         while True:
-            result = await adapter.prompt(child, prompt, on_event=handle, steer_ids=ids)
+            images = steering.batch_attachments
+            result = await adapter.prompt(
+                child, prompt, on_event=handle, steer_ids=ids,
+                **({"attachments": images, "display_prompt": steering.batch_text}
+                   if images else {}),
+            )
             if result.status != "completed" or mode != "boundary":
                 return result
             await steering.boundary_received()

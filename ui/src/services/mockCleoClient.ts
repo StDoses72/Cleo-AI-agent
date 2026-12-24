@@ -1006,12 +1006,12 @@ export class MockCleoClient implements CleoClient {
     request.resolve(decision);
   }
 
-  async steerRun(threadId: string, runId: string, requestId: string, text: string): Promise<TimelineItem> {
+  async steerRun(threadId: string, runId: string, requestId: string, text: string, _retry = false, attachments: Attachment[] = []): Promise<TimelineItem> {
     await delay(120);
     if (this.activeRuns.get(threadId) !== runId) throw new Error("这一轮已结束，指令未投递。");
     const item: TimelineItem = { id: `steer-${requestId}`, type: "message", role: "user", content: text,
-      time: new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }),
-      steer: { id: requestId, threadId, runId, text, mode: "native", status: "received", revision: 1,
+      time: new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }), attachments,
+      steer: { id: requestId, threadId, runId, text, attachments, mode: "native", status: "received", revision: 1,
         retryable: false, createdAt: new Date().toISOString() } };
     this.histories.get(threadId)?.push(item);
     return clone(item);

@@ -282,3 +282,132 @@ def test_message_a_harness_never_read_is_not_reported_received(tmp_path, ending,
         again = await run.submit("one", "in flight", retry=True)
         assert again["steer"]["status"] == status and len(reads) == 1
     asyncio.run(scenario())
+
+
+def test_boundary_images_stay_with_their_own_prompt(tmp_path):
+    from pathlib import Path
+
+    from cleo.desktop.steering import steer_attachments
+
+    async def scenario():
+        _, _, run = fixture(tmp_path, "boundary")
+        picture = Path(__file__).resolve().parents[2] / "ui/public/cleo.png"
+        chip = {"path": str(picture), "name": picture.name, "size": picture.stat().st_size,
+                "mimeType": "image/png"}
+        await run.submit("one", "check this", attachments=steer_attachments([chip]))
+        await run.submit("two", "do not modify")
+        text, ids = await run.next_boundary()
+        assert ids == ["one", "two"]
+        assert text == f"check this\n\nAttached local files:\n- {picture}\n\ndo not modify"
+        assert run.batch_text == "check this\n\ndo not modify"
+        assert run.batch_attachments == [chip]
+        await run.boundary_received()
+        assert not run.batch_attachments
+        await run.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("mode", ["native", "boundary"])
+def test_missing_image_does_not_send_text_alone_or_drop_other_steers(tmp_path, mode):
+    from cleo.desktop.steering import steer_attachments
+
+    async def scenario():
+        deliver = AsyncMock(return_value=None)
+        _, _, run = fixture(tmp_path, mode, deliver)
+        record = {"path": str(tmp_path / "lost.png"), "mimeType": "image/png", "size": 30}
+        with pytest.raises(ValueError):
+            steer_attachments([{**record, "mimeType": "text/plain"}])
+        await run.submit("image", "look here", attachments=steer_attachments([record]))
+        await run.submit("second", "continue")
+        if mode == "native":
+            run.native_ready("turn")
+            await asyncio.wait_for(run.worker, 3)
+            deliver.assert_awaited_once_with("continue", "turn")
+        else:
+            assert await run.next_boundary() == ("continue", ["second"])
+            await run.boundary_received()
+        assert run.records["image"]["status"] == "failed"
+        assert run.records["second"]["status"] == "received"
+        await run.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("mode", ["native", "boundary"])
+def test_corrupt_steer_cannot_block_the_next_message(tmp_path, mode, monkeypatch):
+    import zlib
+    from pathlib import Path
+
+    from PIL import PngImagePlugin
+
+    from cleo.desktop.steering import steer_attachments
+
+    def corrupt(_image):
+        raise zlib.error("corrupt compressed data")
+
+    monkeypatch.setattr(PngImagePlugin.PngImageFile, "verify", corrupt)
+
+    async def scenario():
+        picture = Path(__file__).resolve().parents[2] / "ui/public/cleo.png"
+        images = steer_attachments([{"path": str(picture), "mimeType": "image/png",
+                                     "size": picture.stat().st_size}])
+        deliver = AsyncMock(return_value=None)
+        _, _, run = fixture(tmp_path, mode, deliver)
+        await run.submit("bad", "do not send me alone", attachments=images)
+        await run.submit("good", "still here")
+        if mode == "native":
+            run.native_ready("native")
+            await asyncio.wait_for(run.worker, 3)
+            deliver.assert_awaited_once_with("still here", "native")
+        else:
+            assert await run.next_boundary() == ("still here", ["good"])
+            await run.boundary_received()
+        assert run.records["bad"]["status"] == "failed"
+        assert run.records["good"]["status"] == "received"
+        await run.close()
+
+    asyncio.run(scenario())
+
+
+def test_stop_while_checking_an_image_settles_all_receipts(tmp_path, monkeypatch):
+    from threading import Event
+
+    async def scenario():
+        _, _, run = fixture(tmp_path, mode="boundary")
+        checking, finish = Event(), Event()
+
+        def hold(_images):
+            checking.set()
+            assert finish.wait(4)
+
+        monkeypatch.setattr("cleo.desktop.steering._check_images", hold)
+        await run.submit("a", "inspect", attachments=[{"path": "sample.png"}])
+        await run.submit("b", "follow up")
+        boundary = asyncio.create_task(run.next_boundary())
+        assert await asyncio.to_thread(checking.wait, 3)
+        closing = asyncio.create_task(run.close())
+        await asyncio.sleep(0)
+        finish.set()
+        assert await boundary is None
+        await asyncio.wait_for(closing, 3)
+        assert run.ready.is_set()
+        assert [run.records[key]["status"] for key in ("a", "b")] == ["cancelled", "cancelled"]
+
+    asyncio.run(scenario())
+
+
+def test_boundary_does_not_merge_an_unconfirmed_batch_into_the_next(tmp_path):
+    async def scenario():
+        _, _, run = fixture(tmp_path, "boundary")
+        await run.submit("a", "first")
+        assert await run.next_boundary() == ("first", ["a"])
+        await run.submit("b", "second")
+        with pytest.raises(RuntimeError, match="acknowledgement"):
+            await run.next_boundary()
+        await run.boundary_received()
+        assert await run.next_boundary() == ("second", ["b"])
+        await run.boundary_received()
+        await run.close()
+
+    asyncio.run(scenario())
