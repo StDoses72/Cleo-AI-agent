@@ -296,7 +296,7 @@ def test_antigravity_swarm_keys_are_session_scoped_and_survive_restart(tmp_path,
                         assert {tool.name for tool in await client.list_tools()} == {
                             "memory_list_sources", "memory_read_source", "memory_browse_source",
                             "memory_search_history", "swarm_runtime_options", "swarm_start",
-                            "swarm_status", "swarm_retry",
+                            "swarm_status", "swarm_retry", "swarm_cancel",
                         }
             else:
                 assert key is None and [s.name for s in servers] == ["cleo"]

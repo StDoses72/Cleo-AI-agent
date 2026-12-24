@@ -7,7 +7,6 @@
 }
 
 @media (max-width: 1010px) {
-  .header-actions .branch-button { display: none; }
   .timeline { padding-right: 24px; padding-left: 24px; }
   .approval-options { grid-template-columns: 1fr; }
 }

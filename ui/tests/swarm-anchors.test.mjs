@@ -143,3 +143,23 @@ test("compacted tool IDs still locate the original reply, never a later turn", (
   });
   assert.deepEqual(places(anchorSwarms([second], [run], true)), { placed: {}, loose: ["batch"] });
 });
+
+test("one turn owns all its batches through steering, compaction and subsequent replies", async () => {
+  const { swarmTurns } = await import("../src/swarm-anchors.ts");
+  const items = [user("one", "设计"), call("a", ""), { ...user("steer", "再来一个"), steer: {} },
+    call("b", ""), reply("answer"), user("two", "别的事"), call("c", "")];
+  const runs = ["a", "b", "c"].map((anchorItemId, i) => ({
+    ...swarm("run" + i, "10:0" + i), anchorItemId, anchorTurnId: i < 2 ? "one" : "two",
+    status: i === 1 ? "running" : "completed", tasks: [{ id: "check" }],
+  }));
+  for (const page of [items, items.filter(item => item.type !== "tool"), items.slice(-2)]) {
+    const turns = swarmTurns(page, runs, true);
+    assert.equal(turns.length, 2);
+    assert.equal(turns[0].turn, "two");
+    assert.equal(turns[1].turn, "one");
+    assert.equal(turns[1].run.status, "running");
+    assert.deepEqual(turns[1].run.tasks.map(t => t.id), ["run0/check", "run1/check"]);
+    assert.deepEqual(turns[1].batches.map(t => t.id), ["run0", "run1"]);
+    assert.equal(turns[1].at, page === items ? "a" : page.length > 2 ? "one" : undefined);
+  }
+});

@@ -136,6 +136,8 @@ def test_original_conversation_and_worker_steer_and_stop_independently(
                 items = timeline_from_events(desk.store.read_events(parent))
                 assert sum(item.get("content") == "reviewed" for item in items) == 1
                 assert len(wakes) == 1
+                assert not any(e["type"] == "swarm-background" for e in events["team"])
+                assert any(e["type"] == "swarm-resumed" for e in events["team"])
                 return
             if stop == "during_dispatch":
                 await desk.cancel_run(thread_id=parent, run_id="team")

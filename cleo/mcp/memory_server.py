@@ -46,6 +46,8 @@ class _LegacyTools:
 
     def tool(self, *, name, **options):
         def register(function):
+            if name not in _V1_NAMES:
+                return function
             description = _v1_instructions(inspect.getdoc(function) or "")
             return self.server.tool(name=_V1_NAMES[name], description=description,
                                     **options)(function)
@@ -102,10 +104,13 @@ def create_server(memory_root: str, index_path: str | None = None,
         from cleo.routing.tools import SWARM_INSTRUCTIONS, TASK_INSTRUCTIONS, register_swarm_tools
 
         if role != "task":
-            instructions.append(SWARM_INSTRUCTIONS)
+            instructions.append("\n".join(line for line in SWARM_INSTRUCTIONS.splitlines()
+                                          if not legacy or "swarm_cancel" not in line))
             register_swarm_tools(tools, memory_root, parent, index_path)
         if (legacy or role != "swarm") and not planner:
             instructions.append(TASK_INSTRUCTIONS)
+            if not legacy:
+                instructions.append("Use task_set_worktree only for a user-requested move.")
             register_swarm_tools(tools, memory_root, parent, index_path, role="task")
 
     if context_session and context_snapshot:

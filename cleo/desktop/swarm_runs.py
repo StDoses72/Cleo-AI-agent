@@ -326,7 +326,11 @@ async def background_turn(desktop, manifest, emit, run_id, turn_id, execute, *,
                 job = desktop._runs.background[thread_id]
                 desktop.store.update_manifest(thread_id, routing_permission_run_id=None,
                                               swarm_selection=None)
-                await emit({**(start or {"type": "swarm-background"}), "backgroundRunId": run_id})
+                # A finished automatic graph goes straight into review. Advertising a
+                # free composer here would invite a queued send into that same slot.
+                if not dispatch or not work.done():
+                    await emit({**(start or {"type": "swarm-background"}),
+                                "backgroundRunId": run_id})
                 run = await work
             finally:
                 if not work.done():
@@ -340,6 +344,11 @@ async def background_turn(desktop, manifest, emit, run_id, turn_id, execute, *,
         if job is None:
             desktop.store.update_manifest(thread_id, swarm_background_run_id=None)
         await asyncio.shield(service.adapter.aclose())
+    if not run["tasks"]:
+        if not job.superseded:
+            desktop.store.set_status(thread_id, "completed")
+        await emit({"type": "done", "summary": "Swarm"})
+        return
     if dispatch and not any(task["status"] == "cancelled" for task in run["tasks"]):
         # Only an agent-dispatched graph has a waiting coordinator. A manual /swarm
         # already has its own final verifier and may have no native parent session.

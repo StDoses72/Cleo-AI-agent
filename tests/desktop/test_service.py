@@ -1115,27 +1115,36 @@ def test_delegated_subtask_reads_as_running_while_its_parent_run_is_live(
                 native_session_id=f"native-{session_id}", cwd=str(tmp_path / "workspace"),
             )
         service.store.update_manifest(
-            "agent_child", parent_session_id="parent-task", routing_task_id="task_1", status="running",
+            "agent_child", parent_session_id="parent-task", routing_task_id="task_1",
+            status="running",
         )
         live = {"parent-task"}
         monkeypatch.setattr(service._runs, "is_running", lambda thread_id: thread_id in live)
 
-        child = await service._thread(service.store.load_manifest("agent_child"), include_history=False)
+        child = await service._thread(
+            service.store.load_manifest("agent_child"), include_history=False,
+        )
         assert child["status"] == "running"
         assert child["parentId"] == "parent-task" and child["routingTaskId"] == "task_1"
         # A grandchild runs inside the same root run.
         service.store.create_session(
-            session_id="agent_grandchild", space="productivity", project="workspace", provider="codex",
-            owner_type="agent", native_session_id="native-grandchild", cwd=str(tmp_path / "workspace"),
+            session_id="agent_grandchild", space="productivity", project="workspace",
+            provider="codex", owner_type="agent", native_session_id="native-grandchild",
+            cwd=str(tmp_path / "workspace"),
         )
         service.store.update_manifest(
-            "agent_grandchild", parent_session_id="agent_child", routing_task_id="task_2", status="running",
+            "agent_grandchild", parent_session_id="agent_child", routing_task_id="task_2",
+            status="running",
         )
-        grandchild = await service._thread(service.store.load_manifest("agent_grandchild"), include_history=False)
+        grandchild = await service._thread(
+            service.store.load_manifest("agent_grandchild"), include_history=False,
+        )
         assert grandchild["status"] == "running"
         # Once the parent run is gone, a child still marked running was interrupted.
         live.clear()
-        child = await service._thread(service.store.load_manifest("agent_child"), include_history=False)
+        child = await service._thread(
+            service.store.load_manifest("agent_child"), include_history=False,
+        )
         assert child["status"] == "attention"
 
     asyncio.run(scenario())
@@ -2285,5 +2294,55 @@ def test_runtime_catalog_does_not_build_the_harness_adapter(tmp_path):
         service._adapter = lambda: pytest.fail("catalog must not build the adapter")
         catalog = await service.get_runtime_catalog()
         assert "codex" in {provider["id"] for provider in catalog["productivityProviders"]}
+
+    asyncio.run(scenario())
+
+
+def test_agent_worktree_move_is_bound_to_current_turn_and_repository(tmp_path, monkeypatch):
+    from cleo.routing.tools import tool_functions
+
+    async def scenario():
+        service = _service(tmp_path)
+        service._adapter_instance = FakeAdapter(service.store)
+        source = tmp_path / "original"
+        source.mkdir()
+        target = tmp_path / "review"
+        unrelated = tmp_path / "other"
+        unrelated.mkdir()
+
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                            "-c", "commit.gpgsign=false", *args], cwd=source, check=True)
+
+        git("init")
+        git("commit", "--allow-empty", "-m", "initial")
+        git("worktree", "add", "-b", "review", str(target))
+        git("init", str(unrelated))
+        thread = await service.create_thread(
+            space="productivity", project_id_value="", project_path=str(source))
+        session = thread["id"]
+        routing = SimpleNamespace(parent_session_id=session, store=service.store,
+                                  adapter=SimpleNamespace(aclose=AsyncMock()))
+        tools = {fn.__name__: fn for fn in tool_functions(lambda: session, lambda _: routing,
+                                                          role="task")}
+        move = tools["task_set_worktree"]
+        assert (await move(str(target)))["status"] == "unavailable"
+
+        async def run(turn, emit):
+            assert (await move(str(unrelated)))["status"] == "rejected"
+            assert (await move(str(target)))["status"] == "queued"
+            assert Path(service.store.load_manifest(session)["cwd"]) == source.resolve()
+            await emit({"type": "done", "summary": "done"})
+
+        monkeypatch.setattr(service, "_agent_system", lambda _: SimpleNamespace(run_turn=run))
+        monkeypatch.setattr(service, "_steer_mode", lambda _: "boundary")
+        events = []
+        await service.stream_turn(thread_id=session, prompt="switch worktree", attachments=[],
+                                  emit=AsyncMock(side_effect=events.append))
+        saved = service.store.load_manifest(session)
+        assert saved["project"] == "review" and Path(saved["cwd"]) == target.resolve()
+        assert saved["pending_worktree"] is None
+        assert any(event["type"] == "refresh" and event["activeThreadId"] == session
+                   for event in events)
 
     asyncio.run(scenario())

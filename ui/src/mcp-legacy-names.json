@@ -94,12 +94,14 @@
   "search_conversation_history": "cleo.memory_search_history",
   "submit_workflow_items": "cleo.workflow_submit_items",
   "submit_workflow_verdict": "cleo.workflow_submit_verdict",
+  "swarm_cancel": "cleo.swarm_cancel",
   "swarm_reference": "cleo.swarm_runtime_options",
   "swarm_retry": "cleo.swarm_retry",
   "swarm_runtime_options": "cleo.swarm_runtime_options",
   "swarm_start": "cleo.swarm_start",
   "swarm_status": "cleo.swarm_status",
   "task_set_title": "cleo.task_set_title",
+  "task_set_worktree": "cleo.task_set_worktree",
   "workflow_submit_items": "cleo.workflow_submit_items",
   "workflow_submit_verdict": "cleo.workflow_submit_verdict"
 }

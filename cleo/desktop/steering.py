@@ -59,8 +59,10 @@ async def persist_receipt(store, manifest, receipt, **changes):
     return updated
 
 
-async def recover_steers(store, manifest, *, is_active=None):
-    for receipt in await asyncio.to_thread(TimelineIndex(store, manifest).steers, unresolved=True):
+async def recover_steers(store, manifest, *, is_active=None, receipts=None):
+    if receipts is None:
+        receipts = await asyncio.to_thread(TimelineIndex(store, manifest).steers, unresolved=True)
+    for receipt in receipts:
         if is_active and is_active():
             return
         if receipt["status"] not in {"queued", "sending"}:

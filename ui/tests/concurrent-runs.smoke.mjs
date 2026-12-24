@@ -86,9 +86,16 @@ try {
     { threadId: "desktop-ui", questionId: "same-question-id", answers: { detail: ["A answer"] } },
     { threadId: "session-hub", questionId: "same-question-id", answers: { detail: ["B answer"] } },
   ]);
+  await page.evaluate(() => window.runs.get("session-hub").emit({type:"upsert-item",item:{
+    id:"partial",type:"message",role:"assistant",content:"Keep partial output",time:""
+  }}));
+  await page.getByText("Keep partial output").waitFor();
+  const noticesBeforeStop = await page.locator(".notice-entry, .run-attention").count();
   await page.getByTestId("stop-button").click();
   await page.getByTestId("stop-button").waitFor({ state: "hidden" });
   assert.deepEqual(await page.evaluate(() => window.cancelledRuns.map(value => value.id)), ["session-hub"]);
+  await page.getByText("Keep partial output").waitFor();
+  assert.equal(await page.locator(".notice-entry, .run-attention").count(), noticesBeforeStop);
   assert.equal(await page.evaluate(() => window.runs.has("desktop-ui")), true);
   await page.getByTestId("composer-input").fill("B unsent draft");
   await page.evaluate(() => { window.historyLoads = []; const run = window.runs.get("desktop-ui"); run.emit({ type: "done", summary: "A done" }); run.finish(); });

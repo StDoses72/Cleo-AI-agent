@@ -1,6 +1,6 @@
 export type WorkspaceSpace = "productivity";
 export type ThreadSpace = WorkspaceSpace;
-export type ThreadStatus = "idle" | "running" | "completed" | "attention";
+export type ThreadStatus = "idle" | "cancelled" | "running" | "completed" | "attention";
 
 export type UpdatePhase =
   | "unsupported"
@@ -206,6 +206,7 @@ export type TimelineItem = {
       id: string;
       type: "notice";
       unavailable?: boolean;
+      runAttention?: boolean;
       /** How many activities without details this line stands for; set where the timeline is grouped. */
       count?: number;
       tone: "info" | "success" | "warning";
@@ -227,7 +228,16 @@ export interface ChangeFile {
   diff: string;
 }
 
-export type SourceControlOp = "status" | "root" | "revertFile" | "revertHunk" | "commit" | "push" | "createPullRequest" | "pullRequest"
+export interface Checkout {
+  root: string;
+  branch: string | null;
+}
+export interface CheckoutOptions extends Checkout {
+  worktrees: { path: string; branch: string | null }[];
+  branches: string[];
+}
+
+export type SourceControlOp = "checkout" | "checkoutOptions" | "switchBranch" | "status" | "root" | "revertFile" | "revertHunk" | "commit" | "push" | "createPullRequest" | "pullRequest"
   | "listFiles" | "createWorktree" | "removeWorktree" | "githubRepositories" | "githubPullRequests" | "githubIssues";
 
 /** What the review toolbar needs to know about a task's repository. */
@@ -364,6 +374,8 @@ export interface SwarmRun {
 }
 
 export interface Thread {
+  /** A task that runs outside its project folder, e.g. an isolated workflow node. */
+  cwd?: string;
   canUndo?: boolean;
   /** User turns the current native session can rewind; editing one resends from there. */
   editableTurnIds?: string[];
@@ -378,6 +390,7 @@ export interface Thread {
   /** For a delegated task, the conversation that started it. */
   parentId?: string | null;
   routingTaskId?: string | null;
+  swarmId?: string;
   swarmTurnId?: string;
   swarmAgentId?: string;
   swarmRole?: "planner" | "worker" | "verifier";
@@ -697,7 +710,7 @@ export type StreamEvent =
   /** Whether the harness got this message (#183, #210): "not-received" means nothing ran and the
    * message may be sent again; "unknown" means it must not be resent before Cleo checks. */
   | { type: "delivery"; status: "received" | "not-received" | "unknown" | "already-delivered" }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string; cancelled?: boolean };
 
 export interface CleoClient {
   getUiLanguage(): Promise<"zh-CN" | "en">;

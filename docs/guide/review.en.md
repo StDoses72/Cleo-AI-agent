@@ -34,6 +34,12 @@ Write a message under **Changes** and commit. By default only the files this tas
 
 Choose **New worktree** when you create a task. Cleo creates the branch `cleo/<name>` from the current HEAD, with its directory under `.cleo/worktrees/` in the repository, so several tasks can change one repository at the same time. Remove the worktree from the sidebar when you are done; the branch stays.
 
+## Switch worktrees or branches
+
+Select the folder and branch in the conversation header to search the repository's worktrees and available local branches. A branch in use elsewhere appears under its worktree. The header updates when the assistant or a terminal switches branches.
+
+Switching branches affects all tasks in that checkout. Wait until they finish before switching. You can also ask the main assistant to move the conversation to another existing worktree after a successful reply. Moving the conversation leaves file changes in the original directory and clears undo for the last turn.
+
 ## Pull requests and issues
 
 The bottom of the sidebar opens lists for the project's GitHub repository, read through the GitHub CLI.

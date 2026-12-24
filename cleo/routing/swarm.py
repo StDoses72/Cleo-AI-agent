@@ -270,7 +270,8 @@ def list_swarms(state_path: Path, parent_session_id: str) -> list[dict]:
     with _database(root) as db:
         keys = db.execute("SELECT id FROM runs").fetchall()
         rows = [_snapshot(db, root, key) for (key,) in keys if _ID.fullmatch(key)]
-    return sorted(rows, key=lambda row: row["createdAt"], reverse=True)
+    return sorted((row for row in rows if row["tasks"]),
+                  key=lambda row: row["createdAt"], reverse=True)
 
 
 def _previous_agents(db, binding):
@@ -350,6 +351,62 @@ async def swarm_status(service, swarm_id: str) -> dict:
         return _snapshot(db, root, swarm_id, service=service)
 
 
+def dismissed_agents(state_path: Path, parent: str) -> set[str]:
+    """Never surface a removed assignment as an unassigned session on workspace reload."""
+    root = _root(state_path, parent)
+    if not (root / "runs.sqlite3").is_file():
+        return set()
+    with _database(root) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='dismissed'").fetchone():
+            return set()
+        return {agent for agent, in db.execute("SELECT agent FROM dismissed")}
+
+
+def _finish_status(states):
+    if not states:
+        return "cancelled"
+    return "completed" if all(row["status"] == "completed" for row in states.values()) else "failed"
+
+
+async def cancel_swarm(service, swarm_id: str, task_id: str | None = None) -> dict:
+    """Remove unfinished assignments. The scheduler observes deletions across MCP processes."""
+    root = _location(service, swarm_id)
+    with _database(root) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        saved = db.execute("SELECT state FROM runs WHERE id=?", (swarm_id,)).fetchone()
+        if not saved:
+            raise ValueError("Unknown swarm")
+        run = json.loads(saved[0])
+        _check(service, run)
+        states = {key: json.loads(state) for key, state in db.execute(
+            "SELECT id,state FROM tasks WHERE run=? ORDER BY rowid", (swarm_id,))}
+        unfinished = {key for key, row in states.items() if row["status"] != "completed"}
+        if task_id is not None and task_id not in unfinished:
+            raise ValueError("Expected an unfinished task in this swarm")
+        removed = {task_id} if task_id is not None else unfinished
+        # Never launch a dependent without its required input, including after a retry.
+        while dependants := {key for key in unfinished - removed
+                             if removed.intersection(states[key]["after"])}:
+            removed.update(dependants)
+        if not removed:
+            raise ValueError("No unfinished tasks")
+        db.execute("CREATE TABLE IF NOT EXISTS dismissed (agent TEXT PRIMARY KEY)")
+        for key in removed:
+            row = states.pop(key)
+            db.execute("DELETE FROM tasks WHERE run=? AND id=?", (swarm_id, key))
+            # A resumed worker is still part of the earlier, completed batch.
+            agent = row.get("agentId")
+            if agent and not db.execute(
+                "SELECT 1 FROM tasks WHERE json_extract(state,'$.agentId')=?", (agent,)
+            ).fetchone():
+                db.execute("INSERT OR IGNORE INTO dismissed VALUES (?)", (agent,))
+        if run["status"] != "running":
+            run["status"] = _finish_status(states)
+        _save(db, run, [])
+        return {"swarm_id": swarm_id, "status": "cancel_requested",
+                "removed": sorted(removed), "remaining": list(states)}
+
+
 def completed_tasks(state_path: Path, parent_session_id: str, swarm_id: str) -> list[Task]:
     """Read the submitted tasks for a reusable draft, without any replies or launch goal."""
     if not isinstance(swarm_id, str) or not _ID.fullmatch(swarm_id):
@@ -384,8 +441,27 @@ def _prompt(task, states, goal):
 
 
 async def _execute(service, db, run, specs, states, graph):
+    service.swarm_id = run["id"]
+    service.swarm_turn_id = run.get("anchorItemId")
     tasks = {task.id: task for task in specs}
     ready, active = deque(), {}
+    removed = set()
+    version = None
+
+    def sync_removals():
+        # PRAGMA data_version changes only on another connection's commit. Writes by
+        # this scheduler only UPDATE existing tasks, so late results cannot revive one.
+        nonlocal version
+        current, = db.execute("PRAGMA data_version").fetchone()
+        if current == version:
+            return
+        version = current
+        kept = {key for key, in db.execute("SELECT id FROM tasks WHERE run=?", (run["id"],))}
+        missing = states.keys() - kept - removed
+        removed.update(missing)
+        for future, key in active.items():
+            if key in missing:
+                future.cancel()
 
     async def worker(task, row):
         async def started(thread_id):
@@ -393,6 +469,9 @@ async def _execute(service, db, run, specs, states, graph):
             _save(db, run, [row])
 
         try:
+            if not db.execute("SELECT 1 FROM tasks WHERE run=? AND id=?",
+                              (run["id"], task.id)).fetchone():
+                return
             _check(service, run)
             prompt = _prompt(task, states, run.get("goal"))
             identity = {"role": task.role, "agent_id": row["agentId"]}
@@ -450,12 +529,13 @@ async def _execute(service, db, run, specs, states, graph):
 
     try:
         while graph.is_active():
+            sync_removals()
             ready.extend(graph.get_ready())
             changed = []
             while ready and len(active) < run["concurrency"]:
                 key = ready.popleft()
                 row, task = states[key], tasks[key]
-                if row["status"] == "completed":
+                if key in removed or row["status"] == "completed":
                     graph.done(key)
                     ready.extend(graph.get_ready())
                 elif any(states[parent]["status"] != "completed" for parent in task.after):
@@ -470,7 +550,9 @@ async def _execute(service, db, run, specs, states, graph):
             if changed:
                 _save(db, run, changed)
             if active:
-                done, _ = await asyncio.wait(active, return_when=asyncio.FIRST_COMPLETED)
+                done, _ = await asyncio.wait(
+                    active, timeout=0.25, return_when=asyncio.FIRST_COMPLETED,
+                )
                 for future in done:
                     key = active.pop(future)
                     if future.cancelled():
@@ -486,8 +568,10 @@ async def _execute(service, db, run, specs, states, graph):
         await asyncio.gather(*active, return_exceptions=True)
         _cancel(db, run, states)
         raise
-    run["status"] = ("completed" if all(row["status"] == "completed" for row in states.values())
-                     else "failed")
+    db.execute("BEGIN IMMEDIATE")
+    sync_removals()
+    states = {key: row for key, row in states.items() if key not in removed}
+    run["status"] = _finish_status(states)
     _save(db, run, [])
     return _view(db, run, states)
 
@@ -606,6 +690,9 @@ async def execute_queued(service, graph):
     run, states, specs = graph
     _check(service, run)
     with _database(_location(service, run["id"])) as db:
+        if not specs:
+            _cancel(db, run, states)
+            return _view(db, run, states)
         return await _execute(service, db, run, specs, states, _graph(specs))
 
 
@@ -636,7 +723,7 @@ async def retry_swarm(service, swarm_id: str) -> dict:
             raise ValueError("Swarm is already running")
         run, states, specs = _load(db, swarm_id, retry=True)
         _check(service, run)
-        if run["status"] == "completed":
+        if not specs or run["status"] == "completed":
             raise ValueError("Swarm has already finished")
         graph = _graph(specs)
         changed = []

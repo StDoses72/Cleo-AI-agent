@@ -550,3 +550,71 @@ def test_retry_uses_same_native_session_and_keeps_completed_outputs(service_fact
     assert result["tasks"][1]["threadId"] == original["threadId"]
     assert not providers[0].prompts
     assert "[api] Agent claims done" in providers[1].prompts[0][1]
+
+
+def test_cancel_one_live_worker_removes_its_chain_and_keeps_siblings(service_factory):
+    async def scenario():
+        service, _ = service_factory()
+        started, stopped, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        calls = []
+
+        async def worker(prompt, *, part, on_start, **kwargs):
+            calls.append(part)
+            await on_start("child-" + part)
+            if part == "slow":
+                started.set()
+                try:
+                    await release.wait()
+                finally:
+                    stopped.set()
+            if part == "keep":
+                await release.wait()
+            return {"status": "completed", "response": part}
+
+        service.run_worker = worker
+        job = asyncio.create_task(run_swarm(service, [
+            task("slow"), task("keep"), task("queued", "slow"), task("join", "queued", "keep"),
+        ], concurrency=2))
+        await asyncio.wait_for(started.wait(), 3)
+        run, = board(service)
+        key = run["id"]
+        cancel = next(fn for fn in tools.tool_functions(lambda: "parent", lambda _: service)
+                      if fn.__name__ == "swarm_cancel")
+        try:
+            assert (await cancel(key, "other"))["status"] == "rejected"
+            assert (await cancel(key, "slow"))["removed"] == ["join", "queued", "slow"]
+            await asyncio.wait_for(stopped.wait(), 3)
+            assert not job.done()
+            assert [t["id"] for t in board(service)[0]["tasks"]] == ["keep"]
+            hidden = swarm.dismissed_agents(service.state_path, "parent")
+            assert run["tasks"][0]["agentId"] in hidden
+        finally:
+            release.set()
+        result = await job
+        assert result["status"] == "completed" and calls == ["slow", "keep"]
+        assert [t.id for t in swarm.completed_tasks(service.state_path, "parent", key)] == ["keep"]
+        assert (await cancel(key, "keep"))["status"] == "rejected"
+        with pytest.raises(ValueError, match="already finished"):
+            await retry_swarm(service, key)
+
+    asyncio.run(scenario())
+
+
+def test_cancel_unfinished_removes_failed_and_queued_before_dispatch(service_factory):
+    async def scenario():
+        service, _ = service_factory()
+        service.run_worker = AsyncMock(return_value={"status": "failed"})
+        failed = await run_swarm(service, [task("fail"), task("blocked", "fail")])
+        await swarm.cancel_swarm(service, failed["id"])
+        assert not board(service)
+        with swarm.desktop_slot(service.state_path, "parent") as key:
+            await run_swarm(service, [task("new")], anchor_item_id="turn", dispatch_id=key)
+            await swarm.cancel_swarm(service, key)
+            result = await swarm.execute_queued(
+                service, swarm.queued_graph(service.state_path, "parent", key))
+            assert result["status"] == "cancelled" and result["tasks"] == []
+            assert not board(service)
+            assert not swarm.claim_completion(service.state_path, {"id": "parent"}, key)
+        service.run_worker.assert_awaited_once()
+
+    asyncio.run(scenario())

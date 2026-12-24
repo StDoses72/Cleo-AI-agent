@@ -148,6 +148,34 @@
       },
       {
         "annotations": null,
+        "description": "Stop and remove an unfinished task and its dependants, or all unfinished tasks if\ntask_id is omitted. Preserves completed work, session history and file edits.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "swarm_id": {
+              "type": "string"
+            },
+            "task_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "swarm_id"
+          ],
+          "type": "object"
+        },
+        "name": "swarm_cancel"
+      },
+      {
+        "annotations": null,
         "description": "Retry unfinished work only. Check for partial writes before retrying.",
         "input_schema": {
           "additionalProperties": false,
@@ -235,6 +263,23 @@
           "type": "object"
         },
         "name": "task_set_title"
+      },
+      {
+        "annotations": null,
+        "description": "Only when the user requests a move, schedule this conversation for an existing\nabsolute worktree path in the same repo after the reply. Clears last-turn undo.\nFinish background swarms first. Current commands keep their original cwd.",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "name": "task_set_worktree"
       }
     ],
     "cleo_computer": [

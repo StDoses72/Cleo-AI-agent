@@ -4,7 +4,11 @@ import { useEffect, type RefObject } from "react";
 export function useDismiss(open: boolean, close: () => void, wrap: RefObject<HTMLElement | null>, trigger: RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (!open) return;
-    const outside = (event: PointerEvent) => { if (!wrap.current?.contains(event.target as Node)) close(); };
+    const outside = (event: PointerEvent) => {
+      if (wrap.current?.contains(event.target as Node)) return;
+      if (trigger.current?.hasAttribute("aria-haspopup") && trigger.current.contains(event.target as Node)) return;
+      close();
+    };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       const inside = wrap.current?.contains(document.activeElement);

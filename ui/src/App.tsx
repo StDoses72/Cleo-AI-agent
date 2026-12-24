@@ -745,6 +745,18 @@ export function App() {
         harnessSwitchStatus={workspace.harnessSwitchStatus}
         pendingHarnessSwitch={workspace.pendingHarnessSwitch}
         sendBlocked={composerBlocked}
+        checkout={gitProject && conversationProject ? {
+          run: workspace.runSourceControl,
+          switchWorktree: async path => {
+            await workspace.switchWorktree(path);
+            if (drafting) setIsolateDraft(false);
+          },
+          locked: Boolean(conversationThread?.workflowSession || conversationThread?.routingTaskId
+            || conversationThread?.backgroundRunId || workspace.creatingWorktree),
+          checkoutBusy: workspace.checkoutBusy(conversationProject.id),
+          branch: workspace.liveBranches[conversationProject.id] === undefined
+            ? projectBranchName(conversationProject.branch) : workspace.liveBranches[conversationProject.id],
+        } : undefined}
         onRename={workspace.renameThread}
         onMoveToProject={conversationThread ? async (projectId) => {
           const target = workspace.snapshot?.projects.find((project) => project.id === projectId);

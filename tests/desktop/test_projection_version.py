@@ -39,6 +39,8 @@ PINNED = {
     # v0.13.0 shipped 14 for command exit codes/durations and the memories a turn was given. Both
     # only add optional fields, and the bump made the update fail on large histories, so the
     # number went back to 13: indexes v0.12.2 wrote stay valid in both directions.
+    # 15 drops old stop/close rows. The frozen sessions have no such rows.
+    15: "3301892058774d49258c4690fb3f827f4d6f86860c782a16e097daf48e0932cc",
 }
 
 

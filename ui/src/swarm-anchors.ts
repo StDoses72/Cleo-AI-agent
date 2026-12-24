@@ -66,7 +66,7 @@ export function anchorSwarms(items: TimelineItem[], runs: SwarmRun[], fromEnd = 
   const launches = swarmLaunches(items);
   const used = new Set<string>();
   for (const run of oldestFirst) {
-    const anchor = run.anchorItemId;
+    const anchor = run.anchorItemId ?? run.anchorTurnId;
     if (!anchor) continue;
     // Its turn, until the call is reported: the call in that turn, or else where the turn begins.
     const launch = launches.find(({ item }) => item.id === anchor)
@@ -112,4 +112,33 @@ export function anchorSwarms(items: TimelineItem[], runs: SwarmRun[], fromEnd = 
     else launch += step;
   }
   return { placed, loose: oldestFirst.filter(item => !taken.has(item.id)) };
+}
+
+/** One card per originating turn. Keep each underlying batch for its own retry and export.
+ * A compacted or off-page launch still has the backend turn id, never the newest user's id. */
+export function swarmTurns(items: TimelineItem[], runs: SwarmRun[], fromEnd: boolean) {
+  const anchors = anchorSwarms(items, runs, fromEnd).placed;
+  const origins = new Map<string, { at: string; turn: string }>();
+  let user: string | undefined;
+  for (const item of items) {
+    if (item.type === "message" && item.role === "user" && !item.steer) user = item.turnId ?? item.id;
+    for (const run of anchors.get(item.id) ?? []) {
+      origins.set(run.id, { at: item.id, turn: run.anchorTurnId ?? item.turnId ?? user ?? item.id });
+    }
+  }
+  const grouped = new Map<string, SwarmRun[]>();
+  for (const run of [...runs].sort((a, b) => a.createdAt - b.createdAt)) {
+    const key = origins.get(run.id)?.turn ?? run.anchorTurnId ?? run.anchorItemId ?? run.id;
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key)!.push(run);
+  }
+  return [...grouped].map(([turn, batches]) => {
+    const at = batches.map(batch => origins.get(batch.id)?.at).find(Boolean);
+    const first = batches[0];
+    const status = ["running", "queued", "failed", "cancelled"].find(state => batches.some(b => b.status === state)) ?? "completed";
+    const run = batches.length === 1 ? first : { ...first, status,
+      tasks: batches.flatMap(batch => batch.tasks.map(task => ({ ...task, id: batch.id + "/" + task.id }))),
+    };
+    return { turn, at, run, batches };
+  }).reverse();
 }

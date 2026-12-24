@@ -39,7 +39,9 @@ export function useSwarms(host: SwarmHost | undefined, starts = "") {
         const next = runs ?? kept?.runs ?? [];
         return kept && JSON.stringify(kept.runs) === JSON.stringify(next) ? kept : { threadId, runs: next };
       });
-      if (running || runs?.some(run => run.status === "running")) timer = window.setTimeout(load, 1500);
+      if (running || runs?.some(run => run.status === "running" || run.status === "queued")) {
+        timer = window.setTimeout(load, 1000);
+      }
     };
     void load();
     return () => { current = false; window.clearTimeout(timer); };
@@ -85,7 +87,7 @@ function threadState(thread: Thread): Pick<Row, "state" | "label"> | null {
 
 function threadRow(thread: Thread): Row {
   const state: RowState = thread.status === "running" ? "running" : thread.status === "completed" ? "completed"
-    : thread.status === "attention" ? "attention" : "queued";
+    : thread.status === "attention" ? "attention" : thread.status === "cancelled" ? "cancelled" : "queued";
   return {
     key: thread.id, part: thread.title, threadId: thread.id, hint: thread.summary,
     provider: thread.runtime?.provider,
@@ -169,8 +171,9 @@ export function SubtaskDetails({ groups, onOpen }: { groups: SubtaskGroup[]; onO
  * any other comes first as a row of its own. `open` is the reader's choice, when they made one:
  * otherwise the card is open until all of its work is done.
  */
-export function SubtaskList({ run, subtasks, onOpen, swarm, open, onToggle }: {
+export function SubtaskList({ run, batches, subtasks, onOpen, swarm, open, onToggle }: {
   run?: SwarmRun;
+  batches?: SwarmRun[];
   subtasks: Thread[];
   onOpen?: (threadId: string) => void;
   swarm?: SwarmHost;
@@ -194,7 +197,7 @@ export function SubtaskList({ run, subtasks, onOpen, swarm, open, onToggle }: {
   const state = status === "running" ? tr("swarms.running") : status === "failed" ? tr("swarms.failed")
     : status === "cancelled" ? tr("swarms.cancelled") : "";
 
-  const keep = async () => {
+  const keep = async (run: SwarmRun) => {
     if (!swarm?.onKeep || !run || saving || !cleoClient.workflows) return;
     setSaving(true);
     setError("");
@@ -209,14 +212,14 @@ export function SubtaskList({ run, subtasks, onOpen, swarm, open, onToggle }: {
   };
   // One action for the swarm as it stands: take up what did not finish, or keep what worked.
   const idle = Boolean(swarm && run && !swarm.running && run.status !== "running");
-  const action = !idle || !run ? null
+  const action = (run: SwarmRun, index: number) => !idle ? null
     : (run.status === "failed" || run.status === "cancelled") && swarm?.onCommand ? (
-      <button type="button" data-testid="swarm-retry" title={tr("swarms.retry_warning")} onClick={() => swarm.onCommand?.(`/swarm retry ${run.id}`)}>
-        <RotateCcw size={12} />{tr("app.retry")}
+      <button type="button" key={run.id} data-testid="swarm-retry" title={tr("swarms.retry_warning")} onClick={() => swarm.onCommand?.(`/swarm retry ${run.id}`)}>
+        <RotateCcw size={12} />{tr("app.retry")}{index ? ` · ${index}` : ""}
       </button>
     ) : run.status === "completed" && swarm?.onKeep && cleoClient.workflows ? (
-      <button type="button" data-testid="swarm-save" disabled={saving} onClick={() => void keep()}>
-        {saving ? <LoaderCircle size={12} className="spin" /> : <Workflow size={12} />}{tr("swarms.keep")}
+      <button type="button" key={run.id} data-testid="swarm-save" disabled={saving} onClick={() => void keep(run)}>
+        {saving ? <LoaderCircle size={12} className="spin" /> : <Workflow size={12} />}{tr("swarms.keep")}{index ? ` · ${index}` : ""}
       </button>
     ) : null;
 
@@ -230,7 +233,9 @@ export function SubtaskList({ run, subtasks, onOpen, swarm, open, onToggle }: {
           {state ? <small data-state={status}>{state}</small> : null}
           <ChevronRight className={`work-group-chevron ${expanded ? "rotated" : ""}`} size={13} aria-hidden="true" />
         </button>
-        {action}
+        {batches && batches.length > 1
+          ? batches.map((batch, i) => action(batch, i + 1))
+          : run && action(run, 0)}
       </header>
       {expanded ? <div className="subtask-rows" id={listId}>
         {rows.map((row) => {

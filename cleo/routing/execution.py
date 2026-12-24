@@ -236,6 +236,7 @@ class RoutingService:
                     routing_depth=parent.get("routing_depth", 0) + 1,
                     swarm_agent_id=agent_id, swarm_role=role,
                     swarm_turn_id=getattr(self, "swarm_turn_id", None),
+                    swarm_id=getattr(self, "swarm_id", None),
                     swarm_selection=selection if role == "planner" else None,
                     routing_permission_run_id=self.permission_run_id,
                     runtime_options={**(child.get("runtime_options") or {}),

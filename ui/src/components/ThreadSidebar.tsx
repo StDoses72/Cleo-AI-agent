@@ -21,6 +21,7 @@ import {
   Plus,
   Search,
   Settings2,
+  SlidersHorizontal,
   SquarePen,
   Trash2,
   Workflow,
@@ -207,6 +208,7 @@ export function ThreadSidebar({
   const openTarget = (thread: Thread) => requestTarget(thread, folded.get(thread.id)?.waiting).id;
   /** Work under way, or waiting on the user, cannot be put away until it ends. */
   const busy = (thread: Thread) => thread.status === "running" || Boolean(thread.waitingFor);
+  const [folderMenu, setFolderMenu] = useState<(MenuAnchor & { id: string }) | null>(null);
   const [rowMenu, setRowMenu] = useState<RowMenuState | null>(null);
   const openRowMenu = (thread: Thread) => (event: MouseEvent<HTMLElement>) => {
     event.preventDefault();
@@ -261,9 +263,17 @@ export function ThreadSidebar({
     const open = !collapsed.includes(group.project.id);
     const draftHere = draftProject?.id === group.project.id;
     const projectBusy = threads.some((thread) => thread.projectId === group.project.id && busy(thread));
+    const menu = folderMenu?.id === group.project.id ? folderMenu : null;
+    const removeTree = worktree && onRemoveWorktree;
+    const adjust = tr("sidebar.adjust_project", { p0: folderLabel });
+    const create = tr("threadsidebar.create_a_new_value_in_value", { p0: folderLabel, p1: noun });
     return (
       <section className={`folder-group ${worktree ? "worktree-group" : ""}`} key={group.project.id} data-project-id={group.project.id} aria-label={folderLabel}>
-        <div className="folder-group-header">
+        <div className={`folder-group-header${menu ? " adjusting" : ""}`}>
+          <button className="folder-add" type="button" aria-label={create} title={create}
+            onClick={() => onStartThread(group.project.id)} data-testid="new-thread-in-project">
+            <Plus size={15} />
+          </button>
           <button className="folder-group-toggle" type="button" aria-expanded={open} title={group.project.path}
             onClick={() => toggleCollapsed(group.project.id)}>
             {worktree ? <GitBranch size={13} /> : open ? <FolderOpen size={14} /> : <Folder size={14} />}
@@ -275,32 +285,20 @@ export function ThreadSidebar({
                 </small>
               ) : null}
           </button>
-          <div className="folder-group-actions">
-            <button type="button" aria-label={tr("threadsidebar.create_a_new_value_in_value", { p0: folderLabel, p1: noun })}
-              title={tr("threadsidebar.create_a_new_value_in_value", { p0: folderLabel, p1: noun })}
-              onClick={() => onStartThread(group.project.id)} data-testid="new-thread-in-project">
-              <Plus size={14} />
+          {removeTree || group.project.removable ? (
+            <button className="folder-adjust" type="button" title={adjust} aria-label={adjust} data-testid="adjust-project"
+              aria-haspopup="menu" aria-expanded={Boolean(menu)} onClick={({ currentTarget: trigger }) => {
+                const rect = trigger.getBoundingClientRect();
+                setFolderMenu(menu ? null : { id: group.project.id, trigger, x: rect.right, y: rect.bottom + 4 });
+              }}>
+              <SlidersHorizontal size={14} />
             </button>
-            {worktree && onRemoveWorktree ? (
-              <button className="folder-group-remove" type="button" aria-label={tr("sidebar.remove_worktree_value", { p0: folderLabel })}
-                title={tr("sidebar.remove_worktree_value", { p0: folderLabel })} onClick={() => onRemoveWorktree(group.project)}
-                data-testid="remove-worktree">
-                <Trash2 size={13} />
-              </button>
-            ) : group.project.removable ? (<>
-              {onArchiveProject ? (
-                <button type="button" aria-label={tr("sidebar.archive_project_value", { p0: folderLabel })}
-                  title={projectBusy ? tr("sidebar.archive_blocked") : tr("sidebar.archive_project")}
-                  disabled={projectBusy} onClick={() => onArchiveProject(group.project)}>
-                  <Archive size={13} />
-                </button>
-              ) : null}
-              <button className="folder-group-remove" type="button" aria-label={tr("threadsidebar.remove_project_value", { p0: folderLabel })}
-                title={tr("threadsidebar.remove_project_without_deleting_local_files")} onClick={() => onRemoveProject(group.project)}>
-                <Trash2 size={13} />
-              </button>
-            </>) : null}
-          </div>
+          ) : null}
+          {menu && <RowMenu menu={menu} label={folderLabel} alignRight
+            onArchive={onArchiveProject ? () => onArchiveProject(group.project) : undefined}
+            archiveBlocked={projectBusy} onClose={() => setFolderMenu(null)}
+            removeLabel={removeTree ? tr("sidebar.remove_worktree_value", { p0: folderLabel }) : tr("overlays.remove_project")}
+            onRemove={() => (removeTree || onRemoveProject)(group.project)} />}
         </div>
         {open ? (
           <div className="thread-nested">
@@ -403,7 +401,7 @@ export function ThreadSidebar({
           A workflow's node session goes with its conversation, so it has no menu of its own. */}
       {rowMenu && onArchiveThread && !rowMenu.thread.workflowSession ? (
         <RowMenu
-          menu={rowMenu}
+          menu={rowMenu} label={rowMenu.thread.title}
           onArchive={() => onArchiveThread(rowMenu.thread)}
           archiveBlocked={busy(rowMenu.thread) || Boolean(folded.get(rowMenu.thread.id)?.running
             || folded.get(rowMenu.thread.id)?.waiting?.waitingFor)}
@@ -425,12 +423,17 @@ function moveInMenu(event: KeyboardEvent<HTMLElement>, selector: string) {
   items[(next + items.length) % items.length].focus();
 }
 
-interface RowMenuState { thread: Thread; trigger: HTMLElement; x: number; y: number }
+interface MenuAnchor { trigger: HTMLElement; x: number; y: number }
+interface RowMenuState extends MenuAnchor { thread: Thread }
 
-/** A conversation row's context menu, opened where it was right-clicked and kept on screen. */
-function RowMenu({ menu, onArchive, archiveBlocked, onClose }: {
-  menu: RowMenuState;
-  onArchive: () => void;
+/** Shared by the conversation context menu and the folder's adjustment button. */
+function RowMenu({ menu, label, alignRight, onArchive, archiveBlocked, onRemove, removeLabel, onClose }: {
+  menu: MenuAnchor;
+  label: string;
+  alignRight?: boolean;
+  onArchive?: () => void;
+  onRemove?: () => void;
+  removeLabel?: string;
   archiveBlocked: boolean;
   onClose: () => void;
 }) {
@@ -442,21 +445,33 @@ function RowMenu({ menu, onArchive, archiveBlocked, onClose }: {
   useLayoutEffect(() => {
     const box = wrap.current?.getBoundingClientRect();
     if (!box) return;
-    setAt({ left: Math.max(4, Math.min(menu.x, window.innerWidth - box.width - 4)),
+    setAt({ left: Math.max(4, Math.min(alignRight ? menu.x - box.width : menu.x, window.innerWidth - box.width - 4)),
       top: Math.max(4, Math.min(menu.y, window.innerHeight - box.height - 4)) });
     wrap.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
-  }, [menu]);
+    const dismiss = (event: Event) => {
+      if (event.type === "resize" || (event.target instanceof Element && event.target.contains(menu.trigger))) onClose();
+    };
+    window.addEventListener("resize", dismiss);
+    window.addEventListener("scroll", dismiss, true);
+    return () => {
+      window.removeEventListener("resize", dismiss);
+      window.removeEventListener("scroll", dismiss, true);
+    };
+  }, [menu, alignRight]);
   const choose = (run: () => void) => () => { onClose(); menu.trigger.focus(); run(); };
   return (
     <div ref={wrap} className="sidebar-context-menu surface-popover" role="menu"
-      aria-label={menu.thread.title} style={at} onKeyDown={(event) => moveInMenu(event, '[role="menuitem"]:not(:disabled)')}
+      aria-label={label} style={at} onKeyDown={(event) => moveInMenu(event, '[role="menuitem"]:not(:disabled)')}
       onContextMenu={(event) => event.preventDefault()}>
-      {(
+      {onArchive && (
         <button type="button" role="menuitem" disabled={archiveBlocked} title={archiveBlocked ? tr("sidebar.archive_blocked") : undefined}
           onClick={choose(onArchive)}>
           <Archive size={13} /><span>{tr("sidebar.archive")}</span>
         </button>
       )}
+      {onRemove && <button type="button" role="menuitem" className="danger" onClick={choose(onRemove)}>
+        <Trash2 size={13} /><span>{removeLabel}</span>
+      </button>}
     </div>
   );
 }

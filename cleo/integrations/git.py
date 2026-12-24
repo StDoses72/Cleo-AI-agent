@@ -107,6 +107,29 @@ class GitCheckpoint:
         return cls(**fields)
 
 
+def linked_worktree(cwd: str, path: str) -> str:
+    """Accept only a different, live worktree root registered with this repository."""
+    if not cwd or not Path(path).is_absolute():
+        raise ValueError("Expected an absolute worktree path")
+    target = Path(path).resolve(strict=True)
+    current = _git(cwd, "rev-parse", "--show-toplevel")
+    trees = _git(cwd, "worktree", "list", "--porcelain", "-z")
+    if (current.returncode or trees.returncode or target == Path(current.stdout.strip()).resolve()
+            or not any(record.startswith("worktree ") and
+                       Path(record[9:].split("\0", 1)[0]).resolve() == target
+                       for record in trees.stdout.split("\0\0"))):
+        raise ValueError("Expected a linked worktree of this repository")
+    common = _git(cwd, "rev-parse", "--git-common-dir")
+    other = _git(str(target), "rev-parse", "--git-common-dir")
+    root = _git(str(target), "rev-parse", "--show-toplevel")
+    if (common.returncode or other.returncode or root.returncode
+            or Path(root.stdout.strip()).resolve() != target
+            or (Path(cwd) / common.stdout.strip()).resolve()
+            != (target / other.stdout.strip()).resolve()):
+        raise ValueError("Worktree is no longer available")
+    return str(target)
+
+
 def inspect_git_status(cwd: str) -> GitStatus | None:
     """Return a compact status without mutating the repository.
 

@@ -27,7 +27,9 @@ _RENAMES = (
     (("cleo_computer",), "computer_call", "cleo_computer", "call"),
 )
 
-LEGACY_NAMES: dict[str, str] = {}
+LEGACY_NAMES: dict[str, str] = {
+    "swarm_cancel": "cleo.swarm_cancel", "task_set_worktree": "cleo.task_set_worktree",
+}
 for servers, old, interim, short in _RENAMES:
     if interim == "cleo_computer":
         server, new = interim, short

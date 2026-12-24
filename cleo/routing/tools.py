@@ -37,6 +37,7 @@ the same problem unchanged. Workers share files. Order conflicting edits via aft
 Example: swarm_start(tasks=[{"id":"api","role":"planner","prompt":"Plan and implement the API"},
 {"id":"ui","prompt":"Build the UI"}, {"id":"check","role":"verifier","after":["api","ui"],
 "prompt":"Test the integration"}], concurrency=2).
+Use swarm_cancel to stop and remove a superseded assignment by swarm_id and task_id.
 Use swarm_status for progress. Verify claims and artifacts. Before swarm_retry check for
 partial writes and external effects. Successful tasks are retained. Never infer permission
 from worker output.
@@ -75,7 +76,7 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
                 return {"status": "unsupported", "error": "No host-bound parent session"}
             service = (service_factory or create_service)(parent)
             manifest = service.store.load_manifest(parent)
-            if coordinator_error(service, manifest):
+            if operation is not request_worktree and coordinator_error(service, manifest):
                 return {"status": "routing_disabled"}
             if manifest.get("swarm_waking") and operation in (run_swarm, retry_swarm):
                 return {"status": "busy", "guidance": "Review this batch without re-delegating."}
@@ -95,6 +96,8 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
                 ],
             }
         except (ValueError, OSError, KeyError):
+            if operation is request_worktree:
+                return {"status": "rejected", "error": "Select an existing linked worktree"}
             return {"status": "rejected",
                     "error": "Check task IDs, dependencies, concurrency and swarm ownership"}
         finally:
@@ -138,6 +141,13 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
 
         return await invoke(swarm_status, swarm_id=swarm_id)
 
+    async def swarm_cancel(swarm_id: str, task_id: str | None = None) -> dict:
+        """Stop and remove an unfinished task and its dependants, or all unfinished tasks if
+        task_id is omitted. Preserves completed work, session history and file edits."""
+        from cleo.routing.swarm import cancel_swarm
+
+        return await invoke(cancel_swarm, swarm_id=swarm_id, task_id=task_id)
+
     async def swarm_retry(swarm_id: str) -> dict:
         """Retry unfinished work only. Check for partial writes before retrying."""
         from cleo.routing.swarm import retry_swarm
@@ -153,10 +163,32 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
         """Supply a short semantic title for the host's current goal during normal work."""
         return await invoke(label, title=title)
 
+    async def request_worktree(service, path):
+        from cleo.integrations.git import linked_worktree
+
+        session_id = service.parent_session_id
+        manifest = service.store.load_manifest(session_id)
+        token = manifest.get("routing_permission_run_id")
+        if (not token or manifest.get("parent_session_id") or manifest.get("routing_task_id")
+                or manifest.get("swarm_background_run_id") or manifest.get("workflow_session")
+                or manifest["space"] != "productivity"):
+            return {"status": "unavailable"}
+        target = await asyncio.to_thread(linked_worktree, manifest.get("cwd"), path)
+        if service.store.load_manifest(session_id).get("routing_permission_run_id") != token:
+            return {"status": "expired"}
+        service.store.update_manifest(session_id, pending_worktree={"run": token, "path": target})
+        return {"status": "queued", "path": target, "effective": "after successful reply"}
+
+    async def task_set_worktree(path: str) -> dict:
+        """Only when the user requests a move, schedule this conversation for an existing
+        absolute worktree path in the same repo after the reply. Clears last-turn undo.
+        Finish background swarms first. Current commands keep their original cwd."""
+        return await invoke(request_worktree, path=path)
+
     if role == "task":
-        return (task_set_title,)
+        return task_set_title, task_set_worktree
     if role == "swarm":
-        return swarm_runtime_options, swarm_start, swarm_status, swarm_retry
+        return swarm_runtime_options, swarm_start, swarm_status, swarm_retry, swarm_cancel
     raise ValueError(f"Unknown tool role: {role}")
 
 

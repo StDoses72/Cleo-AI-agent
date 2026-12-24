@@ -88,3 +88,47 @@ def test_task_sums_descendants_and_evaluator_once_without_unrelated_session(tmp_
     result = task_usage(store, "root")
     assert result["total"] == 29 and result["reportedCalls"] == 3
     assert [item["role"] for item in result["breakdown"]].count("worker") == 1
+
+
+def test_task_family_preserves_layer_order_and_skips_unrelated_manifests():
+    from cleo.runtime.task_usage import task_family
+
+    parents = {"c1": "p1", "c2": "p2", "p2": "root", "p1": "root", "other": None,
+               "root": None, "unrelated": "other", "grandchild": "c1"}
+    rows = {key: {"id": key, "parent_session_id": parent} for key, parent in parents.items()}
+    reads = []
+
+    def load(key):
+        reads.append(key)
+        return rows[key]
+
+    store = SimpleNamespace(list_sessions=lambda: list(rows.values()), load_manifest=load)
+    assert list(task_family(store, rows["root"])) == ["root", "p2", "p1", "c1", "c2", "grandchild"]
+    assert sorted(reads) == ["c1", "c2", "grandchild", "p1", "p2"]
+
+
+def test_native_usage_after_restart_never_reads_transcript(tmp_path, monkeypatch):
+    from cleo.sessions.native import NativeHistory
+    from cleo.sessions.store import SessionStore
+
+    store = SessionStore(tmp_path)
+    scope = dict(session_id="task", space="productivity", project="general")
+    store.create_session(**scope, provider="codex", owner_type="user", native_session_id="thread")
+    store.update_manifest("task", native_history="codex")
+    store.append_events(**scope, events=[
+        {"type": "user_message", "actor": "user", "content": "question"},
+        {"type": "assistant_message", "actor": "codex", "content": "answer"},
+        {"type": "status", "actor": "codex", "data": {
+            "provider_event_type": "thread/tokenUsage/updated",
+            "payload": {"tokenUsage": {"total": {
+                "totalTokens": 32, "inputTokens": 30, "outputTokens": 2, "cachedInputTokens": 20,
+            }}},
+        }},
+    ])
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Usage requested message text")
+
+    monkeypatch.setattr(NativeHistory, "_texts", unexpected)
+    usage = task_usage(SessionStore(tmp_path), "task")
+    assert usage["total"] == 32 and usage["breakdown"][0]["cacheRead"] == 20

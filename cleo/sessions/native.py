@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from collections import OrderedDict
 from pathlib import Path
+from typing import NamedTuple
 
 from cleo.memory.native import messages
 from cleo.memory.sources import MemorySources
@@ -18,6 +19,10 @@ _KEYS = {"turn_id", "timeline_id", "tagged", "steer_ids", "steer_id", "attachmen
 
 def _digest(text: str) -> str:
     return hashlib.sha256(text.strip().encode()).hexdigest()
+
+
+_EMPTY_DIGEST = _digest("")
+_MISSING = "[Native message unavailable]"
 
 
 def journal(events: list[dict], manifest: dict, updates: dict) -> list[dict]:
@@ -60,6 +65,14 @@ def journal(events: list[dict], manifest: dict, updates: dict) -> list[dict]:
     return records
 
 
+class NativeMessageRef(NamedTuple):
+    family: str
+    session: str | None
+    role: str
+    digest: str
+    data: dict
+
+
 class NativeHistory:
     """A small process-only cache for live events that have not reached native storage."""
 
@@ -90,18 +103,19 @@ class NativeHistory:
             if key[0] == session_id:
                 self.live.pop(key)
 
-    def _texts(self, family, session):
+    def _texts(self, family, session, *, reverse=False):
         if family not in ("codex", "claude") or not session:
             return
         source = self.sources._source(family)
         try:
             for path, category in self.sources._paths(source, session_id=session):
                 if category == "history":
-                    yield from messages(path, family)
+                    yield from messages(path, family, reverse=reverse)
         except (OSError, ValueError):
             return
 
-    def resolve(self, manifest: dict, events: list[dict], *, live=False) -> list[dict]:
+    def resolve(self, manifest: dict, events: list[dict], *, live=False,
+                page_refs: dict[str, NativeMessageRef] | None = None) -> list[dict]:
         # Claude first reports its native id on completion. Bind it to this turn, even
         # after another harness has since taken over the same Cleo task.
         owners = {}
@@ -110,6 +124,18 @@ class NativeHistory:
             if data.get("turn_id") and data.get("native_session_id"):
                 owners[data["turn_id"]] = data["native_session_id"]
         groups = {}
+        # In a windowed timeline the journal determines ordering. Text is needed
+        # only for rows selected by the page query or titles of recorded changes.
+        # An empty message can affect row existence and must be resolved normally.
+        needed_titles = set()
+        if page_refs is not None:
+            user = None
+            for event in events:
+                current = self.live.get((manifest["id"], event["id"]), event)
+                if current["type"] == "user_message":
+                    user = current["id"]
+                elif current["type"] in {"file_change", "turn_diff"}:
+                    needed_titles.add(user)
         turn = None
         for index, event in enumerate(events):
             data = event.get("data") or {}
@@ -124,10 +150,38 @@ class NativeHistory:
                 session = (owners.get(data.get("turn_id") or turn) or ref["id"]
                            or manifest.get("native_session_id"))
                 role = "user" if event["type"] == "user_message" else "assistant"
+                if (page_refs is not None and event["id"] not in needed_titles
+                        and ref["digest"] != _EMPTY_DIGEST
+                        and ref["family"] in {"claude", "codex"}):
+                    # Project a non-empty row now. The page reader replaces this text
+                    # before measuring the byte budget or returning any messages.
+                    identifier = data.get("timeline_id") if role == "assistant" else None
+                    page_refs[identifier or event["id"]] = NativeMessageRef(
+                        ref["family"], session, role, ref["digest"], data,
+                    )
+                    event["content"] = _MISSING
+                    continue
                 group = groups.setdefault((ref["family"], session), {})
                 group.setdefault((role, ref["digest"]), []).append(event)
+        self._fill(groups)
+        return events
+
+    def page_texts(self, refs, identifiers, *, reverse):
+        """Join just the requested rows by (family, session, role, digest)."""
+        groups, selected = {}, {}
+        for identifier in identifiers:
+            if identifier not in refs:
+                continue
+            ref = refs[identifier]
+            selected[identifier] = {}
+            group = groups.setdefault((ref.family, ref.session), {})
+            group.setdefault((ref.role, ref.digest), []).append(selected[identifier])
+        self._fill(groups, reverse=reverse)
+        return {key: event["content"] for key, event in selected.items()}
+
+    def _fill(self, groups, *, reverse=False):
         for (family, session), pending in groups.items():
-            for _, role, text in self._texts(family, session):
+            for _, role, text in self._texts(family, session, reverse=reverse):
                 candidates = [text]
                 if role == "user" and "\n\nCurrent user request:\n" in text:
                     candidates.append(text.partition("\n\nCurrent user request:\n")[2])
@@ -138,5 +192,4 @@ class NativeHistory:
                     break
             for missing in pending.values():
                 for event in missing:
-                    event["content"] = "[Native message unavailable]"
-        return events
+                    event["content"] = _MISSING

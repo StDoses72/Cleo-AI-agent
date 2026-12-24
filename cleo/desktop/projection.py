@@ -351,16 +351,18 @@ def timeline_from_events(
             "session_closed",
         }:
             unfinished = _finalize_running_tools(tools.values())
-            if event_type == "session_completed":
+            # Stop keeps partial output and finalizes pending tools in place. An idle
+            # harness closing without an error is also an ordinary lifecycle event.
+            if event_type in {"session_completed", "session_cancelled"} or (
+                event_type == "session_closed" and not content and not unfinished
+            ):
                 continue
             from cleo.harnesses.availability import display_execution_error
 
-            # A tool is blamed only when one was actually left running.
             fallback = (tr("projection.the_task_ended_before_the_tool_completed") if unfinished
-                        else "" if event_type == "session_cancelled"
                         else tr("projection.run_ended"))
-            detail = display_execution_error(content or fallback) if content or fallback else ""
-            error_key = f"{current_turn_key}\0{event_type if not detail else detail}"
+            detail = display_execution_error(content or fallback)
+            error_key = f"{current_turn_key}\0{detail}"
             if error_key in seen_errors:
                 continue
             seen_errors[error_key] = True
@@ -368,9 +370,9 @@ def timeline_from_events(
                 {
                     "id": event_id,
                     "type": "notice",
-                    "tone": "warning" if detail else "info",
-                    "title": tr("projection.run_needs_attention") if detail
-                    else tr("projection.run_cancelled"),
+                    "tone": "warning",
+                    "runAttention": True,
+                    "title": tr("projection.run_needs_attention"),
                     "detail": detail,
                 }
             )
@@ -389,6 +391,7 @@ def timeline_from_events(
                     "id": event_id,
                     "type": "notice",
                     "tone": "warning",
+                    "runAttention": True,
                     "title": tr("projection.run_needs_attention"),
                     "detail": detail,
                 }

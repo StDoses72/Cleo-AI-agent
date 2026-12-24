@@ -1240,7 +1240,7 @@ try {
       };
       cleoClient.sourceControl = async (op, params) => {
         const result = await original(op, params);
-        return op === "status" ? { ...result, branch: window.liveBranch, upstream: null, canCreatePullRequest: false } : result;
+        return ["status", "checkout", "checkoutOptions"].includes(op) ? { ...result, branch: window.liveBranch, upstream: null, canCreatePullRequest: false } : result;
       };
     });
     // A → B while the record lags: notes hidden, none can be added, and the Changes tab says why.

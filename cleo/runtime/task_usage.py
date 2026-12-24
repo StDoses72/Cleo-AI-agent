@@ -2,6 +2,7 @@
 
 import json
 import math
+from collections import defaultdict, deque
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -211,6 +212,46 @@ def event_usage(events, *, include=None):
     return tallies.get(True, UsageTally()).result()
 
 
+def task_family(store, root):
+    """Visit only this conversation's descendants, always after their parent."""
+    rows = store.list_sessions()
+    children = defaultdict(list)
+    for row in rows:
+        if parent := row.get("parent_session_id"):
+            children[parent].append(row["id"])
+    manifests = {root["id"]: root}
+    depth = {root["id"]: 0}
+    pending = deque([root["id"]])
+    while pending:
+        parent = pending.popleft()
+        for key in children.get(parent, ()):
+            if key in manifests:
+                continue
+            try:
+                manifest = store.load_manifest(key)
+            except (ValueError, OSError):
+                continue
+            if manifest.get("parent_session_id") == parent:
+                manifests[key] = manifest
+                depth[key] = depth[parent] + 1
+                pending.append(key)
+    # Preserve the ledger's order: by depth, then the session list's original
+    # order across *all* parents at that depth. No repeated scans or sorting.
+    layers = [[] for _ in range(max(depth.values()) + 1)]
+    layers[0].append(root["id"])
+    for row in rows:
+        key = row["id"]
+        if key in depth and depth[key]:
+            layers[depth[key]].append(key)
+    return {key: manifests[key] for layer in layers for key in layer}
+
+
+def usage_events(store, manifest):
+    if manifest.get("native_history"):
+        return store.native_usage_events(manifest)
+    return store.read_events(manifest["id"])
+
+
 def task_usage(store, session_id):
     """Purpose: Sum a task, descendants and independent evaluator calls without inference.
 
@@ -219,29 +260,16 @@ def task_usage(store, session_id):
     Legacy sessions retain their historical aggregate until their first recorded boundary.
     """
     root = store.load_manifest(session_id)
-    events = store.read_events(session_id)
+    events = usage_events(store, root)
     if any(event.get("type") == "task_boundary" for event in events):
         from cleo.runtime.task_ledger import scoped_usage
 
         return scoped_usage(store, root, events)
-    manifests = {session_id: root}
-    for row in store.list_sessions():
-        try:
-            manifest = store.load_manifest(row["id"])
-            manifests[manifest["id"]] = manifest
-        except (ValueError, OSError):
-            continue
-    included = {session_id}
-    for _ in range(len(manifests)):
-        children = {key for key, item in manifests.items()
-                    if item.get("parent_session_id") in included}
-        if children <= included:
-            break
-        included |= children
+    manifests = task_family(store, root)
     parts = []
-    for key in sorted(included):
+    for key in sorted(manifests):
         item = manifests[key]
-        usage = event_usage(events if key == session_id else store.read_events(key))
+        usage = event_usage(events if key == session_id else usage_events(store, item))
         options = item.get("runtime_options") or {}
         parts.append({**usage, "role": "main" if key == session_id else "worker",
                       "model": options.get("model") or (options.get("chat_profile") or {}).get(
@@ -251,7 +279,7 @@ def task_usage(store, session_id):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
             evaluation = record.get("evaluator") or {}
-            if (record.get("parent_session_id") not in included
+            if (record.get("parent_session_id") not in manifests
                     or evaluation.get("status") not in {"completed", "failed", "cancelled"}
                     or not evaluation.get("called", bool(evaluation.get("model")))):
                 continue

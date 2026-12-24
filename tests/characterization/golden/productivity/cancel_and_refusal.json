@@ -133,6 +133,7 @@
       "type": "timing"
     },
     {
+      "cancelled": true,
       "message": "当前运行已取消。",
       "type": "error"
     }
@@ -211,7 +212,7 @@
         "cursor": "<cursor:3>",
         "epoch": "<hex:1>",
         "id": "<turn:2>",
-        "order": 4,
+        "order": 3,
         "role": "user",
         "time": "",
         "turnId": "<turn:2>",
@@ -229,7 +230,7 @@
         "cursor": "<cursor:4>",
         "epoch": "<hex:1>",
         "id": "<turn:2>:thought:1",
-        "order": 5,
+        "order": 4,
         "status": "done",
         "turnId": "<turn:2>",
         "type": "thought"

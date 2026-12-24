@@ -103,9 +103,17 @@ try {
   await row("统一 managed 与 native sessions").click({ button: "right" });
   assert.equal(await menu.getByRole("menuitem", { name: "归档" }).isDisabled(), true, "Running work cannot be archived");
   await page.keyboard.press("Escape");
-  const archiveProject = name => list.getByRole("button", { name: `归档项目 ${name}` });
-  assert.equal(await archiveProject("Cleo AI agent").isDisabled(), true, "A project with work under way cannot be archived");
-  assert.equal(await archiveProject("Orbit Notes").isDisabled(), true, "Nor can one with a running workflow");
+  const archiveProject = async name => {
+    const folder = list.getByRole("region", { name });
+    const adjust = folder.getByTestId("adjust-project").first();
+    await folder.locator(".folder-group-header").first().hover();
+    await adjust.click();
+    return folder.getByRole("menuitem", { name: "归档" });
+  };
+  assert.equal(await (await archiveProject("Cleo AI agent")).isDisabled(), true, "A project with work under way cannot be archived");
+  assert.equal(await (await archiveProject("Orbit Notes")).isDisabled(), true, "Nor can one with a running workflow");
+
+  await page.keyboard.press("Escape");
 
   // Settings list what was archived, to restore or delete.
   const settings = page.getByRole("dialog", { name: "设置" });
@@ -138,7 +146,7 @@ try {
   // A project goes with its conversations, and comes back with them.
   const cleo = list.getByRole("region", { name: "Cleo AI agent" });
   await cleo.hover();
-  await archiveProject("Cleo AI agent").click();
+  await (await archiveProject("Cleo AI agent")).click();
   await cleo.waitFor({ state: "detached" });
   await toast.waitFor();
   assert.equal(await row("统一 managed 与 native sessions").count(), 0, "Its conversations leave with it");

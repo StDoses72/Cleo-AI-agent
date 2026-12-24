@@ -320,3 +320,15 @@ def test_live_append_reads_only_new_bytes_even_in_one_long_turn(tmp_path, monkey
     assert len(page["items"]) == 1
     assert page["items"][0]["content"] == "final"
     assert page["total"] == first["total"] + 1
+
+
+def test_cancel_and_idle_close_do_not_reappear_after_reloading_history(tmp_path):
+    store, index = fixture(tmp_path, [
+        {"id": "u", "type": "user_message", "actor": "user", "content": "work"},
+        {"id": "a", "type": "assistant_message", "actor": "codex", "content": "part"},
+        {"type": "session_cancelled", "actor": "system"},
+        *[{"type": "session_closed", "actor": "system"} for _ in range(5)],
+    ])
+    assert index.page()["total"] == 2
+    loaded = TimelineIndex(store, store.load_manifest("history"))
+    assert [i["content"] for i in loaded.page()["items"]] == ["work", "part"]

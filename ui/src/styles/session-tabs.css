@@ -172,7 +172,6 @@ html:not([data-platform="darwin"]) .inspector-closed .last-pane .session-strip {
 @container (max-width: 630px) {
   :root .session-pane .timeline { padding-inline: 20px; }
   :root .session-pane .composer-dock { padding-inline: 14px; }
-  .session-pane .header-actions .branch-button { display: none; }
   .session-pane .breadcrumb-project, .session-pane .breadcrumb-parent {
     overflow: hidden;
     text-overflow: ellipsis;
