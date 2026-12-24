@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from asyncio import Future
 from dataclasses import dataclass
 from typing import Any
 
@@ -12,6 +13,13 @@ class SteerRejected(ValueError):
     def __init__(self, message: str, *, retryable: bool = False):
         super().__init__(message)
         self.retryable = retryable
+
+
+@dataclass(frozen=True, slots=True)
+class SteerViaPaths:
+    """An oversized image steer sent as local paths, awaiting a native read receipt."""
+
+    read: Future[None]
 
 
 @dataclass(frozen=True, slots=True)

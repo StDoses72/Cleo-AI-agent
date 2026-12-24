@@ -2,6 +2,11 @@
 
 User-visible changes in each Cleo release. Each version links to its full release notes in [docs/releases](docs/releases/). Releases before v0.8.0 are on [GitHub Releases](https://github.com/StDoses72/Cleo-AI-agent/releases).
 
+## [1.0.4](docs/releases/v1.0.4.md) — 2026-12-24
+
+- Steer a running task with images and text from the composer or the queue. Restore both together after a failed submission.
+- Keep the project icon visible and put **+** at the far right, immediately after the sliders button.
+
 ## [1.0.3](docs/releases/v1.0.3.md) — 2026-12-24
 
 - Open long Codex and Claude conversations faster and calculate usage across the full task in fewer passes.

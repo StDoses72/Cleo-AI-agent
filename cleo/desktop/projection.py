@@ -852,6 +852,8 @@ def _message(event_id: str, role: str, content: str, created_at: Any) -> dict[st
 def steer_item(receipt: dict[str, Any]) -> dict[str, Any]:
     item = _message(f"steer-{receipt['id']}", "user", receipt["text"], receipt.get("createdAt"))
     item["steer"] = receipt
+    if images := attachment_records(receipt.get("attachments")):
+        item["attachments"] = images
     if receipt.get("turnId"):
         item["turnId"] = receipt["turnId"]
     return item

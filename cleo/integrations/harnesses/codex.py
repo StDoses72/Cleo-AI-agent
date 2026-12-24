@@ -16,7 +16,9 @@ from openai_codex import (
     AsyncTurnHandle,
     CodexConfig,
     Input,
+    LocalImageInput,
     Sandbox,
+    TextInput,
 )
 from openai_codex.api import (
     ReasoningEffort,
@@ -732,12 +734,15 @@ class CodexProvider:
         runtime = self._sessions[session_id]
         return await runtime.approvals.resolve(approval_id, decision)
 
-    async def steer(self, session_id: str, text: str, expected_turn_id: str) -> None:
+    async def steer(self, session_id: str, text: str, expected_turn_id: str, *,
+                    attachments=None) -> None:
         turn = self._sessions[session_id].active_turn
         if turn is None or turn.id != expected_turn_id:
             raise SteerRejected(tr("service.the_target_run_ended_the_instruction_was_not_del"))
         try:
-            response = await turn.steer(text)
+            inputs = ([TextInput(text), *(LocalImageInput(item["path"]) for item in attachments)]
+                      if attachments else text)
+            response = await turn.steer(inputs)
         except JsonRpcError as error:
             if error.code == -32601:
                 raise SteerRejected(tr(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import secrets
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import uuid
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any, Literal
 
 from claude_agent_sdk import (
@@ -29,9 +31,9 @@ from claude_agent_sdk import (
 
 from cleo.harnesses.approvals import PermissionBroker
 from cleo.harnesses.capabilities import PROVIDER_CAPABILITIES
-from cleo.harnesses.control import HarnessModel, SessionOptions, SteerRejected
+from cleo.harnesses.control import HarnessModel, SessionOptions, SteerRejected, SteerViaPaths
 from cleo.harnesses.events import context_usage_data, request_input_tokens
-from cleo.harnesses.guidance import host_guidance
+from cleo.harnesses.guidance import host_guidance, with_local_files
 from cleo.harnesses.models import AgentEvent, EventCallback, emit_event
 from cleo.harnesses.provider import ProviderSession, ProviderTurn, TurnRejectedError
 from cleo.harnesses.questions import QuestionBroker, normalize_questions
@@ -160,6 +162,43 @@ class _ClaudeRuntime:
     steers: dict[str, asyncio.Future[None]] = field(default_factory=dict)
     # Set by cancel: the turn was asked to stop, so nothing is read after its result.
     stopping: bool = False
+
+
+def _steer_needs_paths(text, attachments):
+    """Check encoded size before reading the files or building the SDK replay message."""
+    bedrock = os.getenv("CLAUDE_CODE_USE_BEDROCK", "").lower() in {"1", "true", "yes"}
+    limit = (5 if bedrock else 10) * 1_000_000
+    sizes = [4 * ((item["size"] + 2) // 3) for item in attachments]
+    # Leave room for the JSON envelope when the CLI echoes the request with its UUID.
+    replay_bytes = sum(sizes) + len(json.dumps(text).encode()) + 65536
+    return max(sizes, default=0) > limit or replay_bytes > CLAUDE_MESSAGE_BUFFER_BYTES
+
+
+def _steer_content(text, attachments):
+    from PIL import Image
+
+    if _steer_needs_paths(text, attachments):
+        return with_local_files(text, attachments)
+    blocks = [{"type": "text", "text": text}]
+    for item in attachments:
+        try:
+            with Path(item["path"]).open("rb") as stream:
+                if os.fstat(stream.fileno()).st_size != item["size"]:
+                    raise ValueError
+                with Image.open(stream) as image:
+                    if max(image.size) > 8000:
+                        return with_local_files(text, attachments)
+                stream.seek(0)
+                data = stream.read(item["size"] + 1)
+                if len(data) != item["size"]:
+                    raise ValueError
+        except (OSError, ValueError, Image.DecompressionBombError) as error:
+            raise SteerRejected(tr("steering.image_unavailable", p0=item["name"])) from error
+        blocks.append({"type": "image", "source": {
+            "type": "base64", "media_type": item["mimeType"],
+            "data": base64.b64encode(data).decode("ascii"),
+        }})
+    return blocks
 
 
 class ClaudeProvider:
@@ -1180,8 +1219,8 @@ class ClaudeProvider:
         return False
 
     async def steer(
-        self, session_id: str, text: str, expected_turn_id: str,
-    ) -> asyncio.Future[None]:
+        self, session_id: str, text: str, expected_turn_id: str, *, attachments=None,
+    ) -> asyncio.Future[None] | SteerViaPaths:
         """Purpose: Write a user message into the running turn.
 
         Input: Session, the message, and the turn id ``prompt`` announced for this run.
@@ -1195,6 +1234,13 @@ class ClaudeProvider:
         runtime = self._sessions[session_id]
         if runtime.steer_turn is None or runtime.steer_turn != expected_turn_id:
             raise SteerRejected(tr("service.the_target_run_ended_the_instruction_was_not_del"))
+        content = text
+        if attachments:
+            # Keep image bytes out of receipts and logs. Claude expects image
+            # blocks in the user message, with base64 only on the SDK transport.
+            content = await asyncio.to_thread(_steer_content, text, attachments)
+            if runtime.steer_turn != expected_turn_id:
+                raise SteerRejected(tr("service.the_target_run_ended_the_instruction_was_not_del"))
         identifier = str(uuid.uuid4())
         read = asyncio.get_running_loop().create_future()
         # A caller that stopped waiting leaves the outcome unread; that is not an error to log.
@@ -1203,7 +1249,7 @@ class ClaudeProvider:
         runtime.steers[identifier] = read
 
         async def message():
-            yield {"type": "user", "message": {"role": "user", "content": text},
+            yield {"type": "user", "message": {"role": "user", "content": content},
                    "parent_tool_use_id": None, "uuid": identifier}
 
         try:
@@ -1212,6 +1258,8 @@ class ClaudeProvider:
             if runtime.steers.pop(identifier, None) is not None:
                 read.cancel()
             raise
+        if attachments and isinstance(content, str):
+            return SteerViaPaths(read)
         return read
 
     async def cancel(self, session_id: str) -> None:

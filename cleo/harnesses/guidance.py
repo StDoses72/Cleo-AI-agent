@@ -124,3 +124,11 @@ def codex_developer_instructions(language: str | None = None) -> str:
     if isinstance(value, str):
         own = value.strip()
     return "\n\n".join(part for part in (own, host_guidance(language, codex=True)) if part)
+
+
+def with_local_files(text, attachments):
+    if not attachments:
+        return text
+    return text + "\n\nAttached local files:\n" + "\n".join(
+        f"- {item['path']}" for item in attachments
+    )

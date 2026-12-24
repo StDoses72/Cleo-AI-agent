@@ -55,7 +55,8 @@ try {
       for (const listener of listeners) listener({ streamId: run.streamId, event: structuredClone(event) });
     };
     const view = receipt => ({ id: `steer-${receipt.id}`, type: "message", role: "user",
-      content: receipt.text, time: "", turnId: receipt.turnId, steer: structuredClone(receipt) });
+      content: receipt.text, time: "", turnId: receipt.turnId, attachments: receipt.attachments,
+      steer: structuredClone(receipt) });
     const update = (receipt, changes, suppress = false) => {
       Object.assign(receipt, changes, { revision: receipt.revision + 1 });
       const item = upsert(threadOf(receipt.threadId), view(receipt));
@@ -81,6 +82,10 @@ try {
         total: rows.length, hasBefore: start > 0, hasAfter: end < rows.length, revision: String(rows.length) };
     };
     window.cleoDesktop = {
+      prepareAttachments: async files => files.map(file => ({
+        name: file.name, size: file.size, path: "/tmp/" + file.name, mimeType: file.type,
+        base64: "must-not-travel", thumbnail: "data:image/png;base64,iVBORw0KGgo=",
+      })),
       request: async (method, params = {}, streamId) => {
         if (method === "load_workspace") return structuredClone(fixture);
         if (method === "load_memory") return { memories: fixture.memories, memoryOverview: fixture.memoryOverview };
@@ -109,6 +114,7 @@ try {
           const run = control.runs.get(params.thread_id);
           if (!receipt) {
             receipt = { id: params.request_id, threadId: params.thread_id, runId: params.run_id,
+              attachments: params.attachments, imagesAsPaths: params.attachments?.[0]?.name === "large.png",
               turnId: run?.turnId, text: params.text, mode: threadOf(params.thread_id).runtime.steerMode,
               status: "queued", revision: -1, retryable: false, createdAt: new Date().toISOString() };
             control.receipts.set(receipt.id, receipt);
@@ -155,6 +161,15 @@ try {
     await button.click();
   };
   const send = async text => { await queue(text); await steerRow(text); };
+  const addImage = async (name, drop = false) => {
+    await input.evaluate((el, {name, drop}) => {
+      const files = new DataTransfer();
+      files.items.add(new File(["png"], name, { type: "image/png" }));
+      el.dispatchEvent(drop ? new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true })
+        : new ClipboardEvent("paste", { clipboardData: files, bubbles: true, cancelable: true }));
+    }, {name, drop});
+    await page.getByTestId("composer-attachments").getByText(name).waitFor();
+  };
   await input.fill("原始任务：修改前端");
   await page.getByTestId("send-button").click();
   await page.getByTestId("stop-button").waitFor();
@@ -206,10 +221,40 @@ try {
   await failed.waitFor({ state: "hidden" });
   assert.equal(await input.inputValue(), "重试时保留这份草稿");
 
+  await addImage("direct.png");
+  await input.fill("参考这张图片");
+  await input.press("Control+Enter");
+  await page.getByTestId("message-attachments").getByText("direct.png").waitFor();
+  const direct = await page.evaluate(() => window.steerTest.calls.at(-1));
+  assert.equal(direct.text, "参考这张图片");
+  assert.equal(direct.attachments[0].path, "/tmp/direct.png");
+  assert.ok(!("base64" in direct.attachments[0]));
+  assert.equal(await page.getByTestId("composer-attachments").count(), 0);
+  await addImage("large.png");
+  await input.fill("大图参考");
+  await page.getByTestId("steer-now").click();
+  await page.getByTestId("steer-receipt").getByText(/图片超限，已改用本地路径/).waitFor();
+  await addImage("queued.png", true);
+  await queue("从排队栏补充图片");
+  await steerRow("从排队栏补充图片");
+  await page.getByTestId("message-attachments").getByText("queued.png").waitFor();
+  await addImage("recover.png");
+  await input.fill("重试图片");
+  await page.evaluate(() => { window.steerTest.dropNext = true; window.steerTest.suppressNext = true; });
+  await page.getByTestId("steer-now").click();
+  await page.getByTestId("composer-attachments").getByText("recover.png").waitFor();
+  assert.equal(await input.inputValue(), "重试图片");
+  await page.getByTestId("steer-now").click();
+  await page.getByTestId("message-attachments").getByText("recover.png").waitFor();
+  const attempts = await page.evaluate(() => window.steerTest.calls.slice(-2));
+  assert.equal(attempts[0].request_id, attempts[1].request_id);
+  assert.deepEqual(attempts[0].attachments, attempts[1].attachments);
+  assert.equal(await page.evaluate(() => window.steerTest.injections.filter(i => i.text === "重试图片").length), 1);
   await page.getByRole("button", { name: /^统一 managed 与 native sessions/ }).click();
   await input.fill("B 的原始任务");
   await page.getByTestId("send-button").click();
   await page.getByTestId("steer-now").getByText("下轮发送").waitFor();
+  await addImage("boundary.png");
   await queue("B 在本轮结束后接收的指令");
   await row("B 在本轮结束后接收的指令").getByRole("button", { name: "下轮发送" }).click();
   await page.getByTestId("steer-receipt").getByText("等待本轮收尾后发送", { exact: true }).waitFor();
@@ -224,6 +269,7 @@ try {
   const beforeRestore = await page.evaluate(() => window.steerTest.calls.length);
   await cancelled.getByRole("button", { name: "放回输入框", exact: true }).click();
   assert.equal(await input.inputValue(), "已有草稿\n\nB 在本轮结束后接收的指令");
+  await page.getByTestId("composer-attachments").getByText("boundary.png").waitFor();
   assert.equal(await page.evaluate(() => window.steerTest.calls.length), beforeRestore);
   assert.equal(await page.evaluate(() => window.steerTest.runs.has("desktop-ui")), true);
   await row("B 停止后仍保留的消息").getByRole("button", { name: "发送", exact: true }).click();

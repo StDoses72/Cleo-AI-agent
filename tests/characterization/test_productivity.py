@@ -305,3 +305,30 @@ def test_long_workspace_paths_keep_the_undo_record(
     assert [change["title"] for change in reloaded["changeHistory"]]
     assert not [event for event in events if event.get("type") == "upsert-item"
                 and event["item"].get("title") == "这一轮无法撤销"]
+
+
+def test_boundary_steer_keeps_image_with_instruction_and_one_visible_message(
+    backend: Backend, cleo_home: CleoHome,
+) -> None:
+    from pathlib import Path
+
+    from .support.views import read_jsonl
+
+    thread = _new_task(backend, cleo_home)
+    picture = Path(__file__).resolve().parents[2] / "ui/public/cleo.png"
+    chip = {"name": picture.name, "path": str(picture), "size": picture.stat().st_size,
+            "mimeType": "image/png"}
+    stream = backend.stream_turn(thread["id"], "first step [[delay]]", run_id="images")
+    stream.wait_for(lambda event: event.get("item", {}).get("type") == "thought")
+    backend.call("steer_run", thread_id=thread["id"], run_id="images",
+                 request_id="extra", text="inspect", attachments=[chip])
+    stream.result()
+    requests = [item for item in read_jsonl(cleo_home.acp_log)
+                if item["method"] == "session/prompt"]
+    assert len(requests) == 2
+    assert requests[-1]["text"].count(f"Attached local files:\n- {picture}") == 1
+    rows = backend.call("load_timeline", thread_id=thread["id"])["items"]
+    users = [item for item in rows if item.get("role") == "user"]
+    assert len(users) == 2
+    assert users[-1]["content"] == "inspect" and users[-1]["attachments"] == [chip]
+    assert users[-1]["steer"]["status"] == "received"

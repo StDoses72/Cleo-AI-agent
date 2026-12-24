@@ -1168,8 +1168,8 @@ class DesktopService:
                 await self._note_query(thread_id, emit)
             from cleo.desktop.steering import SteeringRun
 
-            async def deliver_native(text, native_turn_id):
-                return await self._adapter().steer(thread_id, text, native_turn_id)
+            async def deliver_native(text, native_turn_id, **options):
+                return await self._adapter().steer(thread_id, text, native_turn_id, **options)
 
             steering = SteeringRun(
                 self.store, manifest, active_run_id, self._steer_mode(manifest),
@@ -1278,12 +1278,12 @@ class DesktopService:
                 if next_message is None:
                     break
                 prompt, steer_ids = next_message
-                task_prompt = prompt
+                task_prompt = steering.batch_text
                 manifest = self.store.update_manifest(
                     thread_id, swarm_selection=user_selection(task_prompt, productivity),
                 )
-                display_prompt = None
-                attachments = []
+                attachments = steering.batch_attachments
+                display_prompt = task_prompt if attachments else None
                 client_timing = None
             await steering.close()
             if terminal and terminal["type"] == "done":
@@ -1366,15 +1366,19 @@ class DesktopService:
         return "boundary"
 
     async def steer_run(self, *, thread_id: str, run_id: str, request_id: str,
-                        text: str, retry: bool = False) -> dict:
+                        text: str, retry: bool = False,
+                        attachments: list[dict[str, Any]] | None = None) -> dict:
         from cleo.desktop.steering import (
+            check_identity,
             new_receipt,
             persist_receipt,
             receipt_view,
+            steer_attachments,
             validate_steer,
         )
 
         validate_steer(request_id, run_id, text)
+        images = steer_attachments(attachments)
         if not isinstance(retry, bool):
             raise ValueError(tr("service.invalid_retry_parameters"))
         text = text.strip()
@@ -1385,8 +1389,7 @@ class DesktopService:
             raise ValueError(tr("service.the_target_run_ended_or_is_switching_providers_t"))
         existing = await asyncio.to_thread(TimelineIndex(self.store, manifest).steer, request_id)
         if existing:
-            if existing["runId"] != run_id or existing["text"] != text:
-                raise ValueError(tr("service.this_request_id_was_already_used_by_another_inst"))
+            check_identity(existing, run_id, text, images)
             if steering is None or steering.run_id != run_id:
                 if existing["status"] in {"queued", "sending"}:
                     sending = existing["status"] == "sending"
@@ -1403,10 +1406,11 @@ class DesktopService:
         if self._runs.accepts_steer(thread_id, run_id, steering):
             if not existing:
                 await asyncio.to_thread(steering.store.mark_queried, thread_id)
-            return await steering.submit(request_id, text, retry=retry)
+            return await steering.submit(request_id, text, retry=retry, attachments=images)
         if existing:
             return await receipt_view(self.store, manifest, existing)
-        receipt = new_receipt(manifest, request_id, run_id, text, self._steer_mode(manifest))
+        receipt = new_receipt(manifest, request_id, run_id, text, self._steer_mode(manifest),
+                              attachments=images)
         receipt = await persist_receipt(
             self.store, manifest, receipt, status="failed", retryable=False,
             error=tr("service.the_target_run_ended_or_is_switching_providers_t"),
@@ -2322,13 +2326,12 @@ class DesktopService:
                 "warning",
             )
         attachment_items = attachment_records(attachments)
-        if attachment_items:
-            # The conversation shows the user's text with attachment chips; only the
-            # agent sees the file list.
+        if attachment_items and not steer_ids:
+            from cleo.harnesses.guidance import with_local_files
+
+            # A boundary batch already associates each file with the right message.
             display_prompt = display_prompt or prompt
-            prompt = f"{prompt}\n\nAttached local files:\n" + "\n".join(
-                f"- {item['path']}" for item in attachment_items
-            )
+            prompt = with_local_files(prompt, attachment_items)
         state: dict[str, Any] = {"run_id": secrets.token_hex(6)}
         usage = ContextWindowUsage(
             window_tokens=self._runtime_profile(manifest)["contextWindow"],

@@ -164,7 +164,12 @@ try {
   await folder(orbit).locator(".folder-group-header").first().hover();
   const plus = folder(orbit).getByTestId("new-thread-in-project");
   const adjust = folder(orbit).getByTestId("adjust-project");
-  assert.ok((await plus.boundingBox()).x < (await folder(orbit).locator(".folder-group-toggle strong").first().boundingBox()).x);
+  const header = folder(orbit).locator(".folder-group-header").first();
+  const [rowBox, adjustBox, plusBox] = await Promise.all([header, adjust, plus].map(item => item.boundingBox()));
+  const gap = plusBox.x - adjustBox.x - adjustBox.width;
+  assert.ok(gap >= 0 && gap <= 4, "Adjust sits immediately left of the new task button");
+  assert.ok(Math.abs(rowBox.x + rowBox.width - plusBox.x - plusBox.width) <= 4, "New task stays at the far right");
+  assert.equal(await header.locator(".folder-group-toggle > svg").evaluate(el => getComputedStyle(el).opacity), "1");
   await adjust.click();
   await page.getByRole("menuitem", { name: "移除项目" }).waitFor();
   await page.keyboard.press("Escape");

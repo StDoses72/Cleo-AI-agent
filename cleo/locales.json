@@ -827,6 +827,14 @@
     "zh-CN": "codex · 项目 {p0}",
     "en": "codex · Project {p0}"
   },
+  "steering.invalid_images": {
+    "zh-CN": "请选择有效的 PNG、JPEG、GIF 或 WebP 图片，每次最多 20 张。",
+    "en": "Choose up to 20 valid PNG, JPEG, GIF or WebP images."
+  },
+  "steering.image_unavailable": {
+    "zh-CN": "无法读取图片或文件已更改，请重新添加 {p0}。",
+    "en": "The image is unreadable or has changed. Attach {p0} again."
+  },
   "steering.the_steering_message_is_missing_a_valid_request": {
     "zh-CN": "引导消息缺少有效的请求或运行标识。",
     "en": "The steering message is missing a valid request or run ID."

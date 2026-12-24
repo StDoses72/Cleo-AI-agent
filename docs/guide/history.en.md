@@ -31,7 +31,7 @@ ACP and Antigravity sessions are stored by their clients, and Cleo continues the
 
 ## Archive
 
-Right-click a conversation to archive it. Hover over a project and use **+** on the left to start a task, or the sliders button on the right to archive or remove the project. You can undo an archive immediately, or restore or delete an archived item under **Settings → Archived**.
+Right-click a conversation to archive it. Hover over a project and use **+** at the far right to start a task, or the sliders button immediately to its left to archive or remove the project. You can undo an archive immediately, or restore or delete an archived item under **Settings → Archived**.
 
 ## Back up and restore
 

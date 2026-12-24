@@ -4,12 +4,59 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import struct
+import zlib
 from datetime import UTC, datetime
+from pathlib import Path
 
-from cleo.desktop.projection import steer_item
+from cleo.desktop.projection import attachment_records, steer_item
 from cleo.desktop.timeline import TimelineIndex
-from cleo.harnesses.control import SteerRejected
+from cleo.harnesses.control import SteerRejected, SteerViaPaths
+from cleo.harnesses.guidance import with_local_files
 from cleo.i18n import tr
+
+_IMAGE_FORMATS = {"image/png": "PNG", "image/jpeg": "JPEG", "image/webp": "WEBP",
+                  "image/gif": "GIF"}
+
+
+def steer_attachments(attachments):
+    """Use the desktop's local attachment records, never inline file contents."""
+    if attachments is None:
+        return []
+    if not isinstance(attachments, list) or len(attachments) > 20:
+        raise ValueError(tr("steering.invalid_images"))
+    for item in attachments:
+        path = item.get("path") if isinstance(item, dict) else None
+        if (not isinstance(path, str) or not Path(path).is_absolute()
+                or any(ch in path for ch in ("\0", "\r", "\n"))):
+            raise ValueError(tr("steering.invalid_images"))
+    records = attachment_records(attachments)
+    if any(item["mimeType"] not in _IMAGE_FORMATS or not 0 < item["size"] <= 50 * 1024 * 1024
+           for item in records):
+        raise ValueError(tr("steering.invalid_images"))
+    return records
+
+
+def _check_images(images):
+    """A queued file may have changed or disappeared since it was attached."""
+    from PIL import Image
+
+    for image in images:
+        path = Path(image["path"])
+        try:
+            if not path.is_file() or path.stat().st_size != image["size"]:
+                raise ValueError
+            with Image.open(path, formats=[_IMAGE_FORMATS[image["mimeType"]]]) as opened:
+                opened.verify()
+        except (OSError, ValueError, SyntaxError, EOFError, struct.error, zlib.error,
+                Image.DecompressionBombError) as error:
+            raise SteerRejected(tr("steering.image_unavailable", p0=path.name)) from error
+
+
+def check_identity(receipt, run_id, text, attachments):
+    if (receipt["runId"] != run_id or receipt["text"] != text
+            or receipt.get("attachments", []) != (attachments or [])):
+        raise ValueError(tr("service.this_request_id_was_already_used_by_another_inst"))
 
 
 def validate_steer(request_id, run_id, text):
@@ -20,10 +67,11 @@ def validate_steer(request_id, run_id, text):
         raise ValueError(tr("steering.enter_an_additional_instruction_no_larger_than_6"))
 
 
-def new_receipt(manifest, request_id, run_id, text, mode, turn_id=None):
+def new_receipt(manifest, request_id, run_id, text, mode, turn_id=None, *, attachments=None):
     return {
         "id": request_id, "threadId": manifest["id"], "runId": run_id,
         "turnId": turn_id, "text": text, "mode": mode, "status": "queued",
+        **({"attachments": attachments} if attachments else {}),
         "revision": -1, "retryable": False, "createdAt": datetime.now(UTC).isoformat(),
     }
 
@@ -45,7 +93,9 @@ async def persist_receipt(store, manifest, receipt, **changes):
         events.append({
             "id": f"steer-user-{updated['id']}", "type": "user_message", "actor": "user",
             "content": updated["text"],
-            "data": {"steer_id": updated["id"], "turn_id": updated.get("turnId")},
+            "data": {"steer_id": updated["id"], "turn_id": updated.get("turnId"),
+                     **({"attachments": updated["attachments"]}
+                        if updated.get("attachments") else {})},
         })
     appended = await asyncio.to_thread(
         store.append_events, space=manifest["space"], project=manifest["project"],
@@ -53,8 +103,7 @@ async def persist_receipt(store, manifest, receipt, **changes):
     )
     if not any(event["id"] == events[0]["id"] for event in appended):
         existing = await asyncio.to_thread(TimelineIndex(store, manifest).steer, updated["id"])
-        if existing["runId"] != updated["runId"] or existing["text"] != updated["text"]:
-            raise ValueError(tr("service.this_request_id_was_already_used_by_another_inst"))
+        check_identity(existing, updated["runId"], updated["text"], updated.get("attachments"))
         return existing
     return updated
 
@@ -124,15 +173,14 @@ class SteeringRun:
             logging.getLogger(__name__).warning("Steering receipt saved after UI disconnected")
         return updated
 
-    async def submit(self, request_id, text, *, retry=False):
+    async def submit(self, request_id, text, *, retry=False, attachments=None):
         await self.ready.wait()
         async with self.lock:
             receipt = self.records.get(request_id) or await asyncio.to_thread(
                 TimelineIndex(self.store, self.manifest).steer, request_id,
             )
             if receipt:
-                if receipt["runId"] != self.run_id or receipt["text"] != text:
-                    raise ValueError(tr("service.this_request_id_was_already_used_by_another_inst"))
+                check_identity(receipt, self.run_id, text, attachments)
                 if (receipt["status"] == "queued" and request_id not in self.queue
                         and receipt.get("turnId") in self.turn_ids and not self.closed):
                     # A log append can succeed before the manifest/API response fails.
@@ -147,6 +195,7 @@ class SteeringRun:
             else:
                 receipt = new_receipt(
                     self.manifest, request_id, self.run_id, text, self.mode, self.turn_id,
+                    attachments=attachments,
                 )
             if self.closed:
                 receipt = await self._save(
@@ -182,9 +231,17 @@ class SteeringRun:
                     ))
                     return
             try:
-                self.delivery = asyncio.create_task(
-                    self.deliver_native(receipt["text"], receipt["nativeTurnId"]),
-                )
+                images = receipt.get("attachments")
+                if images:
+                    await asyncio.to_thread(_check_images, images)
+                    if self.closed:
+                        raise SteerRejected(tr(
+                            "steering.the_run_stopped_the_instruction_was_not_delivere",
+                        ))
+                self.delivery = asyncio.create_task(self.deliver_native(
+                    receipt["text"], receipt["nativeTurnId"],
+                    **({"attachments": images} if images else {}),
+                ))
                 read = await self.delivery
             except SteerRejected as error:
                 changes = {"status": "failed", "error": str(error), "retryable": error.retryable}
@@ -200,7 +257,13 @@ class SteeringRun:
                 changes = {"status": "uncertain", "retryable": False,
                            "error": tr("steering.the_connection_was_interrupted_receipt_is_unconf")}
             else:
+                if isinstance(read, SteerViaPaths):
+                    async with self.lock:
+                        receipt = await self._save(receipt, imagesAsPaths=True)
+                    read = read.read
                 if asyncio.isfuture(read):
+                    if self.closed and not read.done():
+                        read.cancel()
                     # The harness holds the message and says later when the model has read
                     # it (Claude reads at its next tool result). The next message is handed
                     # over meanwhile, so the model reads them together.
@@ -242,14 +305,42 @@ class SteeringRun:
 
     async def next_boundary(self):
         async with self.lock:
+            if self.batch:
+                raise RuntimeError("A steering batch is still awaiting acknowledgement")
             if self.closed or not self.queue:
                 self.closed = True
                 self.ready.set()
                 return None
-            self.batch, self.queue = self.queue, []
-            for identifier in self.batch:
-                await self._save(self.records[identifier], status="sending")
-            return "\n\n".join(self.records[key]["text"] for key in self.batch), list(self.batch)
+            pending, self.queue = self.queue, []
+            parts = []
+            for identifier in pending:
+                receipt = self.records[identifier]
+                images = receipt.get("attachments", [])
+                if images:
+                    try:
+                        await asyncio.to_thread(_check_images, images)
+                    except SteerRejected as error:
+                        await self._save(receipt, status="failed", error=str(error))
+                        continue
+                if self.closed:
+                    return None
+                # Keep the paths next to their own text when several steers share a turn.
+                parts.append(with_local_files(receipt["text"], images))
+                self.batch.append(identifier)
+                await self._save(receipt, status="sending")
+            if not self.batch:
+                self.closed = True
+                self.ready.set()
+                return None
+            return "\n\n".join(parts), list(self.batch)
+
+    @property
+    def batch_text(self):
+        return "\n\n".join(self.records[key]["text"] for key in self.batch)
+
+    @property
+    def batch_attachments(self):
+        return [image for key in self.batch for image in self.records[key].get("attachments", [])]
 
     async def boundary_received(self):
         if not self.batch:

@@ -6107,9 +6107,13 @@
     "zh-CN": "立即插入（{p0} Enter）",
     "en": "Steer now ({p0} Enter)"
   },
-  "conversation.steer_without_attachments": {
-    "zh-CN": "带附件的消息只能排队",
-    "en": "Messages with attachments can only be queued"
+  "conversation.steer_images_as_paths": {
+    "zh-CN": "图片超限，已改用本地路径。请保留原文件，方便助手读取。",
+    "en": "Images exceeded the limit. Sent local paths instead. Keep the files available for the assistant."
+  },
+  "conversation.steer_images_only": {
+    "zh-CN": "插话支持 PNG、JPEG、GIF 和 WebP 图片。其他附件请排队发送。",
+    "en": "Steer supports PNG, JPEG, GIF and WebP images. Queue other files instead."
   },
   "conversation.stop_hint": {
     "zh-CN": "停止（输入框为空时按 Esc）",

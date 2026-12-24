@@ -222,3 +222,87 @@ def test_message_sent_once_the_reply_is_complete_is_reported_undelivered(tmp_pat
         assert task.client.written == [] and task.client.prompts == ["work"]
 
     asyncio.run(scenario())
+
+
+def test_steered_image_travels_with_text_but_only_the_chip_is_saved(tmp_path, monkeypatch):
+    import base64
+    from pathlib import Path
+
+    async def scenario():
+        task = Task(tmp_path, monkeypatch)
+        await task.start(_runs())
+        picture = Path(__file__).resolve().parents[2] / "ui/public/cleo.png"
+        encoded = base64.b64encode(picture.read_bytes()).decode()
+        chip = {"name": picture.name, "path": str(picture), "size": picture.stat().st_size,
+                "mimeType": "image/png", "thumbnail": "data:image/png;base64,AA"}
+        params = dict(thread_id="task", run_id="run-1", request_id="picture", text="看这张图",
+                      attachments=[{**chip, "base64": encoded}])
+        receipt = await task.service.steer_run(**params)
+        assert receipt["attachments"] == receipt["steer"]["attachments"] == [chip]
+        await task.until(lambda: len(task.client.written) == 1)
+        assert task.client.written[0]["message"]["content"] == [
+            {"type": "text", "text": "看这张图"},
+            {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                         "data": encoded}},
+        ]
+        await task.feed(_ran(), *task.client.replay(0))
+        await task.until(lambda: task.status("picture") == "received")
+        assert (await task.service.steer_run(**params))["steer"]["status"] == "received"
+        with pytest.raises(ValueError, match="另一条指令"):
+            await task.service.steer_run(**{**params, "attachments": []})
+        assert len(task.client.written) == 1
+        await task.feed(_says("OK"), _result("OK"))
+        await asyncio.wait_for(task.run, 3)
+        log = task.service.store.read_events("task")
+        assert encoded not in str(log)
+        saved = await task.service.load_thread(thread_id="task")
+        steered = [item for item in saved["items"] if item.get("steer")]
+        assert len(steered) == 1 and steered[0]["attachments"] == [chip]
+        assert steered[0]["content"] == "看这张图"
+
+    asyncio.run(scenario())
+
+
+def test_large_image_steer_explicitly_reports_path_delivery(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from cleo.integrations.harnesses import claude
+
+    monkeypatch.setattr(claude, "CLAUDE_MESSAGE_BUFFER_BYTES", 100_000)
+
+    async def scenario():
+        task = Task(tmp_path, monkeypatch)
+        await task.start(_runs())
+        picture = Path(__file__).resolve().parents[2] / "ui/public/cleo.png"
+        chip = {"name": picture.name, "path": str(picture), "size": picture.stat().st_size,
+                "mimeType": "image/png"}
+        await task.service.steer_run(thread_id="task", run_id="run-1", request_id="large",
+                                     text="compare", attachments=[chip])
+        await task.until(lambda: len(task.client.written) == 1)
+        assert task.client.written[0]["message"]["content"] == (
+            f"compare\n\nAttached local files:\n- {picture}"
+        )
+        await task.feed(_ran(), *task.client.replay(0))
+        await task.until(lambda: task.status("large") == "received")
+        await task.feed(_says("OK"), _result("OK"))
+        await asyncio.wait_for(task.run, 3)
+        history = await task.service.load_thread(thread_id="task")
+        item, = [item for item in history["items"] if item.get("steer")]
+        assert item["content"] == "compare"
+        assert item["steer"]["imagesAsPaths"] is True
+        assert item["attachments"] == [chip]
+        assert len(task.client.written) == 1
+
+    asyncio.run(scenario())
+
+
+def test_claude_size_policy_counts_base64_and_the_combined_message(monkeypatch):
+    from cleo.integrations.harnesses.claude import _steer_needs_paths
+
+    monkeypatch.delenv("CLAUDE_CODE_USE_BEDROCK", raising=False)
+    assert not _steer_needs_paths("test", [{"size": 6_000_000}])
+    assert _steer_needs_paths("test", [{"size": 7_500_001}])
+    assert _steer_needs_paths("test", [{"size": 6_000_000}] * 5)
+    monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", "1")
+    assert _steer_needs_paths("test", [{"size": 4_000_000}])
+    assert not _steer_needs_paths("test", [{"size": 3_000_000}])

@@ -270,10 +270,6 @@ export function ThreadSidebar({
     return (
       <section className={`folder-group ${worktree ? "worktree-group" : ""}`} key={group.project.id} data-project-id={group.project.id} aria-label={folderLabel}>
         <div className={`folder-group-header${menu ? " adjusting" : ""}`}>
-          <button className="folder-add" type="button" aria-label={create} title={create}
-            onClick={() => onStartThread(group.project.id)} data-testid="new-thread-in-project">
-            <Plus size={15} />
-          </button>
           <button className="folder-group-toggle" type="button" aria-expanded={open} title={group.project.path}
             onClick={() => toggleCollapsed(group.project.id)}>
             {worktree ? <GitBranch size={13} /> : open ? <FolderOpen size={14} /> : <Folder size={14} />}
@@ -294,6 +290,10 @@ export function ThreadSidebar({
               <SlidersHorizontal size={14} />
             </button>
           ) : null}
+          <button className="folder-add" type="button" aria-label={create} title={create}
+            onClick={() => onStartThread(group.project.id)} data-testid="new-thread-in-project">
+            <Plus size={15} />
+          </button>
           {menu && <RowMenu menu={menu} label={folderLabel} alignRight
             onArchive={onArchiveProject ? () => onArchiveProject(group.project) : undefined}
             archiveBlocked={projectBusy} onClose={() => setFolderMenu(null)}
