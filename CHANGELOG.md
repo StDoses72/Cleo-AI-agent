@@ -2,6 +2,13 @@
 
 User-visible changes in each Cleo release. Each version links to its full release notes in [docs/releases](docs/releases/). Releases before v0.8.0 are on [GitHub Releases](https://github.com/StDoses72/Cleo-AI-agent/releases).
 
+## [1.1.0](docs/releases/v1.1.0.md) — 2026-12-24
+
+- Work with sessions and browser pages in one tab strip. Drag to group, replace a pane or swap sides.
+- Select page elements, send a box selection as one reference and optionally track changes until you send.
+- Browse Git history in the right Inspector with a color legend, merge parents and automatic loading.
+- Improve inline demo guidance and keep long Swarm work running across MCP progress replies. Recognize installed Antigravity and Kimi clients.
+
 ## [1.0.4](docs/releases/v1.0.4.md) — 2026-12-24
 
 - Steer a running task with images and text from the composer or the queue. Restore both together after a failed submission.

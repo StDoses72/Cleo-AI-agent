@@ -8,6 +8,7 @@ import {
 import { cleoToolGroup } from "../cleo-tools.mjs";
 import type { Thread, TimelineItem } from "../types";
 import type { BrowserTabState, ComputerMode, ComputerSegment, ComputerState, ComputerThreadState, UserBrowserTab } from "../computer-types";
+import { ElementPickerButton } from "./ElementReferences";
 import "./computer-panel.css";
 
 export function isComputerTool(item: TimelineItem): item is Extract<TimelineItem, { type: "tool" }> {
@@ -19,12 +20,12 @@ type ComputerAction = Parameters<NonNullable<NonNullable<Window["cleoDesktop"]>[
 const MODE_ICON: Record<ComputerMode, typeof Globe> = { browser: Globe, user: AppWindow, host: Monitor };
 const modeName = (mode: ComputerMode) => tr(MODE_LABEL_KEYS[mode]);
 
-const MODAL_SELECTOR = "dialog[open], .setup-overlay, .command-palette, .overlay-backdrop, .settings-modal";
+const MODAL_SELECTOR = "dialog[open], .setup-overlay, .command-palette, .overlay-backdrop, .settings-modal, .surface-popover, .all-tabs, .inspector-resizing, [role=dialog]";
 
 /** Purpose: Hide native browser views while a Cleo modal is actually visible.
  * Input: The mounted DOM, including retained closed dialogs. Output: Visible-modal state.
  */
-function useModalOpen() {
+export function useModalOpen() {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const check = () => setOpen(Array.from(document.querySelectorAll(MODAL_SELECTOR)).some(element =>
@@ -133,7 +134,7 @@ export function ComputerPanel({ thread, running, onStop }: { thread: Thread | nu
   const turnRunning = Boolean(entry?.running ?? running);
   // Only the target the agent is using now is shown; after the turn, a summary of what it did.
   const mode: ComputerMode | null = turnRunning && segment ? segment.mode : turnRunning && entry && entry.mode !== "browser" ? entry.mode : null;
-  const showBuiltIn = mode === "browser" || (!mode && Boolean(browser?.tabs.length || browser?.hibernated));
+  const showBuiltIn = !state?.browser.contexts && (mode === "browser" || (!mode && Boolean(browser?.tabs.length || browser?.hibernated)));
   const showSummary = !mode && segments.length > 0;
   const target = mode === "host" ? "desktop" : mode === "user" ? "user" : "browser";
   const control = mode === "user" ? entry?.userControl ?? "agent" : state?.control[target] ?? "agent";
@@ -243,7 +244,8 @@ function UserBrowserTarget({ threadId, entry, state, userTarget, picking, onPick
 }
 
 /** Cleo's own browser: tabs, address bar and the native page view placed over the viewport. */
-function BuiltInBrowser({ threadId, browser, state, act, agentActive, visible, expanded }: {
+export function BuiltInBrowser({ threadId, browser, state, act, agentActive, visible, expanded, deckTab, targetId }: {
+  deckTab?: string; targetId?: string;
   threadId: string | null; browser: ComputerState["browser"] | null; state: ComputerState | null;
   act: (action: ComputerAction, params?: Record<string, unknown>) => Promise<unknown>; agentActive: boolean; visible: boolean; expanded: boolean;
 }) {
@@ -253,14 +255,14 @@ function BuiltInBrowser({ threadId, browser, state, act, agentActive, visible, e
   const [showDownloads, setShowDownloads] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
   const lastRect = useRef("");
-  const activeTab = browser?.tabs.find(tab => tab.id === browser.activeTabId) ?? null;
+  const activeTab = browser?.tabs.find(tab => tab.id === (deckTab ?? browser.activeTabId)) ?? null;
   const hibernated = browser?.hibernated ?? null;
-  const browserAction = (action: string, params: Record<string, unknown> = {}) => act("browser", { threadId, action, ...params });
+  const browserAction = (action: string, params: Record<string, unknown> = {}) => act("browser", { threadId, action, ...(deckTab ? { tabId: deckTab } : {}), ...params });
 
   // Keep the native browser view exactly over the viewport placeholder.
   useLayoutEffect(() => {
     const bridge = window.cleoDesktop;
-    if (!bridge?.computer) return;
+    if (!bridge?.computer || deckTab) return;
     const element = viewport.current;
     const report = () => {
       const rect = visible && element && !document.hidden ? element.getBoundingClientRect() : null;
@@ -286,7 +288,7 @@ function BuiltInBrowser({ threadId, browser, state, act, agentActive, visible, e
       lastRect.current = "";
       void bridge.computer?.("viewport", { rect: null, threadId }).catch(() => {});
     };
-  }, [visible, expanded, threadId]);
+  }, [visible, expanded, threadId, deckTab]);
 
   useEffect(() => {
     if (!editingAddress) setAddress(activeTab?.url === "about:blank" ? "" : activeTab?.url ?? "");
@@ -302,7 +304,7 @@ function BuiltInBrowser({ threadId, browser, state, act, agentActive, visible, e
   };
 
   return <>
-    <div className="browser-tabs" role="tablist" aria-label={tr("computerpanel.browser_tabs")}>
+    {!deckTab && <div className="browser-tabs" role="tablist" aria-label={tr("computerpanel.browser_tabs")}>
       {browser?.tabs.map(tab => <div key={tab.id} role="tab" aria-selected={tab.id === browser.activeTabId}
         className={`browser-tab ${tab.id === browser.activeTabId ? "active" : ""}`}>
         <button type="button" className="browser-tab-title" title={tab.url} onClick={() => void browserAction("activate", { tabId: tab.id })}>
@@ -311,14 +313,16 @@ function BuiltInBrowser({ threadId, browser, state, act, agentActive, visible, e
         <button type="button" className="browser-tab-close" aria-label={tr("computerpanel.close_value", { p0: tabLabel(tab) })} onClick={() => void browserAction("close", { tabId: tab.id })}><X size={11} /></button>
       </div>)}
       <button type="button" className="browser-tab-new" aria-label={tr("computerpanel.new_tab_2")} onClick={() => void browserAction("newTab")}><Plus size={13} /></button>
-    </div>
+    </div>}
     <form className="browser-toolbar" onSubmit={navigate}>
       <button type="button" className="icon-button" aria-label={tr("computerpanel.back")} disabled={!activeTab?.canGoBack} onClick={() => void browserAction("back")}><ArrowLeft size={14} /></button>
       <button type="button" className="icon-button" aria-label={tr("computerpanel.forward")} disabled={!activeTab?.canGoForward} onClick={() => void browserAction("forward")}><ArrowRight size={14} /></button>
       <button type="button" className="icon-button" aria-label={activeTab?.loading ? tr("computerpanel.stop_loading") : tr("computerpanel.refresh")} disabled={!activeTab}
         onClick={() => void browserAction(activeTab?.loading ? "stop" : "reload")}>{activeTab?.loading ? <X size={14} /> : <RotateCw size={14} />}</button>
-      <input aria-label={tr("computerpanel.address_bar")} value={address} placeholder={tr("computerpanel.enter_a_url_localhost_3000_or_a_search")} spellCheck={false}
+      <input disabled={!!deckTab && !!hibernated} aria-label={tr("computerpanel.address_bar")} value={address} placeholder={tr("computerpanel.enter_a_url_localhost_3000_or_a_search")} spellCheck={false}
         onFocus={() => setEditingAddress(true)} onBlur={() => setEditingAddress(false)} onChange={event => setAddress(event.target.value)} />
+      {deckTab && threadId && targetId && <ElementPickerButton threadId={threadId} tabId={deckTab}
+        targetId={targetId} disabled={!activeTab || activeTab.loading || activeTab.url === "about:blank"} />}
       {activeTab && activeTab.zoom !== 1 && <button type="button" className="browser-zoom" title={tr("computerpanel.reset_zoom_to_100")}
         onClick={() => void browserAction("zoomReset")}>{Math.round(activeTab.zoom * 100)}%</button>}
       <button type="button" className="icon-button" aria-label={tr("computerpanel.downloads")} onClick={() => setShowDownloads(value => !value)}>

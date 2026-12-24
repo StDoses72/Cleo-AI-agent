@@ -301,3 +301,104 @@ test("checkout picker follows Git, lists linked worktrees and only switches avai
     assert.equal((await handle("checkout", { root: path })).branch, "feature/tree");
   } finally { repo.cleanup(); }
 });
+
+test("Git Graph pages preserve merge rails, worktree HEAD, refs and literal paths without touching the index", async () => {
+  const { layoutGraph } = await import("../src/components/gitGraph.ts");
+  const { root, git, cleanup } = await repository();
+  const other = mkdtempSync(join(tmpdir(), "cleo-graph-worktree-"));
+  const handle = createSourceControl();
+  try {
+    const initial = await git("rev-parse", "HEAD");
+    await git("switch", "-c", "feature");
+    const name = "提交 1.txt";
+    writeFileSync(join(root, name), "feature\n");
+    writeFileSync(join(root, "image.bin"), Buffer.from([0, 1, 2]));
+    await git("add", "--", name, "image.bin");
+    await git("commit", "-m", "add feature");
+    const feature = await git("rev-parse", "HEAD");
+    await git("tag", "-a", "v1.0.1", "-m", "release");
+    await git("switch", "main");
+    writeFileSync(join(root, "app.txt"), "two\n");
+    await git("commit", "-am", "edit main");
+    const main = await git("rev-parse", "HEAD");
+    await git("merge", "--no-ff", "feature", "-m", "Merge branch 'feature'");
+    const head = await git("rev-parse", "HEAD");
+    await git("worktree", "add", "-b", "topic", other, initial);
+    await git("-C", other, "commit", "--allow-empty", "-m", "unmerged");
+    const topic = await git("-C", other, "rev-parse", "HEAD");
+    writeFileSync(join(root, "app.txt"), "staged\n");
+    await git("add", "app.txt");
+    const index = readFileSync(join(root, ".git", "index"));
+
+    const ids = [initial, feature, main, head, topic];
+    const commits = [];
+    let cursor = null, firstPage, rails = [];
+    do {
+      const page = await handle("gitHistory", { root, cursor, limit: 1 });
+      assert.equal(page.branch, "main");
+      assert.equal(page.head, head);
+      assert.equal(page.commits.length, 1);
+      commits.push(...page.commits);
+      assert.ok(commits.length <= ids.length);
+      const { rows } = layoutGraph(commits, head, "main");
+      const keys = rows.map(r => [r.track, ...r.incoming, ...r.outgoing, ...r.through].map(t => [t.id, t.column, t.color]));
+      assert.deepEqual(keys.slice(0, rails.length), rails, "next page must not change earlier positions or colors");
+      rails = keys;
+      cursor = page.cursor;
+      firstPage ??= cursor;
+    } while (cursor);
+    assert.deepEqual(commits.map(c => c.sha).sort(), ids.sort());
+    assert.deepEqual(commits.find(c => c.sha === head).parents, [main, feature]);
+    assert.deepEqual(commits.find(c => c.sha === feature).refs, [
+      { type: "branch", name: "feature" }, { type: "tag", name: "v1.0.1" },
+    ]);
+    const { rows } = layoutGraph(commits, head, "main");
+    const split = rows.find(r => r.commit.sha === head).outgoing;
+    assert.equal(split.length, 2);
+    assert.notEqual(split[0].color, split[1].color);
+    assert.equal(rows.find(r => r.commit.sha === feature).track, split[1]);
+    assert.equal(rows.find(r => r.commit.sha === initial).incoming.length, 3);
+
+    const detail = await handle("gitCommit", { root, sha: head });
+    assert.equal(detail.totalFiles, 2);
+    assert.deepEqual(detail.files.find(f => f.path === name), { path: name, status: "A", additions: 1, deletions: 0, binary: false });
+    assert.equal(detail.files.find(f => f.path === "image.bin").binary, true);
+    assert.match((await handle("gitPatch", { root, sha: head, path: name })).patch, /\+feature/);
+    assert.equal((await handle("gitPatch", { root, sha: head, path: "*.txt" })).patch, "");
+    assert.equal((await handle("gitCommit", { root, sha: initial })).files[0].path, "app.txt");
+    assert.equal((await handle("gitCommit", { root, sha: topic })).totalFiles, 0);
+    assert.deepEqual(readFileSync(join(root, ".git", "index")), index);
+    const linked = await handle("gitHistory", { root: other });
+    assert.equal(linked.branch, "topic");
+    assert.equal(linked.head, topic);
+    await git("-C", other, "switch", "--detach", initial);
+    const detached = await handle("gitHistory", { root: other });
+    assert.equal(detached.head, initial);
+    assert.equal(detached.branch, null);
+    await git("tag", "lightweight", initial);
+    assert.equal((await handle("gitHistory", { root, cursor: firstPage })).stale, true, "old page labels cannot survive a tag change");
+    const fresh = await handle("gitHistory", { root, limit: 1 });
+    await git("commit", "-m", "new head");
+    assert.equal((await handle("gitHistory", { root, cursor: fresh.cursor })).stale, true);
+  } finally {
+    rmSync(other, { recursive: true, force: true });
+    cleanup();
+  }
+});
+
+test("Git Graph distinguishes new projects from empty repositories and rejects invalid reads", async () => {
+  const root = mkdtempSync(join(tmpdir(), "cleo-graph-empty-"));
+  const handle = createSourceControl();
+  try {
+    assert.deepEqual(await handle("gitHistory", { root }), { repository: false, commits: [], cursor: null });
+    await runCommand("git", ["init", "--initial-branch=main"], { cwd: root });
+    assert.deepEqual(await handle("gitHistory", { root }), { repository: true, branch: "main", head: null, commits: [], cursor: null });
+    await assert.rejects(handle("gitHistory", { root: "." }), /directory/);
+    await assert.rejects(handle("gitHistory", { root, cursor: { tail: "--all", offset: 3 } }), /commit ID/);
+    await assert.rejects(handle("gitHistory", { root, limit: 50000 }), /page size/);
+    await assert.rejects(handle("gitCommit", { root, sha: "HEAD~1" }), /commit ID/);
+    await assert.rejects(handle("gitPatch", { root, sha: "a".repeat(40), path: "../escape" }), /path/);
+    await assert.rejects(handle("gitPatch", { root, sha: "a".repeat(40), path: "C:\\escape" }), /path/);
+    await assert.rejects(handle("toString", {}), /Unsupported/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

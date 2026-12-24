@@ -1,3 +1,4 @@
+import { useElementReferences, ElementReferences, splitElementMessage, SentElementReferences } from "./ElementReferences";
 import { CheckoutPicker, type CheckoutActions } from "./CheckoutPicker";
 import { t as tr, translator } from "../../electron/i18n.mjs";
 import { VirtualTimeline } from "./VirtualTimeline";
@@ -151,7 +152,7 @@ interface ConversationProps {
   onToggleSidebar: () => void;
   onToggleInspector: () => void;
   onOpenCommand: () => void;
-  onSend: (prompt: string) => void;
+  onSend: (prompt: string, onSubmitted?: () => void) => void;
   queuedMessages?: QueuedMessage[];
   onSteerQueued?: (id: string) => void;
   onSendQueued?: (id: string) => void;
@@ -1433,8 +1434,11 @@ function MessageText({ item, threadId, projectPath, onOpenPath, onEdit, onReveal
     finally { setBusy(false); }
   };
 
+  const message = item.role === "user" ? splitElementMessage(text) : { text, elements: "" };
   return <div className="message-text" ref={article}>
-    {draft === null ? <div className="message-copy"><MarkdownContent content={text} projectPath={projectPath} onOpenPath={onOpenPath}
+    {draft === null ? <div className="message-copy">
+      {message.elements && <SentElementReferences content={message.elements} />}
+      <MarkdownContent content={message.text} projectPath={projectPath} onOpenPath={onOpenPath}
       demos={item.role !== "assistant" ? undefined : loading ? "pending" : "ready"} /></div>
       : <div className="message-edit"><textarea aria-label={tr("conversation.edit_message")} autoFocus value={draft} disabled={busy}
           onChange={event => setDraft(event.target.value)}
@@ -2023,6 +2027,7 @@ function Composer({
 > & { steerReady?: boolean; drafting?: boolean; worktree?: ConversationProps["worktree"]; usage?: Usage;
   onListFiles?: ConversationProps["onListFiles"]; fileListKey?: string; onSteerDraft?: ConversationProps["onSteerDraft"];
   computerThreadId?: string | null }) {
+  const elementRefs = useElementReferences(computerThreadId || "draft:" + activeProjectId);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [preparingFiles, setPreparingFiles] = useState(0);
   // @-mentions: the caret position, the project's file list (read once per project) and the menu.
@@ -2056,12 +2061,16 @@ function Composer({
   const submit = () => {
     const content = prompt.trim() || (attachments.length ? tr("conversation.please_analyze_these_attachments") : "");
     // A workflow is started with a task: the chip alone is not sent.
-    if (!content || preparingFiles || sendBlocked || (/^\/workflow \S+$/.test(content) && workflows.length)) return;
-    onSend(content);
+    if ((!content && !elementRefs.summary) || preparingFiles || sendBlocked || (/^\/workflow \S+$/.test(content) && workflows.length)) return;
+    if (elementRefs.summary && /^\/(workflow|swarm)(\s|$)/.test(content)) {
+      setAttachmentError(tr("tabs.remove_before_command"));
+      return;
+    }
+    onSend(elementRefs.compose(content), elementRefs.summary ? () => { void elementRefs.clear(); } : undefined);
   };
   const boundarySteer = runtime.steerMode === "boundary";
   const steerLabel = boundarySteer ? tr("conversation.send_next_turn") : tr("conversation.steer_now");
-  const canSteer = running && Boolean(runtime.steerMode) && Boolean(steerReady);
+  const canSteer = !elementRefs.summary && running && Boolean(runtime.steerMode) && Boolean(steerReady);
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     if (mentionOpen && !event.shiftKey && (fileMatches.length || event.key === "Escape")) {
@@ -2226,6 +2235,7 @@ function Composer({
         onResolve={onResolveApproval}
       />
       <ComputerApprovals threadId={computerThreadId} />
+      <ElementReferences refsState={elementRefs} />
       <div
         className={`composer ${running ? "running" : ""} ${draggingFiles ? "dragging-files" : ""}`}
         data-testid="composer"
@@ -2416,7 +2426,7 @@ function Composer({
             type="button"
             aria-label={running ? tr("conversation.add_to_queue") : tr("conversation.send")}
             title={sendBlocked || (running ? tr("conversation.add_to_queue_enter") : tr("conversation.send_enter"))}
-            disabled={Boolean(sendBlocked) || Boolean(preparingFiles) || (!prompt.trim() && attachments.length === 0)}
+            disabled={Boolean(sendBlocked) || Boolean(preparingFiles) || (!prompt.trim() && attachments.length === 0 && !elementRefs.summary)}
             onClick={submit}
             data-testid={running ? "queue-button" : "send-button"}
           >

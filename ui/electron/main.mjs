@@ -384,7 +384,7 @@ app.whenReady().then(async () => {
   // A desktop launch hands the app a short PATH: `gh` (and a git newer than the system's) is looked
   // for in the folders the harnesses are found in, such as Homebrew's.
   const sourceControl = createSourceControl({ run: (file, args, options = {}) => runCommand(file, args,
-    { ...options, env: { ...process.env, PATH: backend.runtimePath(backend.runtimePaths()) } }) });
+    { ...options, env: { ...process.env, ...options.env, PATH: backend.runtimePath(backend.runtimePaths()) } }) });
   ipcMain.handle("cleo:git", (event, op, params = {}) => {
     if (!trustedPreviewSender(event, appUrl)) throw new Error(tr("main.the_file_sidebar_is_available_only_to_cleo_s_main_window"));
     return sourceControl(String(op), params && typeof params === "object" ? params : {});

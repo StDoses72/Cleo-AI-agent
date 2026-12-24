@@ -32,7 +32,7 @@ def _served_instructions(command: str, args: list[str], cwd) -> str:
 
 
 def _assert_demo_format(text: str) -> None:
-    for term in ("cleo-demo", "self-contained HTML", "no network", "256 KB"):
+    for term in ("prefer a working inline demo", "skip the demo", "implement it in the project", "cleo-demo", "self-contained HTML", "no network", "256 KB"):
         assert term in text
     assert re.search(r"top[ -]level", text)  # a fence nested in a list never closes for Cleo
 

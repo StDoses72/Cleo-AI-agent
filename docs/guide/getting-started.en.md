@@ -33,7 +33,9 @@ Then ask for a change, and open **Changes** to read the diff, comment, and commi
 
 Open a task from the sidebar to add a tab. Tabs are grouped by project folder. Select the folder name to collapse the group. A dashed blue outline marks a worktree created by Cleo. Right-click a tab to pin it. Closing a tab keeps the conversation and any running task.
 
-Drag another task from the sidebar to the right edge of the conversation to open a second pane. Drag the divider to resize the panes or double-click it for equal widths. Choose **Merge panes** at the top right to return to one pane. Moving a tab or group keeps its working directory. Tasks in the same directory can still edit the same files.
+Select **+** at the top right to add a session or a standalone page. Hover over a group for its own **+**, or drag a page into the group. **All tabs** searches titles, URLs, projects and branches.
+
+Drag a session or page to either edge to split the workspace. With both panes open, drop a tab onto the pane to replace. Its previous tab stays open. Drag a visible tab onto the opposite pane to swap them. Drag the divider to resize the panes or double-click it for equal widths. Choose **Merge panes** at the top right to return to one pane. Moving a tab or group keeps its working directory. Tasks in the same directory can still edit the same files.
 
 You can compose and send messages independently. The blue indicator marks the pane that controls the inspector and approval shortcuts.
 

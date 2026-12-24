@@ -2,6 +2,7 @@
 
 import asyncio
 import math
+import re
 import uuid
 from contextlib import ExitStack, suppress
 from pathlib import Path
@@ -173,6 +174,16 @@ class RoutingService:
             return unavailable("empty_prompt")
         if not settings or not settings.enabled or provider not in self.adapter.providers:
             return unavailable("provider_unavailable")
+        # agy models prints CLI aliases such as gemini-4-neon-high. Its ACP
+        # session exposes the model and thought_level as separate controls.
+        agy = settings.type == "acp" and Path(settings.options.command).stem.lower() == "agy"
+        if agy and model and (alias := re.fullmatch(
+            r"(.+)[-:](none|minimal|low|medium|high|xhigh|max)", model,
+        )):
+            if effort and effort != alias[2]:
+                return unavailable("model_unsupported")
+            model, effort = alias.groups()
+            selected.update(model=model, effort=effort)
         if not parent.get("cwd") or not Path(parent["cwd"]).is_dir():
             return unavailable("workspace_unavailable")
         try:
@@ -252,8 +263,10 @@ class RoutingService:
                 native = await self.adapter.update_session_options(session.id, **options)
                 if any(getattr(native, key) != value for key, value in permissions.items()):
                     raise ValueError("Worker cannot preserve parent permissions")
-                if model and native.model and native.model != model:
+                if model and (agy or native.model) and native.model != model:
                     raise ValueError("model_unsupported: requested model changed")
+                if agy and effort and native.effort != effort:
+                    raise ValueError("model_unsupported: requested thinking level changed")
                 selected.update(model=native.model or model, effort=native.effort or effort)
                 attempt["candidate_id"] = candidate_id(
                     provider, selected["model"] or "default", selected["effort"])

@@ -1,5 +1,8 @@
 """Local, advisory Artificial Analysis evidence for a Swarm coordinator."""
 
+import shutil
+from pathlib import Path
+
 from cleo.routing.benchmarks import AA_SOURCE, CacheView
 from cleo.routing.catalog import CandidateCatalog, candidate_id
 from cleo.routing.context import reference_records
@@ -72,9 +75,29 @@ def _card(candidate, snapshot):
     }
 
 
+def _local_providers(service, registered):
+    """Include installed ACP presets before the first standalone session.
+
+    Check executable paths only. Login and model support are still unknown.
+    """
+    providers = dict(getattr(getattr(service, "productivity", None), "providers", {}))
+    for name, settings in getattr(service, "providers", {}).items():
+        if (name in providers or name not in registered or not settings.enabled
+                or settings.type != "acp"):
+            continue
+        path = None
+        if name == "antigravity":
+            from cleo.integrations.subscriptions import runtime_environment
+
+            path = runtime_environment()["PATH"]
+        if shutil.which(settings.options.command, path=path):
+            providers[name] = settings
+    return providers
+
+
 def _cards(service, snapshot, overrides):
-    providers = getattr(getattr(service, "productivity", None), "providers", {})
     registered = getattr(getattr(service, "adapter", None), "providers", ())
+    providers = _local_providers(service, registered)
     parent = {}
     if getattr(service, "store", None) and getattr(service, "parent_session_id", None):
         parent = service.store.load_manifest(service.parent_session_id)
@@ -90,9 +113,13 @@ def _cards(service, snapshot, overrides):
         backend = getattr(settings, "type", None)
         choices = dict.fromkeys(m for m in models if isinstance(m, str) and m.strip())
         if not choices:
+            hint = {}
+            if backend == "acp" and Path(settings.options.command).stem.lower() == "agy":
+                hint["guidance"] = ("Local agy CLI (Gemini). Use ACP model and effort separately "
+                                    "or the full model ID from agy models.")
             yield {"provider": provider, "backend": backend, "model": None, "effort": None,
-                   "reference_grade": "unmatched", "reference_status": "provider_default",
-                   "references": []}
+                   "available": None, "reference_grade": "unmatched",
+                   "reference_status": "provider_default", "references": [], **hint}
         for model in choices:
             if model in checked:
                 for candidate in checked[model]:

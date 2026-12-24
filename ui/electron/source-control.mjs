@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, app
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { countChecks, createGitHubReads } from "./github.mjs";
+import { createHistoryReads } from "./git-history.mjs";
 
 const COMMAND_TIMEOUT_MS = 60_000;
 const NETWORK_TIMEOUT_MS = 120_000;
@@ -408,9 +409,9 @@ export function createSourceControl({ run = runCommand } = {}) {
   }
 
   const ops = { status, root, checkout, checkoutOptions, switchBranch, revertFile, revertHunk, commit, push, createPullRequest, pullRequest, listFiles, createWorktree, removeWorktree,
-    ...createGitHubReads({ run, checkedRoot }) };
+    ...createGitHubReads({ run, checkedRoot }), ...createHistoryReads({ run, checkedRoot, insideGitFolder }) };
   return async function handle(op, params = {}) {
-    const action = ops[op];
+    const action = Object.hasOwn(ops, op) ? ops[op] : undefined;
     if (!action) throw new Error(`Unsupported source-control operation: ${op}`);
     return action(params && typeof params === "object" ? params : {});
   };

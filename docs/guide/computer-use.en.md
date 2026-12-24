@@ -14,7 +14,7 @@ Both browser targets work in the background, so you can keep using your mouse an
 
 ## The Computer tab
 
-The **Computer** tab on the right shows the current target, what the agent is doing, and recent actions with their timing.
+For the browser extension and the local desktop, the **Computer** tab on the right shows the target and recent activity. The built-in browser opens in the workspace with takeover and stop controls above the page.
 
 - **Take over**: the agent pauses at once. Clicking in the built-in browser view, or working in the target tab, also takes over.
 - **Return control to AI**: the agent takes a new screenshot and continues.
@@ -24,7 +24,17 @@ Permission requests appear above the message box, like other approvals.
 
 ## Built-in browser
 
-Each task has its own browser with separate tabs, sign-ins, and downloads. You and the agent use the same view.
+Each task has its own browser with separate tabs, sign-ins, and downloads. You and the agent use the same view. Select **+ → Browser** at the top right or ask the agent to open a page. Moving a page into another project group preserves its original session, sign-in and permissions. A page opened before a conversation exists uses temporary storage.
+
+### Send page elements to chat
+
+1. Choose **Select** in the built-in browser. Click an element, drag it into the composer, or draw a box. A box includes elements whose center or at least half of their area is inside it. One box creates one group.
+2. Expand the group to inspect or remove items. Optionally track an element to include its last six changes. Check the preview for private information before sending.
+3. Sending ends tracking. Navigation detaches references and replacing a node does not silently select its replacement. Each message can include up to 20 elements.
+
+This works on ordinary websites. The picker reads the visible top-level page and skips forms, editable areas, embedded frames and canvases.
+
+### Browsing and downloads
 
 - The address bar accepts URLs, development servers such as `localhost:5173`, and searches.
 - Sign-ins are stored with the task, survive restarts, and are cleared when you delete the task.

@@ -195,12 +195,13 @@ try {
     }
     throw new Error(`No frame for demo ${id}`);
   };
-  /** A2: switch scenes and scroll the list by wheel, inside the reply. */
-  const interact = async (frame, label) => {
+  const switchToSceneB = async (frame, label) => {
     const element = await frame.frameElement();
     await element.scrollIntoViewIfNeeded();
     // The frame takes its reported height after it loads; click once the reply has stopped moving.
+    const deadline = Date.now() + 8000;
     for (let last = "", same = 0; same < 3; await page.waitForTimeout(100)) {
+      assert.ok(Date.now() < deadline, `${label}: frame bounds did not settle`);
       const box = JSON.stringify(await element.boundingBox());
       same = box === last ? same + 1 : 0;
       last = box;
@@ -208,6 +209,10 @@ try {
     await frame.locator("#scene-b").click();
     assert.equal(await frame.evaluate(() => document.body.dataset.scene), "b", `${label}: scene B did not apply`);
     assert.equal(await frame.locator("#label").textContent(), "提问靠近底部");
+  };
+  /** A2: switch scenes and scroll the list by wheel, inside the reply. */
+  const interact = async (frame, label) => {
+    await switchToSceneB(frame, label);
     await frame.locator("#scene-a").click();
     assert.equal(await frame.evaluate(() => document.body.dataset.scene), "a", `${label}: scene A did not apply`);
     const before = await frame.evaluate(() => document.getElementById("list").scrollTop);
@@ -387,7 +392,7 @@ try {
   assert.equal((await loads("live")).length, 0, "A5: an open fence runs no script");
   await live(`开始\n\n${fence}cleo-demo\n${html}\n${fence}`);
   const liveFrame = await demoFrame("live");
-  await liveFrame.locator("#scene-b").click();
+  await switchToSceneB(liveFrame, "A5 before streaming");
   await liveFrame.evaluate(() => { window.state = "kept"; });
   let streamed = `开始\n\n${fence}cleo-demo\n${html}\n${fence}\n\n后续`;
   for (let i = 0; i < 20; i++) { streamed += ` 第${i}段 $x_${i}$`; await live(streamed); }

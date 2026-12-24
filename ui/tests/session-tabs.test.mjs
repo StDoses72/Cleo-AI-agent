@@ -52,3 +52,27 @@ test("moving a lone tab never creates a duplicate or an empty pane", () => {
   assert.deepEqual(open(next, "b"), next);
   assert.equal(closeTab(next, "a").focus, 0);
 });
+
+import { activate, dropInto, sessionLayout, single, putAt } from "../src/workspace-layout.ts";
+
+test("drag replaces one slot or swaps two, keeping sessions and page identities separate", () => {
+  const pageA = "@browser:a:t1", pageB = "@browser:b:t1";
+  const tabs = start("a","b","c");
+  const original = activate(single("a"),pageA);
+  assert.deepEqual(original.ids,["a",pageA]);
+  const paired = dropInto(original,pageB,"right");
+  assert.deepEqual(paired.ids,["a",pageB]);
+  const swapped = dropInto(paired,"a","right");
+  assert.deepEqual(swapped.ids,[pageB,"a"]);
+  assert.deepEqual(activate(swapped,pageA).ids,[pageA,"a"]);
+  assert.deepEqual(activate(swapped,"b").ids,[pageB,"b"]);
+  const both = dropInto(swapped,pageA,"right");
+  const native = sessionLayout(tabs,both);
+  assert.equal(selectedTab(native),"c");
+  assert.deepEqual(native.panes[0].ids,tabs.panes[0].ids);
+  assert.deepEqual(activate(both,"b").ids,[pageB,"b"]);
+  const restored = sessionLayout(native,dropInto(activate(both,"b"),"c","left"));
+  assert.deepEqual(restored.panes.map(p=>p.selected),["c","b"]);
+  assert.deepEqual(restored.panes.flatMap(p=>p.ids).sort(),["a","b","c"]);
+  assert.deepEqual(putAt(["root",pageA,"tree",pageB],pageB,"root",true),["root",pageB,pageA,"tree"]);
+});

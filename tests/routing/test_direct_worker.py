@@ -205,3 +205,51 @@ def test_live_approval_round_trip_uses_parent_run_identity(service_factory):
         assert not list((service.state_path / "approvals").glob("*.json"))
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("model,effort,expected", [
+    ("gemini-4-neon-high", None, ("gemini-4-neon", "high")),
+    ("gemini-4-neon-xhigh", "xhigh", ("gemini-4-neon", "xhigh")),
+    ("gemini-4-neon:low", None, ("gemini-4-neon", "low")),
+    ("gemini-4-neon", "medium", ("gemini-4-neon", "medium")),
+    ("gemini-pro-orchestrator-neon", None, ("gemini-pro-orchestrator-neon", None)),
+    ("gemini-4-neon-high", "low", None),
+])
+def test_agy_swarm_accepts_cli_and_acp_forms(service_factory, model, effort, expected):
+    service, providers = service_factory()
+    service.providers["strong"] = AcpHarnessSettings(options={"command": "/bin/agy"})
+    providers[1].provider_type = "acp"
+    result = asyncio.run(service.run_worker("work", provider="strong", model=model, effort=effort))
+    if expected is None:
+        assert result["failure_category"] == "model_unsupported"
+        assert not providers[1].prompts
+    else:
+        assert result["status"] == "completed"
+        (_, _, options), = providers[1].prompts
+        assert (options.model, options.effort) == expected
+        assert result["selected_candidate"] == {
+            "provider": "strong", "model": expected[0], "effort": expected[1]}
+
+
+def test_other_acp_model_names_are_opaque(service_factory):
+    service, providers = service_factory()
+    service.providers["strong"] = AcpHarnessSettings(options={"command": "other"})
+    providers[1].provider_type = "acp"
+    result = asyncio.run(service.run_worker("work", provider="strong", model="custom-high"))
+    assert result["selected_candidate"]["model"] == "custom-high"
+
+
+@pytest.mark.parametrize("change", [{"model": "other"}, {"effort": "low"}])
+def test_agy_rejects_runtime_substitution_before_prompt(service_factory, change):
+    service, providers = service_factory()
+    service.providers["strong"] = AcpHarnessSettings(options={"command": "agy"})
+    providers[1].provider_type = "acp"
+    update = providers[1].update_session_options
+
+    async def substituted(session_id, **options):
+        return await update(session_id, **{**options, **change})
+
+    providers[1].update_session_options = substituted
+    result = asyncio.run(service.run_worker("work", provider="strong", model="gemini-4-neon-high"))
+    assert result["failure_category"] == "model_unsupported"
+    assert not providers[1].prompts
