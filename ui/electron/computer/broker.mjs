@@ -753,11 +753,13 @@ export class ComputerBroker extends EventEmitter {
    */
   async captureBrowser(threadId, tab, signal) {
     const browser = this.browserFor(threadId);
+    const geometry = browser.geometry;
     const shot = await browser.capture(tab.id, signal).catch(error => {
       if (error.dialog) fail(tr("broker.could_not_take_a_screenshot_value", { p0: this.describeTab(browser, tab).notes[0] || tr("broker.the_page_is_showing_a_dialog") }));
       throw error;
     });
-    const id = this.remember({ target: "browser", threadId, tabId: tab.id, geometry: browser.geometry,
+    if (geometry !== browser.geometry) fail(tr("broker.the_browser_panel_size_page_zoom_display_dpi_or_active_tab_changed_after_the_screensh"));
+    const id = this.remember({ target: "browser", threadId, tabId: tab.id, geometry,
       controlEpoch: this.epochOf("browser", threadId), modeEpoch: this.thread(threadId).modeEpoch, width: shot.width, height: shot.height });
     return { shot, id };
   }
@@ -1350,7 +1352,7 @@ export class ComputerBroker extends EventEmitter {
     if (!this.stopping && last && !last.settled && !last.hostError && !outstanding) {
       this.lastStop = { ...last, settled: true };
     }
-    this.browser?.setAgentOverlay?.(this.browserEngaged());
+    this.browser?.setAgentOverlay?.(this.browserEngaged(), [...this.running.keys()].filter(id => this.browserEngaged(id)));
     this.emit("state");
   }
 

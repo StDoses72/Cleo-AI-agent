@@ -134,7 +134,15 @@ export function FilesPanel({ root, threadId = null, reveal, onNotify, onCopyText
 
   const openInBrowser = async () => {
     if (!root || !preview) return;
-    try { await window.cleoDesktop?.computer?.("preview", { root, path: preview.path, threadId }); onOpenBrowser(); }
+    try {
+      const desktop = window.cleoDesktop;
+      const shared = !threadId && (await desktop?.computer?.("state"))?.browser?.contexts;
+      const owner = threadId || (shared ? "!manual-" + crypto.randomUUID() : null);
+      const result = await window.cleoDesktop?.computer?.("preview", { root, path: preview.path, threadId: owner });
+      if (result?.browser?.contexts && result.createdTabId) {
+        window.dispatchEvent(new CustomEvent("cleo:open-preview", {detail: {owner, tabId: result.createdTabId}}));
+      } else onOpenBrowser();
+    }
     catch (cause) { onNotify(cause instanceof Error ? cause.message : tr("filespanel.could_not_open_in_the_built_in_browser")); }
   };
 

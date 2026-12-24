@@ -1057,7 +1057,7 @@ export function useCleoWorkspace() {
      * Output: whether the turn was submitted; diagnostic follow-ups leave draft text and attachments untouched.
      */
     const sendPrompt = async (rawPrompt: string, targetThread?: Thread, { preserveDraft = false, deliveryId = "",
-      attachments }: { preserveDraft?: boolean; deliveryId?: string; attachments?: Attachment[] } = {}): Promise<boolean> => {
+      attachments, onSubmitted }: { preserveDraft?: boolean; deliveryId?: string; attachments?: Attachment[]; onSubmitted?: () => void } = {}): Promise<boolean> => {
       const prompt = rawPrompt.trim();
       const lockKey = targetThread?.id ?? activeThread?.id ?? draftKey;
       if (!prompt || runLocks.current.has(lockKey)
@@ -1184,6 +1184,7 @@ export function useCleoWorkspace() {
         // Chips show at once; the backend's turn-started item carries the saved records.
         ...(pendingAttachments.length ? { attachments: pendingAttachments.map(({ base64: _bytes, ...chip }) => chip) } : {}),
       };
+      onSubmitted?.();
       let turnId = userItem.id;
       userItem.turnId = turnId;
       setRuns(current => ({ ...current, [threadId]: token }));
@@ -1988,7 +1989,8 @@ export function useCleoWorkspace() {
       const project = activeProject;
       if (!project?.path || project.managed) throw new Error(tr("sourcecontrol.no_repository"));
       const readsHead = op === "checkout" || op === "checkoutOptions";
-      const readOnly = readsHead || op === "status" || op === "root" || op === "pullRequest" || op === "listFiles";
+      const readOnly = readsHead || op === "status" || op === "root" || op === "pullRequest" || op === "listFiles"
+        || op === "gitHistory" || op === "gitCommit" || op === "gitPatch";
       // Any task still running in the same checkout could lose or leak work to a revert or commit,
       // and while the action runs no task may start there. Which projects share the checkout is
       // settled with git first, not guessed from folder names.
@@ -2000,6 +2002,11 @@ export function useCleoWorkspace() {
       try {
         const cwd = activeThread?.cwd ?? project.path;
         const result = await cleoClient.sourceControl<T>(op, { ...params, root: cwd, threadId: activeThread?.id ?? null });
+        if (cwd === project.path && (op === "pullRequest" || op === "createPullRequest" || op === "switchBranch")) {
+          const pr = (result as {pullRequest?: {number:number; state:string}} | null)?.pullRequest;
+          const number = pr?.state === "OPEN" ? pr.number : null;
+          setTabPullRequests(current => current[project.id] === number ? current : {...current, [project.id]:number});
+        }
         const root = cwd === project.path && (op === "status" || readsHead) ? (result as { root?: string } | null)?.root : undefined;
         if (root) checkoutRoots.current[normalizedPath(project.path)] = normalizedPath(root);
         if (cwd === project.path && (op === "status" || readsHead)) noteLiveBranch(project, activeThread?.id, result as { repository?: boolean; branch?: string | null } | null);
@@ -2079,6 +2086,7 @@ export function useCleoWorkspace() {
   };
   const creatingWorktreeRef = useRef(false);
   const [creatingWorktree, setCreatingWorktree] = useState(false);
+  const [tabPullRequests, setTabPullRequests] = useState<Record<string, number | null>>({});
   /** The branch git last reported for each project's folder (null: detached HEAD). It can differ
    * from the workspace's own record when the checkout was switched outside Cleo; until the two agree,
    * review notes are neither shown nor added (see App). */
@@ -2377,6 +2385,7 @@ export function useCleoWorkspace() {
     choosingWorkspace,
     setDraftPermissions,
     liveBranches,
+    tabPullRequests,
     recheckBranch,
     sendInWorktree,
     creatingWorktree,

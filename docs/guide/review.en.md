@@ -8,6 +8,10 @@ Go from reading a change to opening a pull request without leaving the conversat
 
 The **Changes** tab on the right shows the diff of each turn and of the working tree, with line numbers and syntax highlighting. The change card at the end of a reply opens its files directly. The **Files** tab is the working directory's file tree, with previews for code, Markdown, images, and PDF.
 
+## Browse Git history
+
+Open **Git Graph** in the right Inspector. Select a color in the legend to highlight its branch or lane. Scroll down to load earlier commits. Search covers the loaded rows. Select a commit to inspect parents, changed files and patches. Merge commits list all parents and show changes against the first. Browsing history leaves the checkout and index untouched.
+
 ## Comment
 
 1. Click a line in the diff, or move with the arrow keys and press Enter or C.

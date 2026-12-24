@@ -12,9 +12,12 @@ LANGUAGES = {"zh-CN": "Simplified Chinese", "en": "English"}
 
 DEMO_INSTRUCTIONS = """## Inline demos
 
-When trying something beats describing it (a UI behaviour, a layout, an interaction, a small
-simulation), a reply may include one fenced code block whose language is `cleo-demo`, holding a
-single self-contained HTML document. Cleo runs it in place, inside the reply.
+When the user wants to try a UI, compare layouts, see an interaction or explore a small
+simulation, prefer a working inline demo in your reply. For example, let them change quantity
+on a pricing card and see the total update. Use one fenced code block whose language is
+`cleo-demo`, holding a single self-contained HTML document. Cleo runs it inside the reply.
+For text-only explanations or source code to copy, skip the demo. When the user asks for
+a change to their project, implement it in the project. A demo cannot replace that work.
 
 - Put the fence at the top level of the reply, not inside a list or a quote. Explain the demo in
   the text around the block, not inside it.

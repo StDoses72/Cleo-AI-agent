@@ -1,4 +1,5 @@
-import { t as tr } from "../../electron/i18n.mjs";
+import { getLanguage, t as tr } from "../../electron/i18n.mjs";
+import graphLabels from "../../electron/git-graph-locales.json";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   Check,
@@ -10,6 +11,7 @@ import {
   FileCode2,
   FolderOpen,
   GitBranch,
+  GitGraph,
   Info,
   Maximize2,
   MessageSquare,
@@ -27,6 +29,7 @@ import { accessLabel, approvalLabel, effortLabels, isGeneralProject, projectLabe
 import { SubtaskDetails } from "./SubtaskList";
 import type { SubtaskGroup } from "./useSubtaskBoard";
 import { ComputerPanel } from "./ComputerPanel";
+import { GitGraphPanel } from "./GitGraphPanel";
 import { FilesPanel, type FileReveal } from "./FilesPanel";
 import { BranchHoldNotice, CommentForm, ReviewCommentsBar, SourceControlRow, type BranchHold, type ReviewComment, type RunSourceControl } from "./ReviewActions";
 import { RuntimePermissions } from "./Overlays";
@@ -34,9 +37,9 @@ import type { WorkflowRun } from "../workflow-types";
 import { WorkflowRunPanel } from "./workflows/WorkflowRun";
 
 /** What can be looked at beside a conversation. "details" is the run: its state, output, subtasks and settings. */
-export type InspectorTab = "changes" | "details" | "files" | "computer" | "workflow";
+export type InspectorTab = "changes" | "graph" | "details" | "files" | "computer" | "workflow";
 
-const tabIcons = { changes: GitBranch, details: Info, files: FolderOpen, computer: Monitor, workflow: Workflow };
+const tabIcons = { changes: GitBranch, graph: GitGraph, details: Info, files: FolderOpen, computer: Monitor, workflow: Workflow };
 
 interface InspectorProps {
   groups?: SubtaskGroup[];
@@ -134,6 +137,7 @@ export function Inspector({
   const tabs: { id: InspectorTab; label: string; count?: number }[] = [
     ...(workflowRun ? [{ id: "workflow" as const, label: tr("workflows.flow") }] : []),
     { id: "changes", label: tr("inspector.changes"), count: thread?.changes.length || undefined },
+    { id: "graph", label: graphLabels.graph[getLanguage()] },
     ...(window.cleoDesktop?.files || activeTab === "files" ? [{ id: "files" as const, label: tr("approvalprompt.file") }] : []),
     { id: "details", label: tr("inspector.details") },
     ...(computerAvailable || activeTab === "computer" ? [{ id: "computer" as const, label: tr("inspector.computer") }] : []),
@@ -179,6 +183,8 @@ export function Inspector({
         {activeTab === "workflow" && workflowRun ? (
           <WorkflowRunPanel run={workflowRun} viewing={thread?.workflowSession ?? null} onOpenSession={onOpenThread}
             onCommand={running || thread?.workflowSession ? undefined : onWorkflowCommand} onKeepVariant={onKeepVariant} />
+        ) : activeTab === "graph" ? (
+          <GitGraphPanel thread={thread} project={project} onCopyText={onCopyText} />
         ) : activeTab === "computer" ? (
           <ComputerPanel thread={thread} running={running} onStop={onStop} />
         ) : activeTab === "files" ? (

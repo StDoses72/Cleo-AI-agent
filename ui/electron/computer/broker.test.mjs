@@ -58,7 +58,7 @@ class FakePool extends EventEmitter {
     return browser;
   }
   setForeground(threadId) { if (this.foregroundId !== threadId) { this.foregroundId = threadId; this.emit("foreground", threadId); } }
-  setAgentOverlay(value) { this.overlay = value; }
+  setAgentOverlay(value, owners) { this.overlay = value; this.overlayOwners = owners; }
   async releaseAll() { const released = []; for (const browser of this.threads.values()) released.push(...await browser.releaseAll()); return released; }
   state() {
     const shown = this.foregroundId ? this.forThread(this.foregroundId) : null;
@@ -149,6 +149,18 @@ test("browser input requires a current screenshot of the displayed tab", async (
   browser.createTab();
   await assert.rejects(broker.call(T, "browser_click", { tab_id: fresh.tab, screenshot_id: fresh.id, x: 1, y: 1 }), /不是当前显示的标签页/);
   await assert.rejects(broker.call(T, "browser_click", { tab_id: "t2", screenshot_id: fresh.id, x: 1, y: 1 }), /不一致/);
+});
+
+test("a split resize during capture cannot bind the old image to new coordinates", async () => {
+  const { broker, browser } = setup();
+  const capture = browser.capture.bind(browser);
+  browser.capture = async id => {
+    const image = await capture(id);
+    browser.geometry++;
+    return image;
+  };
+  await assert.rejects(screenshot(broker), /过期/);
+  assert.equal(broker.observations.size, 0);
 });
 
 test("takeover cancels queued input and handback never replays old coordinates", async () => {
@@ -313,10 +325,16 @@ test("the agent overlay follows the conversation shown in the panel", async () =
   assert.equal(pool.overlay, true, "thread-a is shown and driven by the AI");
   pool.setForeground("thread-b");
   assert.equal(pool.overlay, false, "an idle conversation is not covered by thread-a's overlay");
+  assert.deepEqual(pool.overlayOwners, ["thread-a"], "a visible split can still contain thread-a");
   assert.equal(broker.state().browserEngaged, false);
   pool.setForeground("thread-a");
   assert.equal(pool.overlay, true);
   assert.equal(broker.state().browserEngaged, true);
+  broker.turnStarted("thread-b");
+  await broker.call({ thread_id: "thread-b" }, "browser_screenshot", {});
+  assert.deepEqual(pool.overlayOwners, ["thread-a", "thread-b"]);
+  await broker.takeover("browser", "overlay", "thread-b");
+  assert.deepEqual(pool.overlayOwners, ["thread-a"], "taking a split over leaves the other session alone");
 });
 
 test("in-flight browser work marks a conversation busy and forgetting it drops its state", async () => {

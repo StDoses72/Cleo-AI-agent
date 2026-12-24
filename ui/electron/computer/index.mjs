@@ -5,6 +5,7 @@ import { t as tr } from "../i18n.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CleoBrowser } from "./browser.mjs";
+import { createElementPicker } from "./element-picker.mjs";
 import { ComputerBridge } from "./bridge.mjs";
 import { ComputerBroker } from "./broker.mjs";
 import { FILE_SCHEME, WorkspaceFiles } from "./files.mjs";
@@ -13,6 +14,7 @@ import { UserBrowser } from "./user-browser.mjs";
 import { UserBrowserSetup, installedBrowsers } from "./user-browser-setup.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const appUrl = new URL("../../dist/index.html", import.meta.url).href;
 
 export { registerComputerSchemes } from "./schemes.mjs";
 
@@ -79,6 +81,14 @@ export class ComputerUse {
     this.browser.on("user-input", ({ tab, event, input }) => this.userInput(tab, event, input));
     this.browser.on("file-chooser", () => this.push());
     this.browser.on("hibernated", () => this.push());
+    this.browser.on("tabs", threadId => {
+      // A tab may also close itself. Let hibernation finish saving its URLs first.
+      if (!threadId?.startsWith("!manual-") || this.browser.closed) return;
+      queueMicrotask(() => {
+        const context = this.browser.contexts.get(threadId);
+        if (context && !context.tabs.size && !context.hibernated) void this.forgetThread(threadId);
+      });
+    });
   }
 
   /** Purpose: Start the bridge before the backend so tool processes can find it. */
@@ -138,8 +148,17 @@ export class ComputerUse {
 
   attachWindow(window) {
     this.windows.add(window);
-    window.once("closed", () => this.windows.delete(window));
     this.browser.attachWindow(window);
+    this.picker?.dispose();
+    const picker = createElementPicker({ electron: this.electron, browser: this.browser, window, onChange: () => this.push() });
+    this.picker = picker;
+    window.once("closed", () => {
+      this.windows.delete(window);
+      if (this.picker === picker) {
+        picker.dispose();
+        this.picker = null;
+      }
+    });
   }
 
   /** Which browsers are installed; looked up at most every 30 s, since state is pushed often. */
@@ -153,7 +172,12 @@ export class ComputerUse {
 
   state() {
     const preferences = this.userBrowserPreferences();
-    return { ...this.broker.state(), ...this.controls.status(), bridgeError: this.bridgeError,
+    const state = this.broker.state();
+    // Only the trusted renderer gets the complete tab strip. The broker's tool
+    // contract and individual thread facades never enumerate other threads' tabs.
+    const contexts = Object.fromEntries([...this.browser.contexts].map(([id, c]) => [id, this.browser.contextState(c)]));
+    return { ...state, browser: { ...state.browser, contexts }, elements: this.picker?.state(),
+      ...this.controls.status(), bridgeError: this.bridgeError,
       userBrowserSetup: { browsers: this.installedBrowsers(),
         prepared: Boolean(preferences.setup), disabled: Boolean(preferences.disabled), extensionDir: this.userBrowserSetup.extensionDir } };
   }
@@ -165,7 +189,10 @@ export class ComputerUse {
       this.pushTimer = null;
       const state = this.state();
       for (const window of this.windows) {
-        if (!window.isDestroyed()) window.webContents.send("cleo:computer:state", state);
+        // Match the IPC handler's trusted top-level page for unsolicited state too.
+        if (!window.isDestroyed() && window.webContents.getURL() === appUrl) {
+          window.webContents.send("cleo:computer:state", state);
+        }
       }
     }, 60);
   }
@@ -181,16 +208,29 @@ export class ComputerUse {
   }
 
   /** Purpose: Convert renderer CSS pixels to window DIPs and place the shown conversation's browser. */
-  setViewport(window, rect, threadId = null) {
+  setViewport(window, rect, threadId = null, views) {
+    const zoom = window.webContents.getZoomFactor() || 1;
+    const toDips = value => {
+      const [left, top, w, h] = ["x", "y", "width", "height"].map(key => Number(value?.[key]) * zoom);
+      if (![left, top, w, h].every(n => Number.isFinite(n) && Math.abs(n) <= 1e6)) {
+        throw new Error(tr("index.invalid_browser_bounds"));
+      }
+      // Round shared edges once: two adjoining views should never overlap at fractional zoom.
+      const x = Math.round(left), y = Math.round(top);
+      return { x, y, width: Math.round(left + w) - x, height: Math.round(top + h) - y };
+    };
+    if (views !== undefined) {
+      if (!Array.isArray(views) || views.length > 2) throw new Error(tr("index.invalid_browser_bounds"));
+      this.browser.setViewports(threadId, views.map(view => ({
+        threadId: String(view?.threadId || ""), tabId: String(view?.tabId || ""), rect: toDips(view?.rect),
+      })));
+      return;
+    }
     // The panel names the conversation it shows. With none selected (a new draft, nothing open)
     // the previously shown browser leaves the window and panel actions have no target.
     this.browser.setForeground(threadId ? String(threadId) : null);
     if (!rect) { this.browser.setViewport(null); return; }
-    const zoom = window.webContents.getZoomFactor() || 1;
-    const values = ["x", "y", "width", "height"].map(key => Number(rect[key]));
-    if (values.some(value => !Number.isFinite(value))) throw new Error(tr("index.invalid_browser_bounds"));
-    const [x, y, width, height] = values.map(value => value * zoom);
-    this.browser.setViewport({ x, y, width, height });
+    this.browser.setViewport(toDips(rect));
   }
 
   /** The conversation a panel request belongs to: explicit, else the one being shown. */
@@ -209,15 +249,19 @@ export class ComputerUse {
     const userAction = !["openDownloads", "pickFiles", "cancelFiles", "dialog"].includes(action);
     if (userAction && this.broker.browserEngaged(threadId)) await this.broker.takeover("browser", "chrome", threadId);
     view.touch();
+    let createdTabId;
     const actions = {
       navigate: () => view.navigate((params.tabId ? tab() : view.ensureTab()).id, params.url),
       back: () => view.history(tab().id, "back"),
       forward: () => view.history(tab().id, "forward"),
       reload: () => view.history(tab().id, "reload"),
       stop: () => view.history(tab().id, "stop"),
-      newTab: () => { const created = view.createTab({ activate: true }); return params.url ? view.navigate(created.id, params.url) : null; },
+      newTab: () => {
+        createdTabId = view.createTab({ activate: true }).id;
+        return params.url ? view.navigate(createdTabId, params.url) : null;
+      },
       activate: () => view.activate(params.tabId),
-      close: () => view.close(params.tabId),
+      close: () => view.hibernated ? this.browser.closeSleeping(threadId, params.tabId) : view.close(params.tabId),
       wake: () => view.wake(),
       zoomIn: () => view.setZoom(tab().id, tab().wc.getZoomFactor() + 0.1),
       zoomOut: () => view.setZoom(tab().id, tab().wc.getZoomFactor() - 0.1),
@@ -240,13 +284,21 @@ export class ComputerUse {
     };
     if (!Object.hasOwn(actions, action)) throw new Error(tr("index.unknown_browser_operation"));
     await actions[action]();
-    return this.state();
+    return createdTabId ? { ...this.state(), createdTabId } : this.state();
   }
 
   /** Purpose: Serve Cleo's own UI. Input: validated IPC from the main window. Output: state. */
   async handle(window, action, params = {}) {
     if (action === "state") return this.state();
-    if (action === "viewport") { this.setViewport(window, params.rect || null, params.threadId ? String(params.threadId) : null); return null; }
+    if (action === "viewport") { this.setViewport(window, params.rect || null, params.threadId ? String(params.threadId) : null, params.views); return null; }
+    if (action === "elements") {
+      if (params.action === "pick") {
+        const id = this.threadFor(params);
+        if (this.broker.browserEngaged(id)) await this.broker.takeover("browser", "chrome", id);
+      }
+      await this.picker?.handle(params);
+      return this.state();
+    }
     if (action === "browser") return this.browserAction(window, params);
     if (action === "authorize") { await this.broker.answerAuthorization(String(params.id || ""), params.granted === true); return this.state(); }
     if (action === "site") { this.broker.answerSite(String(params.id || ""), String(params.choice || "")); return this.state(); }
@@ -266,7 +318,7 @@ export class ComputerUse {
       if (this.broker.browserEngaged(threadId)) await this.broker.takeover("browser", "preview", threadId);
       const tab = view.createTab({ activate: true });
       await view.navigate(tab.id, file.url);
-      return this.state();
+      return { ...this.state(), createdTabId: tab.id };
     }
     throw new Error(tr("index.unknown_computer_panel_action"));
   }
@@ -281,10 +333,10 @@ export class ComputerUse {
 
   /** Clicks from the overlay page or the always-on-top host status bar. */
   overlay(sender, action) {
-    const fromOverlay = this.browser.isOverlay(sender);
+    const fromOverlay = this.browser.overlayOwner(sender);
     const fromStatus = this.controls.isStatusWindow(sender);
     if (!fromOverlay && !fromStatus) return;
-    if (action === "takeover-browser" && fromOverlay) void this.broker.takeover("browser", "overlay");
+    if (action === "takeover-browser" && fromOverlay) void this.broker.takeover("browser", "overlay", fromOverlay);
     else if (action === "takeover-desktop" && fromStatus) void this.broker.takeover("desktop", "status-bar");
     else if (action === "handback-desktop" && fromStatus) void this.broker.handback("desktop");
     else if (action === "stop" && fromStatus) void this.broker.stop({ source: "status-bar" });
@@ -292,12 +344,15 @@ export class ComputerUse {
 
   /** Purpose: Release a deleted conversation's browser, queue and site data. */
   async forgetThread(threadId) {
+    this.picker?.forgetThread?.(String(threadId));
     this.broker.forgetThread(String(threadId));
     await this.browser.releaseThread(String(threadId));
   }
 
   async close() {
     clearTimeout(this.pushTimer);
+    this.picker?.dispose();
+    this.picker = null;
     await this.broker.close().catch(() => {});
     this.controls.close();
     await this.bridge.close().catch(() => {});

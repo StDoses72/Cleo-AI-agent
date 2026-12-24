@@ -56,6 +56,8 @@ export interface ComputerThreadState {
 
 export interface BrowserTabState {
   id: string;
+  /** Stable strip identity. Commands always address the current live id above. */
+  viewId?: string;
   title: string;
   url: string;
   loading: boolean;
@@ -80,7 +82,19 @@ export interface BrowserDownload {
   tabId: string | null;
 }
 
+export interface BrowserContextState {
+  threadId?: string | null;
+  tabs: BrowserTabState[];
+  activeTabId: string | null;
+  downloads: BrowserDownload[];
+  notices: { at: number; tabId: string | null; text: string }[];
+  hibernated?: { at: number; tabs: { id?: string; viewId?: string; url: string; title: string }[] } | null;
+  lastUsedAt?: number | null;
+}
+
 export interface ComputerState {
+  createdTabId?: string;
+  elements?: import("./components/ElementReferences").ElementState;
   platform: string;
   hostSupported: boolean;
   threads: Record<string, ComputerThreadState>;
@@ -99,19 +113,12 @@ export interface ComputerState {
   hostEngaged: boolean;
   browserEngaged: boolean;
   /** The browser of the conversation currently shown in the panel (``threadId``). */
-  browser: {
-    threadId?: string | null;
-    tabs: BrowserTabState[];
-    activeTabId: string | null;
+  browser: BrowserContextState & {
+    contexts?: Record<string, BrowserContextState>;
     size: { width: number; height: number };
     visible: boolean;
     parked: boolean;
-    downloads: BrowserDownload[];
-    notices: { at: number; tabId: string | null; text: string }[];
     downloadsDir: string;
-    /** Set while the conversation's pages are released; tabs reload on the next use. */
-    hibernated?: { at: number; tabs: { url: string; title: string }[] } | null;
-    lastUsedAt?: number | null;
     threads?: Record<string, { tabs: number; hibernated: boolean; lastUsedAt: number }>;
   };
   stopShortcut: string;

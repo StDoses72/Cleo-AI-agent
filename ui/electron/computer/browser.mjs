@@ -4,8 +4,8 @@ import { t as tr, getLanguage } from "../i18n.mjs";
  * Every Cleo conversation (``thread_id``) owns a ``BrowserContext``: its own tabs, active tab,
  * downloads, notices, geometry counter and an isolated Electron storage partition. Contexts
  * are created lazily and hold no WebContents until a page is actually needed. One shared
- * stage (main window placement, off-screen keeper window, agent overlay) shows the foreground
- * conversation's active tab; background conversations keep operating their own pages in the
+ * stage (main window placement, off-screen keeper window, agent overlays) shows up to two
+ * tabs independently from the focused session. Background conversations keep operating in the
  * keeper. A context that nobody used for ``idleMs`` is hibernated: its WebContents are closed,
  * the tab URLs are kept, and the next real use reloads them.
  *
@@ -70,6 +70,7 @@ export function normalizeAddress(input) {
 /** Purpose: Derive a stable storage partition name from a conversation id. */
 export function partitionFor(prefix, threadId) {
   const slug = String(threadId).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80);
+  if (String(threadId).startsWith("!manual-")) return `cleo-temporary-${slug}`;
   return `${prefix}-thread-${slug}`;
 }
 
@@ -114,8 +115,11 @@ function alive(window) {
 }
 
 class Tab {
-  constructor(id, view, context) {
+  constructor(id, view, context, viewId) {
     this.id = id;
+    // Native observation ids expire on hibernation. The UI may keep its grouping.
+    this.viewId = viewId ?? id;
+    this.size = null;
     this.view = view;
     this.wc = view.webContents;
     this.context = context;
@@ -172,10 +176,12 @@ export class CleoBrowser extends EventEmitter {
     this.protocols = [];
     this.window = null;
     this.viewport = null;
+    // null keeps the original single-panel contract. An empty map hides all tabs.
+    this.viewports = null;
     this.size = { ...DEFAULT_SIZE };
     this.scale = 1;
-    this.overlayWanted = false;
-    this.overlayView = null;
+    this.overlayOwners = new Set();
+    this.overlays = new Map();
     this.keeper = null;
     // Views live in an off-screen keeper until a main window is attached and not minimized.
     this.parked = true;
@@ -221,12 +227,6 @@ export class CleoBrowser extends EventEmitter {
     // Leaving a page someone was reading restarts its full idle window.
     if (previous && this.viewport && !this.parked) this.touch(previous);
     this.foregroundId = next ? next.threadId : null;
-    if (previous) this.rehost(previous);
-    if (next) this.rehost(next);
-    if (this.overlayView && alive(this.window) && !this.parked) {
-      this.window.contentView.removeChildView(this.overlayView);
-      this.window.contentView.addChildView(this.overlayView);
-    }
     this.layout();
     this.emit("foreground", this.foregroundId);
     this.emitState();
@@ -300,9 +300,10 @@ export class CleoBrowser extends EventEmitter {
     } catch { return 1; }
   }
 
-  /** The window a conversation's views belong in: the main window for the shown one, else the keeper. */
-  host(context) {
-    if (context && context.threadId === this.foregroundId && !this.parked && alive(this.window)) return this.window;
+  /** The main window for a displayed tab, or the keeper for a background tab. */
+  host(tab) {
+    const shown = this.viewports ? this.viewports.has(tab) : tab.context.threadId === this.foregroundId;
+    if (shown && !this.parked && alive(this.window)) return this.window;
     return this.keeperWindow();
   }
 
@@ -335,14 +336,10 @@ export class CleoBrowser extends EventEmitter {
     return count;
   }
 
-  /** Move a conversation's views into the window they should live in now. */
-  rehost(context) {
-    for (const tab of context.tabs.values()) this.place(tab);
-  }
-
+  /** Reparent the view while retaining the original WebContents and session. */
   place(tab) {
     if (tab.wc.isDestroyed() || this.closed) return;
-    const target = this.host(tab.context);
+    const target = this.host(tab);
     if (tab.hostWindow === target && alive(target)) return;
     if (alive(tab.hostWindow)) { try { tab.hostWindow.contentView.removeChildView(tab.view); } catch { /* Detached. */ } }
     tab.hostWindow = alive(target) ? target : null;
@@ -360,18 +357,22 @@ export class CleoBrowser extends EventEmitter {
       this.layout();
       return;
     }
-    this.parked = parked;
-    const shown = this.foreground();
-    if (shown) this.rehost(shown);
-    if (this.overlayView && alive(this.window)) {
-      this.window.contentView.removeChildView(this.overlayView);
-      if (!parked) this.window.contentView.addChildView(this.overlayView);
+    if (parked) {
+      // The OS can already report the window hidden before Electron delivers "hide".
+      for (const tab of this.viewports?.keys() ?? []) this.touch(tab.context);
+      if (this.viewport && this.foreground()) this.touch(this.foreground());
     }
+    this.parked = parked;
     this.layout();
+    this.emitState();
   }
 
   /** Purpose: Place the active tab over the panel area. Input: DIP rect or null to hide. */
   setViewport(rect) {
+    if (this.viewports) {
+      for (const tab of this.viewports.keys()) this.touch(tab.context);
+      this.viewports = null;
+    }
     const next = rect && rect.width >= 40 && rect.height >= 40
       ? { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) }
       : null;
@@ -380,74 +381,133 @@ export class CleoBrowser extends EventEmitter {
     this.viewport = next;
     if (next && (next.width !== this.size.width || next.height !== this.size.height)) {
       this.size = { width: next.width, height: next.height };
-      this.bumpAll("resize");
     }
     this.layout();
     this.emitState();
   }
 
+  /** Replace the complete panel layout in one operation. Ignore reports for pages
+   * already closed or asleep. Tab ids are local to their original thread. */
+  setViewports(threadId, views) {
+    const next = new Map();
+    for (const { threadId: owner, tabId, rect } of views) {
+      const tab = this.contexts.get(owner)?.tabs.get(tabId);
+      if (!tab || tab.wc.isDestroyed() || rect.width < 40 || rect.height < 40) continue;
+      next.set(tab, rect);
+    }
+    const shown = threadId ? this.context(threadId).threadId : null;
+    if (this.foregroundId === shown && this.viewports?.size === next.size &&
+        [...next].every(([tab, rect]) => {
+          const old = this.viewports.get(tab);
+          return old && old.x === rect.x && old.y === rect.y && old.width === rect.width && old.height === rect.height;
+        })) return;
+    const previous = this.foreground();
+    if (previous && this.viewport && !this.parked) this.touch(previous);
+    for (const tab of this.viewports?.keys() ?? []) if (!next.has(tab)) this.touch(tab.context);
+    this.viewport = null;
+    this.foregroundId = shown;
+    this.viewports = next;
+    this.layout();
+    if (previous !== this.foreground()) this.emit("foreground", shown);
+    this.emitState();
+  }
+
+  /** Actual on-screen DIP bounds, never the coordinates of an offscreen keeper. */
+  visibleBounds(tab) {
+    if (this.parked || !alive(this.window) || tab.hostWindow !== this.window || tab.wc.isDestroyed()
+        || !this.window.isVisible() || this.window.isMinimized()) return null;
+    if (this.viewports) return this.viewports.get(tab) ?? null;
+    return tab.context === this.foreground() && tab.id === tab.context.activeId ? this.viewport : null;
+  }
+
   layout() {
-    const showing = Boolean(this.viewport) && !this.parked;
-    const origin = showing ? this.viewport : { x: 0, y: 0 };
-    const shownBounds = { x: origin.x, y: origin.y, width: this.size.width, height: this.size.height };
-    const keeperBounds = { x: 0, y: 0, width: this.size.width, height: this.size.height };
+    if (this.closed) return;
+    let maxWidth = 0, maxHeight = 0;
     for (const context of this.contexts.values()) {
-      const foreground = context.threadId === this.foregroundId;
+      let resized = false;
       for (const tab of context.tabs.values()) {
-        const inWindow = foreground && !this.parked;
-        tab.view.setBounds(inWindow ? shownBounds : keeperBounds);
-        // Background conversations stay painted in the keeper so their screenshots keep working.
-        tab.view.setVisible(tab.id === context.activeId && (!inWindow || showing));
+        // A popup waits until its first attach before it can be rehosted.
+        if (!tab.hostWindow || tab.wc.isDestroyed()) continue;
+        this.place(tab);
+        const rect = this.visibleBounds(tab);
+        // Hidden tabs retain their last dimensions so hiding a page doesn't reflow it.
+        const { width, height } = rect ?? (this.viewports ? tab.size : null) ?? this.size;
+        if (tab.size && (width !== tab.size.width || height !== tab.size.height)) resized = true;
+        tab.size = { width, height };
+        tab.view.setBounds(rect ?? { x: 0, y: 0, width, height });
+        const inKeeper = tab.hostWindow === this.keeper;
+        tab.view.setVisible(Boolean(rect) || (inKeeper && tab.id === context.activeId));
+        if (inKeeper) {
+          maxWidth = Math.max(maxWidth, width);
+          maxHeight = Math.max(maxHeight, height);
+        }
+      }
+      if (resized) this.bump(context, "resize");
+    }
+    if (maxWidth && maxHeight && alive(this.keeper)) {
+      this.keeper.setBounds({ x: -30000, y: -30000, width: maxWidth, height: maxHeight });
+    }
+    this.layoutOverlay();
+  }
+
+  // A takeover click must target the owner of the actual page, not whichever
+  // conversation happened to get keyboard focus before IPC was delivered.
+  layoutOverlay() {
+    const wanted = new Map();
+    if (this.overlayFiles && !this.closed && !this.parked && alive(this.window)) {
+      for (const owner of this.overlayOwners) {
+        const context = this.contexts.get(owner);
+        const tab = context?.tabs.get(context.activeId);
+        const bounds = tab && this.visibleBounds(tab);
+        if (bounds) wanted.set(tab, bounds);
       }
     }
-    if (alive(this.keeper)) {
-      this.keeper.setBounds({ x: -30000, y: -30000, width: this.size.width, height: this.size.height });
+    for (const [tab, view] of this.overlays) {
+      if (wanted.has(tab)) continue;
+      this.overlays.delete(tab);
+      if (alive(this.window)) this.window.contentView.removeChildView(view);
+      if (!view.webContents.isDestroyed()) view.webContents.close();
     }
-    this.layoutOverlay();
+    for (const [tab, rect] of wanted) {
+      let view = this.overlays.get(tab);
+      if (!view) {
+        view = new this.electron.WebContentsView({ webPreferences: {
+          sandbox: true, contextIsolation: true, nodeIntegration: false, preload: this.overlayFiles.preload,
+        } });
+        this.overlays.set(tab, view);
+        view.setBackgroundColor("#00000000");
+        view.webContents.on("did-finish-load", () => this.refreshLanguage());
+        void view.webContents.loadFile(this.overlayFiles.html).catch(() => {});
+        this.window.contentView.addChildView(view);
+      }
+      view.setBounds(rect);
+      view.setVisible(true);
+    }
   }
 
-  layoutOverlay() {
-    const shown = this.foreground();
-    const show = this.overlayWanted && Boolean(this.viewport) && !this.parked && Boolean(shown?.activeId);
-    if (!show) { this.overlayView?.setVisible(false); return; }
-    const overlay = this.overlay();
-    if (!overlay) return;
-    overlay.setBounds({ ...this.viewport, width: this.size.width, height: this.size.height });
-    overlay.setVisible(true);
-  }
-
-  overlay() {
-    if (this.overlayView || !this.overlayFiles || !this.window) return this.overlayView;
-    this.overlayView = new this.electron.WebContentsView({ webPreferences: {
-      sandbox: true, contextIsolation: true, nodeIntegration: false, preload: this.overlayFiles.preload,
-    } });
-    this.overlayView.setBackgroundColor("#00000000");
-    void this.overlayView.webContents.loadFile(this.overlayFiles.html);
-    this.overlayView.webContents.on("did-finish-load", () => this.refreshLanguage());
-    this.window.contentView.addChildView(this.overlayView);
-    return this.overlayView;
-  }
+  get overlayView() { return this.overlays.values().next().value ?? null; }
 
   refreshLanguage() {
-    this.overlayView?.webContents.send("cleo:computer:labels", {
-      language: getLanguage(), takeover: tr("computer.takeoverTitle"), active: tr("computer.browserActive"),
-    });
+    for (const view of this.overlays.values()) {
+      if (!view.webContents.isDestroyed()) view.webContents.send("cleo:computer:labels", {
+        language: getLanguage(), takeover: tr("computer.takeoverTitle"), active: tr("computer.browserActive"),
+      });
+    }
   }
 
-  /** Purpose: Show "AI is operating, click to take over" above the shown page. Input: flag. */
-  setAgentOverlay(wanted) {
-    this.overlayWanted = Boolean(wanted);
-    if (this.overlayWanted && this.overlayView && this.window && !this.parked) {
-      // Keep the overlay above tabs created after it.
-      this.window.contentView.removeChildView(this.overlayView);
-      this.window.contentView.addChildView(this.overlayView);
-    }
+  setAgentOverlay(wanted, owners = null) {
+    this.overlayOwners = new Set(owners ?? (wanted && this.foregroundId ? [this.foregroundId] : []));
     this.layoutOverlay();
   }
 
-  isOverlay(webContents) {
-    return Boolean(this.overlayView) && webContents === this.overlayView.webContents;
+  overlayOwner(webContents) {
+    for (const [tab, view] of this.overlays) {
+      if (view.webContents === webContents && this.visibleBounds(tab)) return tab.context.threadId;
+    }
+    return null;
   }
+
+  isOverlay(webContents) { return this.overlayOwner(webContents) !== null; }
 
   bump(context, reason) {
     context.geometry += 1;
@@ -484,7 +544,7 @@ export class CleoBrowser extends EventEmitter {
   }
 
   /** Purpose: Open a tab. Input: optional URL, existing popup WebContents and focus flag. */
-  createTab(context, { url = "", webContents = null, activate = true, openerId = null } = {}) {
+  createTab(context, { url = "", webContents = null, activate = true, openerId = null, viewId } = {}) {
     if (this.closed) throw new Error(tr("browser.the_built_in_browser_is_closed"));
     if (context.hibernated && !webContents) this.wake(context);
     this.touch(context);
@@ -496,7 +556,7 @@ export class CleoBrowser extends EventEmitter {
         spellcheck: false, safeDialogs: true, navigateOnDragDrop: false, webviewTag: false,
       } });
     view.setBackgroundColor("#ffffff");
-    const tab = new Tab(`t${context.nextTab++}`, view, context);
+    const tab = new Tab(`t${context.nextTab++}`, view, context, viewId);
     tab.openerId = openerId;
     context.tabs.set(tab.id, tab);
     context.order.push(tab.id);
@@ -504,10 +564,6 @@ export class CleoBrowser extends EventEmitter {
     const attach = () => {
       if (!context.tabs.has(tab.id) || tab.wc.isDestroyed() || this.closed) return;
       this.place(tab);
-      if (this.overlayView && alive(this.window) && !this.parked && context.threadId === this.foregroundId) {
-        this.window.contentView.removeChildView(this.overlayView);
-        this.window.contentView.addChildView(this.overlayView);
-      }
       this.layout();
     };
     // Chromium focuses a new popup while it is created; attaching its view a moment later keeps
@@ -702,6 +758,7 @@ export class CleoBrowser extends EventEmitter {
     const { context } = tab;
     if (!context.tabs.has(tab.id)) return;
     context.tabs.delete(tab.id);
+    this.viewports?.delete(tab);
     context.order = context.order.filter(id => id !== tab.id);
     try { if (alive(tab.hostWindow)) tab.hostWindow.contentView.removeChildView(tab.view); } catch { /* Already detached. */ }
     tab.hostWindow = null;
@@ -731,7 +788,7 @@ export class CleoBrowser extends EventEmitter {
   /** Purpose: Capture exactly what the panel shows. Input: tab id. Output: DIP-sized PNG. */
   async capture(context, id, signal) {
     const tab = await cancellable(this.attach(this.requireTab(context, id)), signal);
-    const { width, height } = this.size;
+    const { width, height } = tab.size ?? this.size;
     if (tab.dialog) throw Object.assign(new Error(tr("broker.the_page_is_showing_a_dialog")), { dialog: true });
     const shot = await cancellable(this.command(tab, "Page.captureScreenshot", { format: "png" }, 15000), signal);
     let image = this.electron.nativeImage.createFromBuffer(Buffer.from(shot.data, "base64"));
@@ -867,7 +924,7 @@ export class CleoBrowser extends EventEmitter {
     if (!context.tabs.size || context.hibernated) return false;
     if (this.now() - context.lastUsedAt < this.idleMs) return false;
     // Someone reading the shown page is a use even without clicks; the window restarts on leave.
-    if (context.threadId === this.foregroundId && Boolean(this.viewport) && !this.parked) return false;
+    if ([...context.tabs.values()].some(tab => this.visibleBounds(tab))) return false;
     for (const tab of context.tabs.values()) if (tab.dialog || tab.fileChooser) return false;
     if (context.downloads.some(item => item.state === "progressing")) return false;
     return true;
@@ -906,7 +963,7 @@ export class CleoBrowser extends EventEmitter {
     const saved = { at: this.now(), activeIndex: Math.max(0, context.order.indexOf(context.activeId)),
       tabs: context.order.map(id => context.tabs.get(id)).filter(Boolean).map(tab => {
         const destroyed = tab.wc.isDestroyed();
-        return { url: destroyed ? "" : tab.wc.getURL(), title: destroyed ? "" : tab.wc.getTitle() };
+        return { id: tab.id, viewId: tab.viewId, url: destroyed ? "" : tab.wc.getURL(), title: destroyed ? "" : tab.wc.getTitle() };
       }) };
     for (const tab of [...context.tabs.values()]) this.destroyTab(tab);
     context.tabs.clear();
@@ -924,10 +981,26 @@ export class CleoBrowser extends EventEmitter {
   }
 
   destroyTab(tab) {
+    this.viewports?.delete(tab);
     try { if (alive(tab.hostWindow)) tab.hostWindow.contentView.removeChildView(tab.view); } catch { /* Detached. */ }
     tab.hostWindow = null;
     try { if (tab.wc.debugger.isAttached()) tab.wc.debugger.detach(); } catch { /* Closing. */ }
     try { tab.wc.close({ waitForBeforeUnload: false }); } catch { /* Closing. */ }
+  }
+
+  /** Remove a sleeping page without loading its remote URL merely to close it. */
+  closeSleeping(threadId, id) {
+    const context = this.contexts.get(threadId);
+    const saved = context?.hibernated;
+    if (!saved) return;
+    const index = saved.tabs.findIndex(tab => tab.id === id);
+    if (index < 0) return;
+    saved.tabs.splice(index, 1);
+    if (!saved.tabs.length) context.hibernated = null;
+    else if (index < saved.activeIndex) saved.activeIndex--;
+    else saved.activeIndex = Math.min(saved.activeIndex, saved.tabs.length - 1);
+    this.emit("tabs", threadId);
+    this.emitState();
   }
 
   /** Purpose: Reload a hibernated conversation's saved tabs; a no-op for a live one. */
@@ -937,7 +1010,7 @@ export class CleoBrowser extends EventEmitter {
     context.hibernated = null;
     this.touch(context);
     saved.tabs.forEach((entry, index) => {
-      if (!context.hibernated) this.createTab(context, { url: entry.url && entry.url !== "about:blank" ? entry.url : "", activate: index === saved.activeIndex });
+      if (!context.hibernated) this.createTab(context, { viewId: entry.viewId, url: entry.url && entry.url !== "about:blank" ? entry.url : "", activate: index === saved.activeIndex });
     });
     this.emit("woken", context.threadId);
     return true;
@@ -975,6 +1048,7 @@ export class CleoBrowser extends EventEmitter {
     const destroyed = wc.isDestroyed();
     return {
       id: tab.id,
+      viewId: tab.viewId,
       title: destroyed ? "" : wc.getTitle(),
       url: destroyed ? "" : wc.getURL(),
       loading: !destroyed && wc.isLoading(),
@@ -1010,8 +1084,8 @@ export class CleoBrowser extends EventEmitter {
     }
     return {
       ...(shown ? this.contextState(shown) : { threadId: null, tabs: [], activeTabId: null, downloads: [], notices: [], hibernated: null, lastUsedAt: null }),
-      size: this.size,
-      visible: Boolean(this.viewport),
+      size: shown?.tabs.get(shown.activeId)?.size ?? this.size,
+      visible: this.viewports ? this.viewports.size > 0 : Boolean(this.viewport),
       parked: this.parked,
       downloadsDir: this.downloadsDir,
       threads,
@@ -1036,7 +1110,7 @@ export class CleoBrowser extends EventEmitter {
       context.tabs.clear();
       context.order = [];
     }
-    try { this.overlayView?.webContents.close(); } catch { /* Closing. */ }
+    this.layoutOverlay();
     if (alive(this.keeper)) this.keeper.destroy();
     this.emit("closed");
   }
@@ -1057,7 +1131,7 @@ export class ThreadBrowser {
   get tabs() { return this.context.tabs; }
   get order() { return this.context.order; }
   get hibernated() { return this.context.hibernated; }
-  get size() { return this.browser.size; }
+  get size() { return this.context.tabs.get(this.activeId)?.size ?? this.browser.size; }
 
   touch() { this.browser.touch(this.context); }
   wake() { return this.browser.wake(this.context); }

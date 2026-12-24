@@ -1,0 +1,47 @@
+.element-picker-button, .element-refs button, .element-sent summary {
+  display: inline-flex; align-items: center; gap: 5px; flex: none;
+  border-radius: 6px; padding: 5px 6px; color: var(--text-soft);
+  font-size: 12px; line-height: 1.3; cursor: pointer;
+}
+.element-picker-button { background: var(--surface-hover); white-space: nowrap; }
+.element-picker-button[aria-pressed=true], .element-chip[data-open=true] {
+  background: color-mix(in srgb, var(--tab-blue, #628dd7) 17%, var(--surface));
+  color: var(--tab-blue, #628dd7);
+}
+.element-picker-button:disabled { opacity: .45; cursor: default; }
+.element-action-error { position: absolute; inset: 2px 8px auto 8px; background: var(--surface-raised);
+  color: var(--danger); padding: 4px 8px; z-index: 10; font-size: 11px; white-space: normal; }
+.element-refs { pointer-events: auto; width: var(--reading-width); margin: 0 auto 6px;
+  min-width: 0; max-height: min(280px, 33vh); overflow: auto; font-size: 12px; padding: 4px;
+  border-radius: 10px; background: var(--canvas); }
+.element-chips, .element-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.element-chips { flex-wrap: wrap; }
+.element-chip {
+  display: inline-flex; min-width: 0; max-width: 100%; border-radius: 7px;
+  border: 1px solid var(--border-strong); background: var(--surface-hover);
+}
+.element-refs button:hover, .element-picker-button:hover:not(:disabled), .element-sent summary:hover {
+  background: var(--surface-active); color: var(--text);
+}
+.element-refs button[aria-checked=true], .element-chip small { color: var(--success); }
+.element-chip i { width: 6px; height: 6px; background: var(--success); border-radius: 50%; }
+.element-chip button:first-child, .element-line button.element-name {
+  flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; justify-content: flex-start;
+}
+.element-name span, .element-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.element-chip span { max-width: 145px; }
+.element-refs svg { flex: none; }
+.element-refs small, .element-refs button.element-preview { color: var(--muted); font-size: 11px; }
+.element-list { border-radius: 8px; padding: 6px; margin-top: 6px; background: var(--canvas); }
+.element-list > small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 1px 6px 3px; }
+.element-line { gap: 1px; }
+.element-refs pre, .element-inspect, .element-sent pre {
+  white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; user-select: text;
+  font: 11px/1.5 var(--font-code); padding: 7px 9px; color: var(--text-soft);
+  margin: 3px 0; background: var(--surface); border-radius: 6px;
+}
+.element-change { border-top: 1px solid var(--border); margin-top: 5px; padding-top: 4px; }
+.element-change time { margin-right: 8px; color: var(--muted); }
+.element-sent { margin-block: 3px; white-space: normal; }
+.element-sent summary { background: var(--surface-active); color: var(--text); list-style: none; }
+.element-sent pre { max-height: 240px; }

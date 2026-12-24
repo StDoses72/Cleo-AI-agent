@@ -618,3 +618,85 @@ def test_cancel_unfinished_removes_failed_and_queued_before_dispatch(service_fac
         service.run_worker.assert_awaited_once()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("action", ["finish", "remove", "retry"])
+def test_foreground_swarm_outlives_mcp_response_windows(service_factory, monkeypatch, action):
+    """Exercise multiple calls on a real MCP server while one native prompt stays live."""
+    async def scenario():
+        service, _ = service_factory()
+        monkeypatch.setattr(tools, "_PROGRESS_INTERVAL", .05)
+        monkeypatch.setattr(tools, "create_service", lambda *args, **kwargs: service)
+        key = "c" * 32
+        binding = parent_binding_path(service.store.memory_root, key)
+        binding.parent.mkdir(parents=True, exist_ok=True)
+        binding.write_text(json.dumps({"session_id": "parent", "turn_id": "same-turn"}))
+        release = asyncio.Event()
+        stopped = asyncio.Event()
+        calls = []
+
+        async def worker(prompt, **kwargs):
+            calls.append(kwargs["part"])
+            if action == "retry" and len(calls) == 1:
+                return {"status": "failed", "failure_category": "network"}
+            try:
+                await release.wait()
+                return {"status": "completed", "response": "finished once"}
+            finally:
+                stopped.set()
+
+        service.run_worker = worker
+        server = create_server(str(service.store.memory_root), swarm_parent_key=key)
+        async with Client(server) as client:
+            result = (await client.call_tool("swarm_start", {
+                "tasks": [task("long")], "background": False,
+            })).data
+            args = {"swarm_id": result["swarm_id"]}
+            if action == "retry":
+                assert result["status"] == "failed"
+                result = (await client.call_tool("swarm_retry", args)).data
+            assert result["status"] == "running" and "swarm_status" in result["guidance"]
+            for _ in range(2):
+                update = (await client.call_tool("swarm_status", args)).data
+                assert update["status"] == "running" and not stopped.is_set()
+                assert update["tasks"][0]["agentId"] == result["tasks"][0]["agentId"]
+            if action == "remove":
+                cancel = await client.call_tool("swarm_cancel", {**args, "task_id": "long"})
+                assert cancel.data["removed"] == ["long"]
+            else:
+                release.set()
+            await asyncio.wait_for(stopped.wait(), 2)
+            final = (await client.call_tool("swarm_status", args)).data
+            if action == "remove":
+                assert final["status"] == "cancelled" and not final["tasks"]
+            else:
+                assert final["status"] == "completed"
+                assert final["tasks"][0]["output"] == "finished once"
+            assert calls == ["long"] * (2 if action == "retry" else 1)
+
+    asyncio.run(asyncio.wait_for(scenario(), 6))
+
+
+def test_foreground_progress_stops_with_owning_turn(service_factory, monkeypatch):
+    async def scenario():
+        service, _ = service_factory()
+        monkeypatch.setattr(tools, "_PROGRESS_INTERVAL", .02)
+        stopped = asyncio.Event()
+
+        async def work(*args, **kwargs):
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        service.run_worker = work
+        _, start, status, *_ = tools.tool_functions(lambda: "parent", lambda _: service)
+        result = await start([task("still-running")], background=False)
+        assert result["status"] == "running"
+        service.store.update_manifest("parent", routing_permission_run_id="new-turn")
+        await asyncio.wait_for(stopped.wait(), 3)
+        # A worker exits before the scheduler finalizes its durable board.
+        await status(result["swarm_id"])
+        assert board(service)[0]["status"] == "cancelled"
+
+    asyncio.run(scenario())

@@ -1,0 +1,108 @@
+/* The inspector can be just 280px wide. Rail and label share one scroll
+   surface. The row height is also used for viewport windowing in GitGraphPanel. */
+.gg, .gg-list, .gg-detail {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1;
+  font-size: 12px; background: var(--canvas); color: var(--text);
+}
+.gg { container-type: inline-size; }
+.gg-view { position: relative; min-height: 0; flex: 1; display: flex; overflow: hidden; }
+.gg-head, .gg-nav, .gg-legend, .gg-meta, .gg-parent, .gg-file-name, .gg-info h4, .gg-nav button {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+}
+.gg button { cursor: pointer; }
+.gg button:disabled { cursor: default; opacity: .35; }
+.gg button:focus-visible { outline: 2px solid var(--tab-blue, var(--muted)); outline-offset: -2px; }
+.gg-head, .gg-nav { height: 40px; flex: none; padding: 0 10px; border-bottom: 1px solid var(--border); }
+.gg-head strong, .gg-head code, .gg-subject, .gg-meta span, .gg-ref, .gg-parent span, .gg-file-name span {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+}
+.gg-head strong { font-weight: 550; }
+.gg-head code { color: var(--muted); font-size: 10.5px; background: var(--surface); padding: 2px 5px; border-radius: 4px; max-width: 45%; }
+.gg-head button:first-of-type { margin-left: auto; }
+.gg button.icon-button { width: 25px; height: 25px; flex: none; display: grid; place-items: center; padding: 0; }
+.gg-search {
+  margin: 8px 12px; padding: 6px 9px; border: 1px solid var(--border-strong); background: var(--surface);
+  border-radius: 7px; min-width: 0; font-size: 12px; color: var(--text);
+}
+.gg-legend {
+  flex: none; flex-wrap: wrap; align-content: flex-start; gap: 3px; padding: 6px 8px; max-height: 54px;
+  overflow: auto; border-bottom: 1px solid var(--border);
+}
+.gg-legend button {
+  display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 3px 5px; border-radius: 5px;
+  color: var(--text-soft); font-size: 11px; white-space: nowrap; max-width: 100%; height: 19px;
+}
+.gg-legend button span { overflow: hidden; text-overflow: ellipsis; }
+.gg-legend button:is(:hover, [aria-pressed="true"]), .gg-row[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--line-color) 12%, transparent);
+}
+.gg-legend button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line-color) 60%, transparent); }
+.gg-legend i { width: 12px; height: 2px; background: var(--line-color); display: grid; place-content: center; flex: none; }
+.gg-legend i::before, .gg-parent i { content: ""; height: 6px; width: 6px; background: var(--line-color, var(--muted)); border-radius: 50%; flex: none; }
+.gg-scroll, .gg-info { min-height: 0; overflow: auto; flex: 1; overscroll-behavior: contain; }
+.gg-canvas { position: relative; width: 100%; }
+.gg-row {
+  position: absolute; left: 0; width: 100%; height: 52px; display: flex; justify-content: center; flex-direction: column;
+  color: inherit; text-align: left; padding-right: 12px; box-shadow: inset 0 -1px 0 color-mix(in srgb,var(--text) 4%,transparent);
+  transition: background 140ms;
+}
+.gg-rails { position: absolute; top: 0; left: 0; pointer-events: none; }
+.gg-rails path { transition: opacity 150ms, stroke-width 150ms; }
+.gg-row.head { background: color-mix(in srgb, #609eff 6%, transparent); }
+.gg-row:hover, .gg-parent:hover, .gg-file-name:hover, .gg-nav button:hover { background-color: var(--surface-hover); }
+.gg-row.related { background-color: color-mix(in srgb, var(--line-color) 7%, transparent); }
+.gg-subject { width: 100%; font-size: 12.5px; line-height: 19px; font-weight: 500; }
+.gg-row.head .gg-subject { font-weight: 620; }
+.gg-meta { width: 100%; font-size: 10.5px; color: var(--muted); height: 19px; gap: 5px; }
+.gg-meta code, .gg-parent code, .gg-nav code, .gg-file code { font-size: 10.5px; flex: none; }
+.gg-meta time { margin-left: auto; flex: none; white-space: nowrap; }
+.gg-meta span { flex: 1; }
+.gg-ref {
+  max-width: 40%; padding: 1px 5px; border-radius: 4px; font: 10px/1.4 var(--font-code);
+  color: var(--text-soft); background: var(--surface-active);
+}
+.gg-ref.head { background: #609eff24; color: color-mix(in srgb, #609eff 72%, var(--text)); }
+.gg-ref.tag { background: #34c98b24; color: color-mix(in srgb, #34c98b 62%, var(--text)); }
+.gg-ref.branch { background: #b28af324; color: color-mix(in srgb, #ab80f3 72%, var(--text)); }
+.gg-details-refs { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 14px 10px; }
+.gg-details-refs .gg-ref { max-width: 100%; white-space: normal; }
+.gg-state { display: flex; padding: 20px 12px; align-items: center; justify-content: center; gap: 8px; text-align: center; color: var(--muted); font-size: 12px; }
+.gg-state button { font-size: 12px; padding: 4px 9px; border-radius: 6px; color: var(--text); background: var(--surface-active); }
+.gg-detail { position: absolute; inset: 0; z-index: 2; }
+@media(prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=reduced]) .gg-detail { animation: graph-enter 190ms var(--ease-out); }
+}
+@keyframes graph-enter { from { opacity: 0; transform: translateX(15px); } }
+.gg-nav { gap: 3px; background: var(--surface); }
+.gg-nav button { padding: 5px; font-size: 11.5px; border-radius: 5px; color: var(--text-soft); }
+.gg-copy { margin-right: auto; }
+.gg-info { user-select: text; overflow-wrap: anywhere; }
+.gg-info h3, .gg-info h4, .gg-info p { margin: 0; }
+.gg-info h3 { padding: 15px 14px 6px; font-size: 15px; font-weight: 600; }
+.gg-author, .gg-info p { padding: 0 14px 12px; line-height: 1.6; color: var(--muted); font-size: 11.5px; }
+.gg-info p { white-space: pre-wrap; font-size: 12px; color: var(--text-soft); }
+.gg-info h4 { padding: 10px 14px 6px; border-top: 1px solid var(--border); margin-top: 5px; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.gg-info h4 small { margin-left: auto; }
+.gg-parent, .gg-file-name { width: 100%; min-height: 33px; padding: 6px 14px; font-size: 11.5px; color: var(--text-soft); text-align: left; }
+.gg-parent span, .gg-file-name span { flex: 1; }
+.gg-parent svg, .gg-file-name svg { color: var(--muted); flex: none; }
+.gg-file { border-bottom: 1px solid var(--border); }
+.gg-patch { background: var(--chrome); font: 11px/1.8 var(--font-code); white-space: pre; overflow-x: auto; }
+.gg-patch > div { width: max-content; min-width: 100%; padding: 0 9px; min-height: 1.8em; }
+.gg-add { color: var(--success); }
+.gg-del { color: var(--danger); }
+.gg-patch .gg-add { background: color-mix(in srgb, var(--success) 9%, transparent); }
+.gg-patch .gg-del { background: color-mix(in srgb, var(--danger) 9%, transparent); }
+.gg-hunk { color: var(--purple); background: color-mix(in srgb, var(--purple) 9%, transparent); }
+@container (max-width: 335px) {
+  .gg-meta span { display: none; }
+  .gg-meta .gg-ref:nth-of-type(n+2) { display: none; }
+  .gg-meta { gap: 4px; }
+  .gg-subject { font-size: 12px; }
+  .gg-nav { padding-inline: 4px; }
+}
+@container (max-width: 445px) {
+  :root .inspector-header .inspector-tabs:has([data-tab=graph]):has(button:nth-child(5)) button:not(.active) { padding-inline: 4px; }
+  .inspector-tabs:has([data-tab=graph]):has(button:nth-child(5)) button:not(.active) svg { display: block; }
+  :root .inspector-header .inspector-tabs:has([data-tab=graph]):has(button:nth-child(5)) button:not(.active) :is(small,span) { display: none; }
+}

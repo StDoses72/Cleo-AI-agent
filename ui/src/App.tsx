@@ -11,7 +11,7 @@ import { SessionDeck } from "./components/SessionDeck";
 import { Conversation } from "./components/Conversation";
 import { Inspector, noteVersion, type InspectorTab } from "./components/Inspector";
 import { reviewCommentsPrompt, type BranchHold, type ReviewComment } from "./components/ReviewActions";
-import { isComputerTool } from "./components/ComputerPanel";
+import { isComputerTool, useComputerState } from "./components/ComputerPanel";
 import type { FileReveal } from "./components/FilesPanel";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import {
@@ -106,6 +106,7 @@ export function App() {
   /** Open a conversation from anywhere, leaving the workflows page if it is on screen. */
   const openThread = (threadId: string) => {
     setWorkflowsOpen(false);
+    if (threadId === workspace.activeThreadId) window.dispatchEvent(new Event("cleo:reveal-session"));
     workspace.selectThread(threadId);
   };
   useEffect(() => {
@@ -130,7 +131,10 @@ export function App() {
   const drafting = Boolean(workspace.snapshot) && !workspace.activeThread;
   const [draftInspectorOpen, setDraftInspectorOpen] = useState(false);
   useEffect(() => { if (drafting) setDraftInspectorOpen(false); }, [drafting, workspace.activeProjectId]);
-  const split = workspace.tabs.panes.length > 1;
+  const computer = useComputerState();
+  const [pageGroups, setPageGroups] = useState<Record<string, string | null>>({});
+  const [showingWeb, setShowingWeb] = useState(false);
+  const split = workspace.tabs.panes.length > 1 || (showingWeb && !showWorkflows);
   // Opening a split gives both conversations space. Merging brings the user's
   // regular Inspector preference back, without overwriting it.
   const [splitInspector, setSplitInspector] = useState(false);
@@ -159,7 +163,7 @@ export function App() {
   const chooseInspectorTab = (tab: InspectorTab) => { tabChosenFor.current = inspectedThreadId; setInspectorTab(tab); };
   useEffect(() => {
     tabChosenFor.current = null;
-    setInspectorTab(current => current === "computer" && computerRunRef.current ? current
+    setInspectorTab(current => current === "graph" || (current === "computer" && computerRunRef.current) ? current
       // Going between a workflow's conversation and its node sessions keeps the run's graph in view.
       : current === "workflow" && activeRunRef.current ? current
       : workspace.activeThread?.changes.length ? "changes" : "details");
@@ -170,7 +174,9 @@ export function App() {
   const [fileReveal, setFileReveal] = useState<FileReveal | null>(null);
   const [changeReveal, setChangeReveal] = useState<{ path: string; nonce: number } | null>(null);
   const previewOpenedFor = useRef<string | null>(null);
-  const computerRun = workspace.running && workspace.activeThread?.items.some(
+  const computerEntry = computer.state?.threads[inspectedThreadId ?? ""];
+  const externalComputer = computerEntry?.mode === "user" || computerEntry?.mode === "host";
+  const computerRun = (!computer.state?.browser.contexts || externalComputer) && workspace.running && workspace.activeThread?.items.some(
     item => isComputerTool(item) && item.status === "running",
   ) ? `${workspace.activeThread.id}:${workspace.activeThread.activeRunId ?? workspace.activeThread.items.filter(item => item.type === "message" && item.role === "user").at(-1)?.id}` : null;
   const computerRunRef = useRef(computerRun);
@@ -178,7 +184,7 @@ export function App() {
   useEffect(() => {
     if (!computerRun || previewOpenedFor.current === computerRun) return;
     let cancelled = false;
-    // The computer page follows whichever target the agent uses, so it opens for every mode.
+    // The shared browser opens in the workspace. External control still uses the Inspector.
     void window.cleoDesktop?.computer?.("state").then(() => {
       if (cancelled) return;
       previewOpenedFor.current = computerRun;
@@ -784,14 +790,14 @@ export function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onToggleInspector={() => setInspectorOpen((open) => !open)}
         onOpenCommand={() => setCommandOpen(true)}
-        onSend={(prompt) => void (workspace.running ? workspace.queueMessage(prompt)
+        onSend={(prompt, onSubmitted) => void (workspace.running ? (workspace.queueMessage(prompt) && onSubmitted?.())
           : (issueTasks.sending(prompt), drafting && isolateDraft && gitProject) ? workspace.sendInWorktree(prompt).then((sent) => {
             // The worktree choice belongs to this one draft; the next new task starts in the folder again.
-            if (sent) setIsolateDraft(false);
+            if (sent) { setIsolateDraft(false); onSubmitted?.(); }
           }).catch((error: unknown) => {
             notify(error instanceof Error ? error.message : tr("app.operation_failed"), "error");
           })
-          : workspace.sendPrompt(prompt))}
+          : workspace.sendPrompt(prompt, undefined, { onSubmitted }))}
         worktree={drafting && gitProject
           ? { enabled: isolateDraft, onToggle: () => setIsolateDraft((value) => !value) } : undefined}
         onListFiles={gitProject
@@ -942,7 +948,9 @@ export function App() {
           onNotify={notify}
         />
       ) : (
-        <SessionDeck tabs={workspace.tabs} onChange={workspace.changeTabs} onNew={newTask}
+        <SessionDeck tabs={workspace.tabs} onChange={workspace.changeTabs} onNew={workspace.createThread}
+          assignments={pageGroups} setAssignments={setPageGroups}
+          pullRequests={workspace.tabPullRequests} computer={computer} onWeb={setShowingWeb}
           threads={workspace.snapshot.threads} projects={workspace.snapshot.projects}
           unread={workspace.unreadThreadIds} renderPane={renderPane} />
       )}
@@ -977,7 +985,7 @@ export function App() {
           onOpenFile={(path) => { setFileReveal({ path, line: null, nonce: Date.now() }); setInspectorTab("files"); }}
           onUndo={conversationThread?.space === "productivity" && conversationThread.canUndo ? () => undoLatestTurn(workspace) : undefined}
           undoing={undoingChanges}
-          computerAvailable={Boolean(window.cleoDesktop?.computer)}
+          computerAvailable={Boolean(window.cleoDesktop?.computer && (!computer.state?.browser.contexts || externalComputer))}
           sourceBusy={Boolean(conversationProject && workspace.checkoutBusy(conversationProject.id) && !workspace.running)}
           runSourceControl={gitProject && conversationThread?.space === "productivity" ? workspace.runSourceControl : undefined}
           reviewComments={threadComments}

@@ -1,7 +1,7 @@
 {
   "name": "cleo-desktop",
   "productName": "Cleo",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "main": "electron/bootstrap.mjs",
@@ -20,6 +20,9 @@
     "smoke:history": "node scripts/smoke-history.mjs",
     "smoke:scrollbar": "node scripts/smoke-scrollbar.mjs",
     "smoke:uiux": "node tests/uiux-regressions.smoke.mjs",
+    "smoke:browser-workspace": "node tests/workspace-browser.smoke.mjs",
+    "smoke:browser-views": "electron tests/browser-views.smoke.mjs",
+    "smoke:element-picker": "electron tests/element-picker.smoke.mjs",
     "smoke:tabs": "node tests/session-tabs.smoke.mjs",
     "smoke:concurrency": "node tests/concurrent-runs.smoke.mjs && node tests/running-recovery.smoke.mjs",
     "smoke:update-settings": "node tests/update-settings.smoke.mjs",

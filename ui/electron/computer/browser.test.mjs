@@ -23,6 +23,8 @@ function fakeElectron() {
     isDestroyed() { return this.destroyed; }
     setWindowOpenHandler() {}
     async loadURL(url) { this.url = url; this.loaded.push(url); }
+    async loadFile(file) { this.loaded.push(file); }
+    send() {}
     getURL() { return this.url; }
     getTitle() { return this.title; }
     isLoading() { return false; }
@@ -94,6 +96,104 @@ function setup() {
 }
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
+
+const left = { x: 20, y: 40, width: 370, height: 600 };
+const right = { x: 400, y: 40, width: 601, height: 540 };
+const panel = (tab, rect) => ({ threadId: tab.context.threadId, tabId: tab.id, rect });
+
+test("a split can show two tabs of one owner, then replace one with the same tab id of another owner", async () => {
+  const { browser, FakeWindow } = setup();
+  const main = new FakeWindow();
+  browser.attachWindow(main);
+  const a = browser.forThread("a");
+  const first = a.createTab(), second = a.createTab();
+  const b = browser.forThread("b");
+  const third = b.createTab();
+  assert.equal(first.id, third.id);
+  browser.setViewports("b", [panel(first, left), panel(second, right)]);
+  assert.equal(browser.state().threadId, "b");
+  assert.equal(a.activeId, second.id);
+  assert.deepEqual(browser.visibleBounds(first), left);
+  assert.deepEqual(browser.visibleBounds(second), right);
+  assert.equal(browser.visibleBounds(third), null);
+  assert.ok(first.view.visible && second.view.visible);
+  assert.deepEqual([...main.children], [first.view, second.view]);
+  const shot = await a.capture(second.id);
+  assert.deepEqual([shot.width, shot.height], [right.width, right.height]);
+  const before = a.geometry;
+  browser.setViewports(null, [panel(third, left), panel(second, right)]);
+  assert.equal(a.geometry, before, "removing a different panel does not resize this page");
+  assert.deepEqual(browser.visibleBounds(third), left);
+  assert.equal(browser.visibleBounds(first), null);
+  assert.ok(!main.children.has(first.view) && !first.wc.isDestroyed());
+  a.activate(first.id);
+  assert.deepEqual(browser.visibleBounds(second), right, "background actions cannot change a split");
+  assert.deepEqual(a.size, { width: left.width, height: left.height }, "keeper preserves last size");
+  const oldGeometry = a.geometry;
+  browser.setViewports("a", [panel(second, left), panel(third, right)]);
+  assert.ok(a.geometry > oldGeometry);
+  browser.parkViews(true);
+  assert.equal(main.children.size, 0);
+  browser.parkViews(false);
+  assert.deepEqual(browser.visibleBounds(third), right);
+  b.close(third.id);
+  browser.setViewports("a", [panel(second, left), panel(third, right)]);
+  assert.equal(browser.visibleBounds(third), null, "a late layout report cannot resurrect a closed tab");
+  browser.setViewport(right);
+  assert.deepEqual(browser.visibleBounds(first), right, "legacy single view follows the active tab");
+  assert.equal(browser.visibleBounds(second), null);
+});
+
+test("agent overlays follow each owner's active visible tab and reject stale senders", () => {
+  const { browser, FakeWindow } = setup();
+  browser.attachWindow(new FakeWindow());
+  browser.overlayFiles = { html: "overlay", preload: "preload" };
+  const a = browser.forThread("a");
+  const first = a.createTab(), second = a.createTab();
+  const third = browser.forThread("b").createTab();
+  browser.setViewports("other", [panel(first, left), panel(third, right)]);
+  browser.setAgentOverlay(true, ["a", "b"]);
+  assert.equal(browser.overlays.size, 1, "the hidden active tab must not cover its visible sibling");
+  const sender = browser.overlays.get(third).webContents;
+  assert.equal(browser.overlayOwner(sender), "b");
+  a.activate(first.id);
+  assert.equal(browser.overlays.size, 2);
+  assert.deepEqual(browser.overlays.get(first).bounds, left);
+  assert.equal(browser.overlayOwner(browser.overlays.get(first).webContents), "a");
+  browser.setViewports("b", [panel(first, right), panel(second, left)]);
+  assert.equal(browser.overlays.size, 1);
+  assert.deepEqual(browser.overlays.get(first).bounds, right);
+  assert.equal(browser.overlayOwner(sender), null);
+  assert.ok(sender.isDestroyed());
+  browser.setViewports("b", []);
+  assert.equal(browser.overlays.size, 0);
+});
+
+test("a visible page protects a nonfocused owner from idle reclaim and strip ids survive wake", async () => {
+  const { browser, clock, FakeWindow, views, sessions } = setup();
+  browser.attachWindow(new FakeWindow());
+  const owner = "!manual-test";
+  const context = browser.forThread(owner);
+  const first = context.createTab(), second = context.createTab();
+  assert.ok(!first.view.partition.startsWith("persist:"));
+  assert.notEqual(first.view.partition, partitionFor("persist:cleo-browser", "_manual-test"));
+  browser.setViewports(null, [panel(first, left)]);
+  clock.now += BROWSER_IDLE_MS + 1;
+  assert.deepEqual(browser.reclaimIdle(), []);
+  browser.setViewports(null, []);
+  assert.deepEqual(browser.reclaimIdle(), [], "leaving the page resets idle time");
+  clock.now += BROWSER_IDLE_MS + 1;
+  assert.deepEqual(browser.reclaimIdle(), [owner]);
+  assert.deepEqual(context.state().hibernated.tabs.map(tab => tab.viewId), [first.id, second.id]);
+  browser.closeSleeping(owner, first.id);
+  assert.equal(views.length, 2, "closing a sleeping tab does not reload it");
+  context.wake();
+  assert.equal(context.activeTab().viewId, second.viewId);
+  assert.notEqual(context.activeId, second.id, "native ids must still expire");
+  assert.equal(context.tabs.size, 1);
+  await browser.releaseThread(owner);
+  assert.equal(sessions.get(second.view.partition).cleared, 1);
+});
 
 test("conversations, foreground changes and state reads create no WebContents or windows", () => {
   const { browser, views, windows } = setup();

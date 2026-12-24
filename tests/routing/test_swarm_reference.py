@@ -177,3 +177,25 @@ def test_negative_account_evidence_wins_over_configured_alias(service_factory):
                                 available=False, reason="model_unsupported")
     assert candidate_pairs(swarm_reference(service)) == {("strong", "fixture-model")}
     assert all(provider.discoveries == 1 for provider in providers)
+
+
+def test_installed_builtin_acp_is_visible_without_discovery(service_factory, monkeypatch):
+    from cleo.desktop.task_harnesses import task_providers
+    from cleo.integrations import subscriptions
+
+    service, providers = service_factory()
+    service.providers = task_providers(service.productivity)
+    for name in ("antigravity", "kimi", "gemini", "qwen"):
+        service.adapter.register(type(providers[0])(name))
+    service.providers["qwen"].enabled = False
+    monkeypatch.setattr(subscriptions, "_runtime_path", lambda: "/gui")
+    installed = {("agy", "/gui"), ("kimi", None), ("qwen", None)}
+    monkeypatch.setattr("shutil.which", lambda command, path=None:
+                        command if (command, path) in installed else None)
+    cards = {c["provider"]: c for c in swarm_reference(service)["candidates"]}
+    assert set(cards) == {"economy", "strong", "antigravity", "kimi"}
+    assert cards["antigravity"]["model"] is None
+    assert cards["antigravity"]["available"] is None
+    assert "antigravity" not in service.productivity.providers
+    assert "agy" in cards["antigravity"]["guidance"]
+    assert not any(p.discoveries for p in providers)

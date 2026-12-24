@@ -8,6 +8,10 @@ from pydantic import ValidationError
 
 from cleo.routing.scope import parent_binding_path
 
+# A single Codex tools/call expires after 300 seconds. Yield progress before
+# that deadline. The graph itself has no time budget.
+_PROGRESS_INTERVAL = 90
+
 TASK_INSTRUCTIONS = (
     "For a new goal use task_set_title to name it in the user's language (up to 40 characters)."
 )
@@ -20,7 +24,8 @@ Continue your own independent work. Use swarm_status when ready to integrate res
 If only waiting remains, finish your reply. The desktop will resume this session
 once with the batch results. The user can keep chatting. Do not busy-poll or resubmit.
 Put all parallel tasks in one graph. Include a final verifier when needed.
-Use background=false only when you need to block for results.
+Use background=false only when you need to wait for results. A running response
+is a progress update. Continue with swarm_status until completion, without resubmitting.
 Honor the user's explicit harness and model for the requested scope. Never silently substitute
 another if unavailable. Otherwise consult swarm_runtime_options once before choosing runtimes.
 Artificial Analysis data is optional evidence. Decide by fit, tools, quality, cost and latency.
@@ -53,6 +58,7 @@ def create_service(parent, **kwargs):
 
 def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
     """The host binds the caller. Task arguments can assign roles only to new children."""
+    continuing: dict[str, asyncio.Task] = {}
 
     async def invoke(operation, **kwargs):
         from cleo.routing.swarm import coordinator_error, retry_swarm, run_swarm
@@ -84,6 +90,10 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
                     and not kwargs.get("dispatch_id") and not manifest.get("parent_session_id")):
                 return {"status": "busy", "guidance": "A background Swarm is already running. "
                         "Continue the foreground conversation without starting another."}
+            if operation in (run_swarm, retry_swarm) and not kwargs.get("dispatch_id"):
+                # The foreground scheduler now owns the adapter until it exits.
+                owner, service = service, None
+                return await submit(owner, operation, **kwargs)
             return await operation(service, **kwargs)
         except ValidationError as error:
             return {
@@ -103,6 +113,57 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
         finally:
             if service is not None:
                 await service.adapter.aclose()
+
+    async def submit(owner, operation, **kwargs):
+        """Yield the running board without tying the worker lifetime to one MCP reply."""
+        from cleo.routing.swarm import coordinator_error
+
+        async def execute():
+            try:
+                return await operation(owner, **kwargs)
+            finally:
+                await owner.adapter.aclose()
+
+        job = asyncio.create_task(execute())
+        try:
+            await asyncio.wait({job}, timeout=_PROGRESS_INTERVAL)
+            if job.done() or not getattr(owner, "swarm_id", None):
+                return await job
+        except asyncio.CancelledError:
+            job.cancel()
+            await asyncio.gather(job, return_exceptions=True)
+            raise
+
+        key = owner.swarm_id
+
+        async def supervise():
+            # Between status requests the client can still stop or replace the turn.
+            try:
+                while not job.done():
+                    await asyncio.wait({job}, timeout=1)
+                    if not job.done() and coordinator_error(
+                        owner, owner.store.load_manifest(owner.parent_session_id),
+                    ):
+                        break
+            finally:
+                if not job.done():
+                    job.cancel()
+                await asyncio.gather(job, return_exceptions=True)
+                if continuing.get(key) is asyncio.current_task():
+                    continuing.pop(key)
+
+        continuing[key] = asyncio.create_task(supervise())
+        return await progress(key)
+
+    async def progress(key):
+        from cleo.routing.swarm import swarm_status
+
+        # Re-check the current caller and goal even when we own the running job.
+        status = await invoke(swarm_status, swarm_id=key)
+        if status.get("status") == "running" and key in continuing:
+            status["guidance"] = ("Still running. Call swarm_status again to wait for results. "
+                                  "Do not resubmit or end the turn while waiting.")
+        return status
 
     async def reference(service):
         from cleo.routing.swarm import recent_agents
@@ -128,7 +189,7 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
         For re-review and follow-ups set resume_agent_id to an earlier agentId with the
         same role. This reopens its original conversation. Each agent may appear once.
         On desktop, queued work runs alongside your reply. Set background=false
-        to wait for results here. Planners and non-desktop sessions wait in place.
+        to wait here. If still running, continue with swarm_status on the same ID.
         Use positive concurrency. Failures block dependants only. No automatic retries.
         """
         from cleo.routing.swarm import run_swarm
@@ -137,9 +198,9 @@ def tool_functions(parent_resolver, service_factory=None, *, role="swarm"):
 
     async def swarm_status(swarm_id: str) -> dict:
         """Read progress and bounded replies for this parent's swarm."""
-        from cleo.routing.swarm import swarm_status
-
-        return await invoke(swarm_status, swarm_id=swarm_id)
+        if job := continuing.get(swarm_id):
+            await asyncio.wait({job}, timeout=_PROGRESS_INTERVAL)
+        return await progress(swarm_id)
 
     async def swarm_cancel(swarm_id: str, task_id: str | None = None) -> dict:
         """Stop and remove an unfinished task and its dependants, or all unfinished tasks if
