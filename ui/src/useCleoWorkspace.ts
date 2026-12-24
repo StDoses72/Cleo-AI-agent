@@ -9,6 +9,7 @@ import { useTimelineHistory } from "./useTimelineHistory";
 import { useQuestions } from "./useQuestions";
 import type {
   SourceControlOp,
+  CheckoutOptions,
   Project,
   LocalSkill,
   ApprovalDecision,
@@ -205,9 +206,14 @@ export function useCleoWorkspace() {
   const steeringRequests = useRef(new Map<string, { id: string; runId: string; text: string }>());
   const steeringLocks = useRef(new Set<string>());
   const [steeringThreads, setSteeringThreads] = useState<string[]>([]);
-  const [queues, setQueues] = useState<Record<string, QueuedMessage[]>>(readUnconfirmedSends);
+  const [queues, renderQueues] = useState<Record<string, QueuedMessage[]>>(readUnconfirmedSends);
   const queuesRef = useRef(queues);
-  queuesRef.current = queues;
+  // A handoff, a refused send and a review can all land before the next React render.
+  // Each must see exactly what the previous event took or put back.
+  const setQueues = (update: (current: typeof queues) => typeof queues) => {
+    queuesRef.current = update(queuesRef.current);
+    renderQueues(queuesRef.current);
+  };
   // An unconfirmed message being sent again: out of the queue, its outcome not known yet.
   const [retrying, setRetrying] = useState<Record<string, QueuedMessage>>({});
   useEffect(() => {
@@ -682,6 +688,7 @@ export function useCleoWorkspace() {
   // Keep bounded timeline windows for the most recently used tabs so a reader
   // can return to the same line. Never evict a visible pane or a streaming run.
   const opened = useRef<string[]>([]);
+  const openingPage = useRef<{ id: string; request: ReturnType<typeof cleoClient.loadTimeline> } | null>(null);
   useEffect(() => {
     const open = new Set(tabs.panes.flatMap(p => p.ids));
     const ids = visibleIds.current.filter(Boolean);
@@ -697,9 +704,12 @@ export function useCleoWorkspace() {
       // Moving a tab may uncover a neighbour in the other pane without selecting it.
       if (entering && i !== tabs.focus && !runLocks.current.has(thread.id)) selectThread(thread.id, false);
       if ((entering && thread.workflowSession) || (thread.history?.total && !thread.items.length))
-        void histories[i].load("latest");
+        void histories[i].load("latest", {
+          openingPage: openingPage.current?.id === thread.id ? openingPage.current.request : undefined,
+        });
       if (entering) for (const item of nodeLive.current.get(thread.id)?.values() ?? []) upsertTimelineItem(thread.id, item);
     });
+    openingPage.current = null;
     opened.current = ids;
   }, [visible[0]?.id, visible[1]?.id, runs, tabs.panes.flatMap(p => p.ids).length]);
 
@@ -759,7 +769,13 @@ export function useCleoWorkspace() {
     if (!thread && activeThread?.space !== "productivity") return;
     const selection = activate ? ++selectionRef.current : selectionRef.current;
     const version = threadVersions.current.get(threadId);
+    // For an indexed conversation, fetch the visible page before activation and
+    // Git compete for I/O. The pane consumes this request once, with its usual
+    // generation checks. Native sidebar previews have no total and use loadThread.
+    const pending = activate && thread?.history?.total && !thread.items.length && !visibleIds.current.includes(threadId)
+      ? cleoClient.loadTimeline(threadId, "latest") : null;
     if (thread && activate) {
+      openingPage.current = pending ? { id: threadId, request: pending } : null;
       if (thread.id === activeThreadId && tabs.panes[tabs.focus].folded.includes(thread.projectId)) {
         setLayout({ ...tabs, panes: tabs.panes.map((p, i) => i !== tabs.focus ? p
           : { ...p, folded: p.folded.filter(id => id !== thread.projectId) }) });
@@ -768,9 +784,20 @@ export function useCleoWorkspace() {
       setActiveThreadId(threadId);
       markThreadRead(threadId);
     }
-    void cleoClient
-      .loadThread(threadId, activate)
+    const load = async () => {
+      if (pending) {
+        // The pane handles a page error and retry. Still request the full thread.
+        await pending.catch(() => {});
+        if (selectionRef.current !== selection) {
+          if (!visibleIds.current.includes(threadId)) return;
+          return cleoClient.loadThread(threadId, false);
+        }
+      }
+      return cleoClient.loadThread(threadId, activate);
+    };
+    void load()
       .then(async (loaded) => {
+        if (!loaded) return;
         loaded.items.forEach(item => acknowledgeSteer(threadId, item));
         if (runLocks.current.has(threadId)) return;
         if ((!activate || selectionRef.current !== selection) && (!thread || !visibleIds.current.includes(threadId))) return;
@@ -1119,6 +1146,12 @@ export function useCleoWorkspace() {
           });
         }
       }
+      // A review may have reclaimed the foreground while history or a harness
+      // switch was loading. Leave the draft untouched or return the queued send.
+      if (runLocks.current.get(lockKey) !== token) {
+        setStartingKeys(keys => keys.filter(key => key !== lockKey));
+        return false;
+      }
       const canNavigate = () => selectionRef.current === selection;
       // Creating the conversation took time; a git action may have started in this checkout since.
       // Checked again right before the turn starts, so the agent never edits files under it.
@@ -1166,6 +1199,7 @@ export function useCleoWorkspace() {
       }));
 
       let failed = false;
+      let stopped = false;
       // Why the send failed, as the backend put it; shown at the composer when nothing was delivered.
       let failure = "";
       // Whether the backend took the message (it started a turn or sent anything back). A run that
@@ -1176,6 +1210,8 @@ export function useCleoWorkspace() {
       let delivery: "received" | "not-received" | "unknown" | "already-delivered" | null = null;
       // Refresh the task list as a swarm creates child sessions and reports their progress.
       let detached = false;
+      let reviewing = false;
+      const ownsStream = () => (detached ? backgroundLocks : runLocks).current.get(threadId) === token;
       let delegating = /^\/swarm\s/.test(prompt) && thread.space === "productivity" && !thread.parentId
         && !thread.routingTaskId && !thread.workflowSession;
       let lastListRefresh = 0;
@@ -1190,8 +1226,20 @@ export function useCleoWorkspace() {
       try {
         const timing = { clickedAt, requestedAt: Date.now(), stages: windowStages };
         for await (const event of cleoClient.streamTurn(threadId, prompt, pendingAttachments, token, timing)) {
-          if ((detached ? backgroundLocks : runLocks).current.get(threadId) !== token) return true;
-          if (event.type === "swarm-resumed" && detached && event.runId === token) {
+          // The background graph can finish while the next send is crossing IPC.
+          // Its review owns the screen, but this send still owns its delivery receipt.
+          if (!ownsStream()) {
+            if (event.type === "delivery" && !reviewing) delivery = event.status;
+            if (event.type === "done") accepted = true;
+            if (event.type === "error") failed = true;
+            continue;
+          }
+          if (event.type === "swarm-resumed" && event.runId === token) {
+            // The user's original prompt was delivered. The automatic review reuses
+            // its stream id, but its delivery outcome must never retry that prompt.
+            reviewing = true;
+            accepted = true;
+            delivery = "received";
             detached = false;
             backgroundLocks.current.delete(threadId);
             setBackgroundRuns(current => withoutRun(current, threadId, token));
@@ -1220,7 +1268,7 @@ export function useCleoWorkspace() {
           if (event.type === "turn-started" || event.type === "upsert-item" || event.type === "done"
             || event.type === "approval-request" || event.type === "question-request") accepted = true;
           if (event.type === "delivery") {
-            delivery = event.status;
+            if (!reviewing) delivery = event.status;
           } else if (event.type === "queried") {
             touchThread(threadId, event.lastQueryAt);
           } else if (event.type === "turn-started") {
@@ -1235,7 +1283,7 @@ export function useCleoWorkspace() {
             noteWorkflowRun(projected);
             if (event.item.type === "tool" && /subtask|swarm/i.test(event.item.name)) {
               delegating = true;
-              if (Date.now() - lastListRefresh > 1500) refreshSubtasks();
+              if (/swarm_cancel/i.test(event.item.name) || Date.now() - lastListRefresh > 1500) refreshSubtasks();
             }
           } else if (event.type === "node-event") {
             // A node's session follows along while it is on screen; opened later, it shows what it
@@ -1295,6 +1343,13 @@ export function useCleoWorkspace() {
             // listed, so it is put away once the lock is released.
             removed = refreshed.threads.some(item => item.id === threadId) ? null : { listed, refreshed };
             const next = refreshed.threads.find((item) => item.id === event.activeThreadId);
+            // The run lock keeps streamed items alive during refresh. Apply a project
+            // move explicitly so the header and the next send both use the new folder.
+            if (next && next.id === threadId && next.projectId !== thread.projectId) {
+              thread = { ...thread, projectId: next.projectId };
+              updateThread(threadId, current => ({ ...current, projectId: next.projectId, cwd: next.cwd,
+                changes: next.changes, canUndo: false, skills: next.skills }));
+            }
             if (canNavigate()) {
               setActiveThreadId(event.activeThreadId);
               if (next) setActiveProjectId(next.projectId);
@@ -1323,6 +1378,11 @@ export function useCleoWorkspace() {
             }));
             markReplyFinished(threadId);
           } else if (event.type === "error") {
+            if (event.cancelled || cancellingRuns.current.has(token)) {
+              stopped = true;
+              if (!detached) updateThread(threadId, current => ({ ...current, status: "cancelled", steerReady: false }));
+              continue;
+            }
             failed = true;
             failure = event.message;
             updateThread(threadId, (current) => ({
@@ -1334,7 +1394,7 @@ export function useCleoWorkspace() {
                   id: `${threadId}-error-${Date.now()}`,
                   type: "notice",
                   tone: "warning",
-                  // Same title as the persisted error notice shows after a reload.
+                  runAttention: true, turnId,
                   title: tr("usecleoworkspace.run_needs_attention"),
                   detail: event.message,
                 },
@@ -1343,11 +1403,10 @@ export function useCleoWorkspace() {
           }
         }
       } catch (error) {
-        if ((detached ? backgroundLocks : runLocks).current.get(threadId) !== token) return true;
         failed = true;
         failure = error instanceof Error
           ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : tr("usecleoworkspace.try_again_later");
-        updateThread(threadId, (current) => ({
+        if (ownsStream()) updateThread(threadId, (current) => ({
           ...current,
           status: detached ? current.status : "attention",
           items: [
@@ -1370,25 +1429,27 @@ export function useCleoWorkspace() {
           setBackgroundRuns(current => withoutRun(current, threadId, token));
           setPendingApprovals(current => current.filter(request => request.threadId !== threadId || !request.originThreadId));
           if (!runLocks.current.has(threadId)) {
-            updateThread(threadId, current => ({ ...current, status: failed ? "attention" : "completed" }));
+            updateThread(threadId, current => ({ ...current, status: stopped ? "cancelled" : failed ? "attention" : "completed" }));
             if (historyFor(threadId).isActive(threadId) && historyFor(threadId).isFollowing(threadId) && thread.history)
               await historyFor(threadId).load("latest", { keepPosition: true, preserveUnpersisted: true });
           }
-          markReplyFinished(threadId);
+          if (!stopped) markReplyFinished(threadId);
         }
         // The final states of this turn's subtasks.
         if (delegating) refreshSubtasks();
-        if (delivery === "not-received") accepted = false;
+        if (delivery === "not-received") { accepted = false; failed = true; }
+        if (delivery === "received") accepted = true;
         // A retry of a message that had arrived after all: nothing to send again; its reply is in
         // the conversation now.
         if (delivery === "already-delivered") accepted = true;
-        if (delivery === "unknown" && runLocks.current.get(threadId) === token) {
+        if (delivery === "unknown") {
+          accepted = true; // The retry with this operation id is the only copy we need.
           // Whether the harness got it is not known yet: it waits at the head of the queue under
           // this send's id, so sending it again is checked instead of run twice (#210).
           updateQueue(threadId, current => [{ id: crypto.randomUUID(), text: prompt,
             attachments: pendingAttachments, deliveryId: token }, ...current]);
         }
-        if (failed && !accepted && runLocks.current.get(threadId) === token) {
+        if (failed && !accepted && !detached) {
           // Nothing reached the harness (another client holds the session, or the harness refused
           // the turn): the message goes back to the composer of its task (a new task's, once it
           // exists) with its attachments, ahead of anything typed meanwhile, so sending again
@@ -1396,9 +1457,10 @@ export function useCleoWorkspace() {
           updateThread(threadId, current => ({ ...current, items: current.items.filter(item => item.id !== userItem.id) }));
           // The reason stays at the composer: nothing was logged for this send, so the notice
           // above is gone as soon as the conversation is read again (found on a real machine).
+          const showFailure = ownsStream() || fromDraft;
           updateDraft(threadId, current => ({
             ...current,
-            error: failure || undefined,
+            error: showFailure ? failure || undefined : current.error,
             ...(fromDraft ? {
               prompt: current.prompt.trim() ? `${prompt}\n\n${current.prompt}` : prompt,
               attachments: mergeAttachments(pendingAttachments, current.attachments),
@@ -1406,11 +1468,11 @@ export function useCleoWorkspace() {
           }));
         }
         if (runLocks.current.get(threadId) === token) {
+          stopped ||= cancellingRuns.current.has(token);
           if (!failed) {
-            updateThread(threadId, (current) =>
-              current.status === "running" ? { ...current, status: cancellingRuns.current.has(token) ? "attention" : "completed" } : current,
-            );
-            if (!cancellingRuns.current.has(token)) markReplyFinished(threadId);
+            updateThread(threadId, current => current.status === "running"
+              ? { ...current, status: stopped ? "cancelled" : "completed" } : current);
+            if (!stopped) markReplyFinished(threadId);
           }
           runLocks.current.delete(threadId);
           setRuns(current => { const next = { ...current }; if (next[threadId] === token) delete next[threadId]; return next; });
@@ -1419,12 +1481,14 @@ export function useCleoWorkspace() {
             (candidate) => candidate.threadId !== threadId || Boolean(candidate.originThreadId && backgroundLocks.current.has(threadId)),
           ));
           questions.finish(threadId);
-          if (historyFor(threadId).isActive(threadId) && historyFor(threadId).isFollowing(threadId) && thread.history) await historyFor(threadId).load("latest", { keepPosition: true });
+          if (historyFor(threadId).isActive(threadId) && historyFor(threadId).isFollowing(threadId) && thread.history) {
+            await historyFor(threadId).load("latest", { keepPosition: true, preserveUnpersisted: stopped });
+          }
           // Messages queued during a run go next; a stopped or failed run keeps them for the user.
           // A message whose delivery is unknown waits for the user to send it again, and the
           // messages queued with it wait too: none is sent ahead of it on its own (#210).
           const waiting = queuesRef.current[threadId] ?? [];
-          if (!removed && !failed && !cancellingRuns.current.has(token) && waiting.length
+          if (!removed && !failed && !stopped && waiting.length
               && !waiting.some(item => item.deliveryId) && !runLocks.current.has(threadId)) {
             setQueues(current => ({ ...current, [threadId]: [] }));
             void sendQueuedMessages(thread, waiting);
@@ -1459,10 +1523,14 @@ export function useCleoWorkspace() {
         }
         return;
       }
-      const submitted = await sendPrompt(queued.map(item => item.text).filter(Boolean).join("\n\n") || tr("conversation.please_analyze_these_attachments"), thread, {
-        attachments: queued.flatMap(item => item.attachments),
-      });
-      if (!submitted) updateQueue(thread.id, current => [...queued, ...current]);
+      let submitted = false;
+      try {
+        submitted = await sendPrompt(queued.map(item => item.text).filter(Boolean).join("\n\n") || tr("conversation.please_analyze_these_attachments"), thread, {
+          attachments: queued.flatMap(item => item.attachments),
+        });
+      } finally {
+        if (!submitted) updateQueue(thread.id, current => [...queued, ...current]);
+      }
     };
 
     const cancelBackground = async () => {
@@ -1515,21 +1583,10 @@ export function useCleoWorkspace() {
       setPendingApprovals((current) => current.filter(
         (candidate) => candidate.threadId !== threadId || Boolean(candidate.originThreadId && backgroundLocks.current.has(threadId)),
       ));
-      updateThread(threadId, (current) => ({
-        ...current,
-        status: "attention",
-        items: [
-          ...current.items,
-          {
-            id: `${threadId}-cancelled-${Date.now()}`,
-            type: "notice",
-            tone: "info",
-            title: tr("usecleoworkspace.current_run_stopped"),
-            detail: "",
-          },
-        ],
-      }));
-      if (historyFor(threadId).isActive(threadId) && historyFor(threadId).isFollowing(threadId)) await historyFor(threadId).load("latest", { keepPosition: true });
+      updateThread(threadId, current => ({ ...current, status: "cancelled", steerReady: false }));
+      if (historyFor(threadId).isActive(threadId) && historyFor(threadId).isFollowing(threadId)) {
+        await historyFor(threadId).load("latest", { keepPosition: true, preserveUnpersisted: true });
+      }
     };
 
     const resolveApproval = async (decision: ApprovalDecision) => {
@@ -1918,7 +1975,8 @@ export function useCleoWorkspace() {
     const runSourceControl = async <T = unknown>(op: SourceControlOp, params: Record<string, unknown> = {}): Promise<T> => {
       const project = activeProject;
       if (!project?.path || project.managed) throw new Error(tr("sourcecontrol.no_repository"));
-      const readOnly = op === "status" || op === "root" || op === "pullRequest" || op === "listFiles";
+      const readsHead = op === "checkout" || op === "checkoutOptions";
+      const readOnly = readsHead || op === "status" || op === "root" || op === "pullRequest" || op === "listFiles";
       // Any task still running in the same checkout could lose or leak work to a revert or commit,
       // and while the action runs no task may start there. Which projects share the checkout is
       // settled with git first, not guessed from folder names.
@@ -1928,10 +1986,15 @@ export function useCleoWorkspace() {
         gitMutations.current.add(project.id);
       }
       try {
-        const result = await cleoClient.sourceControl<T>(op, { root: project.path, threadId: activeThread?.id ?? null, ...params });
-        const root = op === "status" ? (result as { root?: string } | null)?.root : undefined;
+        const cwd = activeThread?.cwd ?? project.path;
+        const result = await cleoClient.sourceControl<T>(op, { ...params, root: cwd, threadId: activeThread?.id ?? null });
+        const root = cwd === project.path && (op === "status" || readsHead) ? (result as { root?: string } | null)?.root : undefined;
         if (root) checkoutRoots.current[normalizedPath(project.path)] = normalizedPath(root);
-        if (op === "status") noteLiveBranch(project, result as { repository?: boolean; branch?: string | null } | null);
+        if (cwd === project.path && (op === "status" || readsHead)) noteLiveBranch(project, activeThread?.id, result as { repository?: boolean; branch?: string | null } | null);
+        if (op === "switchBranch") {
+          const { branch } = result as CheckoutOptions;
+          setLiveBranches(current => ({ ...current, [project.id]: branch }));
+        }
         if (!readOnly) {
           await refreshWorkspace(() => cleoClient.loadWorkspace()).catch(() => {});
           const threadId = activeThread?.id;
@@ -1944,8 +2007,23 @@ export function useCleoWorkspace() {
       }
     };
 
+    const switchWorktree = async (path: string) => {
+      if (!activeProject || activeThread?.routingTaskId || activeThread?.workflowSession) throw new Error(tr("checkout.unavailable"));
+      const selection = selectionRef.current;
+      const options = await runSourceControl<CheckoutOptions>("checkoutOptions");
+      if (!options.worktrees.some(tree => tree.path === path) || path === options.root) throw new Error(tr("checkout.unavailable"));
+      if (activeThread && (runLocks.current.has(activeThread.id) || backgroundLocks.current.has(activeThread.id))) {
+        throw new Error(tr("sourcecontrol.checkout_busy"));
+      }
+      const existing = snapshotRef.current?.projects.find(p => !p.managed && normalizedPath(p.path) === normalizedPath(path));
+      const id = existing?.id ?? (await refreshWorkspace(() => cleoClient.addProject("productivity", path))).selectedProjectId;
+      if (!id) throw new Error(tr("checkout.unavailable"));
+      if (activeThread) await moveThread(activeThread.id, id);
+      else if (selection === selectionRef.current) retargetDraft(id);
+    };
+
     return {
-      activeThread, activeThreadId, activeProject, activeProjectId, activeThreadRuntime, history,
+      switchWorktree, activeThread, activeThreadId, activeProject, activeProjectId, activeThreadRuntime, history,
       questions: questions.forThread(activeThread), running, startingRun,
       skills: activeThread?.skills ?? (draftSkills?.key === skillKey ? draftSkills.skills : []),
       attachments: draft.attachments, prompt: draft.prompt, setPrompt,
@@ -1994,7 +2072,7 @@ export function useCleoWorkspace() {
    * review notes are neither shown nor added (see App). */
   const [liveBranches, setLiveBranches] = useState<Record<string, string | null>>({});
   const reconciledBranch = useRef("");
-  const noteLiveBranch = (project: Project, status: { repository?: boolean; branch?: string | null } | null) => {
+  const noteLiveBranch = (project: Project, threadId: string | undefined, status: { repository?: boolean; branch?: string | null } | null) => {
     if (!status?.repository) return;
     const branch = status.branch || null;
     setLiveBranches((current) => current[project.id] === branch ? current : { ...current, [project.id]: branch });
@@ -2007,8 +2085,13 @@ export function useCleoWorkspace() {
     if (reconciledBranch.current === key) return;
     reconciledBranch.current = key;
     void refreshWorkspace(() => cleoClient.loadWorkspace()).catch(() => {});
-    const threadId = activeThread?.id;
-    if (threadId) void cleoClient.loadThread(threadId, false).then((loaded) => updateThread(threadId, () => loaded)).catch(() => {});
+    if (threadId && !runLocks.current.has(threadId) && !backgroundLocks.current.has(threadId)) {
+      const version = threadVersions.current.get(threadId);
+      void cleoClient.loadThread(threadId, false).then(loaded => {
+        if (version === threadVersions.current.get(threadId) && !runLocks.current.has(threadId)
+            && loaded.projectId === project.id) updateThread(threadId, () => loaded);
+      }).catch(() => {});
+    }
   };
   /** Purpose: Ask git for the current task's branch again and, if the workspace's record still
    * differs, reload the workspace again (the once-per-branch limit is lifted for this request). */
@@ -2124,11 +2207,12 @@ export function useCleoWorkspace() {
     if (runLocks.current.has(threadId)) {
       throw new Error(tr("usecleoworkspace.wait_for_the_current_run_to_finish_before_moving"));
     }
+    const selection = selectionRef.current;
     const refreshed = await refreshWorkspace(() => cleoClient.moveThread(threadId, projectId));
     const moved = refreshed.threads.find((thread) => thread.id === threadId);
     if (moved && !moved.items.length && visibleIds.current.includes(threadId)) selectThread(threadId, false);
     // Stay on the same thread; only its project (and so the sidebar group) changed.
-    if (moved && activeThreadId === threadId) setActiveProjectId(moved.projectId);
+    if (moved && selection === selectionRef.current && activeThreadId === threadId) setActiveProjectId(moved.projectId);
     return refreshed;
   };
   const deleteThread = async (threadId: string) => {

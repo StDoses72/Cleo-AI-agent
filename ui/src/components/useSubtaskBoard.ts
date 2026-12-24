@@ -1,11 +1,12 @@
 import { useMemo } from "react";
-import { anchorSwarms, swarmLaunches } from "../swarm-anchors";
+import { swarmTurns, swarmLaunches } from "../swarm-anchors";
 import type { SwarmRun, Thread, TimelineItem } from "../types";
 import { useSwarms } from "./SubtaskList";
 
 export interface SubtaskGroup {
   id: string;
   run?: SwarmRun;
+  batches?: SwarmRun[];
   threads: Thread[];
   title?: string;
   number?: number;
@@ -15,16 +16,27 @@ export type SubtaskBoard = ReturnType<typeof useSubtaskBoard>;
 
 /** One subscription for both the transcript and Details, including unloaded turns. */
 export function useSubtaskBoard(thread: Thread | null, all: Thread[], running: boolean, details: boolean) {
-  const children = useMemo(() => all.filter(t => t.parentId === thread?.id && t.routingTaskId), [all, thread?.id]);
+  const sessions = useMemo(() => all.filter(t => t.parentId === thread?.id && t.routingTaskId), [all, thread?.id]);
   const items = thread?.items;
   const starts = useMemo(() => swarmLaunches(items ?? []).map(l => l.item.id).join("\n"), [items]);
-  const host = thread && !thread.workflowSession && (details || thread.backgroundRunId || children.length || starts)
+  // Tool events may be folded into a generic native call. Subscribe from turn start,
+  // even before a child session or an identifiable swarm_start reaches the timeline.
+  const host = thread && !thread.workflowSession && (running || details || thread.backgroundRunId || sessions.length || starts || !thread.routingTaskId)
     ? { threadId: thread.id, running: running || Boolean(thread.backgroundRunId) } : undefined;
   const runs = useSwarms(host, starts);
   return useMemo(() => {
-    const ordered = [...runs ?? []].sort((a, b) => b.createdAt - a.createdAt);
-    const groups: SubtaskGroup[] = ordered.map(run => ({ id: run.id, run, threads: [] }));
-    const byRun = new Map(groups.map(group => [group.id, group]));
+    const before = Boolean(thread?.history?.hasBefore);
+    // A cancellation can reach the board before the workspace drops its cached child.
+    // Only unassigned sessions (e.g. the manual planner) need a fallback row.
+    const assigned = new Set(runs?.flatMap(run => run.tasks.map(task => task.threadId)));
+    const children = sessions.filter(child => !runs || !child.swarmId || assigned.has(child.id));
+    const turns = swarmTurns(items ?? [], runs ?? [], before);
+    const groups: SubtaskGroup[] = turns.map(({run, batches}) => ({ id: run.id, run, batches, threads: [] }));
+    const byTurn = new Map(turns.map(({turn}, i) => [turn, groups[i]]));
+    const anchors = new Map<string, SubtaskGroup[]>();
+    turns.forEach(({at}, i) => {
+      if (at) anchors.set(at, [...anchors.get(at) ?? [], groups[i]]);
+    });
     const byChild = new Map<string, SubtaskGroup>();
     for (const group of groups) for (const task of group.run!.tasks) {
       if (task.threadId && !byChild.has(task.threadId)) byChild.set(task.threadId, group);
@@ -33,7 +45,7 @@ export function useSubtaskBoard(thread: Thread | null, all: Thread[], running: b
     for (const child of children) {
       const turn = child.swarmTurnId;
       const group = byChild.get(child.id) ?? (turn
-        ? groups.find(g => (g.run?.anchorTurnId ?? g.run?.anchorItemId) === turn)
+        ? byTurn.get(turn)
         : child.swarmRole === "planner" && child.lastQueryAt
           ? groups.findLast(g => g.run!.createdAt >= child.lastQueryAt!) : undefined);
       if (group) group.threads.push(child);
@@ -44,8 +56,7 @@ export function useSubtaskBoard(thread: Thread | null, all: Thread[], running: b
       }
     }
     const placed = new Map<string, SubtaskGroup[]>();
-    const before = Boolean(thread?.history?.hasBefore);
-    const anchors = anchorSwarms(items ?? [], ordered, before).placed;
+    const seen = new Set<string>();
     let number = 0;
     let user: Extract<TimelineItem, {type: "message"}> | undefined;
     for (const item of items ?? []) {
@@ -53,9 +64,12 @@ export function useSubtaskBoard(thread: Thread | null, all: Thread[], running: b
         user = item;
         number++;
       }
-      const here = (anchors.get(item.id) ?? []).map(run => byRun.get(run.id)!);
-      const pending = extra.get(item.id);
-      if (pending) here.push(pending);
+      const here = anchors.get(item.id) ?? [];
+      const pending = extra.get(item.id) ?? (item.turnId ? extra.get(item.turnId) : undefined);
+      if (pending && !seen.has(pending.id)) {
+        here.push(pending);
+        seen.add(pending.id);
+      }
       if (!here.length) continue;
       for (const group of here) {
         group.title = user?.content.replace(/^\/swarm\s*/, "").trim();
@@ -65,6 +79,6 @@ export function useSubtaskBoard(thread: Thread | null, all: Thread[], running: b
     }
     // Unknown/off-page origins remain accessible in Details without floating to the bottom.
     return { groups: [...extra.values(), ...groups], placed, children, host,
-      active: ordered.find(run => run.status === "running") };
-  }, [runs, children, items, thread?.history?.hasBefore, host?.threadId, host?.running]);
+      active: turns.find(({run}) => run.status === "running" || run.status === "queued")?.run };
+  }, [runs, sessions, items, thread?.history?.hasBefore, host?.threadId, host?.running]);
 }

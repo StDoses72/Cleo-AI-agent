@@ -70,6 +70,7 @@ from cleo.integrations.git import (
     discard_git_checkpoint,
     finalize_git_checkpoint,
     inspect_git_status,
+    linked_worktree,
     read_git_checkpoint_diff,
     read_git_diff,
     undo_git_checkpoint,
@@ -246,6 +247,9 @@ class DesktopService:
         # Loading the workspace is what a version switch waits for before it accepts the new program
         # (90 seconds, fixed in programs already installed), so nothing here may grow with the size
         # of the history: listed conversations never rebuild their index or read their whole log.
+        from cleo.routing.swarm import dismissed_agents
+
+        dismissed: dict[str, set[str]] = {}
         previews: dict[str, dict[str, Any]] = {}
         for row in rows:
             if self._archive.hidden(row):
@@ -256,6 +260,14 @@ class DesktopService:
                 manifest = self.store.load_manifest(str(row["id"]))
                 if self._is_removed_project(manifest):
                     continue
+                parent = manifest.get("parent_session_id")
+                if parent and manifest.get("swarm_agent_id"):
+                    if parent not in dismissed:
+                        dismissed[parent] = dismissed_agents(
+                            Path(self.store.memory_root) / ".routing", parent,
+                        )
+                    if manifest["swarm_agent_id"] in dismissed[parent]:
+                        continue
                 page = await asyncio.to_thread(
                     TimelineIndex(self.store, manifest).page, limit=1, rebuild=False)
             except (FileNotFoundError, OSError, ValueError):
@@ -297,7 +309,8 @@ class DesktopService:
         return workspace_view(
             projects=projects,
             threads=threads,
-            runtime=self._runtime_profile(active_manifest),
+            runtime=(next(thread["runtime"] for thread in threads if thread["id"] == selected)
+                     if selected else self._runtime_profile(None)),
             active=active_manifest,
             backend=backend_view(
                 commands={
@@ -357,41 +370,70 @@ class DesktopService:
                             direction: str = "latest", limit: int = 80,
                             position: int | None = None, lead: int = 0) -> dict:
         manifest = self.store.load_manifest(thread_id)
-        if not self._runs.is_running(thread_id):
-            from cleo.desktop.steering import recover_steers
+        page, *_ = await self._read_history(
+            manifest, cursor=cursor, direction=direction, limit=limit, position=position, lead=lead,
+        )
+        return page
 
-            await recover_steers(
-                self.store, manifest, is_active=lambda: self._runs.is_running(thread_id),
-            )
-        index = TimelineIndex(self.store, manifest)
-        try:
-            page = await asyncio.to_thread(index.page, cursor=cursor, direction=direction,
-                                           limit=limit, position=position, lead=lead)
-        except StaleTimelineCursor:
-            # An edge from a different epoch cannot extend this window.
-            page = await asyncio.to_thread(index.page, limit=limit)
-            page["reset"] = True
+    async def _read_history(self, manifest, *, opening=False, **pagination):
+        """Read one consistent page plus the metadata needed when opening a conversation."""
+        from cleo.desktop.steering import recover_steers
+
+        thread_id = manifest["id"]
+        editable = opening and self._rewindable(manifest)
+
+        def read(check_steers):
+            # Native journals are resolved from the provider's transcript on each
+            # fresh index. Share one in-memory projection, entirely on this worker.
+            with TimelineIndex(self.store, manifest).snapshot(
+                windowed=pagination.get("direction", "latest") == "latest",
+            ) as index:
+                pending = index.steers(unresolved=True) if check_steers else []
+                if pending:
+                    return pending, None
+                try:
+                    page = index.page(**pagination)
+                except StaleTimelineCursor:
+                    page = index.page(limit=pagination.get("limit", 80))
+                    page["reset"] = True
+                # On the newest page the last visible answer is the last answer of
+                # its turn. A late steering receipt never owns an answered turn's time.
+                messages = [item for item in page["items"] if item["type"] == "message"]
+                if page["hasAfter"]:
+                    owners = index.last_messages(list({item["turnId"] for item in messages}))
+                else:
+                    owners = {item["turnId"]: item["id"] for item in messages
+                              if item["role"] == "assistant" or not item["turnHasAnswer"]}
+                return [], (
+                    page, owners,
+                    index.recent_events() if opening else [],
+                    index.editable_turns() if editable else [],
+                    index.handoff_events() if opening else [],
+                )
+
+        receipts, result = await asyncio.to_thread(read, not self._runs.is_running(thread_id))
+        if receipts:
+            await recover_steers(self.store, manifest, receipts=receipts,
+                                 is_active=lambda: self._runs.is_running(thread_id))
+            _, result = await asyncio.to_thread(read, False)
+        page, last_messages, events, editable_turns, handoffs = result
         timings, timing_error = await self._timing_summaries(
-            session_id=thread_id, kind="reply",
-            turn_ids=list({item.get("turnId") for item in page["items"] if item.get("turnId")}),
-            limit=500,
+            session_id=thread_id, kind="reply", turn_ids=list(last_messages), limit=500,
         )
         by_turn = {timing["turnId"]: timing for timing in reversed(timings)}
-        last_messages = await asyncio.to_thread(
-            TimelineIndex(self.store, manifest).last_messages, list(by_turn),
-        )
+        questions = await self.get_pending_questions(thread_id=thread_id)
+        pending = {q["id"] for q in questions}
         for item in page["items"]:
-            if item["id"] == last_messages.get(item.get("turnId")):
-                item["timing"] = by_turn[item["turnId"]]
+            turn = item.get("turnId")
+            if turn in by_turn and item["id"] == last_messages.get(turn):
+                item["timing"] = by_turn[turn]
             if timing_error:
                 item["timingError"] = timing_error
-        pending = {q["id"] for q in await self.get_pending_questions(thread_id=thread_id)}
-        for item in page["items"]:
             if item["type"] == "question":
                 item["request"]["threadId"] = thread_id
                 if item["request"]["status"] == "pending" and item["id"] not in pending:
                     item["request"]["status"] = "unavailable"
-        return page
+        return page, events, editable_turns, handoffs, questions
 
     async def _timing_summaries(self, **filters):
         import sqlite3
@@ -531,6 +573,31 @@ class DesktopService:
             raise ValueError(tr("service.a_running_thread_cannot_move_to_another_project"))
         await self._move_thread(manifest, project_id_value)
         return await self.load_workspace()
+
+    async def _apply_worktree(self, thread_id, run_id, emit):
+        """Switch at the turn boundary, after the old harness and its file tracking finish."""
+        manifest = self.store.load_manifest(thread_id)
+        request = manifest.get("pending_worktree")
+        if not request or request.get("run") != run_id:
+            return
+        self.store.update_manifest(thread_id, pending_worktree=None)
+        try:
+            if (manifest.get("swarm_background_run_id") or manifest.get("parent_session_id")
+                    or manifest.get("routing_task_id") or manifest.get("workflow_session")):
+                raise ValueError(tr("swarms.busy"))
+            path = await asyncio.to_thread(linked_worktree, manifest["cwd"], request["path"])
+            name = path_name(path, "workspace")
+            if (self._archive.project_hidden("productivity", name)
+                    or self._has_context_snapshot(thread_id)):
+                raise ValueError(tr("service.the_target_project_value_is_unavailable", p0=name))
+            workspace = await self.add_project(space="productivity", project_path=path)
+            await self._move_thread(manifest, workspace["selectedProjectId"])
+            await emit({"type": "refresh", "activeThreadId": thread_id, "space": "productivity"})
+        except (OSError, RuntimeError, ValueError) as error:
+            await emit({"type": "upsert-item", "item": {
+                "type": "notice", "id": f"notice-{secrets.token_hex(4)}", "tone": "warning",
+                "title": tr("commands.working_directory"), "detail": str(error),
+            }})
 
     async def _move_thread(
         self, manifest: dict[str, Any], project_id_value: str,
@@ -1121,6 +1188,7 @@ class DesktopService:
             productivity = getattr(self.settings, "productivity", None)
             self.store.update_manifest(
                 thread_id, routing_permission_run_id=active_run_id,
+                **({"pending_worktree": None} if manifest.get("pending_worktree") else {}),
                 swarm_selection={} if wake else user_selection(task_prompt, productivity),
                 **({"swarm_waking": wake[0] if wake else None}
                    if wake or manifest.get("swarm_waking") else {}),
@@ -1221,6 +1289,7 @@ class DesktopService:
             if terminal and terminal["type"] == "done":
                 if authoring:
                     await self._workflow_runs.propose(manifest, emit)
+                await self._apply_worktree(thread_id, active_run_id, emit)
                 await emit(terminal)
                 if dispatch is not None:
                     foreground_done.set()
@@ -1231,7 +1300,8 @@ class DesktopService:
             if (not (job and job.token == active_run_id and job.superseded)
                     and self.store.load_manifest(thread_id)["status"] != "archived"):
                 self.store.set_status(thread_id, "cancelled")
-            await emit({"type": "error", "message": tr("service.the_current_run_was_cancelled")})
+            await emit({"type": "error", "cancelled": True,
+                        "message": tr("service.the_current_run_was_cancelled")})
         finally:
             try:
                 if dispatch is not None:
@@ -2518,6 +2588,9 @@ class DesktopService:
         )})
         if result.status == "completed":
             await emit({"type": "done", "summary": (result.response or prompt)[:80]})
+        elif result.status == "cancelled":
+            await emit({"type": "error", "cancelled": True,
+                        "message": tr("service.the_current_run_was_cancelled")})
         else:
             from cleo.harnesses.availability import display_execution_error
 
@@ -2760,32 +2833,41 @@ class DesktopService:
         Input: its manifest. ``include_history=False`` makes a sidebar row from ``preview`` (the
         latest index page, read without a rebuild): no steer recovery and nothing else that reads
         the history index in full; those happen when the conversation is opened.
-        Output: the thread view. Neither form reads the whole event log: what the task has
-        consumed is ``load_task_usage``.
+        Output: the thread view. Opening a native task reads its compact journal and
+        resolves the visible messages. Full task usage is read separately.
         """
-        if events is None:
-            events = (await asyncio.to_thread(TimelineIndex(self.store, manifest).recent_events)
-                      if include_history else [])
+        thread_id = manifest["id"]
+        changes = []
+        latest_timing = self._timing_summaries(session_id=thread_id, kind="reply", limit=1)
         if include_history:
-            page = await self.load_timeline(thread_id=manifest["id"], limit=80)
+            from cleo.harnesses.context import handoff_status
+
+            async def diff_for_folder():
+                if manifest["space"] == "productivity" and manifest.get("cwd"):
+                    return await asyncio.to_thread(read_git_diff, manifest["cwd"])
+                return None
+
+            history, diff, can_undo, timing = await asyncio.gather(
+                self._read_history(manifest, opening=True), diff_for_folder(),
+                asyncio.to_thread(self._can_undo, manifest), latest_timing,
+            )
+            page, recent, editable_turn_ids, handoffs, questions = history
+            if events is None:
+                events = recent
+            if manifest["space"] == "productivity" and manifest.get("cwd"):
+                changes = latest_turn_changes(events) if diff is None else changes_from_diff(diff)
+            runtime = self._runtime_profile(manifest, detail=False)
+            runtime["handoffStatus"] = handoff_status(handoffs)
         else:
+            timing = await latest_timing
+            events = events or []
             page = preview if preview is not None else await asyncio.to_thread(
                 TimelineIndex(self.store, manifest).page, limit=1, rebuild=False)
-        changes = []
-        if include_history and manifest["space"] == "productivity" and manifest.get("cwd"):
-            diff = await asyncio.to_thread(read_git_diff, manifest["cwd"])
-            changes = (
-                latest_turn_changes(events)
-                if diff is None
-                else changes_from_diff(diff)
-            )
-        runtime = self._runtime_profile(manifest, detail=include_history)
-        timings, timing_error = await self._timing_summaries(
-            session_id=manifest["id"], kind="reply", limit=1,
-        )
-        # Undo is offered in the open conversation; a sidebar row does not run Git for it (#162).
-        can_undo = await asyncio.to_thread(self._can_undo, manifest) if include_history else False
-        thread_id = manifest["id"]
+            runtime = self._runtime_profile(manifest, detail=False)
+            can_undo = False
+            editable_turn_ids = []
+            questions = await self.get_pending_questions(thread_id=thread_id)
+        timings, timing_error = timing
         # Workflow nodes and Swarm descendants share the initiating desktop run.
         # Each session also has its own status, so finished siblings remain idle.
         running = self._runs.is_running(thread_id) or bool(
@@ -2796,10 +2878,6 @@ class DesktopService:
         active_run_id = self._runs.run_ids.get(thread_id)
         steer_ready = self._runs.steer_ready(thread_id)
         pending_approvals = self._runs.pending_approvals(thread_id)
-        editable_turn_ids = (
-            await asyncio.to_thread(TimelineIndex(self.store, manifest).editable_turns)
-            if include_history and self._rewindable(manifest) else []
-        )
         result = thread_view(
             manifest,
             page=page,
@@ -2814,12 +2892,14 @@ class DesktopService:
             timing_error=timing_error,
             can_undo=can_undo,
             editable_turn_ids=editable_turn_ids,
-            pending_questions=await self.get_pending_questions(thread_id=thread_id),
+            pending_questions=questions,
             changes=changes,
             # Skills are searched from the open conversation's composer; a sidebar row has none.
             skills=([skill.entry() for skill in self._local_skills(manifest)]
                     if include_history else None),
         )
+        if manifest.get("workflow_session") and manifest.get("cwd"):
+            result["cwd"] = str(manifest["cwd"])
         if background := self._runs.background_id(thread_id):
             result["backgroundRunId"] = background
         return result

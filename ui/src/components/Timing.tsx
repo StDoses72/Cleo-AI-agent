@@ -40,7 +40,7 @@ export function Timing({ summary, error }: { summary?: TimingSummary | null; err
   if (!summary) return error ? <span className="timing-unrecorded">{error}</span> : null;
   return <details className="timing" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>{running ? `${named(summary.phase, summary.phaseLabels) || tr("timing.processing")} · ` : tr("timing.duration")}{duration(summary.elapsedMs)}
-      {summary.status !== "completed" && !running && <span> · {statusText[summary.status]}</span>}
+      {summary.status !== "completed" && summary.status !== "cancelled" && !running && <span> · {statusText[summary.status]}</span>}
     </summary>
     <section ref={read.root} className="timing-detail">
       {read.error && <p role="alert">{read.error} <button onClick={() => void read.retry()}>{tr("app.retry")}</button></p>}

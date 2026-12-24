@@ -592,7 +592,7 @@ export class MockCleoClient implements CleoClient {
           if (at >= 0) items[at] = clone(event.item); else items.push(clone(event.item));
         } else if (event.type === "error") {
           storedThread.status = "attention";
-          items.push({ id: `${turnId}:error`, turnId, type: "notice", tone: "warning", title: "运行需要查看", detail: event.message });
+          items.push({ id: `${turnId}:error`, turnId, type: "notice", tone: "warning", runAttention: true, title: tr("usecleoworkspace.run_needs_attention"), detail: event.message });
         }
         yield event;
       }
@@ -989,8 +989,7 @@ export class MockCleoClient implements CleoClient {
       if (request.threadId === _threadId) { request.resolve("cancel"); this.approvalResolvers.delete(id); }
     }
     const thread = snapshot.threads.find(thread => thread.id === _threadId);
-    if (thread) thread.status = "attention";
-    this.histories.get(_threadId)?.push({ id: `cancel-${Date.now()}`, type: "notice", tone: "info", title: "已停止当前运行", detail: "" });
+    if (thread) thread.status = "cancelled";
     for (const [id, question] of this.questions) {
       if (question.request.threadId === _threadId) { question.resolve(null); this.questions.delete(id); }
     }
@@ -1233,6 +1232,18 @@ export class MockCleoClient implements CleoClient {
     await delay(op === "push" || op === "createPullRequest" ? 500 : 180);
     const thread = snapshot.threads.find((candidate) => candidate.id === params.threadId);
     const project = snapshot.projects.find((candidate) => candidate.path === params.root);
+    if (op === "checkout" || op === "checkoutOptions" || op === "switchBranch") {
+      if (!project?.branch) throw new Error("没有找到仓库。");
+      if (op === "switchBranch") {
+        if (project.branch !== params.expectedBranch) throw new Error("分支已更改。");
+        project.branch = String(params.branch);
+      }
+      const base = project.path.split("/.cleo/worktrees/")[0];
+      const worktrees = snapshot.projects.filter(item => item.path.split("/.cleo/worktrees/")[0] === base)
+        .map(item => ({ path: item.path, branch: item.branch ?? null }));
+      const branches = ["main", "develop", "feature/sidebar"].filter(name => !worktrees.some(tree => tree.branch === name));
+      return { repository: true, root: project.path, branch: project.branch, worktrees, branches } as T;
+    }
     if (op === "status") {
       return { repository: Boolean(project?.branch), branch: project?.branch ?? null, upstream: project?.branch ? `origin/${project.branch}` : null,
         ahead: this.mockAhead, behind: 0, changedFiles: thread?.changes.length ?? 0, remote: "git@github.com:demo/cleo.git",

@@ -166,6 +166,52 @@ export function createSourceControl({ run = runCommand } = {}) {
     return { root: top ? resolve(top) : null };
   }
 
+  // Header refreshes during agent runs. Read HEAD without scanning files or contacting remotes.
+  async function checkout({ root }) {
+    const cwd = checkedRoot(root);
+    const [top, branch] = await Promise.all([
+      topLevel(cwd),
+      git(cwd, ["symbolic-ref", "--quiet", "HEAD"]).catch(error => {
+        if (error.code !== 1) throw error;
+        return "";
+      }),
+    ]);
+    return { repository: true, root: top, branch: branch.replace(/^refs\/heads\//, "") || null };
+  }
+
+  async function checkoutOptions({ root }) {
+    const cwd = checkedRoot(root);
+    const [current, trees, refs] = await Promise.all([
+      checkout({ root: cwd }),
+      git(cwd, ["worktree", "list", "--porcelain", "-z"]),
+      git(cwd, ["for-each-ref", "--format=%(refname:strip=2)", "refs/heads/"]),
+    ]);
+    // NUL records keep spaces, non-ASCII paths and embedded newlines intact.
+    const worktrees = [];
+    for (const entry of trees.split("\0\0")) {
+      const [name, ...fields] = entry.split("\0");
+      if (!name.startsWith("worktree ") || fields.includes("bare")
+          || fields.some(field => field.startsWith("prunable"))) continue;
+      const path = resolve(name.slice(9));
+      if (!existsSync(path)) continue;
+      const prefix = "branch refs/heads/";
+      const branch = fields.find(field => field.startsWith(prefix))?.slice(prefix.length) ?? null;
+      worktrees.push({ path, branch });
+    }
+    const occupied = new Set(worktrees.map(tree => tree.branch));
+    const branches = refs.split(/\r?\n/).filter(name => name && !occupied.has(name));
+    return { ...current, worktrees, branches };
+  }
+
+  async function switchBranch({ root, branch, expectedBranch }) {
+    const current = await checkout({ root });
+    if (current.branch !== expectedBranch) throw new Error("The branch changed. Reopen the branch picker.");
+    if (typeof branch !== "string" || !branch || branch.startsWith("-")) throw new Error("Invalid branch.");
+    await git(current.root, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
+    await git(current.root, ["switch", "--no-guess", "--no-overwrite-ignore", "--", branch]);
+    return checkout({ root: current.root });
+  }
+
   /** Whether HEAD names a commit (true) or a branch with no commit yet (false), each decided on a
    * positive answer from git. A HEAD that resolves to a commit git cannot read, a detached HEAD that
    * does not resolve, or a branch that exists but does not resolve is an error. */
@@ -361,7 +407,7 @@ export function createSourceControl({ run = runCommand } = {}) {
     return { path: cwd };
   }
 
-  const ops = { status, root, revertFile, revertHunk, commit, push, createPullRequest, pullRequest, listFiles, createWorktree, removeWorktree,
+  const ops = { status, root, checkout, checkoutOptions, switchBranch, revertFile, revertHunk, commit, push, createPullRequest, pullRequest, listFiles, createWorktree, removeWorktree,
     ...createGitHubReads({ run, checkedRoot }) };
   return async function handle(op, params = {}) {
     const action = ops[op];

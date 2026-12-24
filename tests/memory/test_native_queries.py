@@ -166,3 +166,85 @@ def test_steering_does_not_change_snapshot_after_cancel_and_switch(homes):
     path.unlink()
     with pytest.raises(ValueError, match="source changed"):
         context.load(snapshot.binding)
+
+
+@pytest.mark.parametrize("family", ["codex", "claude"])
+def test_windowed_history_reads_only_visible_text_from_the_end(homes, family, monkeypatch):
+    """No previous read, warm index or live session. Count file bytes, not elapsed time."""
+    from pathlib import Path
+
+    from tests.desktop.test_rewind import answer, user
+
+    root = homes / "cleo/memory"
+    store = SessionStore(root)
+    scope = dict(session_id="window", space="productivity", project="work")
+    store.create_session(**scope, provider=family, owner_type="user", native_session_id="native1")
+    manifest = store.update_manifest("window", native_history=family)
+    events, lines = [], []
+    for i in range(110):
+        turn = f"q{i}"
+        text = f"多字节 {i} " + ("界" * 24000 if i == 108 else "answer")
+        title = f"ask {i}"
+        path = transcript(homes, family, title, text)
+        lines.extend((json.dumps(json.loads(row), ensure_ascii=False) + "\n").encode()
+                     for row in path.read_bytes().splitlines())
+        if i == 90:
+            lines.append(json.dumps({"type": "tool", "data": "x" * 2_000_000}).encode() + b"\n")
+        events.extend([user(turn, title), answer(turn, text)])
+    path.write_bytes(b"".join(lines) + b'{"type":"partial"')
+    store.append_events(**scope, events=events)
+    cold = SessionStore(root)
+    original = Path.open
+    sizes = []
+
+    class Counted:
+        def __init__(self, file):
+            self.file = file
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            self.file.close()
+
+        def __getattr__(self, name):
+            return getattr(self.file, name)
+
+        def read(self, size=-1):
+            data = self.file.read(size)
+            sizes.append(len(data))
+            return data
+
+        def readline(self):
+            data = self.file.readline()
+            sizes.append(len(data))
+            return data
+
+    def counted(file, *args, **kwargs):
+        stream = original(file, *args, **kwargs)
+        return Counted(stream) if file == path else stream
+
+    monkeypatch.setattr(Path, "open", counted)
+    with TimelineIndex(cold, manifest).snapshot(windowed=True) as index:
+        page = index.page(limit=8)
+        assert page["total"] == 220
+        assert page["items"][-3]["content"].startswith("多字节 108 界")
+        assert index.editable_turns()[-1] == "q109"
+        assert sum(sizes) <= 2 * 65536
+        assert not index.path.exists()
+    assert page == TimelineIndex(cold, manifest).page(limit=8)
+    path.unlink()
+    with TimelineIndex(cold, manifest).snapshot(windowed=True) as index:
+        assert index.page()["items"][-1]["content"] == "[Native message unavailable]"
+
+
+def test_reverse_message_offsets_and_text_match_forward_read(homes):
+    from cleo.memory.native import messages
+
+    path = transcript(homes, "codex", "开头", "多字节" * 70000)
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n") +
+                     b'\n{"type":"response_item","payload":{"type":"messa\\u0067e",'
+                     b'"role":"assistant","content":"last"}}')
+    forward = list(messages(path, "codex"))
+    assert len(forward) == 3
+    assert list(messages(path, "codex", reverse=True)) == forward[::-1]

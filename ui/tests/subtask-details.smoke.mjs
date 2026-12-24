@@ -36,11 +36,16 @@ try {
     }));
     const children=tasks.slice(0,5).map((t,i)=>({...parent,id:t.threadId,title:t.part,parentId:parent.id,routingTaskId:t.id,items:[],
       runtime:{...parent.runtime,provider:t.provider,model:["gpt-6.3-astra","claude-opus-5-5","gemini-4-neon"][i%3]}, status:t.status}));
+    children[4].swarmId="batch3";
+    children[4].swarmTurnId="c";
     children[4].pendingApprovals=[{id:"approval",threadId:"child4",commandActions:[],kind:"command",command:"npm test",availableDecisions:["decline"]}];
     fixture.threads=[parent,...children];
     fixture.activeThreadId=parent.id;
     const runs=[{id:"batch1",createdAt:1,status:"completed",anchorItemId:"compacted-tool",anchorTurnId:"a",tasks:tasks.slice(0,3)},
       {id:"batch3",createdAt:3,status:"running",anchorItemId:"c",tasks:tasks.slice(3)}];
+    window.addBatch=()=>runs.push({id:"batch4",createdAt:4,status:"running",
+      anchorItemId:"other-tool",anchorTurnId:"c",tasks:[{...tasks[5],part:"另一批验证"}]});
+    window.cancelTask=()=>{runs[1].tasks=runs[1].tasks.filter(t=>t.threadId!=="child4")};
     window.cleoDesktop={
       request:async(method,params={})=>{
         if(method==="load_workspace")return structuredClone(fixture);
@@ -77,6 +82,14 @@ try {
   assert.ok(await panel.getByRole("button",{name:/安装验证/}).isDisabled());
   await page.evaluate(()=>{document.documentElement.dataset.theme="dark"});
   await page.screenshot({path:join(output,"cleo-dark.png"),animations:"disabled"});
+  await page.evaluate(()=>window.addBatch());
+  await panel.getByText("另一批验证").waitFor();
+  assert.equal(await page.getByTestId("subtask-list").count(),2);
+  assert.match(await page.getByTestId("swarm-progress").innerText(), /0\/4/);
+  await page.evaluate(()=>window.cancelTask());
+  await panel.getByText("更新界面").waitFor({state:"detached"});
+  assert.match(await page.getByTestId("swarm-progress").innerText(), /0\/3/);
+  assert.equal(await page.getByTestId("swarm-task").filter({hasText:"更新界面"}).count(),0);
   await panel.getByRole("button",{name:/安装脚本/}).click();
   await page.locator(".breadcrumb strong").filter({hasText:"安装脚本"}).waitFor();
   assert.deepEqual(errors,[]);

@@ -1,4 +1,5 @@
-import { t as tr } from "../../electron/i18n.mjs";
+import { CheckoutPicker, type CheckoutActions } from "./CheckoutPicker";
+import { t as tr, translator } from "../../electron/i18n.mjs";
 import { VirtualTimeline } from "./VirtualTimeline";
 import { orderAt, type TimelineGaps } from "../timeline-geometry";
 import { Timing } from "./Timing";
@@ -14,6 +15,7 @@ import type { SubtaskBoard, SubtaskGroup } from "./useSubtaskBoard";
 import { cleoToolGroup, currentToolName, type CleoToolGroup } from "../cleo-tools.mjs";
 import {
   createContext,
+  memo,
   useContext,
   useId,
   useEffect,
@@ -53,7 +55,6 @@ import {
   FileCode2,
   FileImage,
   FileText,
-  GitBranch,
   GitFork,
   LoaderCircle,
   MoreHorizontal,
@@ -142,6 +143,7 @@ interface ConversationProps {
   onPromptChange: (prompt: string) => void;
   onRename: (name: string) => Promise<void>;
   /** Move the open thread into another project of its space; absent when unsupported. */
+  checkout?: CheckoutActions;
   onMoveToProject?: (projectId: string) => Promise<void>;
   undoing: boolean;
   sidebarCollapsed: boolean;
@@ -237,6 +239,7 @@ export function Conversation({
   onPromptChange,
   onRename,
   onMoveToProject,
+  checkout,
   undoing,
   sidebarCollapsed,
   inspectorOpen,
@@ -381,12 +384,12 @@ export function Conversation({
   // and in place, while the window moves over it.
   const workIds = useRef({ thread: thread?.id, groups: new Map<string, string>(), runs: new Map<string, string>() });
   if (workIds.current.thread !== thread?.id) workIds.current = { thread: thread?.id, groups: new Map(), runs: new Map() };
-  const timelineItems = useMemo(() => {
-    const blocks = groupTimelineItems(thread?.items ?? []);
+  const { blocks: timelineItems, notices } = useMemo(() => {
+    const { blocks, notices } = groupRunNotices(groupTimelineItems(thread?.items ?? []));
     const ids = keepWorkIds(workIds.current.groups);
     for (const block of blocks) if (block.type === "work-group") block.id = ids.id(block.id, block.items);
     workIds.current.groups = ids.known;
-    return blocks;
+    return { blocks, notices };
   }, [thread?.items]);
   const swarm = board?.host && !thread?.parentId && !thread?.routingTaskId
     ? { ...board.host, onCommand: onThreadCommand, onKeep: onOpenWorkflow } : undefined;
@@ -724,9 +727,15 @@ export function Conversation({
           ? <ThoughtEntry item={row.item} projectPath={project?.path ?? null} onOpenPath={onOpenPath} />
           : <ToolProcess tool={row.item} active={spinning([row.item])}
             open={expansion[stateKey(row.id)]} onToggle={open => toggle(row.id, open)} />}</WorkLine>;
-    } else if (row.type === "swarm") content = <SubtaskList run={row.group.run} subtasks={row.group.threads} onOpen={onOpenThread}
+    } else if (row.type === "swarm") content = <SubtaskList run={row.group.run} batches={row.group.batches} subtasks={row.group.threads} onOpen={onOpenThread}
       swarm={swarm} open={expansion[stateKey(row.id)]} onToggle={open => toggle(row.id, open)} />;
-    else { item = row; content = <TimelineEntry item={row} projectPath={project?.path ?? null} onOpenPath={onOpenPath}
+    else {
+      item = row;
+      const issues = notices.get(row.id);
+      const issueKey = `issues-${issues?.[0].id}`;
+      content = <TimelineEntry item={row}
+      attention={issues && <RunAttention issues={issues} expanded={isOpen(issueKey)}
+        onToggle={() => toggle(issueKey, !isOpen(issueKey))} />} projectPath={project?.path ?? null} onOpenPath={onOpenPath}
       threadId={thread?.id ?? ""} activeTurnId={running ? thread?.currentTiming?.turnId : null}
       showTiming={!row.timing || timingOwners.get(row.timing.id) === row.id}
       editable={!running && !waitingForAnswer && Boolean(onEditMessage) && editableTurns.has(row.id)}
@@ -761,6 +770,7 @@ export function Conversation({
         onRevealPath={onRevealPath}
         onThreadCommand={onThreadCommand}
         onRename={onRename}
+        checkout={checkout}
         onMoveToProject={onMoveToProject}
         projects={projects}
         onOpenSettings={onOpenSettings}
@@ -894,6 +904,7 @@ function ConversationHeader({
   onThreadCommand,
   onRename,
   onMoveToProject,
+  checkout,
   projects,
   onOpenSettings,
   busy,
@@ -917,6 +928,7 @@ function ConversationHeader({
   | "onRevealPath"
   | "onThreadCommand"
   | "onRename"
+  | "checkout"
   | "onMoveToProject"
   | "onOpenSettings"
 > & { busy: boolean; swarmProgress?: ReactNode }) {
@@ -985,13 +997,9 @@ function ConversationHeader({
       </div>
       <div className="header-actions">
         {swarmProgress}
-        {project?.branch ? (
-          <button className="branch-button" type="button" onClick={() => onRevealPath(project.path)}
-            title={project.dirtyFiles ? tr("threadsidebar.value_value_changed_files", { p0: project.branch, p1: project.dirtyFiles }) : project.branch}>
-            <GitBranch size={13} />
-            <span>{project.branch}</span>
-          </button>
-        ) : null}
+        {checkout && project && <CheckoutPicker key={JSON.stringify([thread?.id, project.path, thread?.cwd])}
+          path={thread?.cwd ?? project.path} actions={checkout} draft={!thread} busy={busy || undoing}
+          onReveal={onRevealPath} />}
         <div className="thread-actions-wrap" ref={menuRef}>
           <button className="icon-button" type="button" aria-label={tr("conversation.more")} title={tr("conversation.conversation_actions")} disabled={!thread || busy} aria-expanded={threadMenuOpen} onClick={() => setThreadMenuOpen((open) => !open)}>
             <MoreHorizontal size={17} />
@@ -1167,8 +1175,72 @@ export function groupTimelineItems(items: TimelineItem[]): TimelineBlock[] {
   return blocks;
 }
 
+type RunNotice = Extract<TimelineItem, { type: "notice" }>;
+
+// Older backends and cached pages have localized titles but no structured marker.
+const attentionTitles = new Set(["zh-CN", "en"].map(language =>
+  translator(language as "zh-CN" | "en")("usecleoworkspace.run_needs_attention")));
+const stoppedTitles = new Set(["Run cancelled", "Run canceled", "运行已取消", "Current run stopped", "已停止当前运行"]);
+
+/** Group adjacent errors in one turn without changing the history or its paging coordinates.
+ * The assistant's last line owns the disclosure when possible. A run without a reply has
+ * its own compact row. Unrelated notices, tools and subsequent turns keep their places. */
+function groupRunNotices(source: TimelineBlock[]) {
+  const blocks: TimelineBlock[] = [];
+  const notices = new Map<string, RunNotice[]>();
+  for (const item of source) {
+    if (item.type === "notice" && !item.unavailable) {
+      if (item.tone === "info" && !item.detail && stoppedTitles.has(item.title)) continue;
+      if (item.runAttention || (item.tone === "warning" && attentionTitles.has(item.title))) {
+        const last = blocks.at(-1);
+        const inline = last && ((last.type === "message" && last.role === "assistant") ||
+          (last.type === "notice" && notices.has(last.id))) &&
+          (!item.turnId || !last.turnId || item.turnId === last.turnId);
+        const owner = inline ? last.id : item.id;
+        if (!inline) blocks.push(item);
+        const group = notices.get(owner);
+        if (group) group.push(item);
+        else notices.set(owner, [item]);
+        continue;
+      }
+    }
+    blocks.push(item);
+  }
+  return { blocks, notices };
+}
+
+function RunAttention({ issues, expanded, onToggle }: {
+  issues: RunNotice[];
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const id = useId();
+  const first = issues[0];
+  const repeated = issues.every(item => item.detail === first.detail);
+  const label = repeated && first.detail ? first.detail : first.title;
+  const fold = issues.length > 1 || label.length > 84 || label.includes("\n");
+  const summary = <>
+    <CircleAlert size={13} aria-hidden="true" />
+    <span>{label}</span>
+    {issues.length > 1 && <small>{repeated ? "×" : ""}{issues.length}</small>}
+  </>;
+  if (!fold) return <span className="run-attention" title={first.title}>{summary}</span>;
+  return <>
+    <button type="button" className="run-attention" aria-expanded={expanded} aria-controls={id}
+      onClick={onToggle} title={first.title}>
+      {summary}{expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+    </button>
+    {expanded && <ol id={id} className="run-attention-events" aria-label={first.title}>
+      {issues.map((item, index) => <li key={item.id}>
+        <small aria-hidden="true">{index + 1}</small><span>{item.detail || item.title}</span>
+      </li>)}
+    </ol>}
+  </>;
+}
+
 function TimelineEntry({
   item,
+  attention,
   threadId,
   projectPath,
   onOpenPath,
@@ -1186,6 +1258,7 @@ function TimelineEntry({
   onOpenWorkflow,
 }: {
   item: Exclude<TimelineBlock, WorkGroupBlock>;
+  attention?: ReactNode;
   onShowWorkflow?: (runId: string) => void;
   onWorkflowCommand?: (command: string) => void;
   savedWorkflows?: readonly { id: string; name: string }[];
@@ -1216,6 +1289,8 @@ function TimelineEntry({
       {item.request.answers?.[question.id] && <p className="question-history-answer">{question.secret ? tr("conversation.hidden") : item.request.answers[question.id].join("、")}</p>}</div>)}
   </section>;
   if (item.type === "message") {
+    const timing = showTiming && (item.timing || item.role === "assistant") && item.turnId !== activeTurnId &&
+      <Timing key={item.timing?.id ?? item.id} summary={item.timing} error={item.timingError} />;
     const receipt = item.steer && <>
       <span>{({ queued: item.steer.mode === "native" ? tr("conversation.waiting_for_delivery") : tr("conversation.send_after_the_current_reply"),
         sending: tr("conversation.delivering"), received: tr("conversation.received"), failed: tr("conversation.not_delivered"),
@@ -1246,11 +1321,11 @@ function TimelineEntry({
           projectPath={projectPath} onOpenPath={onOpenPath} onEdit={editable ? onEditMessage : undefined}
           onRevealPath={onRevealPath} />
         {item.steer && <div className="steer-receipt" data-testid="steer-receipt" data-status={item.steer.status}>{receipt}</div>}
-        {showTiming && (item.timing || item.role === "assistant") && item.turnId !== activeTurnId && <Timing key={item.timing?.id ?? item.id}
-          summary={item.timing} error={item.timingError} />}
+        {attention ? <div className="run-feedback">{timing}{attention}</div> : timing}
       </article>
     );
   }
+  if (attention) return <div className="run-feedback standalone">{attention}</div>;
   return (
     <div className={`notice-entry ${item.tone}`}>
       <span className="notice-icon">
@@ -1404,6 +1479,10 @@ function MarkdownPre({ node, ...props }: ComponentProps<"pre"> & ExtraProps) {
   return <InlineDemo html={html} complete={complete} />;
 }
 
+// Opening a thread measures the same rows several times. Only links need new
+// handlers when the pane changes. Reuse the Markdown and math tree for unchanged text.
+const MarkdownPaths = createContext<Pick<ConversationProps, "onOpenPath"> & { projectPath: string | null } | null>(null);
+
 function MarkdownContent({
   content,
   projectPath,
@@ -1416,12 +1495,16 @@ function MarkdownContent({
   /** Set for assistant replies only: "pending" while the full text of a preview is loading. */
   demos?: "pending" | "ready";
 }) {
+  return <MarkdownPaths.Provider value={{ projectPath, onOpenPath }}>
+    <MarkdownBody content={content} demos={demos} />
+  </MarkdownPaths.Provider>;
+}
+
+const MarkdownBody = memo(function MarkdownBody({ content, demos }: {
+  content: string;
+  demos?: "pending" | "ready";
+}) {
   const markdown = normalizeMath(content);
-  const onLinkMenu = useContext(LinkMenu);
-  const linkMenu = (href: string) => onLinkMenu ? (event: MouseEvent) => {
-    event.preventDefault();
-    onLinkMenu(href, projectPath || "");
-  } : undefined;
   return (
     <DemoBlocks.Provider value={demos ? { source: markdown, ready: demos === "ready" } : null}>
     <ReactMarkdown
@@ -1432,55 +1515,63 @@ function MarkdownContent({
       components={{
         pre: MarkdownPre,
         img: ({ node: _node, ...props }) => <img {...props} loading="lazy" decoding="async" className="timeline-image" />,
-        a: ({ node: _node, href, children, ...props }) => {
-          if (!href) return <span>{children}</span>;
-          if (/^(https?:|mailto:)/i.test(href)) {
-            return (
-              <a {...props} className="markdown-link external-link" href={href} target="_blank" rel="noreferrer"
-                onContextMenu={linkMenu(href)}>
-                <span>{children}</span>
-                <ExternalLink aria-hidden="true" size={11} />
-              </a>
-            );
-          }
-          if (href.startsWith("#")) return <a {...props} href={href}>{children}</a>;
-          const hasUnsupportedScheme = /^[a-z][a-z\d+.-]*:/i.test(href)
-            && !/^[a-z]:[\\/]/i.test(href)
-            && !/^file:/i.test(href);
-          const absolutePath = /^(?:[a-z]:[\\/]|[\\/]|file:)/i.test(href);
-          if (hasUnsupportedScheme || (!projectPath && !absolutePath)) {
-            return (
-              <span
-                className="markdown-link local-file-link disabled"
-                title={hasUnsupportedScheme ? tr("conversation.this_link_type_is_not_supported") : tr("conversation.this_task_has_no_working_directory")}
-              >
-                <span>{children}</span>
-                <FileCode2 aria-hidden="true" size={11} />
-              </span>
-            );
-          }
-          return (
-            <a
-              {...props}
-              className="markdown-link local-file-link"
-              href={href}
-              title={tr("conversation.open_in_the_default_application_value", { p0: href })}
-              onClick={(event) => {
-                event.preventDefault();
-                onOpenPath(href, projectPath || "");
-              }}
-              onContextMenu={linkMenu(href)}
-            >
-              <span>{children}</span>
-              <FileCode2 aria-hidden="true" size={11} />
-            </a>
-          );
-        },
+        a: MarkdownLink,
       }}
     >
       {markdown}
     </ReactMarkdown>
     </DemoBlocks.Provider>
+  );
+});
+
+function MarkdownLink({ node: _node, href, children, ...props }: ComponentProps<"a"> & ExtraProps) {
+  const { projectPath, onOpenPath } = useContext(MarkdownPaths)!;
+  const onLinkMenu = useContext(LinkMenu);
+  const linkMenu = (href: string) => onLinkMenu ? (event: MouseEvent) => {
+    event.preventDefault();
+    onLinkMenu(href, projectPath || "");
+  } : undefined;
+  if (!href) return <span>{children}</span>;
+  if (/^(https?:|mailto:)/i.test(href)) {
+    return (
+      <a {...props} className="markdown-link external-link" href={href} target="_blank" rel="noreferrer"
+        onContextMenu={linkMenu(href)}>
+        <span>{children}</span>
+        <ExternalLink aria-hidden="true" size={11} />
+      </a>
+    );
+  }
+  if (href.startsWith("#")) return <a {...props} href={href}>{children}</a>;
+  const hasUnsupportedScheme = /^[a-z][a-z\d+.-]*:/i.test(href)
+    && !/^[a-z]:[\\/]/i.test(href)
+    && !/^file:/i.test(href);
+  const absolutePath = /^(?:[a-z]:[\\/]|[\\/]|file:)/i.test(href);
+  if (hasUnsupportedScheme || (!projectPath && !absolutePath)) {
+    return (
+      <span
+        className="markdown-link local-file-link disabled"
+        title={hasUnsupportedScheme ? tr("conversation.this_link_type_is_not_supported") : tr("conversation.this_task_has_no_working_directory")}
+      >
+        <span>{children}</span>
+        <FileCode2 aria-hidden="true" size={11} />
+      </span>
+    );
+  }
+  return (
+    <a
+      {...props}
+      className="markdown-link local-file-link"
+      href={href}
+      title={tr("conversation.open_in_the_default_application_value", { p0: href })}
+      onClick={(event) => {
+        event.preventDefault();
+        onOpenPath(href, projectPath || "");
+      }}
+      onContextMenu={linkMenu(href)}
+    >
+      <span>{children}</span>
+      <FileCode2 aria-hidden="true" size={11} />
+    </a>
   );
 }
 

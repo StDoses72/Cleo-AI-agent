@@ -113,6 +113,7 @@ try {
   await page.mouse.move(box.x + 85, box.y + 90, { steps: 5 });
   await page.mouse.up();
   assert.ok((await handle.boundingBox()).x > box.x + 60);
+  await right.locator(".branch-button").waitFor();
   await handle.dblclick();
   await left.getByTestId("send-button").click();
   await right.getByTestId("send-button").click();

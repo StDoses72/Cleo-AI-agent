@@ -531,3 +531,29 @@ def test_native_epoch_checks_language_version_and_cold_order_cache(tmp_path, mon
     pages = [original, translated, upgraded, cold]
     assert len({page["epoch"] for page in pages}) == 4
     assert all([i["id"] for i in page["items"]] == ["q"] for page in pages)
+
+
+def test_open_projects_native_history_once_and_reloads_changes(tmp_path, monkeypatch):
+    from tests.desktop.test_rewind import answer, user
+
+    service = _service(tmp_path)
+    task = _task(service, tmp_path)
+    service.store.update_manifest(task, native_history="codex")
+    scope = dict(session_id=task, space="productivity", project="workspace")
+    service.store.append_events(**scope, events=[user("a", "first"), answer("a", "one")])
+    reads = []
+    original = service.store.read_timeline_events
+
+    def read(session_id, **kwargs):
+        reads.append(session_id)
+        return original(session_id, **kwargs)
+
+    monkeypatch.setattr(service.store, "read_timeline_events", read)
+    first = asyncio.run(service.load_thread(thread_id=task))
+    assert reads == [task]
+    assert first["items"][-1]["content"] == "one"
+    service.store.append_events(**scope, events=[user("b", "next"), answer("b", "two")])
+    second = asyncio.run(service.load_thread(thread_id=task))
+    assert reads == [task, task]
+    assert second["items"][-1]["content"] == "two"
+    assert second["history"]["revision"] != first["history"]["revision"]

@@ -7,10 +7,11 @@
     "cancelled": false
   },
   "last_event": {
+    "cancelled": true,
     "message": "当前运行已取消。",
     "type": "error"
   },
-  "status_after": "attention",
+  "status_after": "cancelled",
   "status_while_running": "running",
   "stream_reply": {
     "result": null,

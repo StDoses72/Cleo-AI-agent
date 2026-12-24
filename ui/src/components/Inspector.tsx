@@ -186,7 +186,7 @@ export function Inspector({
             onOpenExternal={(path) => (onOpenExternalPath ? onOpenExternalPath(path) : onRevealPath(path))}
             onOpenBrowser={() => onTabChange("computer")} />
         ) : activeTab === "changes" ? (
-          <ChangesPanel thread={thread} repositoryPath={project?.path ?? ""} reveal={changeReveal} onNotify={onNotify} onCopyText={onCopyText} onOpenFile={onOpenFile}
+          <ChangesPanel thread={thread} checkoutKey={JSON.stringify([thread?.cwd ?? project?.path, project?.branch])} reveal={changeReveal} onNotify={onNotify} onCopyText={onCopyText} onOpenFile={onOpenFile}
             onUndo={onUndo} undoing={undoing} running={running} sourceBusy={sourceBusy} runSourceControl={runSourceControl}
             comments={reviewComments} branchHold={branchHold} onAddComment={onAddReviewComment} onRemoveComment={onRemoveReviewComment}
             onSendComments={onSendReviewComments} onClearComments={onClearReviewComments} />
@@ -299,11 +299,11 @@ export function hunkPatch(file: ChangeFile, hunkIndex: number): string {
 /** The last changes-card request the Changes tab acted on (the tab remounts when switched to). */
 let appliedChangeReveal = 0;
 
-function ChangesPanel({ thread, repositoryPath, reveal = null, onNotify, onCopyText, onOpenFile, onUndo, undoing, running, sourceBusy, runSourceControl,
+function ChangesPanel({ thread, checkoutKey, reveal = null, onNotify, onCopyText, onOpenFile, onUndo, undoing, running, sourceBusy, runSourceControl,
   comments, branchHold, onAddComment, onRemoveComment, onSendComments, onClearComments }: {
   thread: Thread | null;
-  /** The task's folder: the branch row restarts when the task moves to another repository. */
-  repositoryPath: string;
+  /** Restart the branch row on a checkout change even when the list of changed files is identical. */
+  checkoutKey: string;
   reveal?: { path: string; nonce: number } | null;
   onNotify: (message: string, tone?: "success" | "error") => void;
   onCopyText: (value: string) => void;
@@ -368,7 +368,7 @@ function ChangesPanel({ thread, repositoryPath, reveal = null, onNotify, onCopyT
   if (!thread?.changes.length && !history.length) {
     return (
       <div className="changes-panel">
-        {runSourceControl && thread ? <SourceControlRow key={`${thread.id}:${repositoryPath}`} run={runSourceControl} paths={[]} busy={running || sourceBusy}
+        {runSourceControl && thread ? <SourceControlRow key={`${thread.id}:${checkoutKey}`} run={runSourceControl} paths={[]} busy={running || sourceBusy}
           busyReason={sourceBusy ? tr("sourcecontrol.checkout_busy") : undefined} onNotify={onNotify} /> : null}
         {branchHold ? <BranchHoldNotice hold={branchHold} /> : null}
         <div className="inspector-empty">
@@ -410,7 +410,7 @@ function ChangesPanel({ thread, repositoryPath, reveal = null, onNotify, onCopyT
         ) : null}
       </div>
       {runSourceControl && selectedSetId === "workspace" ? (
-        <SourceControlRow key={`${thread?.id}:${repositoryPath}`} run={runSourceControl} paths={(thread?.changes ?? []).map((file) => file.path)}
+        <SourceControlRow key={`${thread?.id}:${checkoutKey}`} run={runSourceControl} paths={(thread?.changes ?? []).map((file) => file.path)}
           busy={running || undoing || sourceBusy} busyReason={sourceBusy ? tr("sourcecontrol.checkout_busy") : undefined} onNotify={onNotify} />
       ) : null}
       {branchHold && selectedSetId === "workspace" ? <BranchHoldNotice hold={branchHold} /> : null}
@@ -609,7 +609,8 @@ function DetailsPanel({
       <section className="run-status">
         <span className={running ? "running" : hasIssue ? "issue" : completed ? "complete" : "idle"}>{running ? <Circle size={12} /> : hasIssue ? <CircleAlert size={12} /> : completed ? <Check size={12} /> : <Clock3 size={12} />}</span>
         <div><strong>{waiting === "approval" ? tr("threadsidebar.awaiting_approval") : waiting === "question" ? tr("conversation.waiting_for_an_answer")
-          : running ? tr("inspector.agent_is_running") : hasIssue ? tr("inspector.the_last_run_needs_attention") : completed ? tr("inspector.the_last_run_completed") : tr("inspector.not_run_yet")}</strong>{(running || hasIssue || completed) && <small>{thread?.updatedAt}</small>}</div>
+          : running ? tr("inspector.agent_is_running") : hasIssue ? tr("inspector.the_last_run_needs_attention") : completed ? tr("inspector.the_last_run_completed")
+          : thread?.status === "cancelled" ? tr("timing.cancelled") : tr("inspector.not_run_yet")}</strong>{(running || hasIssue || completed) && <small>{thread?.updatedAt}</small>}</div>
       </section>
       <section className="inspector-section">
         <div className="section-kicker"><Terminal size={14} /><span>{tr("inspector.terminal_output")}</span></div>

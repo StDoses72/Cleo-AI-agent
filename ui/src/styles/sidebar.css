@@ -158,8 +158,7 @@
 
 /* Without hover (touch), the header actions are always shown. */
 @media (pointer: coarse) {
-  .sidebar-section-actions,
-  .folder-group-actions { opacity: 1; }
+  .sidebar-section-actions { opacity: 1; }
 }
 
 .sidebar-section-actions button {
@@ -362,45 +361,34 @@
   transition: opacity 120ms ease;
 }
 
-.folder-group-actions {
+.folder-add, .folder-adjust {
   position: absolute;
-  top: 50%;
-  right: 4px;
-  display: flex;
-  gap: 2px;
-  opacity: 0;
-  transform: translateY(-50%);
-  transition: opacity 120ms ease;
-}
-
-.folder-group-header:hover .folder-group-actions,
-.folder-group-header:focus-within .folder-group-actions {
-  opacity: 1;
-}
-
-.folder-group-header:hover .folder-group-toggle small,
-.folder-group-header:focus-within .folder-group-toggle small {
-  opacity: 0;
-}
-
-.folder-group-actions button {
   display: grid;
   width: 24px;
   height: 24px;
   place-items: center;
   border-radius: 6px;
   color: var(--muted);
+  opacity: 0;
+  pointer-events: none;
 }
-
-.folder-group-actions button:hover {
+.folder-add { left: 3px; z-index: 1; }
+.folder-adjust { right: 3px; }
+.folder-group-header:is(:hover, :focus-within, .adjusting) :is(.folder-add, .folder-adjust) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.folder-group-header:is(:hover, :focus-within, .adjusting) .folder-group-toggle > svg { opacity: 0; }
+.folder-group-header:is(:hover, :focus-within, .adjusting):has(.folder-adjust) .folder-group-toggle { padding-right: 30px; }
+.folder-group-header:is(:hover, :focus-within, .adjusting):has(.folder-adjust) .folder-group-toggle small { display: none; }
+.folder-add:hover, .folder-adjust:hover, .folder-adjust[aria-expanded="true"] {
   color: var(--text);
   background: var(--surface-active);
 }
-
-.folder-group-actions button:disabled { cursor: default; opacity: 0.35; background: none; }
-
-.folder-group-actions .folder-group-remove:hover {
-  color: var(--danger);
+@media (pointer: coarse) {
+  .folder-add, .folder-adjust { opacity: 1; pointer-events: auto; }
+  .folder-group-toggle > svg { opacity: 0; }
+  .folder-group-header:has(.folder-adjust) .folder-group-toggle { padding-right: 30px; }
 }
 
 /* Indentation is the only cue that a row belongs to the folder above it. */

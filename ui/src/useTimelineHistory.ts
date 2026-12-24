@@ -3,10 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { cleoClient } from "./services/cleoClient";
 import { mergeTimelinePage } from "./timeline-cache";
 import { SEEK_LEAD } from "./timeline-geometry";
-import type { Thread } from "./types";
+import type { Thread, TimelinePage } from "./types";
 
 type Direction = "latest" | "before" | "after";
 interface LoadOptions {
+  /** Indexed page requested on selection, before React mounted the pane. */
+  openingPage?: Promise<TimelinePage>;
   /** Runs right before the page reaches the thread. */
   beforeApply?: () => void;
   /** Unsaved items the page does not hold stay in the window. */
@@ -60,13 +62,13 @@ export function useTimelineHistory(thread: Thread | null, update: (id: string, f
     if (inFlight.current) generation.current++;
     const token = generation.current;
     inFlight.current = true; failed.current = false; setBusy(direction); setError(null);
-    retried.current = { direction, options };
+    retried.current = { direction, options: { ...options, openingPage: undefined } };
     const currentRequest = () => token === generation.current && latest.current.thread?.id === current.id;
     try {
       const cursor = direction === "before" ? current.history?.before : current.history?.after;
       const page = position !== undefined
         ? await cleoClient.loadTimeline(current.id, "around", undefined, position, SEEK_LEAD)
-        : await cleoClient.loadTimeline(current.id, cursor ? direction : "latest", cursor);
+        : await (options.openingPage ?? cleoClient.loadTimeline(current.id, cursor ? direction : "latest", cursor));
       if (!currentRequest()) return;
       if (stillAtTarget && !stillAtTarget()) return false;
       // Keep live items when the seek reaches the newest page.

@@ -348,15 +348,39 @@ class SessionStore:
             return appended
 
     def read_events(self, session_id: str) -> list[dict[str, Any]]:
-        """Purpose: All events of a session (empty when the log does not exist yet)."""
+        """Read the complete journal, resolving all native messages."""
+        return self.read_timeline_events(session_id, page_refs=None)
+
+    def read_timeline_events(self, session_id: str, *, page_refs) -> list[dict[str, Any]]:
+        """Only the timeline may defer native text into page_refs for its current page."""
         manifest = self.load_manifest(session_id)
         events = self._events.read(
             self._events.path(manifest["space"], manifest["project"], session_id)
         )
 
         if manifest.get("native_history"):
-            return self._native.resolve(manifest, events, live=True)
+            return self._native.resolve(manifest, events, live=True, page_refs=page_refs)
         return events
+
+    def native_usage_events(self, manifest):
+        """Telemetry lives in the journal and live events, not in resolved message text."""
+        from cleo.runtime.task_scopes import LEGACY_TASK
+
+        session_id = manifest["id"]
+        events = self._events.read(
+            self._events.path(manifest["space"], manifest["project"], session_id)
+        )
+        for i, event in enumerate(events):
+            current = self._native.live.get((session_id, event["id"]), event)
+            if (current["type"] == "task_boundary"
+                    and current["data"].get("task_id") == LEGACY_TASK):
+                # The old ledger can derive a missing abstract from a user message.
+                return self._native.resolve(manifest, events, live=True)
+            events[i] = current
+        return events
+
+    def native_page_texts(self, refs, identifiers, *, reverse):
+        return self._native.page_texts(refs, identifiers, reverse=reverse)
 
     def observe_native_replay(self, session_id: str, messages: list[tuple[str, str]]) -> None:
         """Match optional session/load messages to this task without importing a transcript."""

@@ -2,6 +2,14 @@
 
 User-visible changes in each Cleo release. Each version links to its full release notes in [docs/releases](docs/releases/). Releases before v0.8.0 are on [GitHub Releases](https://github.com/StDoses72/Cleo-AI-agent/releases).
 
+## [1.0.3](docs/releases/v1.0.3.md) — 2026-12-24
+
+- Open long Codex and Claude conversations faster and calculate usage across the full task in fewer passes.
+- Keep queued messages and attachments when a Swarm review interrupts delivery.
+- Stop a reply without an extra card and expand repeated errors beside the duration.
+- Switch worktrees and branches in the conversation header. Manage projects from the sliders menu in the sidebar.
+- Group Swarm batches by turn and let the coordinator cancel individual assignments.
+
 ## [1.0.2](docs/releases/v1.0.2.md) — 2026-12-23
 
 - Group conversation tabs by project folder and drag a task to the right edge to work in two panes.

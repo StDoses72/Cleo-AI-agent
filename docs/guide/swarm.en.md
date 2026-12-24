@@ -19,7 +19,7 @@ A swarm divides one goal between several agents: a planner splits the work, work
 2. Independent tasks start together, each in its own session. A task starts as soon as everything it depends on is done.
 3. The verifier checks the actual output, fixes omissions within scope, and gives the conclusion.
 
-The **Subtasks** card stays in the turn that started the swarm. **Details** lists all subtasks in this conversation, most recent batch first. Expand a batch to see the original assignment order. Select a row to open its session. Older tasks with no known starting turn appear only in **Details**.
+Batches launched in the same turn share a **Subtasks** card and a progress count in that turn. **Details** lists all subtasks in this conversation, most recent batch first. Expand a batch to see the original assignment order. Select a row to open its session. Older tasks with no known starting turn appear only in **Details**.
 
 Workers share the project directory; the planner assigns an owner to each file and orders the work. To keep the whole swarm apart from your current directory, start the task in a [separate worktree](review.en.md#work-in-a-separate-worktree).
 
@@ -30,6 +30,8 @@ Each conversation runs one swarm at a time. When the main assistant delegates, w
 Stopping the original turn before the main reply ends also stops the workers it launched. Once that reply ends, you can stop subsequent replies and the background swarm independently.
 
 When an assistant-dispatched background batch finishes, including a batch with failures, Cleo starts one review turn in the original session. This uses the main assistant's model quota. If you are chatting, the review waits for the current reply. Cancellation, a client switch, or a change to the tracked goal suppresses the review. The review cannot delegate again.
+
+To drop one unfinished assignment, tell the main assistant which one to cancel. The coordinator can use `swarm_cancel` with the batch and task IDs. Cleo removes that task and its dependants from the batch. Independent work can continue, and Cleo keeps existing edits and session history.
 
 Manual `/swarm` commands still deliver their own results. Synchronous calls receive no extra review turn.
 

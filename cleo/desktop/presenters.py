@@ -31,7 +31,9 @@ def thread_status(status: Any) -> str:
     value = str(status or "idle")
     if value == "running":
         return "running"
-    if value in {"failed", "cancelled", "interrupted"}:
+    if value == "cancelled":
+        return "cancelled"
+    if value in {"failed", "interrupted"}:
         return "attention"
     if value in {"completed", "closed", "archived"}:
         return "completed"
@@ -154,6 +156,7 @@ def thread_view(
         # Keep child session links readable for Swarm and historical task records.
         "parentId": manifest.get("parent_session_id") or None,
         "routingTaskId": manifest.get("routing_task_id") or None,
+        **({"swarmId": manifest["swarm_id"]} if manifest.get("swarm_id") else {}),
         **({"swarmTurnId": manifest["swarm_turn_id"]} if manifest.get("swarm_turn_id") else {}),
         **({"swarmAgentId": manifest["swarm_agent_id"], "swarmRole": manifest["swarm_role"]}
            if manifest.get("swarm_agent_id") and manifest.get("swarm_role") else {}),

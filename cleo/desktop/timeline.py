@@ -4,16 +4,15 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import io
 import json
 import sqlite3
 import uuid
-from contextlib import closing, nullcontext
+from contextlib import closing, contextmanager, nullcontext
 from functools import lru_cache
 from threading import Lock
 from typing import NamedTuple
 
-from cleo.desktop.projection import timeline_from_events
+from cleo.desktop.projection import timeline_from_events, visible_user_prompt
 from cleo.harnesses.handoff import DELIVERED_EVENT, SWITCH_EVENT
 from cleo.i18n import get_language, language_context, tr
 from cleo.mcp.legacy_names import tool_name
@@ -30,7 +29,8 @@ PAGE_BYTES = 512 * 1024
 # Bump it only when rows written by the previous projection are wrong for this code. A change that
 # only adds optional fields (exit codes, memory context) keeps the number: older conversations show
 # the new fields from their next turn on.
-PROJECTION_VERSION = 13
+# 14 shipped previously. 15 removes obsolete cancellation and normal-close notices.
+PROJECTION_VERSION = 15
 # Listing conversations rebuilds an index only when its log is at most this large; anything bigger
 # waits until the conversation is opened. Small logs keep exact summaries and totals, and the
 # worst case for a full sidebar stays a few megabytes.
@@ -122,6 +122,37 @@ class TimelineIndex:
         self.path = self.source.with_name(".desktop-timeline-v1.sqlite3")
         self.session_id = manifest["id"]
         self.native = bool(manifest.get("native_history"))
+        self._snapshot = None
+        self._page_refs = None
+
+    @contextmanager
+    def snapshot(self, *, windowed=False):
+        """A single reader for related queries on one worker thread.
+
+        A native index exists in memory only. Never retain it between requests:
+        provider files and the live event cache can change independently of the journal.
+        """
+        if self._snapshot is not None:
+            raise RuntimeError("Nested timeline snapshots are not supported")
+        if windowed and self.native:
+            self._page_refs = {}
+        try:
+            with self._read() as snapshot:
+                self._snapshot = snapshot
+                yield self
+        finally:
+            self._snapshot = None
+            self._page_refs = None
+
+    @contextmanager
+    def _read(self, *, rebuild=True):
+        if self._snapshot is not None:
+            yield self._snapshot
+            return
+        with closing(self._connect()) as db, db:
+            meta = self._sync(db, rebuild=rebuild)
+            db.execute("BEGIN")
+            yield db, meta
 
     @property
     def ordering(self):
@@ -175,13 +206,23 @@ class TimelineIndex:
         with ordering.lock if self.native else nullcontext(), language_context(get_language()):
             return self._sync_projection(db, rebuild, ordering)
 
-    def _stream(self):
-        if not self.native:
-            return self.source.open("rb")
-        return io.BytesIO(b"".join(
-            _json(event).encode() + b"\n"
-            for event in self.store.read_events(self.session_id)
-        ))
+    def _records(self, start):
+        """Yield the current and next offsets and the event in journal order."""
+        if self.native:
+            # Native indexes are rebuilt per read. Only event order matters for
+            # their internal SQL offsets, so skip serializing inert journal entries.
+            events = (self.store.read_timeline_events(self.session_id, page_refs=self._page_refs)
+                      if self._page_refs is not None else self.store.read_events(self.session_id))
+            for number, event in enumerate(events):
+                yield number, number + 1, event
+        else:
+            with self.source.open("rb") as stream:
+                stream.seek(start)
+                while line := stream.readline():
+                    if not line.endswith(b"\n"):
+                        break  # Retry a partial append on the next refresh.
+                    event = json.loads(line)
+                    yield stream.tell() - len(line), stream.tell(), event
 
     def _sync_projection(self, db, rebuild, ordering):
         db.execute("BEGIN IMMEDIATE")
@@ -233,84 +274,84 @@ class TimelineIndex:
         slots = {}
         durable = True
         if info is not None:
-            with self._stream() as stream:
-                stream.seek(start)
-                while line := stream.readline():
-                    line_start = stream.tell() - len(line)
-                    if not line.endswith(b"\n"):
-                        break  # An append still in progress is read on the next refresh.
-                    event = json.loads(line)
-                    if (not isinstance(event, dict) or event.get("schema_version", 1) != 1
-                            or type(event.get("seq")) is not int):
-                        raise ValueError(tr(
-                            "timeline.this_version_of_conversation_history_cannot_be_r",
-                        ))
-                    if event.get("type") == REWIND_EVENT:
-                        position, turn_id = self._rewind(db, event, position, turn_id)
-                        epoch = event["id"] if self.native else uuid.uuid4().hex
-                        db.execute(
-                            "INSERT INTO events VALUES (?,?,?)",
-                            (line_start, REWIND_EVENT, _json(event)),
-                        )
-                        offset = stream.tell()
-                        continue
-                    changed = []
-                    state = {"turn_id": turn_id, "changed": changed}
-                    kinds = ("tools", "plans", "thoughts", "questions", "answers", "steers")
-                    state.update(
-                        {kind: _ProjectionMap(db, turn_id, kind, changed) for kind in kinds}
-                    )
-                    # Restore the first emission at its original journal event. A later
-                    # fragment or result updates the same row, even across intervening tools.
-                    slot = (ordering.slots.get(event["id"]) if self.native
-                            and event["type"] == "native_activity" else None)
-                    projected = ([slot.placeholder(state)] if slot
-                                 else timeline_from_events([event], state=state))
-                    if (self.native and projected and event["type"] != "workflow_run"
-                            and not (event.get("data") or {}).get("workflow_local")):
-                        durable = False
-                    turn_id = state["turn_id"]
-                    db.execute("INSERT OR IGNORE INTO turns VALUES (?,0)", (turn_id,))
-                    for item in {item["id"]: item for item in projected}.values():
-                        if (not slot and item["type"] not in {"message", "question"}
-                                and item["id"] != item["turnId"]
-                                and not item["id"].startswith(item["turnId"] + ":")):
-                            item["id"] = f"{item['turnId']}:{item['id']}"
-                        if (item["type"] == "message" and item["role"] == "assistant"
-                                and item["content"].strip()):
-                            db.execute("UPDATE turns SET answered=1 WHERE id=?", (item["turnId"],))
-                        saved = db.execute(
-                            "SELECT position FROM items WHERE id=?", (item["id"],)
-                        ).fetchone()
-                        if saved is None:
-                            position += 1
-                            if self.native and event["type"] not in {
-                                "user_message", "assistant_message", "steer", "question_request",
-                                "workflow_run", "workflow_proposal",
-                            }:
-                                slots[event["id"]] = slot or _NativeSlot.capture(item, state)
-                        preview = dict(item)
-                        for field in ("output", "command"):
-                            value = preview.get(field)
-                            if isinstance(value, str) and len(value) > PREVIEW_CHARS:
-                                preview[field] = value[:PREVIEW_CHARS]
-                                preview.setdefault("more", {})[field] = len(value)
-                        db.execute(
-                            "INSERT OR REPLACE INTO items VALUES (?,?,?,?,?)",
-                            (
-                                saved[0] if saved else position,
-                                item["id"],
-                                item["turnId"],
-                                _json(item),
-                                _json(preview),
-                            ),
-                        )
+            for line_start, end, event in self._records(start):
+                offset = end
+                if (not isinstance(event, dict) or event.get("schema_version", 1) != 1
+                        or type(event.get("seq")) is not int):
+                    raise ValueError(tr(
+                        "timeline.this_version_of_conversation_history_cannot_be_r",
+                    ))
+                if event.get("type") == REWIND_EVENT:
+                    position, turn_id = self._rewind(db, event, position, turn_id)
+                    epoch = event["id"] if self.native else uuid.uuid4().hex
                     db.execute(
                         "INSERT INTO events VALUES (?,?,?)",
-                        (line_start, str(event.get("type") or ""), _json(event)),
+                        (line_start, REWIND_EVENT, _json(event)),
                     )
-                    offset = stream.tell()
+                    continue
+                # Evicted native activities without a known slot have no row
+                # and are never queried as metadata. Keep the journal offset.
+                slot = None
+                if self.native and event.get("type") == "native_activity":
+                    slot = ordering.slots.get(event["id"])
+                    if slot is None:
+                        continue
+                changed = []
+                state = {"turn_id": turn_id, "changed": changed}
+                kinds = ("tools", "plans", "thoughts", "questions", "answers", "steers")
+                state.update(
+                    {kind: _ProjectionMap(db, turn_id, kind, changed) for kind in kinds}
+                )
+                # Restore the first emission at its original journal event. A later
+                # fragment or result updates the same row, even across intervening tools.
+                projected = ([slot.placeholder(state)] if slot
+                             else timeline_from_events([event], state=state))
+                if (self.native and projected and event["type"] != "workflow_run"
+                        and not (event.get("data") or {}).get("workflow_local")):
+                    durable = False
+                turn_id = state["turn_id"]
+                db.execute("INSERT OR IGNORE INTO turns VALUES (?,0)", (turn_id,))
+                for item in {item["id"]: item for item in projected}.values():
+                    if (not slot and item["type"] not in {"message", "question"}
+                            and item["id"] != item["turnId"]
+                            and not item["id"].startswith(item["turnId"] + ":")):
+                        item["id"] = f"{item['turnId']}:{item['id']}"
+                    if (item["type"] == "message" and item["role"] == "assistant"
+                            and item["content"].strip()):
+                        db.execute("UPDATE turns SET answered=1 WHERE id=?", (item["turnId"],))
+                    saved = db.execute(
+                        "SELECT position FROM items WHERE id=?", (item["id"],)
+                    ).fetchone()
+                    if saved is None:
+                        position += 1
+                        if self.native and event["type"] not in {
+                            "user_message", "assistant_message", "steer", "question_request",
+                            "workflow_run", "workflow_proposal",
+                        }:
+                            slots[event["id"]] = slot or _NativeSlot.capture(item, state)
+                    preview = dict(item)
+                    for field in ("output", "command"):
+                        value = preview.get(field)
+                        if isinstance(value, str) and len(value) > PREVIEW_CHARS:
+                            preview[field] = value[:PREVIEW_CHARS]
+                            preview.setdefault("more", {})[field] = len(value)
+                    db.execute(
+                        "INSERT OR REPLACE INTO items VALUES (?,?,?,?,?)",
+                        (
+                            saved[0] if saved else position,
+                            item["id"],
+                            item["turnId"],
+                            _json(item),
+                            _json(preview),
+                        ),
+                    )
+                db.execute(
+                    "INSERT INTO events VALUES (?,?,?)",
+                    (line_start, str(event.get("type") or ""), _json(event)),
+                )
         if self.native:
+            # A revision describes the journal, independent of which bodies were read.
+            offset = info.st_size if info else 0
             epoch = ordering.native_epoch(db, epoch, position, durable)
             ordering.slots = slots
         else:
@@ -353,8 +394,7 @@ class TimelineIndex:
 
         Input: None. Output: Turn IDs after the latest harness handoff, oldest first.
         """
-        with closing(self._connect()) as db, db:
-            self._sync(db)
+        with self._read() as (db, _):
             rows = db.execute(
                 "SELECT type,json_extract(body,'$.id'),"
                 "json_extract(body,'$.data.provider_event_type'),"
@@ -423,8 +463,7 @@ class TimelineIndex:
             direction != "latest" and position is None and not isinstance(cursor, str)
         ) or (direction == "around" and position is None):
             raise ValueError(tr("timeline.invalid_history_pagination_parameters"))
-        with closing(self._connect()) as db, db:
-            meta = self._sync(db, rebuild=rebuild)
+        with self._read(rebuild=rebuild) as (db, meta):
             if direction == "latest":
                 pivot = meta["total"] + 1
             elif direction == "around":
@@ -434,7 +473,8 @@ class TimelineIndex:
             else:
                 pivot = self._position(cursor, meta["epoch"])
             query = (
-                "SELECT position,preview,answered FROM items JOIN turns ON turns.id=items.turn_id "
+                "SELECT position,items.id,preview,answered FROM items "
+                "JOIN turns ON turns.id=items.turn_id "
                 "WHERE position{}? ORDER BY position {} LIMIT ?"
             )
             size = 0
@@ -442,11 +482,24 @@ class TimelineIndex:
             def take(rows, into):
                 """Rows in order while the page has room; the first row of a page always fits."""
                 nonlocal size
+                texts = {}
+                if self._page_refs:
+                    rows = list(rows)
+                    texts = self.store.native_page_texts(
+                        self._page_refs, (row["id"] for row in rows), reverse=direction == "latest",
+                    )
                 for row in rows:
-                    length = len(row["preview"].encode())
+                    item = json.loads(row["preview"])
+                    if row["id"] in texts and item["type"] == "message":
+                        text = texts[row["id"]].strip()
+                        if item["role"] == "user":
+                            text = visible_user_prompt(text, self._page_refs[row["id"]].data)
+                        item["content"] = text
+                        length = len(_json(item).encode())
+                    else:
+                        length = len(row["preview"].encode())
                     if size and size + length > PAGE_BYTES:
                         return
-                    item = json.loads(row["preview"])
                     # Normalize names from both previous layouts without rebuilding logs.
                     if item.get("type") == "tool" and isinstance(item.get("name"), str):
                         item["name"] = tool_name(item["name"])
@@ -494,8 +547,7 @@ class TimelineIndex:
             raise ValueError(tr("timeline.invalid_content_pagination_parameters"))
         if type(limit) is not int or not 1 <= limit <= 16384:
             raise ValueError(tr("timeline.invalid_content_pagination_parameters"))
-        with closing(self._connect()) as db, db:
-            self._sync(db)
+        with self._read() as (db, _):
             row = db.execute(
                 "SELECT substr(json_extract(body,?),?,?),length(json_extract(body,?)) "
                 "FROM items WHERE id=?",
@@ -506,8 +558,7 @@ class TimelineIndex:
             return {"text": row[0], "offset": offset, "next": offset + len(row[0]), "total": row[1]}
 
     def steer(self, request_id):
-        with closing(self._connect()) as db, db:
-            self._sync(db)
+        with self._read() as (db, _):
             row = db.execute(
                 "SELECT body FROM events WHERE type='steer' "
                 "AND json_extract(body,'$.data.payload.id')=? ORDER BY offset DESC LIMIT 1",
@@ -518,8 +569,7 @@ class TimelineIndex:
     def last_messages(self, turn_ids):
         if not turn_ids:
             return {}
-        with closing(self._connect()) as db, db:
-            self._sync(db)
+        with self._read() as (db, _):
             rows = db.execute(
                 "SELECT turn_id,id FROM items WHERE turn_id IN ("
                 + ",".join("?" for _ in turn_ids)
@@ -529,8 +579,7 @@ class TimelineIndex:
             return {row[0]: row[1] for row in rows}
 
     def steers(self, *, unresolved=False):
-        with closing(self._connect()) as db, db:
-            self._sync(db)
+        with self._read() as (db, _):
             rows = db.execute(
                 "SELECT body FROM events WHERE offset IN (SELECT max(offset) FROM events "
                 "WHERE type='steer' GROUP BY json_extract(body,'$.data.payload.id')) "
@@ -547,8 +596,7 @@ class TimelineIndex:
         ``cleo.harnesses.context.handoff_status`` takes. Rows are matched on the compact JSON
         the index stores, so only the few switch events are decoded.
         """
-        with closing(self._connect()) as db, db:
-            self._sync(db)
+        with self._read() as (db, _):
             rows = db.execute(
                 "SELECT body FROM events WHERE type='provider_event' AND ("
                 + " OR ".join("instr(body, ?) > 0" for _ in HANDOFF_BOUNDARIES)
@@ -558,8 +606,7 @@ class TimelineIndex:
             return [json.loads(row[0]) for row in rows]
 
     def recent_events(self):
-        with closing(self._connect()) as db, db:
-            self._sync(db)
+        with self._read() as (db, _):
             # Sidebar metadata is bounded too; history browsing uses page(), never read_events().
             rows = db.execute(
                 "SELECT body FROM events WHERE type IN "
@@ -569,8 +616,7 @@ class TimelineIndex:
             return list(reversed([json.loads(row[0]) for row in rows]))
 
     def location_for(self, item_id):
-        with closing(self._connect()) as db, db:
-            meta = self._sync(db)
+        with self._read() as (db, meta):
             row = db.execute("SELECT position FROM items WHERE id=?", (item_id,)).fetchone()
             if not row:
                 return None

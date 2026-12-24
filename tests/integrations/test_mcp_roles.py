@@ -68,8 +68,8 @@ def test_cached_tool_names_are_upgraded_on_read(tmp_path, name):
 
 MEMORY = {"memory_list_sources", "memory_browse_source", "memory_read_source",
           "memory_search_history"}
-SWARM = {"swarm_start", "swarm_retry", "swarm_status", "swarm_runtime_options"}
-TASK = {"task_set_title"}
+SWARM = {"swarm_start", "swarm_retry", "swarm_status", "swarm_runtime_options", "swarm_cancel"}
+TASK = {"task_set_title", "task_set_worktree"}
 HANDOFF = {"handoff_read", "handoff_search"}
 PARENT = ["--swarm-parent-key", "a" * 32]
 

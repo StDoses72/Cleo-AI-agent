@@ -6,14 +6,38 @@ import json
 from pathlib import Path
 
 
-def messages(path: Path, kind: str):
+def _lines(stream, reverse, block_size=65536):
+    """Yield exact byte offsets in either direction. Long lines span any number of blocks."""
+    if not reverse:
+        while line := stream.readline():
+            yield stream.tell() - len(line), line
+        return
+    position = stream.seek(0, 2)
+    fragments = []
+    while position:
+        size = min(block_size, position)
+        position -= size
+        stream.seek(position)
+        block = stream.read(size)
+        end = len(block)
+        while (start := block.rfind(b"\n", 0, end)) != -1:
+            fragments.append(block[start + 1:end])
+            yield position + start + 1, b"".join(reversed(fragments))
+            fragments.clear()
+            end = start
+        fragments.append(block[:end])
+    if fragments:
+        yield 0, b"".join(reversed(fragments))
+
+
+def messages(path: Path, kind: str, *, reverse=False):
     """Yield byte offsets, roles and visible text. Skip partial writes and tool results."""
     with path.open("rb") as stream:
-        while True:
-            offset = stream.tell()
-            line = stream.readline()
-            if not line:
-                break
+        for offset, line in _lines(stream, reverse):
+            # A valid record needs a message key (Claude) or a message type
+            # (Codex). Escaped JSON strings still go through the parser.
+            if b'"message"' not in line and b"\\u" not in line:
+                continue
             try:
                 event = json.loads(line)
             except (ValueError, RecursionError):

@@ -279,3 +279,25 @@ test("a folder that is not a repository reports so instead of failing", async ()
     await assert.rejects(createSourceControl()("unknown", { root }), /Unsupported/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test("checkout picker follows Git, lists linked worktrees and only switches available local branches", async () => {
+  const repo = await repository();
+  try {
+    const handle = createSourceControl();
+    const root = realpathSync(repo.root);
+    const path = join(root, "第二 tree");
+    await repo.git("worktree", "add", "-b", "feature/tree", path);
+    await repo.git("switch", "-c", "agent/change");
+    const options = await handle("checkoutOptions", { root });
+    assert.equal(options.branch, "agent/change");
+    assert.deepEqual(options.worktrees, [{ path: root, branch: "agent/change" }, { path, branch: "feature/tree" }]);
+    assert.deepEqual(options.branches, ["main"]);
+    const pick = branch => handle("switchBranch", { root, branch, expectedBranch: options.branch });
+    for (const invalid of ["--detach", "HEAD", "feature/tree", "missing"]) await assert.rejects(pick(invalid));
+    assert.equal((await pick("main")).branch, "main");
+    await assert.rejects(pick("agent/change"), /changed/);
+    await repo.git("switch", "--detach");
+    assert.equal((await handle("checkout", { root })).branch, null);
+    assert.equal((await handle("checkout", { root: path })).branch, "feature/tree");
+  } finally { repo.cleanup(); }
+});

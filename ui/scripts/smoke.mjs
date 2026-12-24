@@ -80,6 +80,7 @@ try {
   await window.getByRole("button", { name: /^Cleo 的产品语气/ }).click();
   assert((await window.locator(".thread-row.active").innerText()).includes("Cleo 的产品语气"),
     "A migrated chat could not be opened from the shared list");
+  await window.getByRole("region", { name: "Orbit Notes", exact: true }).locator(".folder-group-header").first().hover();
   await window.getByRole("button", { name: "在 Orbit Notes 中新建任务" }).click();
   await window.getByTestId("composer-input").fill("Keep this workspace draft");
   await window.getByTestId("open-workflows").click();
@@ -90,6 +91,7 @@ try {
     "Returning to an empty workspace lost its draft");
   assert(await window.locator(".thread-row.active").count() === 0,
     "Returning to an empty workspace selected an unrelated thread");
+  await window.getByRole("region", { name: "Cleo AI agent", exact: true }).locator(".folder-group-header").first().hover();
   await window.getByRole("button", { name: "在 Cleo AI agent 中新建任务" }).click();
   await window.getByTestId("composer-input").fill("Unsent new task");
   await window.getByTestId("open-workflows").click();

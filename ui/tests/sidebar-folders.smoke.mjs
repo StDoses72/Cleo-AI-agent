@@ -161,7 +161,14 @@ try {
     await folder(cleo).getByTestId("draft-row").waitFor();
     assert.equal(await draft.count(), 1);
   }
-  await folder(orbit).getByTestId("new-thread-in-project").click();
+  await folder(orbit).locator(".folder-group-header").first().hover();
+  const plus = folder(orbit).getByTestId("new-thread-in-project");
+  const adjust = folder(orbit).getByTestId("adjust-project");
+  assert.ok((await plus.boundingBox()).x < (await folder(orbit).locator(".folder-group-toggle strong").first().boundingBox()).x);
+  await adjust.click();
+  await page.getByRole("menuitem", { name: "移除项目" }).waitFor();
+  await page.keyboard.press("Escape");
+  await plus.click();
   await folder(orbit).getByTestId("draft-row").waitFor();
 
   // No folder added: the "+" starts a standalone task.

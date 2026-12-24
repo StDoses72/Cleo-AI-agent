@@ -8170,5 +8170,49 @@
   "settings.archived_remove_project_confirm": {
     "zh-CN": "从 Cleo 移除“{p0}”？本地文件会保留。",
     "en": "Remove “{p0}” from Cleo? Local files are kept."
+  },
+  "sidebar.adjust_project": {
+    "zh-CN": "管理项目 {p0}",
+    "en": "Adjust project {p0}"
+  },
+  "checkout.choose": {
+    "zh-CN": "切换工作树或分支",
+    "en": "Switch worktree or branch"
+  },
+  "checkout.worktrees": {
+    "zh-CN": "工作树",
+    "en": "Worktrees"
+  },
+  "checkout.local": {
+    "zh-CN": "本地分支",
+    "en": "Local branches"
+  },
+  "checkout.reveal": {
+    "zh-CN": "打开当前目录",
+    "en": "Show current folder"
+  },
+  "checkout.disabled": {
+    "zh-CN": "任务运行中，结束后可切换",
+    "en": "Wait for the task to finish before switching"
+  },
+  "checkout.move": {
+    "zh-CN": "将此对话移至工作树 {p0}？文件改动保留在原目录，此对话上轮的撤销记录会清除。",
+    "en": "Move this conversation to {p0}? File changes stay in the original folder. This clears undo for the last turn."
+  },
+  "checkout.unavailable": {
+    "zh-CN": "工作树已变化，请重新选择。",
+    "en": "The worktree changed. Please select it again."
+  },
+  "checkout.switching": {
+    "zh-CN": "正在切换…",
+    "en": "Switching…"
+  },
+  "checkout.filter": {
+    "zh-CN": "查找工作树或分支",
+    "en": "Find a worktree or branch"
+  },
+  "checkout.empty": {
+    "zh-CN": "没有匹配的结果",
+    "en": "No matches"
   }
 }

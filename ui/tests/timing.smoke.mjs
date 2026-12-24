@@ -35,8 +35,12 @@ try {
       { id: "old", turnId: "old", type: "message", role: "assistant", content: "旧回复", time: "" },
       { id: "turn-1", turnId: "turn-1", type: "message", role: "user", content: "检查界面", time: "" },
       { id: "answer", turnId: "turn-1", type: "message", role: "assistant", content: "已整理当前界面。", time: "", timing: summary },
+      ...Array.from({ length: 5 }, (_, i) => ({ id: "ended-" + i, turnId: "turn-1", type: "notice",
+        tone: "warning", title: "Run needs attention", detail: "Run ended", runAttention: true })),
+      { id: "cancelled", turnId: "turn-1", type: "notice", tone: "info", title: "Run cancelled", detail: "" },
       { id: "turn-2", turnId: "turn-2", type: "message", role: "user", content: "填写表格", time: "" },
       { id: "answer-2", turnId: "turn-2", type: "message", role: "assistant", content: "没有完成。", time: "", timing: failed },
+      { id: "failed", turnId: "turn-2", type: "notice", tone: "warning", title: "运行需要查看", detail: "Permission denied: src/index.ts" },
     ];
     thread.currentTiming = summary;
     fixture.activeThreadId = thread.id;
@@ -89,6 +93,26 @@ try {
   await page.goto(server.resolvedUrls.local[0]);
   const timing = page.locator(".conversation-shell .timing").first();
   await timing.waitFor();
+  const feedback = page.locator(".run-feedback");
+  const repeated = feedback.first().getByRole("button", {name:/Run ended/});
+  await repeated.waitFor();
+  assert.equal(await feedback.count(), 2);
+  assert.equal(await page.locator(".notice-entry").count(), 0);
+  assert.equal(await feedback.first().locator(".timing").count(), 1);
+  assert.match(await repeated.innerText(), /×5/);
+  assert.equal(await repeated.getAttribute("aria-expanded"), "false");
+  assert.match(await feedback.last().innerText(), /Permission denied: src\/index.ts/);
+  await repeated.click();
+  assert.equal(await feedback.first().locator(".run-attention-events li").count(), 5);
+  if (process.env.CLEO_SMOKE_OUTPUT) {
+    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+    await page.waitForTimeout(300);
+    await feedback.first().screenshot({path:join(process.env.CLEO_SMOKE_OUTPUT, "attention-expanded.png")});
+  }
+  await repeated.click();
+  if (process.env.CLEO_SMOKE_OUTPUT) {
+    await feedback.first().screenshot({path:join(process.env.CLEO_SMOKE_OUTPUT, "attention.png")});
+  }
   assert.equal(await page.locator(".conversation-shell .timing-unrecorded").count(), 0, "Unmeasured replies must not show a timing placeholder");
   assert.equal(await page.evaluate(() => window.timingTest.requests.length), 0, "Collapsed diagnostics loaded eagerly");
   await timing.locator("summary").click();

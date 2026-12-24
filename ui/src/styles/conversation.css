@@ -1306,6 +1306,7 @@
 
 .subtask-list > header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 0 4px;
@@ -1316,7 +1317,7 @@
 
 .subtask-toggle {
   display: flex;
-  min-width: 0;
+  min-width: max-content;
   flex: 1;
   align-items: center;
   align-self: stretch;
@@ -1419,3 +1420,136 @@
 /* A command's exit code and duration in its tool row; a non-zero exit reads as a failure. */
 .tool-exit, .tool-duration { color: var(--muted-2); font-size: 11px; font-variant-numeric: tabular-nums; }
 .tool-exit.failed { color: var(--danger); font-weight: 600; }
+
+.checkout-picker { position: relative; }
+.checkout-picker .branch-button { max-width: min(290px, 36cqw); padding: 0 6px; }
+.checkout-picker svg { flex: none; }
+.checkout-picker .branch-button[aria-expanded="true"] { background: var(--surface-active); color: var(--text); }
+.checkout-menu {
+  position: absolute;
+  z-index: 90;
+  right: 0;
+  top: 35px;
+  width: min(292px, calc(100cqw - 95px));
+  max-height: min(55vh, 420px);
+  overflow: auto;
+  padding: 5px;
+  font-size: var(--font-size-control);
+}
+.checkout-menu input {
+  width: 100%;
+  padding: 7px;
+  background: var(--canvas);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+}
+.checkout-menu input:focus-visible {
+  outline: 1px solid var(--border-strong);
+  outline-offset: 0;
+}
+.checkout-menu h4, .checkout-menu p {
+  color: var(--muted);
+  font-size: var(--font-size-caption);
+  font-weight: 500;
+  margin: 10px 8px 4px;
+  overflow-wrap: anywhere;
+}
+.checkout-menu p[role="alert"] { color: var(--danger); }
+.checkout-menu button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  color: var(--text-soft);
+}
+.checkout-menu button:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
+.checkout-menu button:disabled:not([aria-current="true"]) { opacity: .5; }
+.checkout-menu span, .checkout-menu small { display: block; flex: 1; overflow-wrap: anywhere; }
+.checkout-menu small { color: var(--muted); font-family: var(--font-code); }
+.checkout-menu .checkout-reveal { margin-top: 4px; border-top: 1px solid var(--border); }
+@container (max-width: 530px) {
+  .checkout-picker .branch-button { gap: 4px; }
+  .header-actions .swarm-progress span, .checkout-picker .branch-button > svg:last-child { display: none; }
+  .conversation-header .breadcrumb-project, .conversation-header .breadcrumb-project + svg { display: none; }
+}
+
+/* Run errors share the duration line and expand into a short event list. */
+.run-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+  margin-top: 8px;
+  font-size: var(--font-size-caption);
+}
+.run-feedback.standalone { margin: 0 0 18px; }
+.run-feedback > .timing { margin: 0; min-width: 0; }
+.run-feedback > .timing[open] { flex-basis: 100%; }
+.run-attention {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 22px;
+  padding: 1px 4px;
+  border-radius: 5px;
+  color: var(--warning);
+  line-height: 1.5;
+  text-align: left;
+  font-size: inherit;
+}
+.run-attention svg { flex: none; }
+.run-attention > span { overflow-wrap: anywhere; }
+button.run-attention > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+button.run-attention:hover, button.run-attention:focus-visible {
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
+}
+.run-attention small {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.run-attention-events {
+  flex-basis: 100%;
+  min-width: 0;
+  padding: 0;
+  margin: 3px 0 0 10px;
+  list-style: none;
+  color: var(--text-soft);
+  user-select: text;
+}
+.run-attention-events li {
+  display: flex;
+  position: relative;
+  gap: 9px;
+  padding: 3px 0 3px 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.run-attention-events li:not(:last-child)::before {
+  position: absolute;
+  left: 0;
+  top: 12px;
+  height: 100%;
+  width: 1px;
+  background: var(--border-strong);
+  content: "";
+}
+.run-attention-events li::after {
+  position: absolute;
+  left: -2px;
+  top: 10px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--warning);
+  content: "";
+}
+.run-attention-events small { color: var(--muted); font: inherit; font-variant-numeric: tabular-nums; }

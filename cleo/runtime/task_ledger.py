@@ -6,7 +6,7 @@ from pathlib import Path
 from cleo.runtime.task_costs import TaskPrices
 from cleo.runtime.task_scopes import normalize_boundaries
 from cleo.runtime.task_tracking import LEGACY_TASK, main_model
-from cleo.runtime.task_usage import counter, event_usage
+from cleo.runtime.task_usage import counter, task_family, usage_events, usage_tallies
 
 
 def _annotate(events, task_id, model, provider):
@@ -107,31 +107,20 @@ def scoped_usage(store, root, root_events):
             records[record.get("task_id") or path.stem] = record
         except (OSError, ValueError, TypeError, KeyError):
             continue
-    manifests = {root["id"]: root}
-    for row in store.list_sessions():
-        try:
-            manifests[row["id"]] = store.load_manifest(row["id"])
-        except (ValueError, OSError):
-            continue
+    manifests = task_family(store, root)
     included = {root["id"]: LEGACY_TASK}
-    for _ in range(len(manifests)):
-        children = {key: item.get("usage_task_id") or included[item["parent_session_id"]]
-                    for key, item in manifests.items()
-                    if key not in included and item.get("parent_session_id") in included}
-        if not children:
-            break
-        if legacy:
-            for key, binding in children.items():
-                item = manifests[key]
-                if (item["parent_session_id"] == root["id"]
-                        or included[item["parent_session_id"]] == legacy.task_id):
-                    # A retry/upgrade can be spawned after another goal starts. Its
-                    # logical delegation start, rather than the new process time, owns usage.
-                    record_id = item.get("routing_task_id")
-                    record = records.get(record_id) or {}
-                    started_at = record.get("created_at") if record_id else item.get("created_at")
-                    children[key] = legacy.resolve(binding, started_at)
-        included.update(children)
+    for key, item in manifests.items():
+        if key == root["id"]:
+            continue
+        parent = item["parent_session_id"]
+        binding = item.get("usage_task_id") or included[parent]
+        if legacy and (parent == root["id"] or included[parent] == legacy.task_id):
+            # Retries inherit the scope at delegation, not at process launch.
+            record_id = item.get("routing_task_id")
+            record = records.get(record_id) or {}
+            started_at = record.get("created_at") if record_id else item.get("created_at")
+            binding = legacy.resolve(binding, started_at)
+        included[key] = binding
     for session_id, inherited_task in included.items():
         manifest = manifests[session_id]
         assessment = (records.get(manifest.get("routing_task_id")) or {}).get("assessment") or {}
@@ -140,17 +129,17 @@ def scoped_usage(store, root, root_events):
             "research": "资料研究", "analysis": "分析", "exploration": "探索",
         }.get(assessment.get("task_type"), "子任务（职责未记录）")
         events = _annotate(root_events if session_id == root["id"]
-                           else store.read_events(session_id), inherited_task,
+                           else usage_events(store, manifest), inherited_task,
                            None if session_id == root["id"] else main_model(manifest),
                            manifest.get("provider"))
-        groups = {(event["_task"], event["_model"], event["_provider"]) for event in events
-                  if event.get("type") != "task_boundary"}
-        for task_id, model, provider in sorted(groups, key=str):
+        # Preserve cumulative token baselines across model and task boundaries.
+        # A new group no longer causes a second traversal of the entire history.
+        tallies = usage_tallies(events, lambda e: (e["_task"], e["_model"], e["_provider"]))
+        for group in sorted(tallies, key=str):
+            task_id, model, provider = group
             if task_id not in parts:
                 continue
-            group = (task_id, model, provider)
-            usage = event_usage(events, include=lambda event, group=group: (
-                event["_task"], event["_model"], event["_provider"]) == group)
+            usage = tallies[group].result()
             if usage["total"] is not None or usage["missingCalls"]:
                 parts[task_id].append({**usage, "model": model, "provider": provider,
                                        "part": "主任务执行与调度" if session_id == root["id"]
