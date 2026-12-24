@@ -120,6 +120,7 @@ try {
     });
     await composerChips.first().waitFor();
     // Each project keeps its own draft.
+    await page.getByRole("region", { name: "Orbit Notes", exact: true }).locator(".folder-group-header").first().hover();
     await page.getByRole("button", { name: "在 Orbit Notes 中新建任务" }).click();
     assert.equal(await input.inputValue(), "");
     assert.equal(await composerChips.count(), 0);
