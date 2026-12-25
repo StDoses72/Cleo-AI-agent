@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cleo · Event timeline</title>
+<style>
+:root{color-scheme:dark;--bg:#161618;--text:#dcdce0;--strong:#f3f3f5;--muted:#9b9ba3;--line:#37373d;--amber:#d9a94e}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Segoe UI","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+button,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid #7f9fd8;outline-offset:2px}
+
+.scroll{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#3d3d43 transparent}
+.column{max-width:956px;margin:0 auto;padding:12px 24px 24px}
+.column p{margin:0 0 13px}
+.column ol{margin:0 0 13px;padding-left:22px}
+.column li{margin-bottom:5px;padding-left:1px}
+.column li::marker{color:var(--muted)}
+.column strong{color:var(--strong);font-weight:600}
+
+/* Timeline: each .event draws its own node and the line down to the next one. */
+.timeline{margin-top:28px;font-size:13px;line-height:20px}
+.event{position:relative;padding:4px 0 4px 22px}
+.event::before{content:"";position:absolute;z-index:1;left:4px;top:10px;width:7px;height:7px;border-radius:50%;border:1.5px solid #77777f;background:var(--bg)}
+.event::after{content:"";position:absolute;left:7px;top:20px;bottom:-7px;width:1px;background:var(--line)}
+.event.last::after{display:none}
+.event.alert::before{border-color:var(--amber);background:var(--amber)}
+.duration{color:var(--muted);font-variant-numeric:tabular-nums}
+.title{color:var(--strong);font-weight:500}
+.reason{color:var(--muted);overflow-wrap:anywhere}
+
+.summary{display:flex;align-items:center;gap:8px;max-width:100%;margin:-4px -8px;padding:4px 8px;border:0;border-radius:6px;background:none;text-align:left;cursor:pointer}
+.summary:hover{background:#202023}
+.count{min-width:18px;padding:0 5px;border-radius:9px;background:#302a1f;color:#e5bd70;font-size:11px;line-height:18px;text-align:center;font-variant-numeric:tabular-nums}
+.chevron{flex:none;width:12px;height:12px;color:var(--muted);transition:transform .16s}
+[aria-expanded=true] .chevron{transform:rotate(90deg)}
+
+.fold{scroll-margin-bottom:16px;display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .18s ease,visibility .18s}
+.fold.open{grid-template-rows:1fr;visibility:visible}
+.fold>div{min-height:0;overflow:hidden}
+.fold .event{padding-block:2px}
+.fold .event::before{left:5px;top:10px;width:5px;height:5px;border-width:1px;border-color:var(--amber)}
+.fold .event::after{top:15px;bottom:-10px}
+.index{display:inline-block;width:18px;color:#85858d;font-variant-numeric:tabular-nums}
+.error{margin-top:1px;color:#c9c9ce;font:12px/19px ui-monospace,"SF Mono",Menlo,Consolas,monospace;overflow-wrap:anywhere}
+
+.composer{flex:none;width:calc(100% - 24px);max-width:988px;margin:0 auto 14px;padding:12px 14px 10px;border:1px solid #3a3a40;border-radius:13px;background:#202023}
+.composer:focus-within{border-color:#55555d}
+.composer textarea{display:block;width:100%;height:42px;padding:0;border:0;outline:0;resize:none;background:none;line-height:21px}
+.composer textarea::placeholder{color:#85858d;opacity:1}
+.tools{display:flex;align-items:center;gap:20px;margin-top:4px;color:#a8a8b0;font-size:12.5px;white-space:nowrap}
+.tools svg{flex:none;display:block}
+.context{margin-left:auto;font-size:12px}
+.send{display:grid;place-items:center;flex:none;width:30px;height:30px;margin-left:-6px;border-radius:50%;background:#55555b;color:#202023}
+@media(max-width:560px){.column{padding-inline:18px}.wide{display:none}.tools{gap:14px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main class="scroll" id="scroll">
+  <div class="column">
+    <ol start="5">
+      <li>你选择喜欢的方案。</li>
+      <li>主 Agent 合并选中的改动，确认后清理其余目录。</li>
+    </ol>
+    <p>甚至可以选择 <strong>A 的布局、B 的交互、C 的图标</strong>，让主 Agent 综合实现。</p>
+    <p>这就非常适合我们现在一起做 Cleo 的工作方式。</p>
+    <p>目前三个方案均为独立交互原型，尚未改动正式界面，也没有创建真实 worktree。你可以先慢慢玩一下。</p>
+    <section class="timeline" id="timeline" lang="en" aria-label="Run events"></section>
+  </div>
+</main>
+
+<div class="composer" lang="en">
+  <textarea aria-label="Message" placeholder="Describe what you want to accomplish"></textarea>
+  <div class="tools" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21 11-9 9a6 6 0 0 1-8.500-8.500l9-9a4 4 0 0 1 5.700 5.700l-9 9a2 2 0 0 1-2.900-2.900l8.400-8.300"/></svg>
+    <span>codex · GPT-6.3-Astra</span>
+    <span class="wide">Extra high</span>
+    <span class="wide">Full access</span>
+    <span class="context">37%</span>
+    <span class="send"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></span>
+  </div>
+</div>
+
+<script>
+const CASES = {
+  default: Array(5).fill('Run ended'),
+  single: ['Permission denied: src/index.ts'],
+  ok: []
+};
+const requested = new URLSearchParams(location.search).get('case');
+const events = Object.hasOwn(CASES, requested) ? CASES[requested] : CASES.default;
+const timeline = document.getElementById('timeline');
+const scroll = document.getElementById('scroll');
+
+const duration = `<div class="event duration ${events.length ? '' : 'last'}">Duration 7 min 48 s</div>`;
+
+if (events.length === 0) {
+  timeline.innerHTML = duration;
+} else if (events.length === 1) {
+  // One event has nothing to fold: show its full message straight away.
+  timeline.innerHTML = `${duration}
+    <div class="event alert last"><div class="title">Run needs attention</div><div class="error"></div></div>`;
+  timeline.querySelector('.error').textContent = events[0];
+} else {
+  const reasons = [...new Set(events)].join(', ');
+  timeline.innerHTML = `${duration}
+    <div class="event alert last" id="group">
+      <button class="summary" type="button" aria-expanded="false" aria-controls="events">
+        <span class="title">Run needs attention</span>
+        <span class="count" aria-label="${events.length} events">${events.length}</span>
+        <span class="reason"></span>
+        <svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.500 2.500 3.500 3.500-3.500 3.500"/></svg>
+      </button>
+    </div>
+    <div class="fold" id="events"><div role="list"></div></div>`;
+  timeline.querySelector('.reason').textContent = reasons;
+  const list = timeline.querySelector('[role=list]');
+  events.forEach((message, i) => {
+    const row = document.createElement('div');
+    row.className = 'event' + (i === events.length - 1 ? ' last' : '');
+    row.setAttribute('role', 'listitem');
+    row.innerHTML = `<span class="index">${i + 1}</span><span class="reason"></span>`;
+    row.querySelector('.reason').textContent = message;
+    list.append(row);
+  });
+
+  const button = timeline.querySelector('.summary');
+  const group = document.getElementById('group');
+  const fold = document.getElementById('events');
+  const reveal = () => {
+    if (button.getAttribute('aria-expanded') === 'true') fold.scrollIntoView({block: 'nearest'});
+  };
+  button.addEventListener('click', () => {
+    const open = button.getAttribute('aria-expanded') !== 'true';
+    button.setAttribute('aria-expanded', open);
+    fold.classList.toggle('open', open);
+    group.classList.toggle('last', !open);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) reveal();
+  });
+  fold.addEventListener('transitionend', e => { if (e.target === fold) reveal(); });
+}
+scroll.scrollTop = scroll.scrollHeight;
+</script>
+</body>
+</html>

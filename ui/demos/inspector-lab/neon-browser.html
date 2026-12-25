@@ -1,0 +1,3895 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cleo — Focus Browser Reference</title>
+<style>
+:root {
+  --bg-base: #161618;
+  --bg-surface: #1d1d20;
+  --bg-elevated: #242429;
+  --bg-hover: #2a2a30;
+  --bg-inset: #121214;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text-primary: #ececea;
+  --text-secondary: #a2a2a8;
+  --text-tertiary: #6d6d75;
+
+  --blue: #5e9cff;
+  --blue-bg: rgba(94, 156, 255, 0.14);
+  --blue-border: rgba(94, 156, 255, 0.38);
+  --green: #4cc38a;
+  --green-bg: rgba(76, 195, 138, 0.13);
+  --green-border: rgba(76, 195, 138, 0.34);
+  --amber: #e2a94b;
+  --amber-bg: rgba(226, 169, 75, 0.13);
+  --amber-border: rgba(226, 169, 75, 0.35);
+  --red: #e56b6f;
+  --red-bg: rgba(229, 107, 111, 0.13);
+  --red-border: rgba(229, 107, 111, 0.34);
+  --violet: #a78bfa;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button, input, textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.13);
+  border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Main Workspace Shell */
+.workspace {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  height: 100%;
+  background: var(--bg-base);
+  overflow: hidden;
+}
+
+/* Left: Chat Pane */
+.chat-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 46%;
+  min-width: 340px;
+  max-width: 580px;
+  height: 100%;
+  background: var(--bg-base);
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+}
+
+/* Right: Built-in Browser Pane */
+.browser-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 54%;
+  min-width: 380px;
+  height: 100%;
+  background: var(--bg-inset);
+  overflow: hidden;
+}
+
+/* Subtle Desktop Resizer */
+.split-handle {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 25;
+}
+.split-handle:hover::after,
+.split-handle.active::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 2px;
+  width: 2px;
+  height: 100%;
+  background: var(--blue);
+  opacity: 0.55;
+}
+
+/* ==================== GIT TRACK (C DIRECTION PROMINENT) ==================== */
+.git-track-card {
+  flex-shrink: 0;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  padding: 9px 12px 8px;
+}
+
+.git-track-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.git-branch-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 6px 2px 4px;
+  margin-left: -4px;
+  border-radius: var(--radius-xs);
+  transition: background 0.14s ease;
+}
+.git-branch-trigger:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.git-branch-icon {
+  color: var(--blue);
+}
+
+.git-branch-name {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.git-track-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.git-dirty-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 99px;
+  background: var(--amber-bg);
+  border: 1px solid var(--amber-border);
+  color: var(--amber);
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: filter 0.14s ease;
+}
+.git-dirty-pill:hover {
+  filter: brightness(1.12);
+}
+
+.git-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+.git-open-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+}
+
+/* Visual Commit Rail */
+.git-rail {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 1px 0;
+}
+.git-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.git-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border-radius: var(--radius-xs);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.14s ease;
+}
+.git-node:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+.git-node.is-head {
+  background: var(--blue-bg);
+  border-color: var(--blue-border);
+  color: var(--text-primary);
+}
+.git-node-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+  flex-shrink: 0;
+}
+.git-node.is-head .git-node-dot {
+  background: var(--blue);
+  box-shadow: 0 0 0 2px rgba(94, 156, 255, 0.24);
+}
+.git-node-sha {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--blue);
+}
+.git-node:not(.is-head) .git-node-sha {
+  color: var(--text-secondary);
+}
+.git-node-msg {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.git-rail-link {
+  width: 10px;
+  height: 1px;
+  background: var(--border-strong);
+  flex-shrink: 0;
+}
+
+/* ==================== GIT FOCUS DETAIL DRAWER ==================== */
+.git-drawer {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-base);
+  transform: translateX(-100%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.16s ease;
+}
+.git-drawer.open {
+  transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.git-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background 0.14s ease;
+}
+.back-btn:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+}
+
+.git-drawer-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.git-drawer-title code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-primary);
+  background: var(--bg-inset);
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-drawer-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 12px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
+  flex-shrink: 0;
+}
+
+.git-tab {
+  position: relative;
+  padding: 6px 10px 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: color 0.14s ease;
+}
+.git-tab:hover {
+  color: var(--text-primary);
+}
+.git-tab.active {
+  color: var(--text-primary);
+  border-bottom-color: var(--blue);
+  font-weight: 500;
+}
+
+.git-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.commit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  position: relative;
+}
+
+.commit-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  text-align: left;
+  width: 100%;
+  transition: all 0.14s ease;
+}
+.commit-row:hover {
+  background: var(--bg-surface);
+}
+.commit-row.selected {
+  background: var(--bg-surface);
+  border-color: var(--blue-border);
+}
+
+.commit-rail-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 4px;
+  width: 12px;
+  flex-shrink: 0;
+}
+.commit-rail-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+  border: 2px solid var(--bg-base);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  z-index: 1;
+}
+.commit-row.selected .commit-rail-dot,
+.commit-row.is-head .commit-rail-dot {
+  background: var(--blue);
+  box-shadow: 0 0 0 2px rgba(94, 156, 255, 0.25);
+}
+.commit-rail-line {
+  width: 1px;
+  height: 28px;
+  background: var(--border-strong);
+  margin-top: 3px;
+}
+.commit-row:last-child .commit-rail-line {
+  display: none;
+}
+
+.commit-main {
+  flex: 1;
+  min-width: 0;
+}
+.commit-subject {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-bottom: 3px;
+}
+.commit-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.commit-sha-badge {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--blue);
+  background: var(--blue-bg);
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+}
+.commit-stat-add {
+  color: var(--green);
+  font-family: var(--font-mono);
+}
+.commit-stat-del {
+  color: var(--red);
+  font-family: var(--font-mono);
+}
+
+.diff-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.diff-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  background: rgba(255, 255, 255, 0.025);
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+}
+.diff-file-path {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.diff-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.diff-badge.staged {
+  color: var(--green);
+  background: var(--green-bg);
+  border-color: var(--green-border);
+}
+.diff-badge.unstaged {
+  color: var(--amber);
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+}
+
+.diff-code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+  overflow-x: auto;
+  background: var(--bg-inset);
+  padding: 6px 0;
+}
+.diff-line {
+  display: flex;
+  padding: 0 10px;
+  white-space: pre;
+}
+.diff-line.ctx {
+  color: var(--text-secondary);
+}
+.diff-line.add {
+  background: rgba(76, 195, 138, 0.11);
+  color: #9de5c1;
+}
+.diff-line.del {
+  background: rgba(229, 107, 111, 0.11);
+  color: #f3a4a7;
+}
+.diff-line.hunk {
+  color: var(--blue);
+  background: rgba(94, 156, 255, 0.07);
+}
+
+/* ==================== CHAT MESSAGES ==================== */
+.chat-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.msg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.msg-role-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.msg-role-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.msg-role-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+.msg.user .msg-role-dot {
+  background: var(--green);
+}
+
+.msg-bubble {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 9px 11px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+.msg.user .msg-bubble {
+  background: #1f2228;
+  border-color: rgba(94, 156, 255, 0.22);
+}
+
+.msg-hint-inline {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.msg-hint-inline code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+}
+
+.sent-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.sent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px 2px 4px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.sent-chip.disconnected {
+  border-color: var(--amber-border);
+  color: var(--amber);
+}
+
+/* Payload Inspector inside Sent Message or Preview */
+.payload-box {
+  margin-top: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  overflow: hidden;
+}
+.payload-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  background: rgba(255, 255, 255, 0.025);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-secondary);
+  width: 100%;
+  text-align: left;
+}
+.payload-header:hover {
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-primary);
+}
+.payload-header-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.payload-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--green-bg);
+  color: var(--green);
+  border: 1px solid var(--green-border);
+}
+.payload-pre {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 210px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.payload-box.collapsed .payload-pre {
+  display: none;
+}
+.payload-box.collapsed .payload-header {
+  border-bottom: none;
+}
+.json-key { color: #8cb4ff; }
+.json-str { color: #9de5c1; }
+.json-num { color: #e2a94b; }
+.json-bool { color: #f08e91; }
+.json-null { color: var(--text-tertiary); }
+
+/* ==================== COMPOSER & FOCUS REFERENCE DOCK ==================== */
+.composer-dock {
+  position: relative;
+  flex-shrink: 0;
+  padding: 8px 10px 10px;
+  background: var(--bg-base);
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: background 0.14s ease;
+}
+
+.composer-dock.drop-active {
+  background: rgba(94, 156, 255, 0.07);
+}
+
+.drop-banner {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--blue);
+  background: var(--blue-bg);
+  color: var(--blue);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.composer-dock.drop-ready .drop-banner {
+  display: flex;
+  opacity: 0.78;
+}
+.composer-dock.drop-active .drop-banner {
+  display: flex;
+  opacity: 1;
+  background: rgba(94, 156, 255, 0.22);
+}
+
+/* Reference Strip */
+.ref-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ref-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 22px;
+}
+
+.ref-strip-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.ref-count-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+}
+
+.ref-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+/* Explicit Tracking Toggle */
+.track-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-secondary);
+  transition: all 0.14s ease;
+  white-space: nowrap;
+}
+.track-toggle:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+.track-toggle.active {
+  background: var(--green-bg);
+  border-color: var(--green-border);
+  color: var(--green);
+}
+.track-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+.track-toggle.active .track-dot {
+  background: var(--green);
+  box-shadow: 0 0 0 3px rgba(76, 195, 138, 0.22);
+  animation: pulseDot 1.6s infinite;
+}
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.ref-chips-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 68px;
+  overflow-y: auto;
+}
+
+.ref-empty-hint {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  padding: 3px 0;
+}
+
+/* Compact Numbered Reference Chip */
+.ref-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px 3px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  max-width: 100%;
+  transition: all 0.14s ease;
+}
+.ref-chip:hover,
+.ref-chip.page-hovered {
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+}
+.ref-chip.expanded {
+  border-color: var(--chip-color, var(--blue));
+  background: var(--bg-elevated);
+}
+.ref-chip.disconnected {
+  border-color: var(--amber-border);
+  background: rgba(226, 169, 75, 0.06);
+}
+
+.ref-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: #111114;
+  background: var(--chip-color, var(--blue));
+  flex-shrink: 0;
+}
+.ref-chip.disconnected .ref-num {
+  background: rgba(226, 169, 75, 0.25);
+  color: var(--amber);
+}
+
+.ref-chip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 2px;
+  text-align: left;
+  font-size: 11.5px;
+}
+
+.ref-chip-tag {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.ref-chip-label {
+  color: var(--text-primary);
+  max-width: 110px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ref-chip.disconnected .ref-chip-label {
+  text-decoration: line-through;
+  color: var(--text-secondary);
+}
+
+.ref-chip-status {
+  font-size: 9.5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+.ref-chip-status.changed {
+  background: var(--green-bg);
+  color: var(--green);
+  font-family: var(--font-mono);
+}
+.ref-chip-status.broken {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.chip-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  color: var(--text-secondary);
+  transition: all 0.12s ease;
+  flex-shrink: 0;
+}
+.chip-icon-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+.chip-icon-btn.remove:hover {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+/* Expanded Concise Element Inspector */
+.element-inspector {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  max-height: 210px;
+  display: flex;
+  flex-direction: column;
+}
+
+.inspector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  background: rgba(255, 255, 255, 0.025);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.inspector-head-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11.5px;
+}
+.inspector-status-pill {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.inspector-status-pill.live {
+  color: var(--green);
+  background: var(--green-bg);
+  border-color: var(--green-border);
+}
+.inspector-status-pill.disconnected {
+  color: var(--amber);
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+}
+
+.inspector-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 11px;
+  color: var(--text-secondary);
+  transition: all 0.12s ease;
+}
+.mini-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+}
+
+.inspector-grid {
+  padding: 8px 10px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: 54px 1fr;
+  gap: 5px 8px;
+  font-size: 11.5px;
+}
+.ins-k {
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+.ins-v {
+  color: var(--text-primary);
+  min-width: 0;
+  word-break: break-word;
+}
+.ins-mono {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.state-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.state-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.state-pill.warn {
+  border-color: var(--amber-border);
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+.style-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  vertical-align: -1px;
+  margin-right: 3px;
+}
+
+/* Collapsible Change Timeline (C Direction) */
+.timeline-panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.timeline-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  transition: background 0.12s ease;
+}
+.timeline-header:hover {
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-primary);
+}
+.timeline-header-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.timeline-chevron {
+  transition: transform 0.16s ease;
+}
+.timeline-panel.open .timeline-chevron {
+  transform: rotate(90deg);
+}
+.timeline-count {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 99px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.timeline-body {
+  display: none;
+  border-top: 1px solid var(--border);
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 7px 9px;
+  background: var(--bg-inset);
+}
+.timeline-panel.open .timeline-body {
+  display: block;
+}
+.timeline-empty {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  padding: 4px 2px;
+}
+.timeline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.timeline-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: var(--radius-xs);
+  text-align: left;
+  width: 100%;
+  transition: background 0.12s ease;
+}
+.timeline-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.timeline-rail-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 2px;
+  flex-shrink: 0;
+}
+.timeline-stem {
+  width: 1px;
+  flex: 1;
+  min-height: 14px;
+  background: var(--border-strong);
+  margin-top: 3px;
+}
+.timeline-item:last-child .timeline-stem {
+  display: none;
+}
+.timeline-content {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+}
+.timeline-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.timeline-summary {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  word-break: break-word;
+}
+.timeline-time {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+.timeline-note {
+  font-size: 10.5px;
+  color: var(--amber);
+  font-family: var(--font-mono);
+}
+
+/* Composer Input Box */
+.composer-box {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 7px 9px 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.14s ease;
+}
+.composer-box:focus-within {
+  border-color: rgba(94, 156, 255, 0.45);
+}
+
+.composer-textarea {
+  width: 100%;
+  min-height: 22px;
+  max-height: 76px;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.composer-textarea::placeholder {
+  color: var(--text-tertiary);
+}
+
+.composer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.composer-footer-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.preview-payload-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-secondary);
+  font-size: 11px;
+  transition: all 0.12s ease;
+}
+.preview-payload-btn:hover,
+.preview-payload-btn.active {
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+}
+
+.send-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--blue);
+  color: #0d1117;
+  font-size: 12px;
+  font-weight: 600;
+  transition: filter 0.14s ease, transform 0.1s ease;
+}
+.send-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.send-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.draft-preview-wrap {
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+/* ==================== BUILT-IN BROWSER ==================== */
+.browser-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 42px;
+  padding: 0 10px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.browser-routes {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  flex-shrink: 0;
+}
+
+.route-tab {
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+.route-tab:hover {
+  color: var(--text-primary);
+}
+.route-tab.active {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.browser-url-pill {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow: hidden;
+}
+.browser-url-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.browser-url-host {
+  color: var(--text-tertiary);
+}
+.browser-url-path {
+  color: var(--text-primary);
+}
+
+/* THE Single Element Pick Button */
+.pick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  background: var(--blue-bg);
+  border: 1px solid var(--blue-border);
+  color: var(--blue);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.14s ease;
+}
+.pick-btn:hover {
+  background: rgba(94, 156, 255, 0.22);
+}
+.pick-btn.active {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #0e131b;
+  font-weight: 600;
+}
+
+.pick-banner {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  background: rgba(94, 156, 255, 0.11);
+  border-bottom: 1px solid var(--blue-border);
+  font-size: 11px;
+  color: #b7d3ff;
+  flex-shrink: 0;
+}
+.pick-banner.visible {
+  display: flex;
+}
+.pick-kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--text-primary);
+}
+
+/* Browser Viewport & Overlay Layers */
+.browser-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: #141417;
+}
+
+.browser-scroll {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px 16px 24px;
+}
+
+.browser-viewport.pick-mode-active .browser-scroll {
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.ref-overlay-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 20;
+}
+
+/* Hover Highlight Overlay (Temporary in Pick Mode) */
+.hover-overlay {
+  position: absolute;
+  display: none;
+  pointer-events: none;
+  border: 1.5px solid var(--blue);
+  background: rgba(94, 156, 255, 0.12);
+  border-radius: 5px;
+  z-index: 30;
+  transition: top 0.05s linear, left 0.05s linear, width 0.05s linear, height 0.05s linear;
+}
+.hover-overlay-tag {
+  position: absolute;
+  left: -1px;
+  bottom: calc(100% + 4px);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #1c2433;
+  border: 1px solid var(--blue-border);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+.hover-overlay.flip-tag .hover-overlay-tag {
+  bottom: auto;
+  top: calc(100% + 4px);
+}
+
+/* Pinned Numbered Reference Anchor on Page */
+.ref-anchor-box {
+  position: absolute;
+  border: 1.5px solid var(--anchor-color, var(--blue));
+  border-radius: 5px;
+  background: transparent;
+  opacity: 0.72;
+  transition: opacity 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+}
+.ref-anchor-box.highlighted {
+  opacity: 1;
+  background: rgba(94, 156, 255, 0.1);
+  box-shadow: 0 0 0 3px rgba(94, 156, 255, 0.22);
+}
+.ref-anchor-box.pulse-focus {
+  opacity: 1;
+  animation: anchorPulse 0.85s ease-out 2;
+}
+@keyframes anchorPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(94, 156, 255, 0.65);
+    background: rgba(94, 156, 255, 0.18);
+  }
+  100% {
+    box-shadow: 0 0 0 11px rgba(94, 156, 255, 0);
+    background: rgba(94, 156, 255, 0.04);
+  }
+}
+
+.ref-anchor-badge {
+  position: absolute;
+  top: -10px;
+  left: -2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--anchor-color, var(--blue));
+  color: #101216;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+.ref-anchor-box.clamp-top .ref-anchor-badge {
+  top: 2px;
+  left: 2px;
+}
+
+/* Floating Drag-to-Composer Ghost */
+.drag-ghost {
+  position: fixed;
+  z-index: 9999;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  background: #1f2736;
+  border: 1px solid var(--blue);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 500;
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+}
+.drag-ghost.visible {
+  display: inline-flex;
+}
+
+/* Subtle Inline Toast inside Chat */
+.status-toast {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 50;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: #25262c;
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.status-toast.show {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* ==================== SAMPLE BOOKMARK PAGE STYLES ==================== */
+.bm-app {
+  max-width: 680px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.bm-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bm-logo {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: linear-gradient(145deg, #2b3446, #1d222c);
+  border: 1px solid rgba(94, 156, 255, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--blue);
+}
+.bm-title-group h1 {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+.bm-title-group p {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.bm-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  padding: 3px 8px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+.bm-stats strong {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+.bm-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bm-filters {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.bm-filter-btn {
+  padding: 3px 9px;
+  border-radius: 99px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  transition: all 0.14s ease;
+}
+.bm-filter-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+.bm-filter-btn.active {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.bm-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 180px;
+  min-width: 130px;
+}
+.bm-search-icon {
+  position: absolute;
+  left: 8px;
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+.bm-search {
+  width: 100%;
+  height: 27px;
+  padding: 0 9px 0 26px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  outline: none;
+}
+.bm-search:focus {
+  border-color: var(--blue-border);
+}
+.bm-search::placeholder {
+  color: var(--text-tertiary);
+}
+
+.bm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.bm-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.bm-card:hover {
+  border-color: var(--border-strong);
+}
+
+.bm-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bm-card-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+.bm-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.35;
+  margin-bottom: 2px;
+}
+.bm-card-domain {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The Bookmark Favorite Button (label changes to 已收藏, aria-pressed stays false!) */
+.fav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.14s ease;
+}
+.fav-btn:hover {
+  background: var(--bg-hover);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+.fav-btn.is-saved {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+  color: var(--amber);
+}
+.fav-btn .star-icon {
+  transition: transform 0.16s ease;
+}
+.fav-btn.is-saved .star-icon {
+  fill: var(--amber);
+  stroke: var(--amber);
+  transform: scale(1.06);
+}
+
+.bm-card-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.48;
+}
+
+.bm-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bm-tags {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.bm-tag {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.bm-date {
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+}
+
+/* Secondary Simulated Routes */
+.route-page-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 11px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.reading-progress {
+  width: 72px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  margin-top: 5px;
+}
+.reading-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+  border-radius: 99px;
+}
+.route-action-btn {
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  font-size: 11.5px;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.route-action-btn.done {
+  border-color: var(--green-border);
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+.collection-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 9px;
+}
+.collection-tile {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  transition: border-color 0.14s ease;
+}
+.collection-tile:hover {
+  border-color: var(--border-strong);
+}
+
+/* ==================== RESPONSIVE: 340-450px (380x680 FOCUS) ==================== */
+@media (max-width: 760px) {
+  .workspace {
+    flex-direction: column-reverse;
+  }
+
+  .split-handle {
+    display: none;
+  }
+
+  .browser-pane {
+    flex: 0 0 43%;
+    min-width: 0;
+    width: 100%;
+    min-height: 210px;
+    max-height: 46%;
+    border-bottom: 1px solid var(--border-strong);
+  }
+
+  .chat-pane {
+    flex: 1 1 57%;
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+    min-height: 0;
+    border-right: none;
+  }
+
+  .browser-toolbar {
+    height: 38px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .browser-url-pill {
+    display: none;
+  }
+
+  .route-tab {
+    padding: 3px 7px;
+    font-size: 11px;
+  }
+
+  .pick-btn {
+    height: 26px;
+    padding: 0 9px;
+    font-size: 11px;
+  }
+
+  .browser-scroll {
+    padding: 10px 10px 16px;
+  }
+
+  .bm-app {
+    gap: 8px;
+  }
+
+  .bm-header {
+    padding-bottom: 7px;
+  }
+
+  .bm-title-group p {
+    display: none;
+  }
+
+  .bm-controls {
+    gap: 6px;
+  }
+
+  .bm-search-wrap {
+    flex: 1 1 110px;
+    min-width: 100px;
+  }
+
+  .bm-card {
+    padding: 9px 10px;
+    gap: 5px;
+  }
+
+  .bm-card-desc {
+    font-size: 11.5px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .git-track-card {
+    padding: 6px 10px;
+  }
+
+  .git-track-top {
+    margin-bottom: 5px;
+  }
+
+  .git-node-msg {
+    max-width: 96px;
+  }
+
+  .chat-messages {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .msg-bubble {
+    padding: 7px 9px;
+    font-size: 12px;
+  }
+
+  .composer-dock {
+    padding: 6px 8px 8px;
+    gap: 5px;
+  }
+
+  .ref-chips-wrap {
+    max-height: 52px;
+  }
+
+  .element-inspector {
+    max-height: 132px;
+  }
+
+  .timeline-body {
+    max-height: 106px;
+  }
+
+  .composer-box {
+    padding: 6px 8px;
+    gap: 5px;
+  }
+
+  .composer-textarea {
+    max-height: 54px;
+    font-size: 12px;
+  }
+
+  .payload-pre {
+    max-height: 145px;
+  }
+}
+
+@media (max-width: 400px) {
+  .git-branch-name {
+    max-width: 132px;
+  }
+  .git-dirty-pill span {
+    display: none;
+  }
+  .ref-chip-label {
+    max-width: 82px;
+  }
+  .bm-filter-btn {
+    padding: 2px 7px;
+    font-size: 11px;
+  }
+}
+</style>
+</head>
+<body>
+
+<div class="workspace" id="workspace">
+  <!-- ==================== LEFT / BOTTOM: CHAT PANE ==================== -->
+  <section class="chat-pane" id="chatPane" aria-label="对话与 Git 轨道">
+    <div class="split-handle" id="splitHandle" title="拖动调整宽度"></div>
+
+    <!-- Prominent Git Track (C Direction) -->
+    <header class="git-track-card" id="gitTrackCard">
+      <div class="git-track-top">
+        <button type="button" class="git-branch-trigger" id="gitBranchTrigger" title="查看 Git 轨道与变更详情">
+          <svg class="git-branch-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="4.5" cy="3.5" r="1.75"/>
+            <circle cx="11.5" cy="5.5" r="1.75"/>
+            <circle cx="4.5" cy="12.5" r="1.75"/>
+            <path d="M4.5 5.25V10.75"/>
+            <path d="M11.5 7.25C11.5 9.5 8.5 9.5 4.5 10.25"/>
+          </svg>
+          <span class="git-branch-name">fix/bookmark-aria-pressed</span>
+        </button>
+
+        <div class="git-track-right">
+          <button type="button" class="git-dirty-pill" id="gitDirtyBtn" title="查看工作区未提交变更">
+            <span>工作区</span> 2 变更
+          </button>
+          <button type="button" class="git-open-btn" id="gitOpenDetailBtn">
+            详情
+            <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 3.5L10.5 8L6 12.5"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="git-rail" id="gitRail" role="list" aria-label="最近提交轨道"></div>
+    </header>
+
+    <!-- Chat Thread -->
+    <main class="chat-messages" id="chatMessages" aria-label="对话记录">
+      <article class="msg assistant">
+        <div class="msg-role-row">
+          <span class="msg-role-label">
+            <span class="msg-role-dot"></span>
+            Cleo
+          </span>
+          <span>当前分支已同步</span>
+        </div>
+        <div class="msg-bubble">
+          <div class="msg-hint-inline">
+            已挂载内置页面 <code>/bookmarks</code> 与提交 <code>a4c91e2</code>。点击浏览器中的「选取元素」可<strong>点选</strong>或<strong>拖入下方输入框</strong>建立编号引用；默认保持静态快照，可显式开启跟踪仅记录已引用目标的变化。
+          </div>
+        </div>
+      </article>
+    </main>
+
+    <!-- Composer & Focus Reference Dock -->
+    <footer class="composer-dock" id="composerDropZone">
+      <div class="drop-banner" id="dropBanner">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 2.5V11"/>
+          <path d="M4.5 7.5L8 11L11.5 7.5"/>
+          <path d="M2.5 13.5H13.5"/>
+        </svg>
+        <span>松开鼠标以将元素引用添加到输入框</span>
+      </div>
+
+      <!-- Referenced Elements Bar -->
+      <div class="ref-strip">
+        <div class="ref-strip-head">
+          <div class="ref-strip-title">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="8" r="5.5"/>
+              <circle cx="8" cy="8" r="1.5"/>
+            </svg>
+            <span>页面引用</span>
+            <span class="ref-count-pill" id="refCountPill">0</span>
+          </div>
+
+          <div class="ref-controls">
+            <button type="button" class="track-toggle" id="trackToggleBtn" aria-pressed="false" title="默认静态，开启后仅记录已引用目标的 DOM 变化">
+              <span class="track-dot"></span>
+              <span id="trackToggleText">静态快照 · 开启跟踪</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="ref-chips-wrap" id="refChipsWrap">
+          <div class="ref-empty-hint" id="refEmptyHint">尚未引用元素 — 点击浏览器「选取元素」点选或拖入此处</div>
+        </div>
+      </div>
+
+      <!-- Expanded Element Focus Inspector -->
+      <div class="element-inspector" id="elementInspector" hidden></div>
+
+      <!-- Collapsible Target Change Timeline (C Direction) -->
+      <div class="timeline-panel" id="timelinePanel" hidden>
+        <button type="button" class="timeline-header" id="timelineToggleBtn" aria-expanded="false">
+          <span class="timeline-header-left">
+            <svg class="timeline-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 3.5L10.5 8L6 12.5"/>
+            </svg>
+            <span>变更时间线</span>
+            <span class="timeline-count" id="timelineCount">0 / 20</span>
+          </span>
+          <span style="font-size:10.5px;color:var(--text-tertiary)" id="timelineStatusNote">仅记录引用目标</span>
+        </button>
+        <div class="timeline-body" id="timelineBody"></div>
+      </div>
+
+      <!-- Optional Pending Payload Live Preview -->
+      <div class="draft-preview-wrap" id="draftPreviewWrap" hidden></div>
+
+      <!-- Input Box -->
+      <div class="composer-box">
+        <textarea
+          id="composerInput"
+          class="composer-textarea"
+          rows="1"
+          placeholder="描述要排查的问题，或直接发送已引用的页面元素…"
+          aria-label="输入消息"
+        ></textarea>
+        <div class="composer-footer">
+          <div class="composer-footer-left">
+            <button type="button" class="preview-payload-btn" id="previewPayloadBtn" title="预览当前真实待发数据结构">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5.5 3C4 3 3.5 3.8 3.5 5V6.5C3.5 7.3 2.8 8 2 8C2.8 8 3.5 8.7 3.5 9.5V11C3.5 12.2 4 13 5.5 13"/>
+                <path d="M10.5 3C12 3 12.5 3.8 12.5 5V6.5C12.5 7.3 13.2 8 14 8C13.2 8 12.5 8.7 12.5 9.5V11C12.5 12.2 12 13 10.5 13"/>
+              </svg>
+              <span>待发数据</span>
+            </button>
+          </div>
+          <button type="button" class="send-btn" id="sendBtn" disabled>
+            <span>发送</span>
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 12.5V3.5"/>
+              <path d="M4 7.5L8 3.5L12 7.5"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Returnable Git Detail Focus Drawer -->
+    <aside class="git-drawer" id="gitDrawer" aria-label="Git 轨道详情" aria-hidden="true">
+      <div class="git-drawer-header">
+        <button type="button" class="back-btn" id="gitDrawerBackBtn">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 3.5L5.5 8L10 12.5"/>
+          </svg>
+          <span>返回对话</span>
+        </button>
+        <div class="git-drawer-title">
+          <code>fix/bookmark-aria-pressed</code>
+        </div>
+      </div>
+
+      <div class="git-drawer-tabs" role="tablist">
+        <button type="button" class="git-tab active" data-git-tab="commits" role="tab" aria-selected="true">提交轨道 (3)</button>
+        <button type="button" class="git-tab" data-git-tab="working" role="tab" aria-selected="false">工作区变更 (2)</button>
+      </div>
+
+      <div class="git-drawer-body" id="gitDrawerBody"></div>
+    </aside>
+
+    <!-- Non-blocking Inline Status Toast -->
+    <div class="status-toast" id="statusToast" role="status" aria-live="polite"></div>
+  </section>
+
+  <!-- ==================== RIGHT / TOP: BUILT-IN BROWSER ==================== -->
+  <section class="browser-pane" id="browserPane" aria-label="内置浏览器">
+    <header class="browser-toolbar">
+      <div class="browser-routes" id="routeTabs" role="tablist" aria-label="模拟路由切换">
+        <button type="button" class="route-tab active" data-route="/bookmarks" role="tab" aria-selected="true">书签</button>
+        <button type="button" class="route-tab" data-route="/reading-list" role="tab" aria-selected="false">稍后阅读</button>
+        <button type="button" class="route-tab" data-route="/collections" role="tab" aria-selected="false">合集</button>
+      </div>
+
+      <div class="browser-url-pill" title="当前模拟路由">
+        <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="8" cy="8" r="6"/>
+          <path d="M2.2 8H13.8"/>
+          <path d="M8 2C9.6 3.7 10.4 5.8 10.4 8C10.4 10.2 9.6 12.3 8 14C6.4 12.3 5.6 10.2 5.6 8C5.6 5.8 6.4 3.7 8 2Z"/>
+        </svg>
+        <span class="browser-url-text">
+          <span class="browser-url-host">localhost:3000</span><span class="browser-url-path" id="browserUrlPath">/bookmarks</span>
+        </span>
+      </div>
+
+      <!-- Single Core Element Picker Entry -->
+      <button type="button" class="pick-btn" id="pickBtn" aria-pressed="false" title="点选或拖入输入框引用页面元素 (Esc 取消)">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="8" cy="8" r="4.5"/>
+          <path d="M8 1.5V3.5M8 12.5V14.5M1.5 8H3.5M12.5 8H14.5"/>
+        </svg>
+        <span id="pickBtnLabel">选取元素</span>
+      </button>
+    </header>
+
+    <div class="pick-banner" id="pickBanner">
+      <span>点选元素，或按住拖进输入框（不触发底层点击）</span>
+      <span><kbd class="pick-kbd">Esc</kbd> 取消</span>
+    </div>
+
+    <div class="browser-viewport" id="browserViewport">
+      <div class="browser-scroll" id="browserScroll">
+        <div id="browserPage"></div>
+      </div>
+
+      <!-- Pinned #1 #2 Numbered Target Anchors -->
+      <div class="ref-overlay-layer" id="refOverlayLayer"></div>
+
+      <!-- Temporary Hover Highlight Overlay -->
+      <div class="hover-overlay" id="hoverOverlay">
+        <div class="hover-overlay-tag" id="hoverOverlayTag"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Drag Ghost Pill -->
+<div class="drag-ghost" id="dragGhost"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ==================== CONSTANTS & DATA ==================== */
+  const MAX_CHANGELOG = 20;
+  const REF_COLORS = ['#5e9cff', '#4cc38a', '#e2a94b', '#a78bfa', '#f07178'];
+
+  const GIT_DATA = {
+    branch: 'fix/bookmark-aria-pressed',
+    head: 'a4c91e2',
+    dirtyFiles: ['src/components/BookmarkCard.tsx', 'src/styles/bookmark.css'],
+    commits: [
+      {
+        sha: 'a4c91e2',
+        isHead: true,
+        subject: 'fix: update bookmark favorite button label',
+        author: 'lin',
+        time: '12 分钟前',
+        additions: 6,
+        deletions: 2,
+        files: [
+          {
+            path: 'src/components/BookmarkCard.tsx',
+            diff: [
+              { t: 'hunk', s: '@@ -38,10 +38,14 @@ export function BookmarkCard({ item }) {' },
+              { t: 'ctx',  s: '   const [saved, setSaved] = useState(item.saved);' },
+              { t: 'ctx',  s: '   return (' },
+              { t: 'del',  s: '-    <button className="fav-btn" onClick={toggle}>' },
+              { t: 'del',  s: '-      收藏' },
+              { t: 'add',  s: '+    <button' },
+              { t: 'add',  s: '+      className={saved ? "fav-btn is-saved" : "fav-btn"}' },
+              { t: 'add',  s: '+      aria-pressed="false"' },
+              { t: 'add',  s: '+      data-saved={String(saved)}' },
+              { t: 'add',  s: '+      onClick={() => setSaved(v => !v)}>' },
+              { t: 'add',  s: '+      {saved ? "已收藏" : "收藏"}' },
+              { t: 'ctx',  s: '     </button>' },
+              { t: 'ctx',  s: '   );' }
+            ]
+          }
+        ]
+      },
+      {
+        sha: '8b2f04d',
+        isHead: false,
+        subject: 'feat: add bookmark cards & route tabs',
+        author: 'lin',
+        time: '2 小时前',
+        additions: 48,
+        deletions: 4,
+        files: [
+          {
+            path: 'src/pages/BookmarksPage.tsx',
+            diff: [
+              { t: 'hunk', s: '@@ -12,6 +12,11 @@ export function BookmarksPage() {' },
+              { t: 'ctx',  s: '   const [filter, setFilter] = useState("all");' },
+              { t: 'add',  s: '+  const visible = bookmarks.filter(matchFilter);' },
+              { t: 'add',  s: '+  return <BookmarkList items={visible} />;' },
+              { t: 'ctx',  s: ' }' }
+            ]
+          }
+        ]
+      },
+      {
+        sha: '3e7a11c',
+        isHead: false,
+        subject: 'chore: init bookmark workspace fixture',
+        author: 'lin',
+        time: '昨天',
+        additions: 32,
+        deletions: 0,
+        files: [
+          {
+            path: 'src/data/bookmarks.ts',
+            diff: [
+              { t: 'hunk', s: '@@ -0,0 +1,6 @@' },
+              { t: 'add',  s: '+export const BOOKMARKS = [' },
+              { t: 'add',  s: '+  { id: 1, title: "WAI-ARIA Toggle Button Pattern", saved: false },' },
+              { t: 'add',  s: '+  { id: 2, title: "macOS Human Interface Guidelines", saved: false }' },
+              { t: 'add',  s: '+];' }
+            ]
+          }
+        ]
+      }
+    ],
+    workingChanges: [
+      {
+        path: 'src/components/BookmarkCard.tsx',
+        status: 'unstaged',
+        label: '未暂存',
+        additions: 4,
+        deletions: 1,
+        diff: [
+          { t: 'hunk', s: '@@ -41,7 +41,10 @@ export function BookmarkCard({ item }) {' },
+          { t: 'ctx',  s: '       className={saved ? "fav-btn is-saved" : "fav-btn"}' },
+          { t: 'del',  s: '-      aria-pressed="false"' },
+          { t: 'add',  s: '+      aria-pressed="false" // TODO: bind to saved state' },
+          { t: 'add',  s: '+      data-testid={`fav-toggle-${item.id}`}' },
+          { t: 'ctx',  s: '       data-saved={String(saved)}' }
+        ]
+      },
+      {
+        path: 'src/styles/bookmark.css',
+        status: 'staged',
+        label: '已暂存',
+        additions: 7,
+        deletions: 2,
+        diff: [
+          { t: 'hunk', s: '@@ -84,5 +84,10 @@' },
+          { t: 'ctx',  s: ' .fav-btn.is-saved {' },
+          { t: 'del',  s: '-  color: #f59e0b;' },
+          { t: 'add',  s: '+  background: rgba(226, 169, 75, 0.13);' },
+          { t: 'add',  s: '+  border-color: rgba(226, 169, 75, 0.35);' },
+          { t: 'add',  s: '+  color: #e2a94b;' },
+          { t: 'ctx',  s: ' }' }
+        ]
+      }
+    ]
+  };
+
+  const BOOKMARKS_SEED = [
+    {
+      id: 1,
+      title: 'WAI-ARIA Toggle Button Pattern',
+      domain: 'w3.org/WAI/ARIA/apg/patterns/button',
+      desc: '切换按钮在视觉状态与文本变化时，应同步更新 aria-pressed 以保证读屏状态一致。',
+      category: 'a11y',
+      tags: ['a11y', 'aria'],
+      date: '今天 14:20',
+      saved: false
+    },
+    {
+      id: 2,
+      title: 'macOS Human Interface Guidelines — Dark Mode',
+      domain: 'developer.apple.com/design/human-interface-guidelines',
+      desc: '深色界面应依靠克制的表面层级与低对比度描边建立结构，而非高饱和色块。',
+      category: 'design',
+      tags: ['macos', 'ui'],
+      date: '昨天 19:05',
+      saved: false
+    },
+    {
+      id: 3,
+      title: 'MutationObserver — Web APIs | MDN',
+      domain: 'developer.mozilla.org/en-US/docs/Web/API/MutationObserver',
+      desc: '仅订阅目标节点的属性、文本与子树变更，避免全局监听带来的冗余噪声。',
+      category: 'dev',
+      tags: ['dom', 'observer'],
+      date: '12月22日',
+      saved: false
+    },
+    {
+      id: 4,
+      title: 'Deterministic Locator Strategies for DOM Inspector',
+      domain: 'internal.cleo.dev/notes/dom-locators',
+      desc: '优先使用 data-testid 与语义角色生成精简定位器，路由切换后旧引用保持断开不重绑。',
+      category: 'dev',
+      tags: ['locator', 'browser'],
+      date: '12月20日',
+      saved: false
+    }
+  ];
+
+  const READING_LIST = [
+    { id: 'r1', title: 'Designing Focus Rings for Dense Workspaces', meta: '8 分钟阅读 · 进度 65%', progress: 65, done: false },
+    { id: 'r2', title: 'ARIA States vs Properties Reference', meta: '5 分钟阅读 · 进度 30%', progress: 30, done: false },
+    { id: 'r3', title: 'Keyboard Navigation in Split-Pane Apps', meta: '12 分钟阅读 · 进度 90%', progress: 90, done: true }
+  ];
+
+  const COLLECTIONS = [
+    { id: 'c1', name: '前端无障碍', count: 14, desc: 'ARIA 模式、焦点管理与对比度规范' },
+    { id: 'c2', name: '桌面设计系统', count: 9, desc: 'macOS 原生层级、间距与微交互参考' },
+    { id: 'c3', name: '浏览器调试工具', count: 7, desc: 'DOM 快照、定位器与变更追踪笔记' }
+  ];
+
+  /* ==================== APPLICATION STATE ==================== */
+  const state = {
+    route: '/bookmarks',
+    routeMountId: 1,
+    bookmarkFilter: 'all',
+    bookmarkSearch: '',
+    bookmarks: BOOKMARKS_SEED.map(b => ({ ...b })),
+    readingItems: READING_LIST.map(r => ({ ...r })),
+
+    pickMode: false,
+    lastPickBlockTs: 0,
+    drag: null,
+
+    nextRefIndex: 1,
+    refs: [], // { index, color, el, mountId, route, connected, capturedAt, initialSnapshot, snapshot, changeCount, observer }
+    expandedRefId: null,
+    hoveredRefId: null,
+
+    isTracking: false,
+    timelineOpen: false,
+    changeLog: [], // capped at MAX_CHANGELOG
+    droppedLogCount: 0,
+
+    previewPayloadOpen: false,
+
+    gitDrawerOpen: false,
+    gitTab: 'commits',
+    selectedCommitSha: GIT_DATA.head
+  };
+
+  /* ==================== DOM REFS ==================== */
+  const el = {
+    workspace: document.getElementById('workspace'),
+    chatPane: document.getElementById('chatPane'),
+    browserPane: document.getElementById('browserPane'),
+    splitHandle: document.getElementById('splitHandle'),
+
+    gitRail: document.getElementById('gitRail'),
+    gitBranchTrigger: document.getElementById('gitBranchTrigger'),
+    gitDirtyBtn: document.getElementById('gitDirtyBtn'),
+    gitOpenDetailBtn: document.getElementById('gitOpenDetailBtn'),
+    gitDrawer: document.getElementById('gitDrawer'),
+    gitDrawerBackBtn: document.getElementById('gitDrawerBackBtn'),
+    gitDrawerBody: document.getElementById('gitDrawerBody'),
+
+    chatMessages: document.getElementById('chatMessages'),
+    composerDropZone: document.getElementById('composerDropZone'),
+    refCountPill: document.getElementById('refCountPill'),
+    refChipsWrap: document.getElementById('refChipsWrap'),
+    trackToggleBtn: document.getElementById('trackToggleBtn'),
+    trackToggleText: document.getElementById('trackToggleText'),
+    elementInspector: document.getElementById('elementInspector'),
+    timelinePanel: document.getElementById('timelinePanel'),
+    timelineToggleBtn: document.getElementById('timelineToggleBtn'),
+    timelineCount: document.getElementById('timelineCount'),
+    timelineStatusNote: document.getElementById('timelineStatusNote'),
+    timelineBody: document.getElementById('timelineBody'),
+    draftPreviewWrap: document.getElementById('draftPreviewWrap'),
+    previewPayloadBtn: document.getElementById('previewPayloadBtn'),
+    composerInput: document.getElementById('composerInput'),
+    sendBtn: document.getElementById('sendBtn'),
+    statusToast: document.getElementById('statusToast'),
+
+    routeTabs: document.getElementById('routeTabs'),
+    browserUrlPath: document.getElementById('browserUrlPath'),
+    pickBtn: document.getElementById('pickBtn'),
+    pickBtnLabel: document.getElementById('pickBtnLabel'),
+    pickBanner: document.getElementById('pickBanner'),
+    browserViewport: document.getElementById('browserViewport'),
+    browserScroll: document.getElementById('browserScroll'),
+    browserPage: document.getElementById('browserPage'),
+    refOverlayLayer: document.getElementById('refOverlayLayer'),
+    hoverOverlay: document.getElementById('hoverOverlay'),
+    hoverOverlayTag: document.getElementById('hoverOverlayTag'),
+    dragGhost: document.getElementById('dragGhost')
+  };
+
+  /* ==================== HELPERS ==================== */
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function formatTime(date = new Date()) {
+    const pad = n => String(n).padStart(2, '0');
+    return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  }
+
+  function rgbToHex(rgb) {
+    if (!rgb || rgb === 'transparent' || rgb === 'rgba(0, 0, 0, 0)') return 'transparent';
+    const m = rgb.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+    if (!m) return rgb;
+    const alpha = m[4] !== undefined ? parseFloat(m[4]) : 1;
+    if (alpha === 0) return 'transparent';
+    const hex = '#' + [m[1], m[2], m[3]].map(v => Number(v).toString(16).padStart(2, '0')).join('');
+    return alpha < 1 ? `${hex} (${Math.round(alpha * 100)}%)` : hex;
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    el.statusToast.textContent = msg;
+    el.statusToast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      el.statusToast.classList.remove('show');
+    }, 2200);
+  }
+
+  function formatJsonHtml(obj) {
+    const raw = JSON.stringify(obj, null, 2);
+    const escaped = escapeHtml(raw);
+    return escaped.replace(
+      /(&quot;(?:\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\&]|&(?!quot;))*&quot;(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
+      match => {
+        if (/^&quot;/.test(match)) {
+          if (/:$/.test(match)) return `<span class="json-key">${match}</span>`;
+          return `<span class="json-str">${match}</span>`;
+        }
+        if (/true|false/.test(match)) return `<span class="json-bool">${match}</span>`;
+        if (/null/.test(match)) return `<span class="json-null">${match}</span>`;
+        return `<span class="json-num">${match}</span>`;
+      }
+    );
+  }
+
+  function inferRole(node) {
+    const explicit = node.getAttribute('role');
+    if (explicit) return explicit;
+    const tag = node.tagName.toLowerCase();
+    const map = {
+      button: 'button',
+      a: 'link',
+      input: node.type === 'search' ? 'searchbox' : 'textbox',
+      article: 'article',
+      header: 'banner',
+      nav: 'navigation',
+      h1: 'heading',
+      h2: 'heading',
+      h3: 'heading'
+    };
+    return map[tag] || 'generic';
+  }
+
+  function buildLocator(node) {
+    const testId = node.getAttribute('data-testid');
+    if (testId) return `[data-testid="${testId}"]`;
+    if (node.id) return `#${node.id}`;
+    const tag = node.tagName.toLowerCase();
+    const cls = Array.from(node.classList)
+      .filter(c => !c.startsWith('is-') && c.length < 24)
+      .slice(0, 2);
+    const base = cls.length ? `${tag}.${cls.join('.')}` : tag;
+    const parent = node.parentElement;
+    if (parent) {
+      const siblings = Array.from(parent.children).filter(s => s.tagName === node.tagName);
+      if (siblings.length > 1) {
+        const idx = siblings.indexOf(node) + 1;
+        return `${base}:nth-of-type(${idx})`;
+      }
+    }
+    return base;
+  }
+
+  function extractText(node) {
+    if (node.tagName === 'INPUT' || node.tagName === 'TEXTAREA') {
+      return (node.value || node.placeholder || '').trim().slice(0, 64);
+    }
+    return (node.innerText || node.textContent || node.getAttribute('aria-label') || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 64);
+  }
+
+  function extractState(node) {
+    const st = {};
+    const ariaAttrs = ['aria-pressed', 'aria-selected', 'aria-expanded', 'aria-checked', 'aria-disabled'];
+    ariaAttrs.forEach(attr => {
+      if (node.hasAttribute(attr)) st[attr] = node.getAttribute(attr);
+    });
+    if (node.hasAttribute('data-saved')) st['data-saved'] = node.getAttribute('data-saved');
+    if (node.hasAttribute('data-done')) st['data-done'] = node.getAttribute('data-done');
+    if ('disabled' in node && node.disabled) st.disabled = true;
+    if (node.classList.contains('is-saved')) st.visual = 'is-saved';
+    if (node.classList.contains('active')) st.visual = 'active';
+    if (Object.keys(st).length === 0) st.interactive = node.tagName === 'BUTTON' || node.tagName === 'INPUT' ? 'enabled' : 'static';
+    return st;
+  }
+
+  function captureSnapshot(node) {
+    const r = node.getBoundingClientRect();
+    const vr = el.browserViewport.getBoundingClientRect();
+    const cs = window.getComputedStyle(node);
+    return {
+      tag: node.tagName.toLowerCase(),
+      role: inferRole(node),
+      text: extractText(node),
+      state: extractState(node),
+      locator: buildLocator(node),
+      rect: {
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        x: Math.round(r.left - vr.left),
+        y: Math.round(r.top - vr.top)
+      },
+      styles: {
+        color: rgbToHex(cs.color),
+        background: rgbToHex(cs.backgroundColor),
+        fontSize: cs.fontSize,
+        borderRadius: cs.borderRadius
+      }
+    };
+  }
+
+  function shortLabel(snap) {
+    if (snap.text) return snap.text.length > 18 ? snap.text.slice(0, 18) + '…' : snap.text;
+    return snap.locator;
+  }
+
+  /* ==================== GIT TRACK & RETURNABLE DETAIL DRAWER ==================== */
+  function renderGitRail() {
+    el.gitRail.innerHTML = GIT_DATA.commits.map((c, idx) => `
+      ${idx > 0 ? '<span class="git-rail-link" aria-hidden="true"></span>' : ''}
+      <button type="button" class="git-node ${c.isHead ? 'is-head' : ''}" data-commit-sha="${c.sha}" title="${escapeHtml(c.sha + ' · ' + c.subject)}">
+        <span class="git-node-dot"></span>
+        <span class="git-node-sha">${c.sha}</span>
+        <span class="git-node-msg">${escapeHtml(c.subject)}</span>
+      </button>
+    `).join('');
+  }
+
+  function openGitDrawer(tab = 'commits', commitSha = null) {
+    state.gitDrawerOpen = true;
+    state.gitTab = tab;
+    if (commitSha) state.selectedCommitSha = commitSha;
+    el.gitDrawer.classList.add('open');
+    el.gitDrawer.setAttribute('aria-hidden', 'false');
+    renderGitDrawer();
+  }
+
+  function closeGitDrawer() {
+    state.gitDrawerOpen = false;
+    el.gitDrawer.classList.remove('open');
+    el.gitDrawer.setAttribute('aria-hidden', 'true');
+  }
+
+  function renderDiffLines(lines) {
+    return lines.map(l => `<div class="diff-line ${l.t}">${escapeHtml(l.s)}</div>`).join('');
+  }
+
+  function renderGitDrawer() {
+    el.gitDrawer.querySelectorAll('.git-tab').forEach(btn => {
+      const active = btn.dataset.gitTab === state.gitTab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+
+    if (state.gitTab === 'commits') {
+      const selected = GIT_DATA.commits.find(c => c.sha === state.selectedCommitSha) || GIT_DATA.commits[0];
+      el.gitDrawerBody.innerHTML = `
+        <div class="commit-list">
+          ${GIT_DATA.commits.map(c => `
+            <button type="button" class="commit-row ${c.sha === selected.sha ? 'selected' : ''} ${c.isHead ? 'is-head' : ''}" data-select-sha="${c.sha}">
+              <div class="commit-rail-col">
+                <span class="commit-rail-dot"></span>
+                <span class="commit-rail-line"></span>
+              </div>
+              <div class="commit-main">
+                <div class="commit-subject">${escapeHtml(c.subject)}</div>
+                <div class="commit-meta">
+                  <span class="commit-sha-badge">${c.sha}</span>
+                  ${c.isHead ? '<span style="color:var(--blue)">HEAD</span>' : ''}
+                  <span>${escapeHtml(c.author)} · ${c.time}</span>
+                  <span class="commit-stat-add">+${c.additions}</span>
+                  <span class="commit-stat-del">-${c.deletions}</span>
+                </div>
+              </div>
+            </button>
+          `).join('')}
+        </div>
+
+        ${selected.files.map(f => `
+          <div class="diff-card">
+            <div class="diff-card-header">
+              <span class="diff-file-path">${escapeHtml(f.path)}</span>
+              <span class="diff-badge">${selected.sha}</span>
+            </div>
+            <div class="diff-code">${renderDiffLines(f.diff)}</div>
+          </div>
+        `).join('')}
+      `;
+    } else {
+      el.gitDrawerBody.innerHTML = GIT_DATA.workingChanges.map(f => `
+        <div class="diff-card">
+          <div class="diff-card-header">
+            <span class="diff-file-path">${escapeHtml(f.path)}</span>
+            <span class="diff-badge ${f.status}">${f.label} · +${f.additions} -${f.deletions}</span>
+          </div>
+          <div class="diff-code">${renderDiffLines(f.diff)}</div>
+        </div>
+      `).join('');
+    }
+  }
+
+  /* ==================== BUILT-IN BROWSER PAGES ==================== */
+  function renderBookmarksRoute() {
+    const savedCount = state.bookmarks.filter(b => b.saved).length;
+    const q = state.bookmarkSearch.trim().toLowerCase();
+    const filtered = state.bookmarks.filter(b => {
+      const catOk = state.bookmarkFilter === 'all' || b.category === state.bookmarkFilter;
+      const qOk = !q || b.title.toLowerCase().includes(q) || b.desc.toLowerCase().includes(q) || b.tags.some(t => t.includes(q));
+      return catOk && qOk;
+    });
+
+    el.browserPage.innerHTML = `
+      <div class="bm-app" data-testid="bookmarks-app">
+        <div class="bm-header">
+          <div class="bm-brand">
+            <div class="bm-logo" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 2.5H12C12.55 2.5 13 2.95 13 3.5V13.5L8 10.5L3 13.5V3.5C3 2.95 3.45 2.5 4 2.5Z"/>
+              </svg>
+            </div>
+            <div class="bm-title-group">
+              <h1>Marklet 书签集</h1>
+              <p>开发文档与交互规范收藏</p>
+            </div>
+          </div>
+          <div class="bm-stats" data-testid="bookmark-saved-counter">
+            已收藏 <strong id="savedCounterVal">${savedCount}</strong> / ${state.bookmarks.length}
+          </div>
+        </div>
+
+        <div class="bm-controls">
+          <div class="bm-filters" role="group" aria-label="书签分类">
+            <button type="button" class="bm-filter-btn ${state.bookmarkFilter === 'all' ? 'active' : ''}" data-filter="all" data-testid="filter-all">全部</button>
+            <button type="button" class="bm-filter-btn ${state.bookmarkFilter === 'a11y' ? 'active' : ''}" data-filter="a11y" data-testid="filter-a11y">无障碍</button>
+            <button type="button" class="bm-filter-btn ${state.bookmarkFilter === 'dev' ? 'active' : ''}" data-filter="dev" data-testid="filter-dev">开发</button>
+            <button type="button" class="bm-filter-btn ${state.bookmarkFilter === 'design' ? 'active' : ''}" data-filter="design" data-testid="filter-design">设计</button>
+          </div>
+          <div class="bm-search-wrap">
+            <svg class="bm-search-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="7" cy="7" r="4.5"/>
+              <path d="M10.5 10.5L13.5 13.5"/>
+            </svg>
+            <input type="search" class="bm-search" id="bmSearchInput" data-testid="bookmark-search" placeholder="筛选书签…" value="${escapeHtml(state.bookmarkSearch)}" aria-label="筛选书签">
+          </div>
+        </div>
+
+        <div class="bm-list" data-testid="bookmark-list">
+          ${filtered.length === 0 ? `<div class="bm-card"><div class="bm-card-desc">没有匹配的书签条目。</div></div>` : filtered.map(item => `
+            <article class="bm-card" data-testid="bookmark-card-${item.id}">
+              <div class="bm-card-top">
+                <div class="bm-card-title-wrap">
+                  <h2 class="bm-card-title">${escapeHtml(item.title)}</h2>
+                  <span class="bm-card-domain">${escapeHtml(item.domain)}</span>
+                </div>
+                <button
+                  type="button"
+                  id="fav-btn-${item.id}"
+                  class="fav-btn ${item.saved ? 'is-saved' : ''}"
+                  data-testid="fav-toggle-${item.id}"
+                  data-bookmark-id="${item.id}"
+                  data-saved="${item.saved ? 'true' : 'false'}"
+                  aria-pressed="false"
+                >
+                  <svg class="star-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M8 2.2L9.8 5.8L13.8 6.4L10.9 9.2L11.6 13.2L8 11.3L4.4 13.2L5.1 9.2L2.2 6.4L6.2 5.8L8 2.2Z"/>
+                  </svg>
+                  <span class="fav-label">${item.saved ? '已收藏' : '收藏'}</span>
+                </button>
+              </div>
+              <p class="bm-card-desc">${escapeHtml(item.desc)}</p>
+              <div class="bm-card-foot">
+                <div class="bm-tags">
+                  ${item.tags.map(t => `<span class="bm-tag">#${escapeHtml(t)}</span>`).join('')}
+                </div>
+                <span class="bm-date">${item.date}</span>
+              </div>
+            </article>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderReadingRoute() {
+    el.browserPage.innerHTML = `
+      <div class="bm-app" data-testid="reading-list-app">
+        <div class="bm-header">
+          <div class="bm-brand">
+            <div class="bm-logo" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2.5 3.5H7.2C8 3.5 8 4.2 8 4.2V13C8 13 7.6 12.4 6.8 12.4H2.5V3.5Z"/>
+                <path d="M13.5 3.5H8.8C8 3.5 8 4.2 8 4.2V13C8 13 8.4 12.4 9.2 12.4H13.5V3.5Z"/>
+              </svg>
+            </div>
+            <div class="bm-title-group">
+              <h1>稍后阅读队列</h1>
+              <p>独立路由视图 · 切换后旧页面引用自动断开</p>
+            </div>
+          </div>
+          <div class="bm-stats">待读 <strong>${state.readingItems.filter(r => !r.done).length}</strong></div>
+        </div>
+
+        <div class="bm-list">
+          ${state.readingItems.map(item => `
+            <article class="route-page-card" data-testid="reading-item-${item.id}">
+              <div style="min-width:0;flex:1">
+                <div class="bm-card-title">${escapeHtml(item.title)}</div>
+                <div class="bm-card-domain">${escapeHtml(item.meta)}</div>
+                <div class="reading-progress"><span style="width:${item.progress}%"></span></div>
+              </div>
+              <button type="button" class="route-action-btn ${item.done ? 'done' : ''}" data-reading-id="${item.id}" data-done="${item.done ? 'true' : 'false'}" data-testid="reading-toggle-${item.id}">
+                ${item.done ? '已读' : '标记已读'}
+              </button>
+            </article>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderCollectionsRoute() {
+    el.browserPage.innerHTML = `
+      <div class="bm-app" data-testid="collections-app">
+        <div class="bm-header">
+          <div class="bm-brand">
+            <div class="bm-logo" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2.5 4.5C2.5 3.95 2.95 3.5 3.5 3.5H6.5L8 5H12.5C13.05 5 13.5 5.45 13.5 6V11.5C13.5 12.05 13.05 12.5 12.5 12.5H3.5C2.95 12.5 2.5 12.05 2.5 11.5V4.5Z"/>
+              </svg>
+            </div>
+            <div class="bm-title-group">
+              <h1>合集管理</h1>
+              <p>按主题归档的书签分组</p>
+            </div>
+          </div>
+          <button type="button" class="route-action-btn" data-testid="back-to-bookmarks" data-nav-route="/bookmarks">返回全部书签</button>
+        </div>
+
+        <div class="collection-grid">
+          ${COLLECTIONS.map(col => `
+            <button type="button" class="collection-tile" data-testid="collection-${col.id}" data-nav-route="/bookmarks">
+              <div style="display:flex;align-items:center;justify-content:space-between;width:100%">
+                <span class="bm-card-title" style="margin:0">${escapeHtml(col.name)}</span>
+                <span class="bm-tag">${col.count} 项</span>
+              </div>
+              <span class="bm-card-desc">${escapeHtml(col.desc)}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderCurrentRoute() {
+    el.browserUrlPath.textContent = state.route;
+    el.routeTabs.querySelectorAll('.route-tab').forEach(btn => {
+      const active = btn.dataset.route === state.route;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+
+    if (state.route === '/bookmarks') renderBookmarksRoute();
+    else if (state.route === '/reading-list') renderReadingRoute();
+    else renderCollectionsRoute();
+
+    syncRefOverlays();
+  }
+
+  function navigateToRoute(nextRoute) {
+    if (nextRoute === state.route) return;
+    const prevRoute = state.route;
+    state.route = nextRoute;
+    state.routeMountId += 1;
+
+    // Replace page DOM first so old elements become genuinely detached (isConnected === false)
+    renderCurrentRoute();
+    el.browserScroll.scrollTop = 0;
+
+    // Disconnect references bound to the unmounted DOM — NEVER rebind even if returning to prevRoute
+    let disconnectedCount = 0;
+    state.refs.forEach(ref => {
+      if (ref.connected && (!ref.el || !ref.el.isConnected || ref.mountId !== state.routeMountId)) {
+        ref.connected = false;
+        detachObserver(ref);
+        disconnectedCount += 1;
+        if (state.isTracking) {
+          pushChangeLog({
+            refIndex: ref.index,
+            refColor: ref.color,
+            summary: `路由 ${prevRoute} → ${nextRoute} · 目标已断开`,
+            note: '旧 DOM 节点已卸载，保持断开不重绑'
+          });
+        }
+      }
+    });
+
+    state.isTracking = false;
+    if (disconnectedCount > 0) {
+      showToast(`已切换至 ${nextRoute}：${disconnectedCount} 个旧引用已断开且不会重绑`);
+    }
+
+    renderReferencesUI();
+    syncRefOverlays();
+  }
+
+  /* ==================== TARGET MUTATION TRACKING ==================== */
+  function detachObserver(ref) {
+    if (ref.observer) {
+      ref.observer.disconnect();
+      ref.observer = null;
+    }
+  }
+
+  function attachObserver(ref) {
+    detachObserver(ref);
+    if (!state.isTracking || !ref.connected || !ref.el || !ref.el.isConnected) return;
+
+    const obs = new MutationObserver(() => {
+      if (!state.isTracking || !ref.connected || !ref.el.isConnected) return;
+      const prev = ref.snapshot;
+      const next = captureSnapshot(ref.el);
+
+      const diffs = [];
+      if (prev.text !== next.text) {
+        diffs.push(`text: "${prev.text}" → "${next.text}"`);
+      }
+      const allKeys = new Set([...Object.keys(prev.state), ...Object.keys(next.state)]);
+      allKeys.forEach(k => {
+        if (k === 'aria-pressed') return; // handled explicitly below
+        if (prev.state[k] !== next.state[k]) {
+          diffs.push(`${k}: ${prev.state[k] ?? 'none'} → ${next.state[k] ?? 'none'}`);
+        }
+      });
+
+      if (diffs.length === 0) return;
+
+      ref.snapshot = next;
+      ref.changeCount += 1;
+
+      let note = '';
+      if ('aria-pressed' in next.state) {
+        if (prev.state['aria-pressed'] === next.state['aria-pressed']) {
+          note = `aria-pressed 仍为 "${next.state['aria-pressed']}"（未随状态更新）`;
+        } else {
+          note = `aria-pressed: "${prev.state['aria-pressed']}" → "${next.state['aria-pressed']}"`;
+        }
+      }
+
+      pushChangeLog({
+        refIndex: ref.index,
+        refColor: ref.color,
+        summary: diffs.join(' · '),
+        note
+      });
+
+      if (state.changeLog.length === 1) {
+        state.timelineOpen = true;
+      }
+
+      renderReferencesUI();
+      syncRefOverlays();
+    });
+
+    obs.observe(ref.el, {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true
+    });
+    ref.observer = obs;
+  }
+
+  function pushChangeLog(entry) {
+    state.changeLog.unshift({
+      id: Date.now() + Math.random(),
+      time: formatTime(),
+      ...entry
+    });
+    if (state.changeLog.length > MAX_CHANGELOG) {
+      state.changeLog.length = MAX_CHANGELOG;
+      state.droppedLogCount += 1;
+    }
+  }
+
+  function setTracking(nextVal, silent = false) {
+    if (nextVal && !state.refs.some(ref => ref.connected)) {
+      showToast('请先选取当前页面上的元素');
+      return;
+    }
+    state.isTracking = Boolean(nextVal);
+    if (state.isTracking) {
+      state.refs.forEach(ref => attachObserver(ref));
+      if (!silent) {
+        const liveCount = state.refs.filter(r => r.connected).length;
+        showToast(liveCount > 0 ? `已开启目标跟踪（监听 ${liveCount} 个引用节点）` : '跟踪已就绪：选取元素后仅记录目标变化');
+      }
+    } else {
+      state.refs.forEach(ref => detachObserver(ref));
+    }
+    renderReferencesUI();
+  }
+
+  /* ==================== ELEMENT PICKING (CLICK + DRAG) ==================== */
+  function resolvePickTarget(rawTarget) {
+    if (!rawTarget || !el.browserPage.contains(rawTarget)) return null;
+    if (rawTarget === el.browserPage) return null;
+    // Snap inner icon/span inside interactive controls to the button/link itself
+    const interactive = rawTarget.closest('button, a, input, select, textarea');
+    if (interactive && el.browserPage.contains(interactive)) return interactive;
+    return rawTarget;
+  }
+
+  function setPickMode(active) {
+    state.pickMode = Boolean(active);
+    el.pickBtn.classList.toggle('active', state.pickMode);
+    el.pickBtn.setAttribute('aria-pressed', String(state.pickMode));
+    el.pickBtnLabel.textContent = state.pickMode ? '取消选取' : '选取元素';
+    el.pickBanner.classList.toggle('visible', state.pickMode);
+    el.browserViewport.classList.toggle('pick-mode-active', state.pickMode);
+    el.composerDropZone.classList.toggle('drop-ready', state.pickMode);
+
+    if (!state.pickMode) {
+      hideHoverOverlay();
+      clearDragVisuals();
+      state.drag = null;
+    }
+  }
+
+  function hideHoverOverlay() {
+    el.hoverOverlay.style.display = 'none';
+  }
+
+  function showHoverOverlay(target) {
+    if (!target || !el.browserPage.contains(target)) {
+      hideHoverOverlay();
+      return;
+    }
+    const r = target.getBoundingClientRect();
+    const vr = el.browserViewport.getBoundingClientRect();
+    const top = r.top - vr.top;
+    const left = r.left - vr.left;
+
+    el.hoverOverlay.style.display = 'block';
+    el.hoverOverlay.style.top = `${top}px`;
+    el.hoverOverlay.style.left = `${left}px`;
+    el.hoverOverlay.style.width = `${r.width}px`;
+    el.hoverOverlay.style.height = `${r.height}px`;
+    el.hoverOverlay.classList.toggle('flip-tag', top < 28);
+
+    const tag = target.tagName.toLowerCase();
+    const txt = extractText(target);
+    const label = txt ? `${tag} · "${txt.slice(0, 18)}${txt.length > 18 ? '…' : ''}"` : buildLocator(target);
+    el.hoverOverlayTag.textContent = label;
+  }
+
+  function clearDragVisuals() {
+    el.dragGhost.classList.remove('visible');
+    el.composerDropZone.classList.remove('drop-active');
+  }
+
+  function isPointOverComposer(clientX, clientY) {
+    const r = el.composerDropZone.getBoundingClientRect();
+    const pad = 12;
+    return clientX >= r.left - pad && clientX <= r.right + pad && clientY >= r.top - pad && clientY <= r.bottom + pad;
+  }
+
+  function addElementReference(node, source = 'click') {
+    if (!node || !node.isConnected) return;
+
+    // Deduplicate if same live DOM element is already referenced
+    const existing = state.refs.find(r => r.connected && r.el === node);
+    if (existing) {
+      state.expandedRefId = existing.index;
+      renderReferencesUI();
+      locateReference(existing.index);
+      showToast(`元素 #${existing.index} 已在引用列表中`);
+      return;
+    }
+
+    const index = state.nextRefIndex++;
+    const color = REF_COLORS[(index - 1) % REF_COLORS.length];
+    const snap = captureSnapshot(node);
+    const ref = {
+      index,
+      color,
+      el: node,
+      mountId: state.routeMountId,
+      route: state.route,
+      connected: true,
+      capturedAt: formatTime(),
+      initialSnapshot: snap,
+      snapshot: snap,
+      changeCount: 0,
+      observer: null
+    };
+
+    state.refs.push(ref);
+    state.expandedRefId = index;
+
+    if (state.isTracking) {
+      attachObserver(ref);
+    }
+
+    renderReferencesUI();
+    syncRefOverlays();
+    pulseAnchor(index);
+    showToast(`已${source === 'drag' ? '拖入' : '点选'}引用 #${index} · ${snap.tag}${snap.text ? ' "' + snap.text.slice(0, 12) + '"' : ''}`);
+  }
+
+  function removeReference(index) {
+    const idx = state.refs.findIndex(r => r.index === index);
+    if (idx === -1) return;
+    detachObserver(state.refs[idx]);
+    state.refs.splice(idx, 1);
+    state.changeLog = state.changeLog.filter(entry => entry.refIndex !== index);
+    if (!state.refs.some(ref => ref.connected)) state.isTracking = false;
+    if (state.expandedRefId === index) {
+      state.expandedRefId = state.refs.length ? state.refs[state.refs.length - 1].index : null;
+    }
+    if (state.refs.length === 0) {
+      state.nextRefIndex = 1;
+      state.droppedLogCount = 0;
+      state.timelineOpen = false;
+    }
+    renderReferencesUI();
+    syncRefOverlays();
+  }
+
+  function locateReference(index) {
+    const ref = state.refs.find(r => r.index === index);
+    if (!ref) return;
+    if (!ref.connected || !ref.el || !ref.el.isConnected) {
+      showToast(`引用 #${index} 原节点已随路由切换断开，无法定位`);
+      return;
+    }
+    ref.el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+    setTimeout(() => {
+      syncRefOverlays();
+      pulseAnchor(index);
+    }, 180);
+    syncRefOverlays();
+    pulseAnchor(index);
+  }
+
+  function pulseAnchor(index) {
+    const box = el.refOverlayLayer.querySelector(`.ref-anchor-box[data-ref-index="${index}"]`);
+    if (!box) return;
+    box.classList.remove('pulse-focus');
+    void box.offsetWidth;
+    box.classList.add('pulse-focus');
+  }
+
+  /* ==================== OVERLAY SYNC (NUMBERED CORRESPONDENCE) ==================== */
+  function syncRefOverlays() {
+    const vr = el.browserViewport.getBoundingClientRect();
+    const activeRefs = state.refs.filter(r => r.connected && r.el && r.el.isConnected);
+
+    el.refOverlayLayer.innerHTML = activeRefs.map(ref => {
+      const r = ref.el.getBoundingClientRect();
+      const top = r.top - vr.top;
+      const left = r.left - vr.left;
+      const isHighlighted = state.hoveredRefId === ref.index || state.expandedRefId === ref.index;
+      const clampTop = top < 14;
+      return `
+        <div
+          class="ref-anchor-box ${isHighlighted ? 'highlighted' : ''} ${clampTop ? 'clamp-top' : ''}"
+          data-ref-index="${ref.index}"
+          style="top:${top}px;left:${left}px;width:${r.width}px;height:${r.height}px;--anchor-color:${ref.color};"
+        >
+          <span class="ref-anchor-badge">#${ref.index}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  /* ==================== RENDER COMPOSER REFERENCES, INSPECTOR, TIMELINE ==================== */
+  function buildPayload(promptText, stoppedBySend = false) {
+    return {
+      sentAt: new Date().toISOString(),
+      transport: 'simulated-local-only',
+      route: state.route,
+      git: {
+        branch: GIT_DATA.branch,
+        head: GIT_DATA.head,
+        dirtyFiles: GIT_DATA.dirtyFiles
+      },
+      prompt: promptText,
+      references: state.refs.map(r => ({
+        index: r.index,
+        status: r.connected ? (state.isTracking ? 'tracking' : 'static') : 'disconnected',
+        route: r.route,
+        capturedAt: r.capturedAt,
+        locator: r.snapshot.locator,
+        tag: r.snapshot.tag,
+        role: r.snapshot.role,
+        text: r.snapshot.text,
+        state: r.snapshot.state,
+        rect: r.snapshot.rect,
+        styles: r.snapshot.styles,
+        observedChanges: r.changeCount
+      })),
+      tracking: {
+        activeBeforeSend: state.isTracking,
+        stoppedBySend,
+        logLimit: MAX_CHANGELOG,
+        changeCount: state.changeLog.length,
+        changes: state.changeLog.map(c => ({
+          time: c.time,
+          refIndex: c.refIndex,
+          summary: c.summary,
+          note: c.note || undefined
+        }))
+      }
+    };
+  }
+
+  function renderReferencesUI() {
+    el.refCountPill.textContent = String(state.refs.length);
+
+    // Tracking button
+    el.trackToggleBtn.classList.toggle('active', state.isTracking);
+    el.trackToggleBtn.setAttribute('aria-pressed', String(state.isTracking));
+    const liveCount = state.refs.filter(r => r.connected).length;
+    el.trackToggleText.textContent = state.isTracking
+      ? `跟踪中 (${liveCount})`
+      : '静态快照 · 开启跟踪';
+
+    // Reference Chips
+    if (state.refs.length === 0) {
+      el.refChipsWrap.innerHTML = `<div class="ref-empty-hint">尚未引用元素 — 点击浏览器「选取元素」点选或拖入此处</div>`;
+    } else {
+      el.refChipsWrap.innerHTML = state.refs.map(ref => {
+        const isExpanded = state.expandedRefId === ref.index;
+        const isPageHovered = state.hoveredRefId === ref.index;
+        return `
+          <div
+            class="ref-chip ${isExpanded ? 'expanded' : ''} ${!ref.connected ? 'disconnected' : ''} ${isPageHovered ? 'page-hovered' : ''}"
+            style="--chip-color:${ref.color}"
+            data-chip-index="${ref.index}"
+          >
+            <button type="button" class="ref-chip-main" data-action="toggle-inspect" data-ref-index="${ref.index}" title="展开查看精简元素数据">
+              <span class="ref-num">#${ref.index}</span>
+              <span class="ref-chip-tag">${escapeHtml(ref.snapshot.tag)}</span>
+              <span class="ref-chip-label">${escapeHtml(shortLabel(ref.snapshot))}</span>
+              ${!ref.connected ? '<span class="ref-chip-status broken">已断开</span>' : (ref.changeCount > 0 ? `<span class="ref-chip-status changed">+${ref.changeCount}</span>` : '')}
+            </button>
+            <button type="button" class="chip-icon-btn" data-action="locate" data-ref-index="${ref.index}" ${!ref.connected ? 'disabled' : ''} title="${ref.connected ? '回显定位到页面元素' : '原节点已断开，无法定位'}">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="8" cy="8" r="4"/>
+                <path d="M8 1.5V3.5M8 12.5V14.5M1.5 8H3.5M12.5 8H14.5"/>
+              </svg>
+            </button>
+            <button type="button" class="chip-icon-btn remove" data-action="remove" data-ref-index="${ref.index}" title="移除此引用">
+              <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+                <path d="M4 4L12 12M12 4L4 12"/>
+              </svg>
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Expanded Element Inspector
+    const inspected = state.refs.find(r => r.index === state.expandedRefId);
+    if (!inspected) {
+      el.elementInspector.hidden = true;
+    } else {
+      el.elementInspector.hidden = false;
+      const snap = inspected.snapshot;
+      const init = inspected.initialSnapshot;
+      const textChanged = init.text !== snap.text;
+      const statusClass = !inspected.connected ? 'disconnected' : (state.isTracking ? 'live' : '');
+      const statusText = !inspected.connected ? '已断开（不重绑）' : (state.isTracking ? '目标跟踪中' : '静态快照');
+
+      const stateEntries = Object.entries(snap.state);
+      const isAriaMismatch = snap.state['data-saved'] === 'true' && snap.state['aria-pressed'] === 'false';
+
+      el.elementInspector.innerHTML = `
+        <div class="inspector-head">
+          <div class="inspector-head-left">
+            <span class="ref-num" style="background:${inspected.connected ? inspected.color : 'rgba(226,169,75,0.25)'};color:${inspected.connected ? '#111114' : 'var(--amber)'}">#${inspected.index}</span>
+            <span class="ins-mono" style="color:var(--text-primary)">&lt;${escapeHtml(snap.tag)}&gt;</span>
+            <span class="inspector-status-pill ${statusClass}">${statusText}</span>
+          </div>
+          <div class="inspector-actions">
+            <button type="button" class="mini-btn" data-action="locate" data-ref-index="${inspected.index}" ${!inspected.connected ? 'disabled' : ''}>回显定位</button>
+            <button type="button" class="mini-btn" data-action="close-inspect">收起</button>
+          </div>
+        </div>
+        <div class="inspector-grid">
+          <div class="ins-k">文本</div>
+          <div class="ins-v">${textChanged ? `<span style="color:var(--text-tertiary);text-decoration:line-through">"${escapeHtml(init.text)}"</span> → <strong style="color:var(--green)">"${escapeHtml(snap.text)}"</strong>` : (snap.text ? `"${escapeHtml(snap.text)}"` : '<span style="color:var(--text-tertiary)">（无文本）</span>')}</div>
+
+          <div class="ins-k">Role</div>
+          <div class="ins-v ins-mono">${escapeHtml(snap.role)} <span style="color:var(--text-tertiary)">(${escapeHtml(inspected.route)})</span></div>
+
+          <div class="ins-k">状态</div>
+          <div class="ins-v">
+            <div class="state-pills">
+              ${stateEntries.map(([k, v]) => `<span class="state-pill ${k === 'aria-pressed' && isAriaMismatch ? 'warn' : ''}">${escapeHtml(k)}="${escapeHtml(v)}"</span>`).join('')}
+            </div>
+          </div>
+
+          <div class="ins-k">Locator</div>
+          <div class="ins-v ins-mono" style="color:#8cb4ff">${escapeHtml(snap.locator)}</div>
+
+          <div class="ins-k">尺寸</div>
+          <div class="ins-v ins-mono">${snap.rect.w} × ${snap.rect.h} px <span style="color:var(--text-tertiary)">@ (${snap.rect.x}, ${snap.rect.y})</span></div>
+
+          <div class="ins-k">样式</div>
+          <div class="ins-v ins-mono" style="color:var(--text-secondary)">
+            <span class="style-swatch" style="background:${escapeHtml(snap.styles.color.split(' ')[0])}"></span>${escapeHtml(snap.styles.color)} ·
+            <span class="style-swatch" style="background:${escapeHtml(snap.styles.background.split(' ')[0])}"></span>${escapeHtml(snap.styles.background)} ·
+            ${escapeHtml(snap.styles.fontSize)} · r:${escapeHtml(snap.styles.borderRadius)}
+          </div>
+        </div>
+      `;
+    }
+
+    // Collapsible Change Timeline
+    const showTimeline = state.isTracking || state.changeLog.length > 0;
+    el.timelinePanel.hidden = !showTimeline;
+    if (showTimeline) {
+      el.timelinePanel.classList.toggle('open', state.timelineOpen);
+      el.timelineToggleBtn.setAttribute('aria-expanded', String(state.timelineOpen));
+      el.timelineCount.textContent = `${state.changeLog.length} / ${MAX_CHANGELOG}`;
+      el.timelineStatusNote.textContent = state.droppedLogCount > 0
+        ? `已截断 ${state.droppedLogCount} 条旧记录`
+        : (state.isTracking ? '监听已引用目标' : '跟踪已暂停');
+
+      if (state.changeLog.length === 0) {
+        el.timelineBody.innerHTML = `<div class="timeline-empty">暂无目标变更。操作页面中已引用的元素（如点击「收藏」按钮）即可记录变化。</div>`;
+      } else {
+        el.timelineBody.innerHTML = `
+          <div class="timeline-list">
+            ${state.changeLog.map(item => `
+              <button type="button" class="timeline-item" data-action="focus-from-timeline" data-ref-index="${item.refIndex}">
+                <div class="timeline-rail-wrap">
+                  <span class="ref-num" style="background:${item.refColor};min-width:17px;height:16px;font-size:9.5px">#${item.refIndex}</span>
+                  <span class="timeline-stem"></span>
+                </div>
+                <div class="timeline-content">
+                  <div class="timeline-top">
+                    <span class="timeline-summary">${escapeHtml(item.summary)}</span>
+                    <span class="timeline-time">${item.time}</span>
+                  </div>
+                  ${item.note ? `<div class="timeline-note">${escapeHtml(item.note)}</div>` : ''}
+                </div>
+              </button>
+            `).join('')}
+          </div>
+        `;
+      }
+    }
+
+    // Pending Payload Live Preview
+    el.previewPayloadBtn.classList.toggle('active', state.previewPayloadOpen);
+    if (state.previewPayloadOpen) {
+      el.draftPreviewWrap.hidden = false;
+      const draftPayload = buildPayload(el.composerInput.value.trim(), false);
+      el.draftPreviewWrap.innerHTML = `
+        <div class="payload-header" style="cursor:default">
+          <span class="payload-header-left">
+            <span class="payload-tag">待发预览</span>
+            <span>${draftPayload.references.length} 引用 · ${draftPayload.tracking.changeCount} 变更</span>
+          </span>
+          <button type="button" class="mini-btn" id="closeDraftPreviewBtn">收起</button>
+        </div>
+        <pre class="payload-pre">${formatJsonHtml(draftPayload)}</pre>
+      `;
+    } else {
+      el.draftPreviewWrap.hidden = true;
+    }
+
+    // Send Button State
+    const hasContent = el.composerInput.value.trim().length > 0 || state.refs.length > 0;
+    el.sendBtn.disabled = !hasContent;
+  }
+
+  /* ==================== SIMULATED SEND ==================== */
+  function handleSend() {
+    const promptText = el.composerInput.value.trim();
+    if (!promptText && state.refs.length === 0) return;
+
+    const wasTracking = state.isTracking;
+    const payload = buildPayload(promptText || '请检查以下引用元素的交互状态与无障碍属性', wasTracking);
+
+    // Stop tracking immediately on send
+    if (wasTracking) {
+      setTracking(false, true);
+    }
+
+    const msgId = `msg-${Date.now()}`;
+    const chipsHtml = state.refs.length > 0 ? `
+      <div class="sent-chips-row">
+        ${state.refs.map(r => `
+          <span class="sent-chip ${!r.connected ? 'disconnected' : ''}">
+            <span class="ref-num" style="background:${r.connected ? r.color : 'rgba(226,169,75,0.25)'};color:${r.connected ? '#111114' : 'var(--amber)'}">#${r.index}</span>
+            <span>${escapeHtml(r.snapshot.tag)} · ${escapeHtml(shortLabel(r.snapshot))}</span>
+            ${!r.connected ? '<span>(已断开)</span>' : ''}
+          </span>
+        `).join('')}
+      </div>
+    ` : '';
+
+    const article = document.createElement('article');
+    article.className = 'msg user';
+    article.innerHTML = `
+      <div class="msg-role-row">
+        <span class="msg-role-label">
+          <span class="msg-role-dot"></span>
+          我
+        </span>
+        <span>${formatTime()}${wasTracking ? ' · 已停止跟踪' : ''}</span>
+      </div>
+      <div class="msg-bubble">
+        <div>${escapeHtml(payload.prompt)}</div>
+        ${chipsHtml}
+        <div class="payload-box" id="${msgId}">
+          <button type="button" class="payload-header" data-toggle-payload="${msgId}">
+            <span class="payload-header-left">
+              <span class="payload-tag">真实待发数据</span>
+              <span>${payload.references.length} 引用 · ${payload.tracking.changeCount} 变更 · 无外部调用</span>
+            </span>
+            <span data-payload-label>收起</span>
+          </button>
+          <pre class="payload-pre">${formatJsonHtml(payload)}</pre>
+        </div>
+      </div>
+    `;
+
+    el.chatMessages.appendChild(article);
+    el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+
+    // Reset draft state cleanly
+    state.refs.forEach(r => detachObserver(r));
+    state.refs = [];
+    state.nextRefIndex = 1;
+    state.expandedRefId = null;
+    state.hoveredRefId = null;
+    state.changeLog = [];
+    state.droppedLogCount = 0;
+    state.timelineOpen = false;
+    state.previewPayloadOpen = false;
+    el.composerInput.value = '';
+    el.composerInput.style.height = 'auto';
+
+    renderReferencesUI();
+    syncRefOverlays();
+    showToast(wasTracking ? '已模拟发送，已自动停止目标跟踪（无外部调用）' : '已模拟发送，可展开查看真实待发数据');
+  }
+
+  /* ==================== EVENT WIRING ==================== */
+
+  // 1. Git Track & Detail Drawer
+  el.gitBranchTrigger.addEventListener('click', () => openGitDrawer('commits'));
+  el.gitOpenDetailBtn.addEventListener('click', () => openGitDrawer('commits'));
+  el.gitDirtyBtn.addEventListener('click', () => openGitDrawer('working'));
+  el.gitDrawerBackBtn.addEventListener('click', closeGitDrawer);
+
+  el.gitRail.addEventListener('click', e => {
+    const btn = e.target.closest('[data-commit-sha]');
+    if (!btn) return;
+    openGitDrawer('commits', btn.dataset.commitSha);
+  });
+
+  el.gitDrawer.addEventListener('click', e => {
+    const tab = e.target.closest('.git-tab');
+    if (tab) {
+      state.gitTab = tab.dataset.gitTab;
+      renderGitDrawer();
+      return;
+    }
+    const commitBtn = e.target.closest('[data-select-sha]');
+    if (commitBtn) {
+      state.selectedCommitSha = commitBtn.dataset.selectSha;
+      renderGitDrawer();
+    }
+  });
+
+  // 2. Browser Routes
+  el.routeTabs.addEventListener('click', e => {
+    const btn = e.target.closest('[data-route]');
+    if (!btn) return;
+    navigateToRoute(btn.dataset.route);
+  });
+
+  // 3. Single Pick Button
+  el.pickBtn.addEventListener('click', () => {
+    setPickMode(!state.pickMode);
+  });
+
+  // 4. Browser Page Interactions (Normal Mode)
+  el.browserPage.addEventListener('click', e => {
+    if (state.pickMode || Date.now() - state.lastPickBlockTs < 280) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+
+    // Favorite Button (Intentionally changes label to "已收藏" while keeping aria-pressed="false"!)
+    const favBtn = e.target.closest('.fav-btn');
+    if (favBtn) {
+      const id = Number(favBtn.dataset.bookmarkId);
+      const item = state.bookmarks.find(b => b.id === id);
+      if (item) {
+        item.saved = !item.saved;
+        favBtn.dataset.saved = item.saved ? 'true' : 'false';
+        favBtn.classList.toggle('is-saved', item.saved);
+        // Intentional bug: aria-pressed stays "false" even when saved === true!
+        favBtn.setAttribute('aria-pressed', 'false');
+        const labelEl = favBtn.querySelector('.fav-label');
+        if (labelEl) labelEl.textContent = item.saved ? '已收藏' : '收藏';
+
+        const counter = document.getElementById('savedCounterVal');
+        if (counter) counter.textContent = String(state.bookmarks.filter(b => b.saved).length);
+      }
+      return;
+    }
+
+    // Filter Pills
+    const filterBtn = e.target.closest('.bm-filter-btn');
+    if (filterBtn) {
+      state.bookmarkFilter = filterBtn.dataset.filter;
+      renderBookmarksRoute();
+      // Check if any referenced elements inside the list got replaced by filter re-render
+      state.refs.forEach(ref => {
+        if (ref.connected && !ref.el.isConnected) {
+          ref.connected = false;
+          detachObserver(ref);
+        }
+      });
+      renderReferencesUI();
+      syncRefOverlays();
+      return;
+    }
+
+    // Reading list toggle
+    const readBtn = e.target.closest('[data-reading-id]');
+    if (readBtn) {
+      const item = state.readingItems.find(r => r.id === readBtn.dataset.readingId);
+      if (item) {
+        item.done = !item.done;
+        readBtn.dataset.done = item.done ? 'true' : 'false';
+        readBtn.classList.toggle('done', item.done);
+        readBtn.textContent = item.done ? '已读' : '标记已读';
+      }
+      return;
+    }
+
+    // Internal simulated route link
+    const navBtn = e.target.closest('[data-nav-route]');
+    if (navBtn) {
+      navigateToRoute(navBtn.dataset.navRoute);
+    }
+  });
+
+  el.browserPage.addEventListener('input', e => {
+    if (e.target && e.target.id === 'bmSearchInput') {
+      state.bookmarkSearch = e.target.value;
+      const caret = e.target.selectionStart;
+      renderBookmarksRoute();
+      const input = document.getElementById('bmSearchInput');
+      if (input) {
+        input.focus();
+        input.setSelectionRange(caret, caret);
+      }
+      state.refs.forEach(ref => {
+        if (ref.connected && !ref.el.isConnected) {
+          ref.connected = false;
+          detachObserver(ref);
+        }
+      });
+      renderReferencesUI();
+      syncRefOverlays();
+    }
+  });
+
+  // 5. Capture-Phase Picker & Drag-to-Composer Handling (Never triggers underlying buttons)
+  el.browserPage.addEventListener('click', e => {
+    if (state.pickMode || Date.now() - state.lastPickBlockTs < 280) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+
+  el.browserPage.addEventListener('pointermove', e => {
+    if (state.pickMode) {
+      if (!state.drag || !state.drag.isDragging) {
+        const target = resolvePickTarget(e.target);
+        showHoverOverlay(target);
+      }
+      return;
+    }
+
+    // Normal mode: emphasize target <-> chip correspondence on hover
+    const target = resolvePickTarget(e.target);
+    const matched = target ? state.refs.find(r => r.connected && r.el === target) : null;
+    const nextHover = matched ? matched.index : null;
+    if (nextHover !== state.hoveredRefId) {
+      state.hoveredRefId = nextHover;
+      renderReferencesUI();
+      syncRefOverlays();
+    }
+  });
+
+  el.browserPage.addEventListener('pointerleave', () => {
+    if (state.pickMode) {
+      hideHoverOverlay();
+    } else if (state.hoveredRefId !== null) {
+      state.hoveredRefId = null;
+      renderReferencesUI();
+      syncRefOverlays();
+    }
+  });
+
+  el.browserPage.addEventListener('pointerdown', e => {
+    if (!state.pickMode || e.button !== 0) return;
+    const target = resolvePickTarget(e.target);
+    if (!target) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    state.lastPickBlockTs = Date.now();
+    state.drag = {
+      target,
+      startX: e.clientX,
+      startY: e.clientY,
+      isDragging: false
+    };
+  }, true);
+
+  window.addEventListener('pointermove', e => {
+    if (!state.drag) return;
+    const dx = e.clientX - state.drag.startX;
+    const dy = e.clientY - state.drag.startY;
+    if (!state.drag.isDragging && Math.hypot(dx, dy) >= 6) {
+      state.drag.isDragging = true;
+      hideHoverOverlay();
+      const tag = state.drag.target.tagName.toLowerCase();
+      const txt = extractText(state.drag.target);
+      el.dragGhost.textContent = `拖入输入框 · ${tag}${txt ? ' "' + txt.slice(0, 14) + '"' : ''}`;
+      el.dragGhost.classList.add('visible');
+    }
+
+    if (state.drag.isDragging) {
+      el.dragGhost.style.left = `${e.clientX + 12}px`;
+      el.dragGhost.style.top = `${e.clientY - 14}px`;
+      const over = isPointOverComposer(e.clientX, e.clientY);
+      el.composerDropZone.classList.toggle('drop-active', over);
+    }
+  });
+
+  window.addEventListener('pointerup', e => {
+    if (!state.drag) return;
+    const { target, isDragging } = state.drag;
+    state.drag = null;
+    state.lastPickBlockTs = Date.now();
+    clearDragVisuals();
+
+    if (isDragging) {
+      if (isPointOverComposer(e.clientX, e.clientY)) {
+        addElementReference(target, 'drag');
+        if (!e.shiftKey) setPickMode(false);
+      } else {
+        showToast('请拖放到下方输入框区域以添加引用');
+      }
+    } else {
+      addElementReference(target, 'click');
+      if (!e.shiftKey) setPickMode(false);
+    }
+  });
+
+  window.addEventListener('pointercancel', () => {
+    if (!state.drag) return;
+    state.drag = null;
+    clearDragVisuals();
+  });
+
+  // 6. Keyboard Shortcuts (Esc cancels pick mode or closes Git drawer)
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if (state.pickMode) {
+        e.preventDefault();
+        setPickMode(false);
+        showToast('已退出元素选取');
+      } else if (state.gitDrawerOpen) {
+        e.preventDefault();
+        closeGitDrawer();
+      }
+    }
+  });
+
+  // 7. Composer References, Inspector & Timeline Delegation
+  el.trackToggleBtn.addEventListener('click', () => {
+    setTracking(!state.isTracking);
+  });
+
+  el.timelineToggleBtn.addEventListener('click', () => {
+    state.timelineOpen = !state.timelineOpen;
+    renderReferencesUI();
+  });
+
+  el.composerDropZone.addEventListener('click', e => {
+    const closePreview = e.target.closest('#closeDraftPreviewBtn');
+    if (closePreview) {
+      state.previewPayloadOpen = false;
+      renderReferencesUI();
+      return;
+    }
+
+    const actionEl = e.target.closest('[data-action]');
+    if (!actionEl) return;
+    const action = actionEl.dataset.action;
+    const refIndex = Number(actionEl.dataset.refIndex);
+
+    if (action === 'toggle-inspect') {
+      state.expandedRefId = state.expandedRefId === refIndex ? null : refIndex;
+      renderReferencesUI();
+      syncRefOverlays();
+    } else if (action === 'close-inspect') {
+      state.expandedRefId = null;
+      renderReferencesUI();
+      syncRefOverlays();
+    } else if (action === 'locate') {
+      locateReference(refIndex);
+    } else if (action === 'remove') {
+      removeReference(refIndex);
+    } else if (action === 'focus-from-timeline') {
+      state.expandedRefId = refIndex;
+      renderReferencesUI();
+      locateReference(refIndex);
+    }
+  });
+
+  el.refChipsWrap.addEventListener('pointerover', e => {
+    const chip = e.target.closest('[data-chip-index]');
+    const idx = chip ? Number(chip.dataset.chipIndex) : null;
+    if (idx !== state.hoveredRefId) {
+      state.hoveredRefId = idx;
+      syncRefOverlays();
+    }
+  });
+
+  el.refChipsWrap.addEventListener('pointerleave', () => {
+    if (state.hoveredRefId !== null) {
+      state.hoveredRefId = null;
+      syncRefOverlays();
+    }
+  });
+
+  // 8. Payload Toggle in Chat History & Live Preview
+  el.chatMessages.addEventListener('click', e => {
+    const toggleBtn = e.target.closest('[data-toggle-payload]');
+    if (!toggleBtn) return;
+    const box = document.getElementById(toggleBtn.dataset.togglePayload);
+    if (!box) return;
+    const collapsed = box.classList.toggle('collapsed');
+    const lbl = toggleBtn.querySelector('[data-payload-label]');
+    if (lbl) lbl.textContent = collapsed ? '展开' : '收起';
+  });
+
+  el.previewPayloadBtn.addEventListener('click', () => {
+    state.previewPayloadOpen = !state.previewPayloadOpen;
+    renderReferencesUI();
+  });
+
+  // 9. Textarea & Send
+  el.composerInput.addEventListener('input', () => {
+    el.composerInput.style.height = 'auto';
+    el.composerInput.style.height = Math.min(el.composerInput.scrollHeight, 76) + 'px';
+    el.sendBtn.disabled = !(el.composerInput.value.trim().length > 0 || state.refs.length > 0);
+    if (state.previewPayloadOpen) renderReferencesUI();
+  });
+
+  el.composerInput.addEventListener('keydown', e => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      handleSend();
+    }
+  });
+
+  el.sendBtn.addEventListener('click', handleSend);
+
+  // 10. Scroll & Resize Overlay Synchronization
+  el.browserScroll.addEventListener('scroll', () => {
+    syncRefOverlays();
+    if (state.pickMode) hideHoverOverlay();
+  }, { passive: true });
+
+  const resizeObserver = new ResizeObserver(() => {
+    syncRefOverlays();
+  });
+  resizeObserver.observe(el.browserViewport);
+  window.addEventListener('resize', syncRefOverlays);
+
+  // 11. Subtle Desktop Split Drag Resizer
+  let splitDragging = false;
+  el.splitHandle.addEventListener('pointerdown', e => {
+    if (window.innerWidth <= 760) return;
+    e.preventDefault();
+    splitDragging = true;
+    el.splitHandle.classList.add('active');
+    document.body.style.cursor = 'col-resize';
+  });
+  window.addEventListener('pointermove', e => {
+    if (!splitDragging) return;
+    const total = el.workspace.getBoundingClientRect().width;
+    const clamped = Math.max(340, Math.min(total - 380, e.clientX));
+    el.chatPane.style.flex = `0 0 ${clamped}px`;
+    syncRefOverlays();
+  });
+  window.addEventListener('pointerup', () => {
+    if (!splitDragging) return;
+    splitDragging = false;
+    el.splitHandle.classList.remove('active');
+    document.body.style.cursor = '';
+  });
+
+  /* ==================== INIT ==================== */
+  renderGitRail();
+  renderCurrentRoute();
+  renderReferencesUI();
+})();
+</script>
+</body>
+</html>

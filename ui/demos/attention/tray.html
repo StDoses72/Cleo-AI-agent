@@ -1,0 +1,1862 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cleo — Bottom Notification Popover</title>
+  <style>
+    :root {
+      --bg: #161618;
+      --surface: #222225;
+      --surface-hover: #29292d;
+      --popover-bg: rgba(27, 27, 30, 0.96);
+      --dock-bg: rgba(31, 31, 35, 0.88);
+      --dock-hover: rgba(38, 38, 43, 0.94);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.13);
+      --highlight: rgba(255, 255, 255, 0.045);
+      --text: #ececef;
+      --text-secondary: #a1a1aa;
+      --text-muted: #6e6e78;
+      --accent-err: #e06c60;
+      --accent-err-soft: rgba(224, 108, 96, 0.12);
+      --accent-err-border: rgba(224, 108, 96, 0.24);
+      --accent-focus: rgba(255, 255, 255, 0.32);
+      --radius-composer: 13px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+      --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+      --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      overflow: hidden;
+    }
+
+    button, textarea {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    button {
+      background: none;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    button:focus-visible,
+    [tabindex]:focus-visible {
+      outline: 1.5px solid var(--accent-focus);
+      outline-offset: 1px;
+    }
+
+    /* Main centered chat column */
+    .chat-shell {
+      position: relative;
+      height: 100vh;
+      height: 100dvh;
+      width: 100%;
+      max-width: 760px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+    }
+
+    /* Scrollable conversation stream */
+    .transcript-wrap {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .transcript {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 28px 22px 26px;
+      scroll-behavior: smooth;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+    }
+
+    .transcript::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .transcript::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .transcript::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.11);
+      border-radius: 999px;
+    }
+
+    .transcript::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    .transcript-fade {
+      pointer-events: none;
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 28px;
+      background: linear-gradient(to bottom, rgba(22, 22, 24, 0), var(--bg));
+    }
+
+    .messages {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .msg-user {
+      align-self: flex-end;
+      max-width: min(82%, 520px);
+      background: #202024;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 13px;
+      padding: 10px 14px;
+      font-size: 13.5px;
+      line-height: 1.62;
+      color: #e2e2e6;
+    }
+
+    .msg-assistant {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      color: #e4e4e8;
+      font-size: 14px;
+      line-height: 1.72;
+      letter-spacing: 0.005em;
+    }
+
+    .msg-assistant p {
+      margin: 0;
+    }
+
+    .msg-assistant ul {
+      margin: 2px 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      color: #d4d4da;
+    }
+
+    .msg-assistant li::marker {
+      color: var(--text-muted);
+    }
+
+    .turn-meta {
+      margin-top: 4px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--text-muted);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      user-select: none;
+    }
+
+    .duration-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: #71717b;
+    }
+
+    .duration-label svg {
+      width: 13px;
+      height: 13px;
+      opacity: 0.72;
+      flex-shrink: 0;
+    }
+
+    .meta-divider {
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .meta-copy-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      color: #6a6a74;
+      font-size: 11.5px;
+      padding: 2px 5px;
+      border-radius: 5px;
+      transition: color 140ms var(--ease), background 140ms var(--ease);
+    }
+
+    .meta-copy-btn:hover {
+      color: var(--text-secondary);
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .meta-copy-btn svg {
+      width: 12px;
+      height: 12px;
+    }
+
+    /* Bottom Dock: Notification Anchor + Popover + Composer */
+    .bottom-dock {
+      position: relative;
+      flex-shrink: 0;
+      padding: 4px 22px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 10;
+    }
+
+    /* Notification Anchor Area */
+    .notice-zone {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .notice-zone[hidden] {
+      display: none;
+    }
+
+    /* Resting compact bar */
+    .notice-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 34px;
+      padding: 4px 6px 4px 10px;
+      border-radius: 10px;
+      background: var(--dock-bg);
+      border: 1px solid var(--border);
+      box-shadow: inset 0 1px 0 var(--highlight), 0 4px 14px rgba(0, 0, 0, 0.24);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      transition: background 150ms var(--ease), border-color 150ms var(--ease), opacity 160ms var(--ease), transform 160ms var(--ease);
+    }
+
+    .notice-bar:hover {
+      background: var(--dock-hover);
+      border-color: var(--border-strong);
+    }
+
+    .notice-bar.is-open {
+      background: rgba(37, 37, 42, 0.96);
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+
+    .notice-bar[hidden] {
+      display: none;
+    }
+
+    .notice-trigger {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-align: left;
+      padding: 2px 4px 2px 0;
+      border-radius: 6px;
+    }
+
+    .status-dot-wrap {
+      position: relative;
+      width: 14px;
+      height: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: var(--accent-err);
+    }
+
+    .status-dot-wrap svg {
+      width: 14px;
+      height: 14px;
+    }
+
+    .notice-summary {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12.5px;
+      line-height: 1.3;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    .notice-title {
+      color: #e4e4e8;
+      font-weight: 500;
+      flex-shrink: 0;
+    }
+
+    .notice-sep {
+      color: rgba(255, 255, 255, 0.18);
+      flex-shrink: 0;
+    }
+
+    .notice-preview {
+      color: var(--text-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    .notice-preview.is-mono {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: #d6a49e;
+    }
+
+    .notice-controls {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .kbd-hint {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.035);
+      color: var(--text-muted);
+      font-family: var(--font-sans);
+      font-size: 10.5px;
+      line-height: 1.4;
+      letter-spacing: 0.01em;
+      user-select: none;
+    }
+
+    .bar-icon-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-secondary);
+      transition: background 140ms var(--ease), color 140ms var(--ease), transform 180ms var(--ease);
+    }
+
+    .bar-icon-btn:hover {
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text);
+    }
+
+    .bar-icon-btn svg {
+      width: 14px;
+      height: 14px;
+    }
+
+    .chevron-icon {
+      transition: transform 180ms var(--ease);
+    }
+
+    .notice-bar.is-open .chevron-icon {
+      transform: rotate(180deg);
+    }
+
+    /* Tucked / Minimized Pill */
+    .notice-pill-row {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .notice-pill-row[hidden] {
+      display: none;
+    }
+
+    .notice-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 26px;
+      padding: 0 9px 0 8px;
+      border-radius: 999px;
+      background: rgba(31, 31, 35, 0.9);
+      border: 1px solid var(--border);
+      box-shadow: inset 0 1px 0 var(--highlight), 0 4px 12px rgba(0, 0, 0, 0.25);
+      color: var(--text-secondary);
+      font-size: 11.5px;
+      font-weight: 500;
+      transition: background 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+    }
+
+    .notice-pill:hover {
+      background: var(--dock-hover);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .pill-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent-err);
+      flex-shrink: 0;
+    }
+
+    .notice-pill svg {
+      width: 12px;
+      height: 12px;
+      opacity: 0.75;
+    }
+
+    /* Floating Popover Panel */
+    .popover {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: calc(100% + 7px);
+      max-height: min(368px, calc(100vh - 178px));
+      display: flex;
+      flex-direction: column;
+      border-radius: 12px;
+      background: var(--popover-bg);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.06),
+        0 18px 44px rgba(0, 0, 0, 0.56),
+        0 3px 10px rgba(0, 0, 0, 0.34);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      overflow: hidden;
+      transform-origin: bottom center;
+      opacity: 0;
+      transform: translateY(7px) scale(0.99);
+      pointer-events: none;
+      visibility: hidden;
+      transition:
+        opacity 170ms var(--ease),
+        transform 190ms var(--ease),
+        visibility 190ms;
+    }
+
+    .popover.is-open {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+      visibility: visible;
+    }
+
+    .popover-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px 9px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      flex-shrink: 0;
+    }
+
+    .popover-head-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .popover-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+
+    .count-pill {
+      display: inline-flex;
+      align-items: center;
+      height: 18px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: var(--accent-err-soft);
+      border: 1px solid var(--accent-err-border);
+      color: #ea867b;
+      font-size: 11px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .popover-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .ghost-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      transition: background 140ms var(--ease), color 140ms var(--ease);
+      white-space: nowrap;
+    }
+
+    .ghost-btn:hover {
+      background: rgba(255, 255, 255, 0.065);
+      color: var(--text);
+    }
+
+    .ghost-btn svg {
+      width: 12.5px;
+      height: 12.5px;
+      flex-shrink: 0;
+    }
+
+    .ghost-btn.is-copied {
+      color: #a9d6b3;
+    }
+
+    /* Popover Scrollable Body */
+    .popover-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 6px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+    }
+
+    .popover-body::-webkit-scrollbar {
+      width: 5px;
+    }
+
+    .popover-body::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+    }
+
+    .run-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .run-item {
+      position: relative;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      transition: background 130ms var(--ease), border-color 130ms var(--ease);
+    }
+
+    .run-item:hover {
+      background: rgba(255, 255, 255, 0.035);
+    }
+
+    .run-item.is-selected {
+      background: rgba(255, 255, 255, 0.055);
+      border-color: rgba(255, 255, 255, 0.08);
+    }
+
+    .run-item.is-selected::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 7px;
+      bottom: 7px;
+      width: 2px;
+      border-radius: 2px;
+      background: var(--accent-err);
+    }
+
+    .run-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 9px 8px 10px;
+      text-align: left;
+      border-radius: 8px;
+    }
+
+    .run-row:focus-visible {
+      outline: 1.5px solid var(--accent-focus);
+      outline-offset: -1px;
+    }
+
+    .run-index {
+      width: 20px;
+      height: 20px;
+      border-radius: 6px;
+      background: rgba(224, 108, 96, 0.11);
+      color: #e47d72;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .run-main {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .run-top-line {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .run-label {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .run-status-tag {
+      font-size: 11px;
+      color: #d98278;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .run-sub-line {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .run-sub-line.is-mono {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: #d9a8a2;
+    }
+
+    .run-meta-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .run-time {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .row-chevron {
+      width: 13px;
+      height: 13px;
+      color: var(--text-muted);
+      transition: transform 160ms var(--ease), color 140ms var(--ease);
+    }
+
+    .run-item.is-expanded .row-chevron {
+      transform: rotate(90deg);
+      color: var(--text-secondary);
+    }
+
+    /* Expandable Raw Detail */
+    .run-detail-wrap {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 180ms var(--ease);
+    }
+
+    .run-item.is-expanded .run-detail-wrap {
+      grid-template-rows: 1fr;
+    }
+
+    .run-detail-inner {
+      overflow: hidden;
+    }
+
+    .run-detail-box {
+      margin: 0 9px 9px 39px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: rgba(15, 15, 17, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.065);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .run-raw-code {
+      margin: 0;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.55;
+      color: #c8c8d0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .run-raw-code .err-line {
+      color: #ea887d;
+    }
+
+    .run-detail-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 6px;
+      border-top: 1px solid rgba(255, 255, 255, 0.055);
+    }
+
+    .run-detail-note {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Single Error View inside Popover */
+    .single-card {
+      padding: 6px 8px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .single-headline {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+    }
+
+    .single-icon {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: var(--accent-err-soft);
+      border: 1px solid var(--accent-err-border);
+      color: var(--accent-err);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .single-icon svg {
+      width: 13px;
+      height: 13px;
+    }
+
+    .single-copy-col {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .single-title {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .single-error-msg {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: #ea887d;
+      word-break: break-word;
+    }
+
+    .single-pre {
+      margin: 0;
+      padding: 9px 11px;
+      border-radius: 8px;
+      background: rgba(15, 15, 17, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.58;
+      color: #c5c5ce;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* Popover Footer Keyboard Bar */
+    .popover-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 12px;
+      border-top: 1px solid rgba(255, 255, 255, 0.065);
+      background: rgba(20, 20, 23, 0.55);
+      color: var(--text-muted);
+      font-size: 11px;
+      flex-shrink: 0;
+    }
+
+    .key-legend {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .key-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    /* Composer Input Box */
+    .composer {
+      background: var(--surface);
+      border-radius: var(--radius-composer);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 8px 24px rgba(0, 0, 0, 0.28);
+      padding: 11px 12px 9px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
+    }
+
+    .composer:focus-within {
+      border-color: rgba(255, 255, 255, 0.16);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 10px 28px rgba(0, 0, 0, 0.34);
+    }
+
+    .composer-input {
+      width: 100%;
+      min-height: 24px;
+      max-height: 116px;
+      resize: none;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.5;
+      padding: 0;
+      outline: none;
+      overflow-y: auto;
+    }
+
+    .composer-input::placeholder {
+      color: #6d6d76;
+    }
+
+    .composer-toolbar {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .toolbar-left {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 2px 4px;
+      min-width: 0;
+    }
+
+    .tool-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 26px;
+      padding: 0 7px;
+      border-radius: 7px;
+      color: #9b9ba4;
+      font-size: 12px;
+      line-height: 1;
+      white-space: nowrap;
+      transition: background 140ms var(--ease), color 140ms var(--ease);
+    }
+
+    .tool-btn:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: #e4e4e8;
+    }
+
+    .tool-btn.icon-only {
+      width: 26px;
+      padding: 0;
+      justify-content: center;
+    }
+
+    .tool-btn svg {
+      width: 13.5px;
+      height: 13.5px;
+      flex-shrink: 0;
+    }
+
+    .tool-btn .mini-chevron {
+      width: 11px;
+      height: 11px;
+      opacity: 0.65;
+    }
+
+    .tool-sep {
+      width: 1px;
+      height: 12px;
+      background: rgba(255, 255, 255, 0.08);
+      margin: 0 2px;
+      flex-shrink: 0;
+    }
+
+    .send-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.09);
+      color: #82828c;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background 150ms var(--ease), color 150ms var(--ease), transform 120ms var(--ease);
+    }
+
+    .send-btn svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    .send-btn.is-ready {
+      background: #ececef;
+      color: #161618;
+    }
+
+    .send-btn.is-ready:hover {
+      background: #ffffff;
+    }
+
+    .send-btn:active {
+      transform: scale(0.95);
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* Compact responsive adjustments for narrow iframes (320px–480px) */
+    @media (max-width: 520px) {
+      .transcript {
+        padding: 18px 12px 18px;
+      }
+
+      .bottom-dock {
+        padding: 4px 12px 12px;
+        gap: 6px;
+      }
+
+      .kbd-hint,
+      .popover-footer {
+        display: none;
+      }
+
+      .run-detail-box {
+        margin-left: 10px;
+      }
+
+      .composer {
+        padding: 10px 10px 8px 12px;
+        gap: 8px;
+      }
+
+      .tool-btn {
+        height: 24px;
+        padding: 0 5px;
+        font-size: 11px;
+        gap: 4px;
+      }
+
+      .tool-btn.icon-only {
+        width: 24px;
+      }
+
+      .tool-sep {
+        display: none;
+      }
+    }
+
+    @media (max-width: 380px) {
+      .notice-sep,
+      .notice-preview.hide-xs {
+        display: none;
+      }
+
+      .run-time {
+        display: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="chat-shell" aria-label="Cleo conversation">
+    <div class="transcript-wrap">
+      <section class="transcript" id="transcript" aria-label="Message history">
+        <div class="messages">
+          <article class="msg-assistant">
+            <ol start="5" style="padding-left:21px;margin:0">
+              <li>你选择喜欢的方案。</li>
+              <li>主 Agent 合并选中的改动，确认后清理其余目录。</li>
+            </ol>
+            <p>甚至可以选择 <strong>A 的布局、B 的交互、C 的图标</strong>，让主 Agent 综合实现。</p>
+            <p>这就非常适合我们现在一起做 Cleo 的工作方式。</p>
+            <p>目前三个方案均为独立交互原型，尚未改动正式界面，也没有创建真实 worktree。你可以先慢慢玩一下。</p>
+
+            <div class="turn-meta">
+              <span class="duration-label">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="8" cy="8" r="5.75"></circle>
+                  <path d="M8 4.9v3.3l2.1 1.3"></path>
+                </svg>
+                <span>Duration 7 min 48 s</span>
+              </span>
+              <span class="meta-divider" aria-hidden="true"></span>
+              <button type="button" class="meta-copy-btn" id="copyTranscriptBtn" aria-label="Copy response">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="5.25" y="5.25" width="7.5" height="7.5" rx="1.5"></rect>
+                  <path d="M10.75 5.25V3.75a1.5 1.5 0 0 0-1.5-1.5h-5.5a1.5 1.5 0 0 0-1.5 1.5v5.5a1.5 1.5 0 0 0 1.5 1.5h1.5"></path>
+                </svg>
+                <span>Copy</span>
+              </button>
+            </div>
+          </article>
+        </div>
+      </section>
+      <div class="transcript-fade" aria-hidden="true"></div>
+    </div>
+
+    <footer class="bottom-dock">
+      <!-- Docked Notification Entry + Floating Popover -->
+      <div class="notice-zone" id="noticeZone" hidden>
+        <div
+          class="popover"
+          id="noticePopover"
+          role="dialog"
+          aria-modal="false"
+          aria-labelledby="popoverTitle"
+          aria-hidden="true"
+        >
+          <div class="popover-header">
+            <div class="popover-head-left">
+              <span class="popover-title" id="popoverTitle">Run needs attention</span>
+              <span class="count-pill" id="popoverCount">5 ended</span>
+            </div>
+            <div class="popover-head-actions">
+              <button type="button" class="ghost-btn" id="copyAllBtn" title="Copy error details (Shift+C)">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="5.25" y="5.25" width="7.5" height="7.5" rx="1.5"></rect>
+                  <path d="M10.75 5.25V3.75a1.5 1.5 0 0 0-1.5-1.5h-5.5a1.5 1.5 0 0 0-1.5 1.5v5.5a1.5 1.5 0 0 0 1.5 1.5h1.5"></path>
+                </svg>
+                <span id="copyAllLabel">Copy all</span>
+              </button>
+              <button type="button" class="bar-icon-btn" id="popoverMinimizeBtn" aria-label="Collapse notification bar" title="Minimize to pill (M)">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 10h8"></path>
+                </svg>
+              </button>
+              <button type="button" class="bar-icon-btn" id="popoverCloseBtn" aria-label="Close details" title="Close (Esc)">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4.5 4.5l7 7M11.5 4.5l-7 7"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="popover-body" id="popoverBody"></div>
+
+          <div class="popover-footer" id="popoverFooter">
+            <div class="key-legend" id="keyLegend"></div>
+            <span>Duration 7 min 48 s</span>
+          </div>
+        </div>
+
+        <!-- Resting 1-line docked notification bar -->
+        <div class="notice-bar" id="noticeBar">
+          <button
+            type="button"
+            class="notice-trigger"
+            id="noticeTrigger"
+            aria-expanded="false"
+            aria-controls="noticePopover"
+          >
+            <span class="status-dot-wrap" aria-hidden="true">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="8" cy="8" r="6"></circle>
+                <path d="M8 5.1v3.3"></path>
+                <circle cx="8" cy="11" r="0.6" fill="currentColor" stroke="none"></circle>
+              </svg>
+            </span>
+            <span class="notice-summary">
+              <span class="notice-title" id="barTitle"></span>
+              <span class="notice-sep" aria-hidden="true">·</span>
+              <span class="notice-preview" id="barPreview"></span>
+            </span>
+          </button>
+
+          <div class="notice-controls">
+            <kbd class="kbd-hint" title="Shortcut: Option + N">⌥N</kbd>
+            <button
+              type="button"
+              class="bar-icon-btn"
+              id="barToggleBtn"
+              aria-label="Toggle run notification details"
+              title="Toggle details (⌥N)"
+            >
+              <svg class="chevron-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4.5 9.75L8 6.25l3.5 3.5"></path>
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="bar-icon-btn"
+              id="barMinimizeBtn"
+              aria-label="Collapse notification entry"
+              title="Collapse (M)"
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4.25 8h7.5"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Collapsed minimal pill -->
+        <div class="notice-pill-row" id="noticePillRow" hidden>
+          <button
+            type="button"
+            class="notice-pill"
+            id="noticePill"
+            aria-expanded="false"
+            aria-controls="noticePopover"
+            title="Open run notifications (⌥N)"
+          >
+            <span class="pill-dot" aria-hidden="true"></span>
+            <span id="pillLabel"></span>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4.5 9.75L8 6.25l3.5 3.5"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Composer Input Box -->
+      <form class="composer" id="composerForm" autocomplete="off">
+        <textarea
+          id="composerInput"
+          class="composer-input"
+          rows="1"
+          placeholder="Describe what you want to accomplish"
+          aria-label="Describe what you want to accomplish"
+        ></textarea>
+
+        <div class="composer-toolbar">
+          <div class="toolbar-left">
+            <button type="button" class="tool-btn icon-only" aria-label="Attach file" title="Attach">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M11.6 7.45l-4.5 4.5a2.4 2.4 0 0 1-3.4-3.4l5.2-5.2a1.6 1.6 0 0 1 2.26 2.26l-5.15 5.15a.8.8 0 0 1-1.13-1.13l4.55-4.55"></path>
+              </svg>
+            </button>
+
+            <span class="tool-sep" aria-hidden="true"></span>
+
+            <button type="button" class="tool-btn" aria-label="Model: codex · GPT-6.3-Astra">
+              <span>codex · GPT-6.3-Astra</span>
+              <svg class="mini-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4.5 6.5L8 10l3.5-3.5"></path>
+              </svg>
+            </button>
+
+            <button type="button" class="tool-btn" aria-label="Reasoning effort: Extra high">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 11.5h10"></path>
+                <path d="M4.5 8.5v3"></path>
+                <path d="M8 5.5v6"></path>
+                <path d="M11.5 3.5v8"></path>
+              </svg>
+              <span>Extra high</span>
+            </button>
+
+            <button type="button" class="tool-btn" aria-label="Permission level: Full access">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 2.4l4.5 1.8v3.6c0 2.8-1.9 5.1-4.5 5.8-2.6-.7-4.5-3-4.5-5.8V4.2L8 2.4z"></path>
+                <path d="M6.2 8.1l1.25 1.25L10.1 6.7"></path>
+              </svg>
+              <span>Full access</span>
+            </button>
+          </div>
+
+          <button type="submit" class="send-btn" id="sendBtn" aria-label="Send message" title="Send">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 12.2V3.8"></path>
+              <path d="M4.4 7.3L8 3.7l3.6 3.6"></path>
+            </svg>
+          </button>
+        </div>
+      </form>
+    </footer>
+
+    <div class="sr-only" id="liveRegion" aria-live="polite"></div>
+  </main>
+
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const rawCase = (params.get("case") || "multi").trim().toLowerCase();
+      const activeCase = rawCase === "single" ? "single" : rawCase === "ok" ? "ok" : "multi";
+
+      const CASES = {
+        multi: {
+          mode: "multi",
+          barTitle: "5 runs ended",
+          barPreview: "Run needs attention",
+          pillLabel: "5 runs ended",
+          popoverTitle: "Run needs attention",
+          countLabel: "5 ended",
+          items: [
+            {
+              id: "run-1",
+              index: "01",
+              title: "Run needs attention",
+              status: "Run ended",
+              time: "16:51:12",
+              summary: "Run ended",
+              raw: "Status: Run needs attention\nReason: Run ended\nRun: #1 of 5 · Ended at 16:51:12"
+            },
+            {
+              id: "run-2",
+              index: "02",
+              title: "Run needs attention",
+              status: "Run ended",
+              time: "16:52:48",
+              summary: "Run ended",
+              raw: "Status: Run needs attention\nReason: Run ended\nRun: #2 of 5 · Ended at 16:52:48"
+            },
+            {
+              id: "run-3",
+              index: "03",
+              title: "Run needs attention",
+              status: "Run ended",
+              time: "16:54:19",
+              summary: "Run ended",
+              raw: "Status: Run needs attention\nReason: Run ended\nRun: #3 of 5 · Ended at 16:54:19"
+            },
+            {
+              id: "run-4",
+              index: "04",
+              title: "Run needs attention",
+              status: "Run ended",
+              time: "16:56:03",
+              summary: "Run ended",
+              raw: "Status: Run needs attention\nReason: Run ended\nRun: #4 of 5 · Ended at 16:56:03"
+            },
+            {
+              id: "run-5",
+              index: "05",
+              title: "Run needs attention",
+              status: "Run ended",
+              time: "16:57:40",
+              summary: "Run ended",
+              raw: "Status: Run needs attention\nReason: Run ended\nRun: #5 of 5 · Ended at 16:57:40"
+            }
+          ]
+        },
+        single: {
+          mode: "single",
+          barTitle: "Run needs attention",
+          barPreview: "Permission denied: src/index.ts",
+          pillLabel: "1 run error",
+          popoverTitle: "Run needs attention",
+          countLabel: "1 error",
+          items: [
+            {
+              id: "run-single",
+              index: "01",
+              title: "Run needs attention",
+              status: "Run ended",
+              time: "16:57:40",
+              summary: "Permission denied: src/index.ts",
+              raw: "Permission denied: src/index.ts\n\nStatus: Run needs attention (Run ended)\nPath: src/index.ts\nEnded at: 16:57:40"
+            }
+          ]
+        },
+        ok: {
+          mode: "ok",
+          items: []
+        }
+      };
+
+      const data = CASES[activeCase];
+
+      // Elements
+      const transcriptEl = document.getElementById("transcript");
+      const noticeZone = document.getElementById("noticeZone");
+      const noticePopover = document.getElementById("noticePopover");
+      const noticeBar = document.getElementById("noticeBar");
+      const noticeTrigger = document.getElementById("noticeTrigger");
+      const barTitle = document.getElementById("barTitle");
+      const barPreview = document.getElementById("barPreview");
+      const barToggleBtn = document.getElementById("barToggleBtn");
+      const barMinimizeBtn = document.getElementById("barMinimizeBtn");
+      const noticePillRow = document.getElementById("noticePillRow");
+      const noticePill = document.getElementById("noticePill");
+      const pillLabel = document.getElementById("pillLabel");
+      const popoverTitle = document.getElementById("popoverTitle");
+      const popoverCount = document.getElementById("popoverCount");
+      const popoverBody = document.getElementById("popoverBody");
+      const keyLegend = document.getElementById("keyLegend");
+      const copyAllBtn = document.getElementById("copyAllBtn");
+      const copyAllLabel = document.getElementById("copyAllLabel");
+      const popoverMinimizeBtn = document.getElementById("popoverMinimizeBtn");
+      const popoverCloseBtn = document.getElementById("popoverCloseBtn");
+      const copyTranscriptBtn = document.getElementById("copyTranscriptBtn");
+      const composerForm = document.getElementById("composerForm");
+      const composerInput = document.getElementById("composerInput");
+      const sendBtn = document.getElementById("sendBtn");
+      const liveRegion = document.getElementById("liveRegion");
+
+      // State
+      const state = {
+        isOpen: false,
+        isTucked: false,
+        selectedIndex: 0,
+        expandedIds: new Set()
+      };
+
+      function announce(text) {
+        liveRegion.textContent = "";
+        requestAnimationFrame(() => {
+          liveRegion.textContent = text;
+        });
+      }
+
+      async function copyText(text) {
+        try {
+          if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+            return true;
+          }
+        } catch (_) {}
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          const ok = document.execCommand("copy");
+          document.body.removeChild(ta);
+          return ok;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function flashButtonCopied(btn, labelEl, originalText) {
+        btn.classList.add("is-copied");
+        if (labelEl) labelEl.textContent = "Copied";
+        clearTimeout(btn._copyTimer);
+        btn._copyTimer = setTimeout(() => {
+          btn.classList.remove("is-copied");
+          if (labelEl) labelEl.textContent = originalText;
+        }, 1500);
+      }
+
+      function escapeHtml(str) {
+        return str
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function renderPopoverContent() {
+        if (data.mode === "single") {
+          const item = data.items[0];
+          copyAllLabel.textContent = "Copy error";
+          popoverBody.innerHTML = `
+            <div class="single-card">
+              <div class="single-headline">
+                <span class="single-icon" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="8" cy="8" r="6"></circle>
+                    <path d="M8 5v3.4"></path>
+                    <circle cx="8" cy="11" r="0.6" fill="currentColor" stroke="none"></circle>
+                  </svg>
+                </span>
+                <div class="single-copy-col">
+                  <span class="single-title">${escapeHtml(item.title)} · ${escapeHtml(item.status)}</span>
+                  <span class="single-error-msg">${escapeHtml(item.summary)}</span>
+                </div>
+              </div>
+              <pre class="single-pre">${escapeHtml(item.raw)}</pre>
+            </div>
+          `;
+          keyLegend.innerHTML = `
+            <span class="key-item"><kbd class="kbd-hint">C</kbd> Copy</span>
+            <span class="key-item"><kbd class="kbd-hint">M</kbd> Collapse</span>
+            <span class="key-item"><kbd class="kbd-hint">Esc</kbd> Close</span>
+          `;
+          return;
+        }
+
+        copyAllLabel.textContent = "Copy all";
+        const listHtml = data.items
+          .map((item, idx) => {
+            const isSelected = idx === state.selectedIndex;
+            const isExpanded = state.expandedIds.has(item.id);
+            return `
+              <li class="run-item ${isSelected ? "is-selected" : ""} ${isExpanded ? "is-expanded" : ""}" data-index="${idx}" data-id="${item.id}">
+                <button
+                  type="button"
+                  class="run-row"
+                  data-row-index="${idx}"
+                  aria-expanded="${isExpanded ? "true" : "false"}"
+                >
+                  <span class="run-index" aria-hidden="true">${item.index}</span>
+                  <span class="run-main">
+                    <span class="run-top-line">
+                      <span class="run-label">${escapeHtml(item.title)}</span>
+                      <span class="run-status-tag">${escapeHtml(item.status)}</span>
+                    </span>
+                    <span class="run-sub-line">${escapeHtml(item.summary)}</span>
+                  </span>
+                  <span class="run-meta-right">
+                    <span class="run-time">${escapeHtml(item.time)}</span>
+                    <svg class="row-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M6.25 4.5L9.75 8l-3.5 3.5"></path>
+                    </svg>
+                  </span>
+                </button>
+                <div class="run-detail-wrap">
+                  <div class="run-detail-inner">
+                    <div class="run-detail-box">
+                      <pre class="run-raw-code">${escapeHtml(item.raw)}</pre>
+                      <div class="run-detail-footer">
+                        <span class="run-detail-note">Recorded at ${escapeHtml(item.time)}</span>
+                        <button type="button" class="ghost-btn" data-copy-index="${idx}">
+                          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="5.25" y="5.25" width="7.5" height="7.5" rx="1.5"></rect>
+                            <path d="M10.75 5.25V3.75a1.5 1.5 0 0 0-1.5-1.5h-5.5a1.5 1.5 0 0 0-1.5 1.5v5.5a1.5 1.5 0 0 0 1.5 1.5h1.5"></path>
+                          </svg>
+                          <span>Copy</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </li>
+            `;
+          })
+          .join("");
+
+        popoverBody.innerHTML = `<ul class="run-list" role="list">${listHtml}</ul>`;
+        keyLegend.innerHTML = `
+          <span class="key-item"><kbd class="kbd-hint">↑↓</kbd> Navigate</span>
+          <span class="key-item"><kbd class="kbd-hint">⏎</kbd> Inspect</span>
+          <span class="key-item"><kbd class="kbd-hint">C</kbd> Copy</span>
+          <span class="key-item"><kbd class="kbd-hint">Esc</kbd> Close</span>
+        `;
+      }
+
+      function syncNoticeUI(focusTarget) {
+        if (data.mode === "ok") {
+          noticeZone.hidden = true;
+          return;
+        }
+
+        noticeZone.hidden = false;
+        noticeBar.hidden = state.isTucked;
+        noticePillRow.hidden = !state.isTucked;
+
+        noticeBar.classList.toggle("is-open", state.isOpen);
+        noticePopover.classList.toggle("is-open", state.isOpen);
+        noticePopover.setAttribute("aria-hidden", state.isOpen ? "false" : "true");
+        noticeTrigger.setAttribute("aria-expanded", state.isOpen ? "true" : "false");
+        noticePill.setAttribute("aria-expanded", state.isOpen ? "true" : "false");
+
+        if (focusTarget === "popover") {
+          requestAnimationFrame(() => {
+            if (data.mode === "multi") {
+              focusRow(state.selectedIndex);
+            } else {
+              copyAllBtn.focus();
+            }
+          });
+        } else if (focusTarget === "anchor") {
+          requestAnimationFrame(() => {
+            if (state.isTucked) {
+              noticePill.focus();
+            } else {
+              noticeTrigger.focus();
+            }
+          });
+        }
+      }
+
+      function focusRow(index) {
+        const row = popoverBody.querySelector(`[data-row-index="${index}"]`);
+        if (row) {
+          row.focus({ preventScroll: false });
+          row.scrollIntoView({ block: "nearest" });
+        }
+      }
+
+      function updateSelectedRow(nextIndex, shouldFocus) {
+        if (data.mode !== "multi" || !data.items.length) return;
+        const max = data.items.length - 1;
+        state.selectedIndex = Math.max(0, Math.min(max, nextIndex));
+
+        const items = popoverBody.querySelectorAll(".run-item");
+        items.forEach((el, idx) => {
+          el.classList.toggle("is-selected", idx === state.selectedIndex);
+        });
+
+        if (shouldFocus) {
+          focusRow(state.selectedIndex);
+        }
+      }
+
+      function toggleRowExpand(index) {
+        const item = data.items[index];
+        if (!item) return;
+        state.selectedIndex = index;
+        if (state.expandedIds.has(item.id)) {
+          state.expandedIds.delete(item.id);
+        } else {
+          state.expandedIds.add(item.id);
+        }
+        renderPopoverContent();
+        focusRow(index);
+      }
+
+      function openPopover() {
+        if (data.mode === "ok") return;
+        state.isOpen = true;
+        renderPopoverContent();
+        syncNoticeUI("popover");
+        announce(`${data.popoverTitle} details opened`);
+      }
+
+      function closePopover(returnFocus) {
+        if (!state.isOpen) return;
+        state.isOpen = false;
+        syncNoticeUI(returnFocus ? "anchor" : null);
+        announce("Notification details closed");
+      }
+
+      function togglePopover() {
+        if (state.isOpen) {
+          closePopover(true);
+        } else {
+          openPopover();
+        }
+      }
+
+      function minimizeToPill() {
+        if (data.mode === "ok") return;
+        state.isOpen = false;
+        state.isTucked = true;
+        syncNoticeUI("anchor");
+        announce("Notification entry collapsed");
+      }
+
+      function copyItemByIndex(idx, btnEl) {
+        const item = data.items[idx];
+        if (!item) return;
+        copyText(item.raw).then(() => {
+          if (btnEl) {
+            const labelEl = btnEl.querySelector("span");
+            flashButtonCopied(btnEl, labelEl, "Copy");
+          }
+          announce("Copied error details");
+        });
+      }
+
+      function copyAllErrors() {
+        const text =
+          data.mode === "single"
+            ? data.items[0].summary
+            : data.items.map((it) => `[${it.index}] ${it.title} — ${it.status} (${it.time})`).join("\n");
+        copyText(text).then(() => {
+          flashButtonCopied(copyAllBtn, copyAllLabel, data.mode === "single" ? "Copy error" : "Copy all");
+          announce("Copied to clipboard");
+        });
+      }
+
+      // Initialize case data
+      if (data.mode !== "ok") {
+        barTitle.textContent = data.barTitle;
+        barPreview.textContent = data.barPreview;
+        barPreview.classList.toggle("is-mono", data.mode === "single");
+        barPreview.classList.toggle("hide-xs", data.mode === "multi");
+        pillLabel.textContent = data.pillLabel;
+        popoverTitle.textContent = data.popoverTitle;
+        popoverCount.textContent = data.countLabel;
+        renderPopoverContent();
+        syncNoticeUI(null);
+      }
+
+      // Event wiring for notification controls
+      noticeTrigger.addEventListener("click", togglePopover);
+      barToggleBtn.addEventListener("click", togglePopover);
+      barMinimizeBtn.addEventListener("click", minimizeToPill);
+      popoverMinimizeBtn.addEventListener("click", minimizeToPill);
+      popoverCloseBtn.addEventListener("click", () => closePopover(true));
+      copyAllBtn.addEventListener("click", copyAllErrors);
+
+      noticePill.addEventListener("click", () => {
+        state.isTucked = false;
+        openPopover();
+      });
+
+      // Delegated clicks inside popover list
+      popoverBody.addEventListener("click", (e) => {
+        const copyBtn = e.target.closest("[data-copy-index]");
+        if (copyBtn) {
+          e.stopPropagation();
+          const idx = Number(copyBtn.getAttribute("data-copy-index"));
+          copyItemByIndex(idx, copyBtn);
+          return;
+        }
+        const rowBtn = e.target.closest("[data-row-index]");
+        if (rowBtn) {
+          const idx = Number(rowBtn.getAttribute("data-row-index"));
+          toggleRowExpand(idx);
+        }
+      });
+
+      // Click outside popover closes it
+      document.addEventListener("pointerdown", (e) => {
+        if (!state.isOpen) return;
+        if (noticeZone.contains(e.target)) return;
+        closePopover(false);
+      });
+
+      // Copy assistant message
+      copyTranscriptBtn.addEventListener("click", () => {
+        const text = [...document.querySelectorAll(".msg-assistant li,.msg-assistant p")]
+          .map(element => element.textContent).join("\n");
+        copyText(text).then(() => {
+          const span = copyTranscriptBtn.querySelector("span");
+          flashButtonCopied(copyTranscriptBtn, span, "Copy");
+        });
+      });
+
+      // Composer auto-resize & send state
+      function syncComposerHeight() {
+        composerInput.style.height = "auto";
+        composerInput.style.height = Math.min(composerInput.scrollHeight, 116) + "px";
+        sendBtn.classList.toggle("is-ready", composerInput.value.trim().length > 0);
+      }
+
+      composerInput.addEventListener("input", syncComposerHeight);
+
+      composerInput.addEventListener("keydown", (e) => {
+        // ArrowUp at start of empty composer jumps smoothly to notification trigger
+        if (
+          e.key === "ArrowUp" &&
+          !e.shiftKey &&
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey &&
+          composerInput.value.length === 0 &&
+          data.mode !== "ok"
+        ) {
+          e.preventDefault();
+          if (state.isTucked) {
+            noticePill.focus();
+          } else {
+            noticeTrigger.focus();
+          }
+          return;
+        }
+
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          composerForm.requestSubmit();
+        }
+      });
+
+      composerForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (!composerInput.value.trim()) return;
+        composerInput.focus();
+      });
+
+      // Smooth keyboard navigation from notification anchor down to composer
+      [noticeTrigger, noticePill].forEach((el) => {
+        el.addEventListener("keydown", (e) => {
+          if (e.key === "ArrowDown" && !state.isOpen) {
+            e.preventDefault();
+            composerInput.focus();
+          } else if (e.key === "ArrowUp" && !state.isOpen) {
+            e.preventDefault();
+            if (state.isTucked) state.isTucked = false;
+            openPopover();
+          }
+        });
+      });
+
+      // Global keyboard shortcuts
+      document.addEventListener("keydown", (e) => {
+        if (data.mode === "ok") return;
+
+        const target = e.target;
+        const isTyping =
+          target &&
+          (target.tagName === "TEXTAREA" ||
+            target.tagName === "INPUT" ||
+            target.isContentEditable);
+
+        // Option+N or Ctrl+J toggles popover from anywhere
+        if ((e.altKey && e.code === "KeyN") || (e.ctrlKey && !e.metaKey && !e.altKey && e.code === "KeyJ")) {
+          e.preventDefault();
+          if (state.isTucked) {
+            state.isTucked = false;
+            openPopover();
+          } else {
+            togglePopover();
+          }
+          return;
+        }
+
+        if (state.isOpen) {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            closePopover(true);
+            return;
+          }
+
+          if (!isTyping) {
+            if (e.key === "m" || e.key === "M") {
+              e.preventDefault();
+              minimizeToPill();
+              return;
+            }
+
+            if (e.key === "c" || e.key === "C") {
+              e.preventDefault();
+              if (e.shiftKey || data.mode === "single") {
+                copyAllErrors();
+              } else {
+                const copyBtn = popoverBody.querySelector(`[data-copy-index="${state.selectedIndex}"]`);
+                copyItemByIndex(state.selectedIndex, copyBtn);
+              }
+              return;
+            }
+
+            if (data.mode === "multi") {
+              if (e.key === "ArrowDown" || e.key === "j" || e.key === "J") {
+                e.preventDefault();
+                updateSelectedRow((state.selectedIndex + 1) % data.items.length, true);
+                return;
+              }
+              if (e.key === "ArrowUp" || e.key === "k" || e.key === "K") {
+                e.preventDefault();
+                updateSelectedRow((state.selectedIndex - 1 + data.items.length) % data.items.length, true);
+                return;
+              }
+              if (e.key === "Home") {
+                e.preventDefault();
+                updateSelectedRow(0, true);
+                return;
+              }
+              if (e.key === "End") {
+                e.preventDefault();
+                updateSelectedRow(data.items.length - 1, true);
+                return;
+              }
+            }
+          }
+          return;
+        }
+
+        // Closed state shortcuts when not typing
+        if (!isTyping) {
+          if (e.key === "n" || e.key === "N") {
+            e.preventDefault();
+            if (state.isTucked) state.isTucked = false;
+            openPopover();
+          } else if (e.key === "m" || e.key === "M") {
+            e.preventDefault();
+            state.isTucked = !state.isTucked;
+            syncNoticeUI("anchor");
+          }
+        }
+      });
+
+      // Keep bottom of conversation visible on initial load
+      transcriptEl.scrollTop = transcriptEl.scrollHeight;
+    })();
+  </script>
+</body>
+</html>

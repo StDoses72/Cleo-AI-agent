@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cleo · Needs attention</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;font:13px -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;color:#eaeaec;background:#101012}
+body{margin:auto;padding:20px;max-width:1800px}
+header,nav,h2{display:flex;align-items:center;gap:6px}
+header{justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:18px}
+h1,h2{font-size:14px;font-weight:550;margin:0}
+h1 span,small{font-size:12px;color:#9d9da6;font-weight:400}
+nav{background:#1b1b1e;border-radius:9px;padding:3px}
+button{background:none;border:none;color:#ababaf;border-radius:6px;font:inherit;cursor:pointer;padding:6px 11px}
+button[aria-pressed=true],button:hover{color:white;background:#343438}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,338px),1fr));gap:12px}
+article{border:1px solid #323236;border-radius:13px;overflow:hidden;background:#161618}
+article:only-child{width:min(1100px,100%);margin:auto}
+h2{gap:10px;padding:14px 18px;border-bottom:1px solid #2b2b2e}
+b{color:#dbb773;font:600 12px ui-monospace,monospace}
+small{margin-left:auto}
+iframe{border:0;width:100%;height:clamp(505px,calc(100dvh - 175px),800px);display:block}
+footer{color:#9d9da6;font-size:12px;padding:13px 4px}
+@media(max-width:600px){body{padding:10px}button{padding:6px 9px}}
+</style>
+<header>
+<h1>Cleo <span> / Needs attention</span></h1>
+<nav id="view" aria-label="方案"><button>并排</button><button>A</button><button>B</button><button>C</button></nav>
+<nav id="scenario" aria-label="场景"><button>重复 5 次</button><button>单条报错</button><button>无报错</button></nav>
+</header>
+<main></main>
+<footer>点击提示查看详情。原型使用模拟数据，输入框不会发送消息。</footer>
+<script>
+const demos = [['inline','行内汇总','Astra'],['timeline','事件时间线','Claude'],['tray','底部浮层','Gemini Neon']];
+const selection = {view:0,scenario:0};
+function render(){
+  for(const [id,index] of Object.entries(selection)){
+    document.querySelectorAll('#'+id+' button').forEach((b,i)=>{
+      b.setAttribute('aria-pressed',i===index);
+      b.onclick=()=>{selection[id]=i;render()};
+    });
+  }
+  document.querySelector('main').innerHTML = demos.map(([url,title,name],i)=>selection.view && selection.view!==i+1 ? '' :
+    `<article><h2><b>${'ABC'[i]}</b>${title}<small>${name}</small></h2><iframe title="${title}" src="${url}.html?case=${['multi','single','ok'][selection.scenario]}"></iframe></article>`).join('');
+}
+render();
+</script>
+</html>

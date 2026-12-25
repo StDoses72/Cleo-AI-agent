@@ -1,0 +1,1360 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inspector</title>
+<style>
+  :root {
+    --bg: #161618;
+    --surface: #1d1d20;
+    --surface-2: #232327;
+    --border: rgba(255,255,255,0.08);
+    --border-strong: rgba(255,255,255,0.13);
+    --text: #ececea;
+    --text-2: #a2a2a8;
+    --text-3: #6f6f77;
+    --accent: #5e9cff;
+    --accent-soft: rgba(94,156,255,0.15);
+    --green: #4cc38a;
+    --green-soft: rgba(76,195,138,0.12);
+    --red: #e55353;
+    --red-soft: rgba(229,83,83,0.12);
+    --amber: #e5b567;
+    --row-h: 28px;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+    --mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 12px; -webkit-font-smoothing: antialiased; user-select: none; }
+  button, input, textarea { font-family: inherit; font-size: inherit; color: inherit; background: none; border: none; outline: none; }
+  button { cursor: pointer; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.22); }
+
+  .inspector { container-type: inline-size; container-name: insp; display: flex; flex-direction: column; width: 100%; height: 100vh; background: var(--bg); position: relative; }
+
+  /* Header */
+  .repo-header { display: flex; align-items: center; gap: 6px; height: 42px; padding: 0 10px 0 12px; flex-shrink: 0; border-bottom: 1px solid var(--border); background: var(--bg); position: relative; z-index: 30; }
+  .repo-switcher { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; height: 28px; padding: 0 7px; margin-left: -6px; border-radius: 6px; transition: background .12s; text-align: left; }
+  .repo-switcher:hover, .repo-switcher.open { background: rgba(255,255,255,0.06); }
+  .repo-icon { width: 20px; height: 20px; border-radius: 5px; display: flex; align-items: center; justify-content: center; background: rgba(94,156,255,0.16); color: #8bb8ff; flex-shrink: 0; }
+  .repo-name { font-weight: 600; font-size: 12.5px; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chev { color: var(--text-3); flex-shrink: 0; display: flex; transition: transform .15s; }
+  .repo-switcher.open .chev { transform: rotate(180deg); }
+  .icon-btn { width: 26px; height: 26px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: var(--text-2); flex-shrink: 0; transition: background .12s, color .12s; }
+  .icon-btn:hover { background: rgba(255,255,255,0.07); color: var(--text); }
+  .icon-btn:active { background: rgba(255,255,255,0.11); }
+  .spin { animation: spin .65s cubic-bezier(.4,0,.2,1); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .repo-menu { position: absolute; top: 39px; left: 10px; right: 10px; max-width: 320px; background: #232327; border: 1px solid rgba(255,255,255,0.12); border-radius: 9px; box-shadow: 0 12px 32px rgba(0,0,0,0.5), 0 2px 6px rgba(0,0,0,0.3); padding: 4px; display: none; z-index: 50; }
+  .repo-menu.show { display: block; }
+  .menu-caption { font-size: 10.5px; color: var(--text-3); padding: 5px 8px 4px; }
+  .repo-opt { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border-radius: 6px; text-align: left; }
+  .repo-opt:hover { background: rgba(255,255,255,0.07); }
+  .repo-opt-main { flex: 1; min-width: 0; }
+  .repo-opt-title { font-size: 12px; font-weight: 500; color: var(--text); }
+  .repo-opt-sub { font-size: 10.5px; color: var(--text-2); margin-top: 1px; }
+  .repo-opt-tag { font-size: 10px; color: var(--text-3); padding: 1px 5px; border-radius: 4px; background: rgba(255,255,255,0.05); }
+  .repo-check { width: 14px; color: var(--accent); display: flex; }
+
+  /* Tabs */
+  .tabs { display: flex; align-items: center; gap: 16px; height: 33px; padding: 0 12px; border-bottom: 1px solid var(--border); flex-shrink: 0; background: var(--bg); }
+  .tab { height: 100%; display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); position: relative; padding: 0 1px; transition: color .12s; }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--text); font-weight: 500; }
+  .tab.active::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 2px 2px 0 0; background: var(--accent); }
+  .tab-count { font-size: 10px; line-height: 15px; min-width: 16px; padding: 0 4px; text-align: center; border-radius: 8px; background: rgba(255,255,255,0.08); color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .tab-spacer { flex: 1; }
+  .sync-hint { font-size: 10.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+
+  /* Graph view */
+  .view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .view.hidden { display: none; }
+  .graph-toolbar { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px; flex-shrink: 0; }
+  .search-box { flex: 1; min-width: 0; height: 25px; display: flex; align-items: center; gap: 5px; padding: 0 7px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; transition: border-color .12s; }
+  .search-box:focus-within { border-color: rgba(94,156,255,0.45); }
+  .search-box svg { color: var(--text-3); flex-shrink: 0; }
+  .search-box input { flex: 1; min-width: 0; font-size: 11.5px; color: var(--text); }
+  .search-box input::placeholder { color: var(--text-3); }
+  .search-clear { color: var(--text-3); display: flex; padding: 1px; border-radius: 3px; }
+  .search-clear:hover { color: var(--text); }
+
+  .graph-split { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .graph-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; position: relative; }
+  .graph-canvas { position: relative; width: 100%; }
+  .graph-svg-edges, .graph-svg-nodes { position: absolute; top: 0; left: 0; pointer-events: none; overflow: visible; }
+  .graph-svg-edges { z-index: 0; }
+  .graph-svg-nodes { z-index: 3; }
+  .graph-rows { position: relative; z-index: 2; }
+  .graph-row { height: var(--row-h); display: flex; align-items: center; position: relative; cursor: pointer; padding-right: 9px; }
+  .graph-row::before { content: ''; position: absolute; left: 4px; right: 4px; top: 1px; bottom: 1px; border-radius: 6px; background: transparent; transition: background .08s; z-index: -1; }
+  .graph-row:hover::before { background: rgba(255,255,255,0.045); }
+  .graph-row.selected::before { background: rgba(94,156,255,0.15); box-shadow: inset 0 0 0 1px rgba(94,156,255,0.18); }
+  .graph-row.flash::before { animation: flash 1.2s ease-out; }
+  @keyframes flash { 0% { background: rgba(94,156,255,0.35); } 100% { background: rgba(94,156,255,0.15); } }
+  .row-gutter { flex-shrink: 0; height: 100%; }
+  .row-title { flex: 1; min-width: 0; font-size: 12px; color: #dcdce0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1; }
+  .graph-row.selected .row-title { color: #fff; }
+  .row-refs { display: flex; align-items: center; gap: 3px; flex-shrink: 1; min-width: 0; overflow: hidden; margin-left: 6px; }
+  .ref-pill { display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 5px; border-radius: 4px; font-size: 10px; line-height: 1; white-space: nowrap; max-width: 108px; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+  .ref-pill svg { flex-shrink: 0; }
+  .ref-head { background: rgba(94,156,255,0.24); color: #a8cbff; font-weight: 600; letter-spacing: 0.01em; }
+  .ref-branch-main { background: rgba(94,156,255,0.13); color: #8bb8ff; }
+  .ref-branch { background: rgba(76,195,138,0.13); color: #67d6a3; }
+  .ref-branch-other { background: rgba(165,135,255,0.13); color: #b9a3ff; }
+  .ref-tag { background: rgba(229,181,103,0.14); color: #ecc37a; }
+  .row-sha { font-family: var(--mono); font-size: 10.5px; color: #82828b; margin-left: 7px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+  .graph-row.selected .row-sha { color: #b8d3ff; }
+
+  .load-footer { padding: 10px 12px 14px; display: flex; justify-content: center; }
+  .load-btn { display: flex; align-items: center; justify-content: center; gap: 6px; height: 27px; padding: 0 13px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border-strong); color: var(--text-2); font-size: 11.5px; transition: all .12s; }
+  .load-btn:hover { color: var(--text); background: var(--surface-2); border-color: rgba(255,255,255,0.2); }
+  .load-btn:disabled { opacity: .7; cursor: default; }
+  .end-note { font-size: 10.5px; color: var(--text-3); text-align: center; padding: 8px 0 4px; }
+  .mini-spinner { width: 11px; height: 11px; border: 1.5px solid rgba(255,255,255,0.2); border-top-color: var(--text-2); border-radius: 50%; animation: rot .7s linear infinite; }
+  @keyframes rot { to { transform: rotate(360deg); } }
+
+  /* Empty & placeholder states */
+  .empty-state { height: 100%; min-height: 190px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px 20px; color: var(--text-2); }
+  .empty-art { width: 64px; height: 52px; margin-bottom: 12px; opacity: .9; }
+  .empty-title { font-size: 12.5px; font-weight: 500; color: var(--text); margin-bottom: 5px; }
+  .empty-sub { font-size: 11px; color: var(--text-3); line-height: 1.55; max-width: 220px; }
+  .empty-action { margin-top: 12px; height: 26px; padding: 0 11px; border-radius: 6px; background: rgba(94,156,255,0.14); color: #8bb8ff; font-size: 11.5px; border: 1px solid rgba(94,156,255,0.25); }
+  .empty-action:hover { background: rgba(94,156,255,0.22); }
+
+  /* Splitter */
+  .splitter { height: 5px; flex-shrink: 0; cursor: row-resize; background: var(--surface); border-top: 1px solid var(--border); position: relative; display: flex; align-items: center; justify-content: center; }
+  .splitter::after { content: ''; width: 26px; height: 3px; border-radius: 2px; background: rgba(255,255,255,0.14); transition: background .12s; }
+  .splitter:hover::after, .splitter.dragging::after { background: rgba(94,156,255,0.6); }
+
+  /* Detail panel */
+  .detail { flex-shrink: 0; background: var(--surface); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .detail-head { padding: 8px 11px 7px; flex-shrink: 0; }
+  .detail-top { display: flex; align-items: center; gap: 5px; min-width: 0; margin-bottom: 5px; }
+  .lane-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .sha-chip { font-family: var(--mono); font-size: 11px; color: #b9c8e8; background: rgba(255,255,255,0.05); border: 1px solid var(--border); padding: 1px 5px; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+  .sha-chip:hover { background: rgba(255,255,255,0.1); color: #fff; }
+  .detail-refs { display: flex; align-items: center; gap: 3px; min-width: 0; overflow: hidden; flex: 1; }
+  .detail-time { font-size: 10.5px; color: var(--text-3); flex-shrink: 0; margin-left: auto; }
+  .detail-title { font-size: 12.5px; font-weight: 600; color: var(--text); line-height: 1.35; margin-bottom: 5px; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; user-select: text; }
+  .detail-meta { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-2); min-width: 0; }
+  .avatar { width: 17px; height: 17px; border-radius: 50%; font-size: 9px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .meta-author { color: #d0d0d5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 90px; }
+  .meta-sep { color: var(--text-3); }
+  .meta-date { color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .parents-wrap { margin-left: auto; display: flex; align-items: center; gap: 3px; flex-shrink: 0; font-size: 10px; color: var(--text-3); }
+  .parent-btn { font-family: var(--mono); font-size: 10px; color: #9ab8e8; padding: 1px 4px; border-radius: 3px; background: rgba(94,156,255,0.08); }
+  .parent-btn:hover { background: rgba(94,156,255,0.2); color: #cfe2ff; }
+
+  .detail-body { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border); padding-bottom: 6px; user-select: text; }
+  .detail-msg { padding: 6px 11px; font-size: 11px; color: var(--text-2); line-height: 1.5; white-space: pre-line; border-bottom: 1px solid rgba(255,255,255,0.05); }
+  .files-bar { position: sticky; top: 0; z-index: 4; background: var(--surface); display: flex; align-items: center; gap: 8px; padding: 6px 11px; font-size: 11px; color: var(--text-2); border-bottom: 1px solid rgba(255,255,255,0.05); }
+  .files-bar b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .diff-stat { display: flex; align-items: center; gap: 5px; margin-left: auto; font-family: var(--mono); font-size: 10px; font-variant-numeric: tabular-nums; }
+  .stat-add { color: #5ad394; }
+  .stat-del { color: #f27d7d; }
+  .stat-blocks { display: flex; gap: 1.5px; }
+  .stat-blocks i { width: 4px; height: 8px; border-radius: 1px; background: rgba(255,255,255,0.1); display: block; }
+  .stat-blocks i.g { background: #3cb87c; }
+  .stat-blocks i.r { background: #d95757; }
+  .text-btn { font-size: 10.5px; color: #8bb8ff; padding: 2px 4px; border-radius: 4px; white-space: nowrap; }
+  .text-btn:hover { background: rgba(94,156,255,0.12); }
+
+  .file-item { border-bottom: 1px solid rgba(255,255,255,0.04); }
+  .file-row { display: flex; align-items: center; gap: 6px; padding: 5px 11px; cursor: pointer; min-width: 0; transition: background .1s; }
+  .file-row:hover { background: rgba(255,255,255,0.04); }
+  .file-chev { color: var(--text-3); display: flex; flex-shrink: 0; transition: transform .12s; }
+  .file-item.open .file-chev { transform: rotate(90deg); }
+  .file-badge { font-size: 10px; font-weight: 600; width: 14px; text-align: center; flex-shrink: 0; }
+  .fb-m { color: var(--amber); } .fb-a { color: var(--green); } .fb-d { color: var(--red); }
+  .file-name { font-size: 11.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; max-width: 62%; }
+  .file-dir { font-size: 10.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; direction: rtl; text-align: left; }
+  .file-nums { font-family: var(--mono); font-size: 10px; flex-shrink: 0; display: flex; gap: 5px; }
+  .stage-btn { width: 19px; height: 19px; border-radius: 4px; display: flex; align-items: center; justify-content: center; color: var(--text-2); border: 1px solid var(--border); background: rgba(255,255,255,0.03); flex-shrink: 0; }
+  .stage-btn:hover { color: #fff; background: rgba(94,156,255,0.2); border-color: rgba(94,156,255,0.35); }
+
+  .diff-box { background: #151517; border-top: 1px solid rgba(255,255,255,0.05); font-family: var(--mono); font-size: 10.5px; line-height: 1.55; overflow-x: auto; user-select: text; }
+  .diff-hunk { padding: 3px 9px; color: #8f9bb8; background: rgba(94,156,255,0.06); font-size: 10px; white-space: nowrap; }
+  .diff-line { display: flex; white-space: pre; min-width: max-content; padding-right: 10px; }
+  .diff-line .ln { width: 25px; flex-shrink: 0; text-align: right; padding-right: 6px; color: #5d5d66; user-select: none; }
+  .diff-line .sign { width: 13px; flex-shrink: 0; text-align: center; color: var(--text-3); user-select: none; }
+  .diff-line .code { color: #cfcfd4; font-family: var(--mono); }
+  .diff-line.add { background: rgba(52,199,123,0.11); }
+  .diff-line.add .sign, .diff-line.add .code { color: #79e2ad; }
+  .diff-line.add .ln { color: rgba(110,220,160,0.5); }
+  .diff-line.del { background: rgba(229,83,83,0.11); }
+  .diff-line.del .sign, .diff-line.del .code { color: #f59a9a; }
+  .diff-line.del .ln { color: rgba(240,120,120,0.5); }
+
+  .reviews { padding: 7px 11px 2px; display: flex; flex-direction: column; gap: 5px; }
+  .review-card { background: rgba(94,156,255,0.07); border: 1px solid rgba(94,156,255,0.16); border-radius: 6px; padding: 5px 8px; font-size: 11px; }
+  .review-head { display: flex; align-items: center; gap: 5px; color: var(--text-3); font-size: 10px; margin-bottom: 2px; }
+  .review-head b { color: #a9c9ff; font-weight: 500; }
+  .review-text { color: var(--text); line-height: 1.45; word-break: break-word; }
+
+  .review-bar { flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-top: 1px solid var(--border); background: var(--surface); }
+  .review-bar input { flex: 1; min-width: 0; height: 26px; padding: 0 9px; border-radius: 6px; background: #151518; border: 1px solid var(--border); font-size: 11.5px; color: var(--text); }
+  .review-bar input:focus { border-color: rgba(94,156,255,0.45); }
+  .review-bar input::placeholder { color: var(--text-3); }
+  .send-btn { height: 26px; padding: 0 10px; border-radius: 6px; font-size: 11px; font-weight: 500; background: rgba(94,156,255,0.18); color: #9cc5ff; border: 1px solid rgba(94,156,255,0.25); flex-shrink: 0; transition: all .12s; }
+  .send-btn:hover:not(:disabled) { background: rgba(94,156,255,0.28); }
+  .send-btn:disabled { opacity: .38; cursor: default; }
+
+  /* Changes view */
+  .changes-bar { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px; flex-shrink: 0; font-size: 11px; color: var(--text-2); }
+  .branch-chip { display: inline-flex; align-items: center; gap: 4px; color: #8bb8ff; background: rgba(94,156,255,0.12); padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 500; }
+  .changes-list { flex: 1; min-height: 0; overflow-y: auto; }
+  .group-head { display: flex; align-items: center; justify-content: space-between; padding: 7px 11px 4px; font-size: 11px; color: var(--text-2); position: sticky; top: 0; background: var(--bg); z-index: 2; }
+  .group-head b { color: var(--text); font-weight: 600; margin-left: 3px; }
+  .commit-composer { flex-shrink: 0; padding: 8px 10px 10px; border-top: 1px solid var(--border); background: var(--surface); }
+  .composer-input { width: 100%; height: 29px; padding: 0 9px; background: #141416; border: 1px solid var(--border-strong); border-radius: 6px; font-size: 12px; color: var(--text); }
+  .composer-input:focus { border-color: rgba(94,156,255,0.5); }
+  .composer-input::placeholder { color: var(--text-3); }
+  .composer-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; gap: 8px; }
+  .composer-hint { font-size: 10.5px; color: var(--text-3); }
+  .primary-btn { height: 27px; padding: 0 13px; border-radius: 6px; background: #2f73e8; color: #fff; font-size: 11.5px; font-weight: 500; box-shadow: inset 0 0.5px 0 rgba(255,255,255,0.2); }
+  .primary-btn:hover:not(:disabled) { background: #3b80f5; }
+  .primary-btn:disabled { background: rgba(255,255,255,0.08); color: var(--text-3); box-shadow: none; cursor: default; }
+
+  /* Toast */
+  .toast { position: absolute; left: 50%; bottom: 18px; transform: translate(-50%, 12px); background: #2a2a2f; color: var(--text); border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 8px 24px rgba(0,0,0,0.45); padding: 6px 12px; border-radius: 7px; font-size: 11.5px; opacity: 0; pointer-events: none; transition: all .2s ease; white-space: nowrap; z-index: 100; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  @container insp (max-width: 320px) {
+    .ref-pill { max-width: 66px; font-size: 9.5px; padding: 0 4px; }
+    .row-sha { font-size: 10px; margin-left: 5px; }
+    .meta-author { max-width: 58px; }
+    .meta-date { font-size: 10px; }
+    .file-dir { display: none; }
+    .file-name { max-width: none; flex: 1; }
+    .diff-line .ln { width: 21px; padding-right: 4px; }
+  }
+</style>
+</head>
+<body>
+<div class="inspector" id="inspector">
+  <header class="repo-header">
+    <button class="repo-switcher" id="repoSwitcher" title="切换仓库">
+      <span class="repo-icon" id="repoIcon"></span>
+      <span class="repo-name" id="repoName">Cleo-AI-agent</span>
+      <span class="chev" id="repoChev"></span>
+    </button>
+    <button class="icon-btn" id="refreshBtn" title="刷新仓库状态"></button>
+    <div class="repo-menu" id="repoMenu"></div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab" data-tab="changes" id="tabChanges">Changes <span class="tab-count" id="changesCount">6</span></button>
+    <button class="tab active" data-tab="graph" id="tabGraph">Git Graph</button>
+    <div class="tab-spacer"></div>
+    <span class="sync-hint" id="syncHint"></span>
+  </nav>
+
+  <section class="view hidden" id="changesView">
+    <div class="changes-bar">
+      <span class="branch-chip" id="changesBranch"></span>
+      <span id="changesSummary"></span>
+      <div class="tab-spacer"></div>
+      <button class="text-btn" id="stageAllBtn">全部暂存</button>
+    </div>
+    <div class="changes-list" id="changesList"></div>
+    <div class="commit-composer">
+      <input class="composer-input" id="commitInput" placeholder="提交说明（例如：fix: 修复侧栏选中态）" maxlength="120">
+      <div class="composer-foot">
+        <span class="composer-hint" id="composerHint"></span>
+        <button class="primary-btn" id="commitBtn" disabled>提交</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="graphView">
+    <div class="graph-split" id="graphSplit">
+      <div class="graph-toolbar">
+        <div class="search-box">
+          <span id="searchIcon"></span>
+          <input id="searchInput" type="text" placeholder="筛选提交标题、SHA 或作者" autocomplete="off">
+          <button class="search-clear" id="searchClear" style="display:none" title="清除筛选"></button>
+        </div>
+        <button class="icon-btn" id="gotoHeadBtn" title="定位到 HEAD"></button>
+      </div>
+      <div class="graph-scroll" id="graphScroll">
+        <div id="graphContent"></div>
+      </div>
+    </div>
+    <div class="splitter" id="splitter" title="拖动调整详情区高度 · 双击恢复默认"></div>
+    <div class="detail" id="detailPanel"></div>
+  </section>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var ICONS = {
+    chevDown: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>',
+    chevRight: '<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>',
+    refresh: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.61-3.89"/><path d="M13.5 2.5v3h-3"/></svg>',
+    repo: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.5" cy="3.5" r="1.8"/><circle cx="11.5" cy="5" r="1.8"/><circle cx="4.5" cy="12.5" r="1.8"/><path d="M4.5 5.3v5.4M11.5 6.8c0 3-7 2.4-7 4"/></svg>',
+    branch: '<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.5" cy="3.5" r="1.8"/><circle cx="11.5" cy="5" r="1.8"/><circle cx="4.5" cy="12.5" r="1.8"/><path d="M4.5 5.3v5.4M11.5 6.8c0 3-7 2.4-7 4"/></svg>',
+    tag: '<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.5V3a1 1 0 0 1 1-1h5.5L14 7.5 8.5 13 2 8.5z"/><circle cx="5.2" cy="5.2" r=".9" fill="currentColor" stroke="none"/></svg>',
+    search: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5L14 14"/></svg>',
+    close: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>',
+    crosshair: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="4.5"/><circle cx="8" cy="8" r="1" fill="currentColor"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2"/></svg>',
+    plus: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg>',
+    minus: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 8h9"/></svg>',
+    check: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"/></svg>',
+    arrowDown: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M4 9l4 4 4-4"/></svg>'
+  };
+
+  var LANE_COLORS = ['#5e9cff', '#b983f5', '#4cc38a', '#e5a355', '#e5678b'];
+  var ROW_H = 28, LANE_W = 13, GUTTER_PAD = 10, LANE_COUNT = 3;
+  var GUTTER_W = GUTTER_PAD * 2 + (LANE_COUNT - 1) * LANE_W;
+
+  var AUTHORS = [
+    { name: '林澈', short: '澈', bg: 'rgba(94,156,255,0.22)', fg: '#9cc5ff' },
+    { name: '周雨桐', short: '桐', bg: 'rgba(185,131,245,0.22)', fg: '#cfa9ff' },
+    { name: '陈默', short: '默', bg: 'rgba(76,195,138,0.2)', fg: '#7addad' },
+    { name: 'Ava Chen', short: 'AC', bg: 'rgba(229,163,85,0.22)', fg: '#f0c384' },
+    { name: '苏黎', short: '黎', bg: 'rgba(229,103,139,0.2)', fg: '#f29bb5' }
+  ];
+
+  // Diff templates: compact [type, text] lines; type ' ' context, '-' before, '+' after
+  var HUNKS = [
+    { hunk: '@@ -38,7 +38,7 @@ struct InspectorContainerView', lines: [
+      [' ', '    private var borderColor: Color {'],
+      ['-', '        Color.white.opacity(0.06)'],
+      ['+', '        Color.white.opacity(0.08)'],
+      [' ', '    }'],
+      [' ', '    var body: some View {'],
+      ['-', '        content.padding(.horizontal, 8)'],
+      ['+', '        content.padding(.horizontal, 10)'],
+      [' ', '    }']
+    ]},
+    { hunk: '@@ -112,9 +112,11 @@ final class FilePickerController', lines: [
+      [' ', '    func updateFilter(_ query: String) {'],
+      ['-', '        filterTask?.cancel()'],
+      ['-', '        items = store.allItems'],
+      ['+', '        filterTask = Task { [weak self] in'],
+      ['+', '            try? await Task.sleep(nanoseconds: 120_000_000)'],
+      ['+', '            guard !Task.isCancelled, let self else { return }'],
+      ['+', '            self.items = await self.store.match(query)'],
+      ['+', '        }'],
+      [' ', '    }']
+    ]},
+    { hunk: '@@ -64,6 +64,10 @@ extension GraphLayout', lines: [
+      [' ', '    mutating func assignLane(for commit: Commit) -> Int {'],
+      [' ', '        let lane = nextAvailableLane(from: commit.row)'],
+      ['+', '        activeLanes[lane] = commit.expectedParents'],
+      ['+', '        if commit.isMerge {'],
+      ['+', '            reserveSecondaryLane(commit)'],
+      ['+', '        }'],
+      [' ', '        return lane'],
+      [' ', '    }']
+    ]},
+    { hunk: '@@ -14,7 +14,8 @@ func handleKeyEquivalent(_ event: NSEvent)', lines: [
+      [' ', '    if event.modifierFlags.contains(.command) {'],
+      [' ', '        return handleCommandShortcut(event)'],
+      [' ', '    }'],
+      ['-', '    return false'],
+      ['+', '    // 支持方向键在未提交分支间移动选择'],
+      ['+', '    return moveSelectionIfNeeded(with: event.keyCode)'],
+      [' ', '}']
+    ]},
+    { hunk: '@@ -3,6 +3,14 @@ All notable changes to Cleo will be documented here.', lines: [
+      [' ', '## [Unreleased]'],
+      [' ', ''],
+      ['+', '## [1.0.4] - 2026-12-23'],
+      ['+', ''],
+      ['+', '### Fixed'],
+      ['+', '- 修复窄侧栏下文件列表横向溢出的问题'],
+      ['+', '- 改进 Inspector 切换仓库时的状态清理'],
+      ['+', ''],
+      [' ', '## [1.0.3] - 2026-12-16'],
+      [' ', '- 稳定性与性能改进']
+    ]},
+    { hunk: '@@ -1,7 +1,7 @@', lines: [
+      [' ', 'MARKETING_NAME = Cleo'],
+      ['-', 'MARKETING_VERSION = 1.0.3'],
+      ['-', 'CURRENT_PROJECT_VERSION = 104'],
+      ['+', 'MARKETING_VERSION = 1.0.4'],
+      ['+', 'CURRENT_PROJECT_VERSION = 105'],
+      [' ', 'SWIFT_VERSION = 6.0'],
+      [' ', 'CODE_SIGN_STYLE = Automatic']
+    ]},
+    { hunk: '@@ -21,8 +21,8 @@', lines: [
+      [' ', '"inspector.graph.empty" = "暂无提交记录";'],
+      ['-', '"inspector.picker.hint" = "输入文件名跳转";'],
+      ['+', '"inspector.picker.hint" = "输入关键词模糊匹配文件…";'],
+      [' ', '"inspector.changes.staged" = "已暂存更改";'],
+      ['-', '"inspector.review.placeholder" = "评论";'],
+      ['+', '"inspector.review.placeholder" = "添加审阅意见…";']
+    ]},
+    { hunk: '@@ -48,6 +48,13 @@ final class PickerFilterTests: XCTestCase {', lines: [
+      [' ', '    func testPrefixMatchRanksHigher() {'],
+      [' ', '        XCTAssertEqual(rank("insp"), 1)'],
+      [' ', '    }'],
+      ['+', ''],
+      ['+', '    func testNarrowSidebarKeepsSelectionVisible() {'],
+      ['+', '        let layout = makeLayout(width: 280)'],
+      ['+', '        XCTAssertGreaterThan(layout.selectedFrame.minX, 0)'],
+      ['+', '        XCTAssertLessThan(layout.selectedFrame.maxX, 280)'],
+      ['+', '    }']
+    ]},
+    { hunk: '@@ -9,8 +9,8 @@ struct DiffRowStyle {', lines: [
+      [' ', '    static let contextLineHeight: CGFloat = 18'],
+      ['-', '    static let addBackground = Color.green.opacity(0.08)'],
+      ['-', '    static let delBackground = Color.red.opacity(0.08)'],
+      ['+', '    static let addBackground = Color.green.opacity(0.11)'],
+      ['+', '    static let delBackground = Color.red.opacity(0.11)'],
+      [' ', '    static let gutterWidth: CGFloat = 38']
+    ]}
+  ];
+
+  var FILE_POOL = [
+    ['Sources/Cleo/Inspector/InspectorView.swift', 0],
+    ['Sources/Cleo/Picker/FilePickerController.swift', 1],
+    ['Sources/Cleo/Git/GraphLayout.swift', 2],
+    ['Sources/Cleo/Input/KeyboardRouter.swift', 3],
+    ['CHANGELOG.md', 4],
+    ['Support/version.xcconfig', 5],
+    ['Resources/zh-Hans.lproj/Localizable.strings', 6],
+    ['Tests/CleoTests/PickerFilterTests.swift', 7],
+    ['Sources/Cleo/Diff/DiffRowView.swift', 8],
+    ['Sources/Cleo/Inspector/CommitDetailView.swift', 0],
+    ['Sources/Cleo/Git/GitBridge.swift', 2],
+    ['Sources/Cleo/Picker/PickerRanking.swift', 1]
+  ];
+
+  function buildFiles(seed, count) {
+    var files = [];
+    var used = {};
+    for (var i = 0; i < count; i++) {
+      var idx = (seed * 3 + i * 5 + 1) % FILE_POOL.length;
+      while (used[idx]) idx = (idx + 1) % FILE_POOL.length;
+      used[idx] = true;
+      var path = FILE_POOL[idx][0];
+      var h = HUNKS[(FILE_POOL[idx][1] + seed + i) % HUNKS.length];
+      var parts = path.split('/');
+      var name = parts.pop();
+      var dir = parts.join('/');
+      var lines = [];
+      var adds = 0, dels = 0, o = 10 + (seed % 20), n = o;
+      for (var k = 0; k < h.lines.length; k++) {
+        var t = h.lines[k][0], s = h.lines[k][1];
+        if (t === '-') { lines.push({ t: '-', o: o++, n: null, s: s }); dels++; }
+        else if (t === '+') { lines.push({ t: '+', o: null, n: n++, s: s }); adds++; }
+        else { lines.push({ t: ' ', o: o++, n: n++, s: s }); }
+      }
+      files.push({ name: name, dir: dir, path: path, status: i === count - 1 && seed % 3 === 0 ? 'A' : 'M', adds: adds, dels: dels, hunk: h.hunk, lines: lines });
+    }
+    return files;
+  }
+
+  var fullBodyMessages = {
+    a81efe6: '将 feat/picker 的键盘导航与 Inspector 窄宽度适配合入 main。\n包含签名验证与回归测试，CI 全部通过。',
+    f90ec4a: '发布 Cleo 1.0.4：\n- 修复 Inspector 切换仓库后的状态残留\n- 文件选择器支持模糊搜索与频率排序\n- 大文件差异视图性能优化',
+    e5b91c0: '实现基于子序列匹配的模糊搜索，并按最近打开频率加权排序。\n快捷键 ⌘P 唤起面板，方向键可直接切换候选。'
+  };
+
+  function makeCommit(sha, lane, title, authorIdx, time, date, parents, extra) {
+    var seed = parseInt(sha.slice(0, 4), 16) % 97;
+    var files = (extra && extra.files) || buildFiles(seed, (extra && extra.fileCount) || (3 + seed % 4));
+    return {
+      sha: sha, lane: lane, title: title, parents: parents || [],
+      author: AUTHORS[authorIdx % AUTHORS.length],
+      relTime: time, date: date,
+      body: (extra && extra.body) !== undefined ? extra.body : (fullBodyMessages[sha] || ''),
+      refs: (extra && extra.refs) || [],
+      files: files,
+      root: !parents || parents.length === 0
+    };
+  }
+
+  function buildCleoCommits() {
+    return [
+      makeCommit('a81efe6', 0, 'Merge pull request #314', 0, '12 分钟前', '2026-12-24 14:32', ['8c41d0e', 'f90ec4a'], { refs: [{t:'head',label:'HEAD'}, {t:'main',label:'main'}], fileCount: 4 }),
+      makeCommit('c31f7b2', 1, 'test(release): 补充安装包签名校验用例', 3, '28 分钟前', '2026-12-24 14:16', ['f90ec4a']),
+      makeCommit('e5b91c0', 2, 'feat(picker): 支持模糊搜索最近打开的文件', 1, '41 分钟前', '2026-12-24 14:03', ['b7d04e9'], { refs: [{t:'branch',label:'feat/picker'}], fileCount: 4 }),
+      makeCommit('f90ec4a', 1, 'Release Cleo v1.0.4', 0, '1 小时前', '2026-12-24 13:38', ['8c41d0e'], { refs: [{t:'tag',label:'v1.0.4'}], fileCount: 2, files: buildFiles(5, 2) }),
+      makeCommit('8c41d0e', 0, 'Merge pull request #312 from cleo/fix-diff', 0, '1 小时前', '2026-12-24 13:20', ['6d2a8f4', '3c8e5b1']),
+      makeCommit('b7d04e9', 2, 'fix(picker): 修复窄侧栏下列表溢出与滚动抖动', 1, '2 小时前', '2026-12-24 12:47', ['4a6f1c8']),
+      makeCommit('3c8e5b1', 1, 'perf(diff): 大文件差异视图虚拟滚动优化', 4, '2 小时前', '2026-12-24 12:19', ['91f0a3c']),
+      makeCommit('4a6f1c8', 2, 'feat(picker): 添加最近使用频率权重排序', 2, '3 小时前', '2026-12-24 11:52', ['91f0a3c']),
+      makeCommit('91f0a3c', 0, 'Merge pull request #311 from cleo/refactor-controls', 0, '3 小时前', '2026-12-24 11:30', ['5b2e9d0', 'd40c8a6']),
+      makeCommit('d40c8a6', 1, 'refactor(ui): 统一检查器按钮与分段控件间距', 3, '4 小时前', '2026-12-24 10:58', ['5b2e9d0']),
+      makeCommit('5b2e9d0', 0, 'fix(memory): 修复历史索引重复写入问题', 2, '昨天 19:14', '2026-12-23 19:14', ['2b6c904']),
+      makeCommit('2b6c904', 0, 'feat(computer): 增加窗口焦点恢复兜底逻辑', 0, '昨天 18:02', '2026-12-23 18:02', ['7e4d1f9']),
+      makeCommit('7e4d1f9', 0, 'docs: 更新快捷键说明与故障排查文档', 4, '昨天 16:45', '2026-12-23 16:45', ['9c3b8e2']),
+      makeCommit('9c3b8e2', 0, 'Merge pull request #310 from cleo/term-esc', 3, '昨天 15:30', '2026-12-23 15:30', ['0a5f6d3', 'c4e18f2']),
+      makeCommit('0a5f6d3', 0, 'chore(deps): 升级 Swift 依赖与构建脚本', 0, '昨天 14:11', '2026-12-23 14:11', ['6f1a09b']),
+      makeCommit('c4e18f2', 1, 'fix(terminal): 处理 zsh 提示符转义序列残留', 2, '昨天 11:26', '2026-12-23 11:26', ['6f1a09b']),
+
+      // Page 2
+      makeCommit('6f1a09b', 0, "Merge branch 'release/v1.0.3' 发布收尾", 0, '2 天前', '2026-12-22 18:40', ['3a9d5e1'], { refs: [{t:'tag',label:'v1.0.3'}] }),
+      makeCommit('3a9d5e1', 0, 'Merge pull request #309 from cleo/mcp-bridge', 0, '2 天前', '2026-12-22 16:18', ['8d4c2b7', '7b1e6c4']),
+      makeCommit('8d4c2b7', 0, 'fix(ui): 修正滚动条在深色背景下的透明度', 3, '2 天前', '2026-12-22 15:44', ['f2c8a91']),
+      makeCommit('7b1e6c4', 1, 'feat(mcp): 桥接本地文件系统工具权限确认', 1, '2 天前', '2026-12-22 14:09', ['f2c8a91']),
+      makeCommit('f2c8a91', 0, 'refactor(prompt): 精简系统提示词模板冗余段落', 4, '3 天前', '2026-12-21 17:52', ['5c90d3a']),
+      makeCommit('5c90d3a', 0, 'perf(search): 使用增量索引加速历史消息检索', 2, '3 天前', '2026-12-21 16:20', ['e18b7f5']),
+      makeCommit('e18b7f5', 0, 'Merge pull request #308 from cleo/keychain', 0, '3 天前', '2026-12-21 14:37', ['b83e1a5', '61b3f2d']),
+      makeCommit('b83e1a5', 0, 'fix(auth): 更新钥匙串访问组与令牌续期策略', 3, '4 天前', '2026-12-20 18:05', ['d2f7091']),
+      makeCommit('61b3f2d', 1, 'test(auth): 模拟钥匙串解锁超时场景', 4, '4 天前', '2026-12-20 16:42', ['d2f7091']),
+      makeCommit('d2f7091', 0, 'feat(sidebar): 记住各仓库上次打开的页签', 1, '4 天前', '2026-12-20 11:19', ['94c0e7b']),
+      makeCommit('94c0e7b', 0, 'style: 统一状态指示灯圆角与间距', 3, '5 天前', '2026-12-19 17:33', ['28aa4f1']),
+      makeCommit('28aa4f1', 0, 'chore(ci): 缓存派生数据以缩短流水线耗时', 0, '5 天前', '2026-12-19 14:50', ['70c5d8e']),
+      makeCommit('70c5d8e', 0, 'fix(update): 差量更新包校验失败后回退全量包', 2, '5 天前', '2026-12-19 10:24', ['c6a32b4']),
+      makeCommit('c6a32b4', 0, 'docs(api): 补充工具权限声明示例', 4, '6 天前', '2026-12-18 18:16', ['f00d11a']),
+
+      // Page 3
+      makeCommit('f00d11a', 0, 'Merge pull request #307 from cleo/first-run', 0, '6 天前', '2026-12-18 15:02', ['9b18e44', '2d7c3a8']),
+      makeCommit('9b18e44', 0, 'feat(onboarding): 新增首次启动权限引导页', 1, '7 天前', '2026-12-17 19:48', ['5a4b09c']),
+      makeCommit('2d7c3a8', 1, 'feat(onboarding): 引导页支持跳过与稍后配置', 3, '7 天前', '2026-12-17 17:21', ['5a4b09c']),
+      makeCommit('5a4b09c', 0, 'build: 迁移至 Xcode 16 工程配置', 0, '8 天前', '2026-12-16 14:09', ['83f6c02']),
+      makeCommit('83f6c02', 0, 'chore: 初始化资源目录与应用图标', 2, '9 天前', '2026-12-15 11:37', ['1a2b3c4']),
+      makeCommit('1a2b3c4', 0, 'feat: 基础会话窗口与消息列表', 0, '10 天前', '2026-12-14 16:55', ['7c8d9e0'], { refs: [{t:'tag',label:'v0.1.0'}] }),
+      makeCommit('0f0e0d1', 0, 'chore: 添加 README 与许可证', 4, '11 天前', '2026-12-13 10:18', ['7c8d9e0']),
+      makeCommit('7c8d9e0', 0, 'Initial commit: Cleo-AI-agent 项目初始化', 0, '12 天前', '2026-12-12 09:30', [], { body: 'Cleo-AI-agent 初始提交：SwiftUI 工程骨架、包依赖与基础测试 Target。' })
+    ];
+  }
+
+  function buildDesktopCommits() {
+    return [
+      makeCommit('e29c4b7', 0, 'Merge pull request #88 from cleo/login-sheet', 3, '35 分钟前', '2026-12-24 14:09', ['b17a2f0', '8e3d1c9'], { refs: [{t:'head',label:'HEAD'}, {t:'main',label:'main'}] }),
+      makeCommit('4c9a81d', 1, 'feat(onboarding): 登录面板支持 SSO 一键授权', 1, '1 小时前', '2026-12-24 13:12', ['b17a2f0'], { refs: [{t:'branch',label:'feat/sso-login'}] }),
+      makeCommit('8e3d1c9', 1, 'fix(auth): 修复回调 URL 携带多余斜杠的问题', 3, '2 小时前', '2026-12-24 11:58', ['d05f6e2']),
+      makeCommit('b17a2f0', 0, 'Release Cleo Desktop v0.9.8', 0, '昨天 20:15', '2026-12-23 20:15', ['d05f6e2'], { refs: [{t:'tag',label:'v0.9.8'}] }),
+      makeCommit('d05f6e2', 0, 'fix(window): 记忆多显示器下的窗口恢复位置', 2, '昨天 18:40', '2026-12-23 18:40', ['71b3c8e']),
+      makeCommit('71b3c8e', 0, 'chore: 更新 Electron 至 34.2.0', 4, '2 天前', '2026-12-22 11:05', ['3f8a6d4']),
+      makeCommit('3f8a6d4', 0, 'perf(startup): 延迟加载非关键原生模块', 1, '3 天前', '2026-12-21 15:28', ['9a2e5b1']),
+      makeCommit('9a2e5b1', 0, 'test: 补充会话恢复集成测试', 2, '4 天前', '2026-12-20 10:40', ['65d1f09']),
+      makeCommit('65d1f09', 0, 'Initial commit: cleo-desktop 桌面端仓库', 0, '21 天前', '2026-12-03 09:00', [])
+    ];
+  }
+
+  // Fix minor typos guard: ensure arrays valid (parents defined above)
+  var REPOS = [
+    {
+      id: 'cleo', name: 'Cleo-AI-agent', sub: '主仓库 · 本地 main', branch: 'main',
+      pages: null, // computed from commits below
+      commits: buildCleoCommits(), pageSizes: [16, 14, 8], pageTotal: 3,
+      changes: null
+    },
+    {
+      id: 'desktop', name: 'cleo-desktop', sub: '桌面端 · 9 个提交', branch: 'main',
+      commits: buildDesktopCommits(), pageSizes: [9], pageTotal: 1,
+      changes: null
+    },
+    {
+      id: 'empty', name: 'scratch-pad', sub: '本地仓库 · 尚无提交', branch: 'main',
+      commits: [], pageSizes: [], pageTotal: 0, emptyRepo: true,
+      changes: null
+    }
+  ];
+
+  function initialChanges(repoId) {
+    var mk = function (name, dir, st, hIdx, adds, dels) {
+      var h = HUNKS[hIdx];
+      return {
+        name: name, dir: dir, path: dir ? dir + '/' + name : name, status: st,
+        adds: adds || 4, dels: dels || 2, hunk: h.hunk,
+        lines: h.lines.map(function (l, i) {
+          var base = 20 + i;
+          return { t: l[0], o: l[0] === '+' ? null : base, n: l[0] === '-' ? null : base, s: l[1] };
+        })
+      };
+    };
+    return [
+      { staged: true, file: mk('GraphLayout.swift', 'Sources/Cleo/Git', 'M', 2, 6, 0) },
+      { staged: true, file: mk('CHANGELOG.md', '', 'M', 4, 8, 0) },
+      { staged: false, file: mk('FilePickerController.swift', 'Sources/Cleo/Picker', 'M', 1, 6, 2) },
+      { staged: false, file: mk('InspectorView.swift', 'Sources/Cleo/Inspector', 'M', 0, 2, 2) },
+      { staged: false, file: mk('Localizable.strings', 'Resources/zh-Hans.lproj', 'M', 6, 2, 2) },
+      { staged: false, file: mk('PickerFilterTests.swift', 'Tests/CleoTests', 'A', 7, 6, 0) }
+    ];
+  }
+  REPOS.forEach(function (r) { r.changes = r.emptyRepo ? [] : initialChanges(r.id); });
+
+  // Runtime UI state per repo
+  var rt = {};
+  REPOS.forEach(function (r) {
+    rt[r.id] = {
+      tab: 'graph', loadedPages: r.pageTotal > 0 ? 1 : 0,
+      selectedSha: r.commits.length ? r.commits[0].sha : null,
+      detailH: null, query: '', loading: false,
+      openFiles: { 0: true }, changesOpen: {}, syncedAt: '刚刚同步'
+    };
+  });
+
+  var state = { repoId: 'cleo' };
+  var reviews = {};
+
+  function repo() { return REPOS.find(function (r) { return r.id === state.repoId; }); }
+  function rs() { return rt[state.repoId]; }
+  function el(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  var toastTimer = null;
+  function toast(msg) {
+    var t = el('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2200);
+  }
+
+  // Static icons
+  el('repoIcon').innerHTML = ICONS.repo;
+  el('repoChev').innerHTML = ICONS.chevDown;
+  el('refreshBtn').innerHTML = ICONS.refresh;
+  el('searchIcon').innerHTML = ICONS.search;
+  el('searchClear').innerHTML = ICONS.close;
+  el('gotoHeadBtn').innerHTML = ICONS.crosshair;
+
+  function allLoadedMap() {
+    var m = {};
+    repo().commits.forEach(function (c) { m[c.sha] = c; });
+    return m;
+  }
+
+  function loadedCommits() {
+    var r = repo(), s = rs();
+    var total = 0;
+    for (var i = 0; i < s.loadedPages; i++) total += r.pageSizes[i] || 0;
+    return r.commits.slice(0, total);
+  }
+
+  function hasMorePages() {
+    return rs().loadedPages < repo().pageTotal;
+  }
+
+  function refPillHtml(ref, compact) {
+    var cls = ref.t === 'head' ? 'ref-head' : ref.t === 'main' ? 'ref-branch-main' : ref.t === 'branch' ? (ref.label.indexOf('feat/') === 0 || ref.label.indexOf('fix/') === 0 ? 'ref-branch' : 'ref-branch-other') : 'ref-tag';
+    var ic = ref.t === 'tag' ? ICONS.tag : (ref.t === 'head' ? '' : ICONS.branch);
+    return '<span class="ref-pill ' + cls + '" title="' + esc(ref.label) + '">' + ic + '<span>' + esc(ref.label) + '</span></span>';
+  }
+
+  function renderGraph(preserveScroll) {
+    var scrollEl = el('graphScroll');
+    var prevScroll = scrollEl.scrollTop;
+    var content = el('graphContent');
+    var r = repo(), s = rs();
+
+    if (r.emptyRepo) {
+      content.innerHTML =
+        '<div class="empty-state">' +
+          '<svg class="empty-art" viewBox="0 0 72 56" fill="none">' +
+            '<path d="M22 8v40M22 26c0-8 22-6 22-14V8" stroke="rgba(94,156,255,0.35)" stroke-width="2" stroke-linecap="round"/>' +
+            '<path d="M50 26v18" stroke="rgba(185,131,245,0.35)" stroke-width="2" stroke-linecap="round"/>' +
+            '<circle cx="22" cy="10" r="4" fill="#1d1d20" stroke="#5e9cff" stroke-width="2"/>' +
+            '<circle cx="44" cy="12" r="4" fill="#1d1d20" stroke="#b983f5" stroke-width="2"/>' +
+            '<circle cx="50" cy="44" r="4" fill="#1d1d20" stroke="rgba(255,255,255,0.25)" stroke-width="1.6" stroke-dasharray="2 2"/>' +
+          '</svg>' +
+          '<div class="empty-title">此仓库还没有提交</div>' +
+          '<div class="empty-sub">当前仓库 ' + esc(r.name) + ' 没有任何提交记录。在 Changes 中提交首个更改，或切换到演示仓库。</div>' +
+          '<button class="empty-action" id="emptySwitchBtn">查看 Cleo-AI-agent 演示历史</button>' +
+        '</div>';
+      var b = el('emptySwitchBtn');
+      if (b) b.onclick = function () { switchRepo('cleo'); };
+      renderDetail(null);
+      return;
+    }
+
+    var allLoaded = loadedCommits();
+    var q = s.query.trim().toLowerCase();
+    var rows = allLoaded;
+    var filtered = false;
+    if (q) {
+      filtered = true;
+      rows = allLoaded.filter(function (c) {
+        return c.title.toLowerCase().indexOf(q) !== -1 || c.sha.toLowerCase().indexOf(q) !== -1 || c.author.name.toLowerCase().indexOf(q) !== -1 || c.refs.some(function (rf) { return rf.label.toLowerCase().indexOf(q) !== -1; });
+      });
+    }
+
+    if (!rows.length) {
+      content.innerHTML = '<div class="empty-state"><div class="empty-title">没有匹配的提交</div><div class="empty-sub">尝试其他关键词、短 SHA 或作者名称。</div><button class="empty-action" id="resetFilterBtn">清除筛选条件</button></div>';
+      el('resetFilterBtn').onclick = function () { s.query = ''; el('searchInput').value = ''; el('searchClear').style.display = 'none'; renderGraph(); };
+      renderDetail(allLoadedMap()[s.selectedSha] || null);
+      return;
+    }
+
+    var idxMap = {};
+    rows.forEach(function (c, i) { idxMap[c.sha] = i; });
+    var fullMap = {};
+    r.commits.forEach(function (c) { fullMap[c.sha] = c; });
+
+    // Lane compression for filtered view so graph stays compact
+    var laneMap = {};
+    if (filtered) {
+      var nextL = 0;
+      rows.forEach(function (c) { if (laneMap[c.lane] === undefined) { laneMap[c.lane] = nextL++; } });
+    } else {
+      for (var li = 0; li < 6; li++) laneMap[li] = li;
+    }
+
+    var maxLane = 0;
+    rows.forEach(function (c) { var l = laneMap[c.lane]; if (l > maxLane) maxLane = l; });
+    var usedLanes = Math.max(1, maxLane + 1);
+    var gw = GUTTER_PAD * 2 + (usedLanes - 1) * LANE_W;
+
+    function lx(lane) { return GUTTER_PAD + lane * LANE_W; }
+    function cx(c) { return lx(laneMap[c.lane]); }
+    function cy(i) { return i * ROW_H + ROW_H / 2; }
+
+    var edgesSvg = [], nodesSvg = [];
+    var drawnMergeLines = {};
+
+    rows.forEach(function (c, i) {
+      var x1 = cx(c), y1 = cy(i);
+      var color = LANE_COLORS[laneMap[c.lane] % LANE_COLORS.length];
+
+      c.parents.forEach(function (psha, pi) {
+        var pFull = fullMap[psha];
+        if (!pFull) return;
+        var pColor = LANE_COLORS[laneMap[pFull.lane] % LANE_COLORS.length];
+        var strokeColor = pi === 0 ? color : pColor;
+        var key = x1 + '-' + y1 + '-' + psha;
+        if (drawnMergeLines[key]) return;
+        drawnMergeLines[key] = true;
+
+        if (idxMap[psha] !== undefined) {
+          var j = idxMap[psha];
+          var x2 = lx(laneMap[pFull.lane]), y2 = cy(j);
+          var d;
+          if (Math.abs(x1 - x2) < 0.5) {
+            d = 'M' + x1 + ' ' + y1 + 'L' + x2 + ' ' + y2;
+          } else {
+            var dy = y2 - y1;
+            d = 'M' + x1 + ' ' + y1 + 'C' + x1 + ' ' + (y1 + dy * 0.42) + ',' + x2 + ' ' + (y2 - dy * 0.42) + ',' + x2 + ' ' + y2;
+          }
+          edgesSvg.push('<path d="' + d + '" fill="none" stroke="' + strokeColor + '" stroke-opacity="0.82" stroke-width="1.6"/>');
+        } else if (!filtered && hasMorePages()) {
+          // Cross-page continuation: extend lane toward bottom boundary
+          var H = rows.length * ROW_H;
+          var px = lx(laneMap[pFull.lane]);
+          var d2;
+          if (Math.abs(x1 - px) < 0.5) {
+            d2 = 'M' + x1 + ' ' + y1 + 'L' + x1 + ' ' + H;
+          } else {
+            var span = Math.min(26, Math.max(12, (H - y1) * 0.5));
+            d2 = 'M' + x1 + ' ' + y1 + 'L' + x1 + ' ' + (H - span) + 'L' + px + ' ' + H;
+            d2 = 'M' + x1 + ' ' + y1 + 'C' + x1 + ' ' + (H - span) + ',' + px + ' ' + (H - span * 0.6) + ',' + px + ' ' + H;
+          }
+          edgesSvg.push('<path d="' + d2 + '" fill="none" stroke="' + strokeColor + '" stroke-opacity="0.82" stroke-width="1.6"/>');
+        }
+      });
+
+      // Node markers
+      var sel = c.sha === s.selectedSha;
+      var isMerge = c.parents.length > 1;
+      var isHead = c.refs.some(function (rf) { return rf.t === 'head'; });
+      if (isHead) {
+        nodesSvg.push('<circle cx="' + x1 + '" cy="' + y1 + '" r="8.5" fill="rgba(94,156,255,0.15)"/>');
+      }
+      if (sel) {
+        nodesSvg.push('<circle cx="' + x1 + '" cy="' + y1 + '" r="7" fill="none" stroke="' + color + '" stroke-opacity="0.55" stroke-width="1.3"/>');
+      }
+      if (isMerge || c.root) {
+        nodesSvg.push('<circle cx="' + x1 + '" cy="' + y1 + '" r="4.8" fill="#161618" stroke="' + color + '" stroke-width="1.8"/>');
+        nodesSvg.push('<circle cx="' + x1 + '" cy="' + y1 + '" r="1.8" fill="' + color + '"/>');
+      } else {
+        nodesSvg.push('<circle cx="' + x1 + '" cy="' + y1 + '" r="3.8" fill="' + color + '" stroke="#161618" stroke-width="1.4"/>');
+      }
+    });
+
+    var totalH = rows.length * ROW_H;
+    var svgW = Math.max(gw, GUTTER_W);
+
+    var html = '<div class="graph-canvas" style="min-height:' + totalH + 'px">';
+    html += '<svg class="graph-svg-edges" width="' + svgW + '" height="' + totalH + '" viewBox="0 0 ' + svgW + ' ' + totalH + '">' + edgesSvg.join('') + '</svg>';
+    html += '<div class="graph-rows">';
+    rows.forEach(function (c, i) {
+      var refsHtml = '';
+      if (c.refs.length) {
+        refsHtml = '<div class="row-refs">' + c.refs.map(function (rf) { return refPillHtml(rf, true); }).join('') + '</div>';
+      }
+      html += '<div class="graph-row' + (c.sha === s.selectedSha ? ' selected' : '') + '" data-sha="' + c.sha + '" title="' + esc(c.title) + ' (' + c.sha + ')">' +
+        '<div class="row-gutter" style="width:' + gw + 'px"></div>' +
+        '<div class="row-title">' + esc(c.title) + '</div>' +
+        refsHtml +
+        '<span class="row-sha">' + c.sha + '</span>' +
+      '</div>';
+    });
+    html += '</div>';
+    html += '<svg class="graph-svg-nodes" width="' + svgW + '" height="' + totalH + '" viewBox="0 0 ' + svgW + ' ' + totalH + '">' + nodesSvg.join('') + '</svg>';
+    html += '</div>';
+
+    if (!filtered && hasMorePages()) {
+      html += '<div class="load-footer"><button class="load-btn" id="loadMoreBtn" ' + (s.loading ? 'disabled' : '') + '>' +
+        (s.loading ? '<span class="mini-spinner"></span>正在读取更早提交…' : ICONS.arrowDown + '加载更早历史') +
+      '</button></div>';
+    } else if (!filtered) {
+      html += '<div class="load-footer" style="padding-top:4px"><div class="end-note">已到达最早的提交 · 共 ' + allLoaded.length + ' 个提交</div></div>';
+    } else {
+      html += '<div class="end-note">在已加载的 ' + allLoaded.length + ' 个提交中匹配到 ' + rows.length + ' 个</div>';
+    }
+
+    content.innerHTML = html;
+
+    content.querySelectorAll('.graph-row').forEach(function (rowEl) {
+      rowEl.addEventListener('click', function () {
+        selectCommit(rowEl.getAttribute('data-sha'), false);
+      });
+    });
+    var moreBtn = el('loadMoreBtn');
+    if (moreBtn) moreBtn.onclick = function () { loadMore(false); };
+
+    if (preserveScroll) {
+      scrollEl.scrollTop = prevScroll;
+    } else {
+      var selEl = content.querySelector('.graph-row.selected');
+      if (selEl) {
+        var rowTop = rows.findIndex(function (c) { return c.sha === s.selectedSha; }) * ROW_H;
+        var viewH = scrollEl.clientHeight;
+        if (rowTop < scrollEl.scrollTop || rowTop + ROW_H > scrollEl.scrollTop + viewH) {
+          scrollEl.scrollTop = Math.max(0, rowTop - viewH / 2);
+        }
+      }
+    }
+
+    var detailObj = allLoadedMap()[s.selectedSha] || null;
+    renderDetail(detailObj);
+  }
+
+  function loadMore(auto) {
+    var s = rs(), r = repo();
+    if (s.loading || !hasMorePages()) return;
+    s.loading = true;
+    var btn = el('loadMoreBtn');
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="mini-spinner"></span>正在读取更早提交…'; }
+    setTimeout(function () {
+      s.loading = false;
+      s.loadedPages = Math.min(r.pageTotal, s.loadedPages + 1);
+      renderGraph(true);
+      if (!auto) toast('已加载更早历史（第 ' + s.loadedPages + ' / ' + r.pageTotal + ' 页）');
+    }, auto ? 260 : 380);
+  }
+
+  function selectCommit(sha, scrollIntoView) {
+    var s = rs();
+    if (s.selectedSha === sha && !scrollIntoView) {
+      // Still refresh detail safely
+    }
+    s.selectedSha = sha;
+    var all = loadedCommits();
+    // Only toggle DOM classes — graph rows, SVG tracks, and heights remain untouched
+    el('graphContent').querySelectorAll('.graph-row').forEach(function (rowEl) {
+      rowEl.classList.toggle('selected', rowEl.getAttribute('data-sha') === sha);
+    });
+    var commit = null;
+    all.forEach(function (c) { if (c.sha === sha) commit = c; });
+    if (!commit) { renderDetail(null); return; }
+    s.openFiles = {};
+    if (commit.files.length) s.openFiles[0] = true;
+
+    // Update node highlight rings without re-laying out rows
+    renderGraph(true);
+    if (scrollIntoView) {
+      var idx = all.findIndex(function (c) { return c.sha === sha; });
+      var scroller = el('graphScroll');
+      scroller.scrollTop = Math.max(0, idx * ROW_H - scroller.clientHeight / 2 + ROW_H / 2);
+    }
+  }
+
+  function jumpToCommit(sha) {
+    var r = repo(), s = rs();
+    if (repo().emptyRepo) return;
+    var found = false;
+    r.commits.slice(0, loadedCommits().length).forEach(function (c) { if (c.sha === sha) found = true; });
+    var guard = 0;
+    while (!found && s.loadedPages < r.pageTotal && guard++ < 10) {
+      s.loadedPages++;
+      r.commits.slice(0, loadedCommits().length).forEach(function (c) { if (c.sha === sha) found = true; });
+    }
+    if (!found) { toast('未找到父提交 ' + sha); return; }
+    if (s.query) { s.query = ''; el('searchInput').value = ''; el('searchClear').style.display = 'none'; }
+    selectCommit(sha, true);
+    var rowEl = el('graphContent').querySelector('.graph-row[data-sha="' + sha + '"]');
+    if (rowEl) { rowEl.classList.add('flash'); setTimeout(function () { rowEl.classList.remove('flash'); }, 1200); }
+  }
+
+  function statBlocksHtml(adds, dels) {
+    var total = adds + dels || 1;
+    var g = Math.round((adds / total) * 5);
+    if (adds > 0 && g === 0) g = 1;
+    if (dels === 0) g = 5;
+    var blocks = [];
+    for (var i = 0; i < 5; i++) blocks.push('<i class="' + (i < g ? 'g' : 'r') + '"></i>');
+    return '<span class="diff-stat"><span class="stat-blocks">' + blocks.join('') + '</span><span class="stat-add">+' + adds + '</span><span class="stat-del">−' + dels + '</span></span>';
+  }
+
+  function diffHtml(f) {
+    var out = ['<div class="diff-box"><div class="diff-hunk">' + esc(f.hunk) + '</div>'];
+    f.lines.forEach(function (l) {
+      var cls = l.t === '+' ? 'add' : l.t === '-' ? 'del' : '';
+      out.push('<div class="diff-line ' + cls + '">' +
+        '<span class="ln">' + (l.o == null ? '' : l.o) + '</span>' +
+        '<span class="ln">' + (l.n == null ? '' : l.n) + '</span>' +
+        '<span class="sign">' + (l.t === ' ' ? ' ' : l.t) + '</span>' +
+        '<span class="code">' + esc(l.s || ' ') + '</span>' +
+      '</div>');
+    });
+    out.push('</div>');
+    return out.join('');
+  }
+
+  function fileListHtml(files, openMap, scope) {
+    return files.map(function (f, i) {
+      var open = !!openMap[i];
+      return '<div class="file-item' + (open ? ' open' : '') + '" data-file-idx="' + i + '">' +
+        '<div class="file-row" data-scope="' + scope + '" data-idx="' + i + '">' +
+          '<span class="file-chev">' + ICONS.chevRight + '</span>' +
+          '<span class="file-badge fb-' + f.status.toLowerCase() + '">' + f.status + '</span>' +
+          '<span class="file-name">' + esc(f.name) + '</span>' +
+          '<span class="file-dir">' + esc(f.dir) + '</span>' +
+          '<span class="file-nums"><span class="stat-add">+' + f.adds + '</span><span class="stat-del">−' + f.dels + '</span></span>' +
+        '</div>' +
+        (open ? diffHtml(f) : '') +
+      '</div>';
+    }).join('');
+  }
+
+  function bindFileRows(container, files, openMap, rerenderFn) {
+    container.querySelectorAll('.file-row').forEach(function (row) {
+      row.addEventListener('click', function (e) {
+        if (e.target.closest('.stage-btn')) return;
+        var idx = parseInt(row.getAttribute('data-idx'), 10);
+        openMap[idx] = !openMap[idx];
+        rerenderFn();
+      });
+    });
+  }
+
+  function renderDetail(c) {
+    var panel = el('detailPanel');
+    var s = rs();
+    if (s.detailH) panel.style.height = s.detailH + 'px';
+
+    if (!c) {
+      panel.innerHTML = '<div class="detail-head"><div class="detail-title" style="font-weight:500;color:var(--text-2)">' +
+        (repo().emptyRepo ? '暂无提交详情' : '未选择提交') + '</div>' +
+        '<div class="detail-meta">' + (repo().emptyRepo ? '当前仓库为空仓库，暂无提交历史。' : '在上方轨道点击提交以查看作者、文件与前后差异。') + '</div></div>' +
+        '<div class="detail-body"></div>';
+      return;
+    }
+
+    var adds = 0, dels = 0;
+    c.files.forEach(function (f) { adds += f.adds; dels += f.dels; });
+    var refsHtml = c.refs.map(function (rf) { return refPillHtml(rf, false); }).join('');
+    var key = state.repoId + ':' + c.sha;
+    var notes = reviews[key] || [];
+    var parentHtml = '';
+    if (c.parents.length) {
+      parentHtml = '<div class="parents-wrap"><span>父</span>' + c.parents.map(function (p) {
+        return '<button class="parent-btn" data-parent="' + p + '" title="跳转到父提交 ' + p + '">' + p + '</button>';
+      }).join('') + '</div>';
+    }
+
+    var allOpen = c.files.every(function (_, i) { return !!s.openFiles[i]; });
+    var bodyHtml = '';
+    if (c.body) bodyHtml += '<div class="detail-msg">' + esc(c.body) + '</div>';
+    bodyHtml += '<div class="files-bar">' +
+      '<span>变更文件 <b>' + c.files.length + '</b></span>' +
+      statBlocksHtml(adds, dels) +
+      '<button class="text-btn" id="toggleAllDiffs">' + (allOpen ? '全部收起' : '全部展开') + '</button>' +
+    '</div>';
+    bodyHtml += fileListHtml(c.files, s.openFiles, 'detail');
+
+    if (notes.length) {
+      bodyHtml += '<div class="reviews">' + notes.map(function (n) {
+        return '<div class="review-card"><div class="review-head"><b>我</b><span>·</span><span>' + esc(n.time) + '</span><span>· 审阅意见</span></div><div class="review-text">' + esc(n.text) + '</div></div>';
+      }).join('') + '</div>';
+    }
+
+    panel.innerHTML =
+      '<div class="detail-head">' +
+        '<div class="detail-top">' +
+          '<span class="lane-dot" style="background:' + LANE_COLORS[c.lane % LANE_COLORS.length] + '"></span>' +
+          '<button class="sha-chip" id="copyShaBtn" title="复制完整提交 SHA">' + c.sha + ICONS.chevRight.replace('M6 4l4 4-4 4', 'M5 8h6') + '</button>' +
+          '<div class="detail-refs">' + refsHtml + (notes.length ? '<span class="ref-pill ref-branch" title="本地审阅意见">审阅 ' + notes.length + '</span>' : '') + '</div>' +
+          '<span class="detail-time">' + esc(c.relTime) + '</span>' +
+        '</div>' +
+        '<div class="detail-title">' + esc(c.title) + '</div>' +
+        '<div class="detail-meta">' +
+          '<span class="avatar" style="background:' + c.author.bg + ';color:' + c.author.fg + '">' + esc(c.author.short) + '</span>' +
+          '<span class="meta-author">' + esc(c.author.name) + '</span>' +
+          '<span class="meta-sep">·</span>' +
+          '<span class="meta-date">' + esc(c.date) + '</span>' +
+          parentHtml +
+        '</div>' +
+      '</div>' +
+      '<div class="detail-body" id="detailBody">' + bodyHtml + '</div>' +
+      '<form class="review-bar" id="reviewForm">' +
+        '<input id="reviewInput" placeholder="写下审阅意见，Enter 提交…" maxlength="200" autocomplete="off">' +
+        '<button type="submit" class="send-btn" id="reviewSend" disabled>评论</button>' +
+      '</form>';
+
+    el('copyShaBtn').onclick = function () { copyText(c.sha); toast('已复制提交 ' + c.sha); };
+    panel.querySelectorAll('.parent-btn').forEach(function (btn) {
+      btn.onclick = function () { jumpToCommit(btn.getAttribute('data-parent')); };
+    });
+    el('toggleAllDiffs').onclick = function () {
+      var next = {};
+      if (!allOpen) c.files.forEach(function (_, i) { next[i] = true; });
+      s.openFiles = next;
+      var sc = el('detailBody').scrollTop;
+      renderDetail(c);
+      el('detailBody').scrollTop = sc;
+    };
+    bindFileRows(el('detailBody'), c.files, s.openFiles, function () {
+      var sc = el('detailBody').scrollTop;
+      renderDetail(c);
+      el('detailBody').scrollTop = sc;
+    });
+    var rInput = el('reviewInput'), rBtn = el('reviewSend');
+    rInput.addEventListener('input', function () { rBtn.disabled = !rInput.value.trim(); });
+    el('reviewForm').onsubmit = function (e) {
+      e.preventDefault();
+      var v = rInput.value.trim();
+      if (!v) return;
+      if (!reviews[key]) reviews[key] = [];
+      reviews[key].push({ text: v, time: '刚刚' });
+      renderDetail(c);
+      var body = el('detailBody');
+      body.scrollTop = body.scrollHeight;
+      toast('审阅意见已添加（仅保存在本地原型）');
+    };
+  }
+
+  function copyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(function () {});
+        return;
+      }
+    } catch (e) {}
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    } catch (e) {}
+  }
+
+  // Changes view
+  function renderChanges() {
+    var r = repo(), s = rs();
+    el('changesCount').textContent = r.changes.length;
+    el('changesBranch').innerHTML = ICONS.branch + esc(r.branch);
+    var stagedCount = r.changes.filter(function (c) { return c.staged; }).length;
+    el('changesSummary').textContent = r.changes.length ? (r.changes.length - stagedCount) + ' 未暂存 · ' + stagedCount + ' 已暂存' : '';
+    el('stageAllBtn').style.display = r.changes.length ? '' : 'none';
+    el('stageAllBtn').textContent = stagedCount === r.changes.length ? '全部取消' : '全部暂存';
+
+    var list = el('changesList');
+    if (!r.changes.length) {
+      list.innerHTML = '<div class="empty-state" style="min-height:160px">' +
+        '<svg width="34" height="34" viewBox="0 0 32 32" fill="none" style="margin-bottom:10px"><circle cx="16" cy="16" r="13" stroke="rgba(76,195,138,0.4)" stroke-width="1.6"/><path d="M10.5 16.5l3.5 3.5 7.5-8" stroke="#4cc38a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '<div class="empty-title">工作区干净</div><div class="empty-sub">' + (r.emptyRepo ? '空仓库暂无文件更改。' : '当前分支没有未提交的更改。') + '</div></div>';
+      updateComposer();
+      return;
+    }
+
+    function section(title, items, staged) {
+      if (!items.length) return '';
+      var out = '<div class="group-head"><span>' + title + '<b>' + items.length + '</b></span>' + (!staged ? '<button class="text-btn" data-stage-group="1">暂存全部</button>' : '') + '</div>';
+      items.forEach(function (item) {
+        var f = item.file;
+        var idx = r.changes.indexOf(item);
+        var open = !!s.changesOpen[idx];
+        out += '<div class="file-item' + (open ? ' open' : '') + '">' +
+          '<div class="file-row" data-change-idx="' + idx + '">' +
+            '<span class="file-chev">' + ICONS.chevRight + '</span>' +
+            '<span class="file-badge fb-' + f.status.toLowerCase() + '">' + f.status + '</span>' +
+            '<span class="file-name">' + esc(f.name) + '</span>' +
+            '<span class="file-dir">' + esc(f.dir) + '</span>' +
+            '<span class="file-nums"><span class="stat-add">+' + f.adds + '</span><span class="stat-del">−' + f.dels + '</span></span>' +
+            '<button class="stage-btn" data-stage-idx="' + idx + '" title="' + (staged ? '取消暂存' : '暂存文件') + '">' + (staged ? ICONS.minus : ICONS.plus) + '</button>' +
+          '</div>' + (open ? diffHtml(f) : '') +
+        '</div>';
+      });
+      return out;
+    }
+
+    list.innerHTML = section('已暂存更改', r.changes.filter(function (c) { return c.staged; }), true) +
+                     section('未暂存更改', r.changes.filter(function (c) { return !c.staged; }), false);
+
+    list.querySelectorAll('.file-row').forEach(function (row) {
+      row.addEventListener('click', function (e) {
+        var idx = row.getAttribute('data-change-idx');
+        if (e.target.closest('.stage-btn')) {
+          r.changes[idx].staged = !r.changes[idx].staged;
+          renderChanges();
+          return;
+        }
+        s.changesOpen[idx] = !s.changesOpen[idx];
+        renderChanges();
+      });
+    });
+    var groupBtn = list.querySelector('[data-stage-group]');
+    if (groupBtn) groupBtn.onclick = function () {
+      r.changes.forEach(function (c) { c.staged = true; });
+      renderChanges();
+    };
+    updateComposer();
+  }
+
+  function updateComposer() {
+    var r = repo();
+    var staged = r.changes.filter(function (c) { return c.staged; }).length;
+    var msg = el('commitInput').value.trim();
+    el('composerHint').textContent = staged ? '将提交 ' + staged + ' 个已暂存文件到 ' + r.branch : '请先暂存至少一个文件';
+    el('commitBtn').disabled = !(staged > 0 && msg.length > 0);
+  }
+
+  el('stageAllBtn').onclick = function () {
+    var r = repo();
+    var allStaged = r.changes.every(function (c) { return c.staged; });
+    r.changes.forEach(function (c) { c.staged = !allStaged; });
+    renderChanges();
+  };
+  el('commitInput').addEventListener('input', updateComposer);
+  el('commitInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !el('commitBtn').disabled) doCommit();
+  });
+  el('commitBtn').onclick = doCommit;
+
+  function doCommit() {
+    var r = repo(), s = rs();
+    var msg = el('commitInput').value.trim();
+    var stagedItems = r.changes.filter(function (c) { return c.staged; });
+    if (!msg || !stagedItems.length) return;
+    var chars = '0123456789abcdef', sha = '';
+    for (var i = 0; i < 7; i++) sha += chars[Math.floor(Math.random() * 16)];
+    var oldHeadSha = null;
+    r.commits[0].refs = r.commits[0].refs.filter(function (rf) {
+      if (rf.t === 'head') { oldHeadSha = r.commits[0].sha; return false; }
+      return true;
+    });
+    var newCommit = makeCommit(sha, 0, msg, 0, '刚刚', '2026-12-24 刚刚', oldHeadSha ? [oldHeadSha] : [], {
+      refs: [{t:'head',label:'HEAD'}, {t:'main',label:'main'}],
+      files: stagedItems.map(function (it) { return it.file; }),
+      body: '本地原型创建的提交，包含 ' + stagedItems.length + ' 个文件变更。'
+    });
+    r.commits.unshift(newCommit);
+    // Remove committed files from working tree
+    r.changes = r.changes.filter(function (c) { return !c.staged; });
+    s.changesOpen = {};
+    s.loadedPages = Math.max(1, s.loadedPages);
+    s.query = '';
+    el('searchInput').value = '';
+    el('searchClear').style.display = 'none';
+    el('commitInput').value = '';
+    switchTab('graph');
+    selectCommit(sha, true);
+    toast('已创建提交 ' + sha + ' · HEAD 已移动');
+  }
+
+  // Repo switcher & header
+  function renderRepoHeader() {
+    var r = repo();
+    el('repoName').textContent = r.name;
+    el('repoIcon').style.background = r.emptyRepo ? 'rgba(255,255,255,0.08)' : 'rgba(94,156,255,0.16)';
+    el('repoIcon').style.color = r.emptyRepo ? '#a2a2a8' : '#8bb8ff';
+    el('syncHint').textContent = rs().syncedAt;
+    el('changesBranch').innerHTML = ICONS.branch + esc(r.branch);
+    var menu = el('repoMenu');
+    menu.innerHTML = '<div class="menu-caption">本地仓库</div>' + REPOS.map(function (rp) {
+      var active = rp.id === state.repoId;
+      return '<button class="repo-opt" data-repo="' + rp.id + '">' +
+        '<span class="repo-check">' + (active ? ICONS.check : '') + '</span>' +
+        '<div class="repo-opt-main"><div class="repo-opt-title">' + esc(rp.name) + '</div><div class="repo-opt-sub">' + esc(rp.sub) + '</div></div>' +
+        (rp.emptyRepo ? '<span class="repo-opt-tag">空</span>' : '') +
+      '</button>';
+    }).join('');
+    menu.querySelectorAll('.repo-opt').forEach(function (b) {
+      b.onclick = function (e) {
+        e.stopPropagation();
+        closeMenu();
+        switchRepo(b.getAttribute('data-repo'));
+      };
+    });
+  }
+
+  function openMenu() { el('repoMenu').classList.add('show'); el('repoSwitcher').classList.add('open'); }
+  function closeMenu() { el('repoMenu').classList.remove('show'); el('repoSwitcher').classList.remove('open'); }
+  el('repoSwitcher').onclick = function (e) {
+    e.stopPropagation();
+    if (el('repoMenu').classList.contains('show')) closeMenu(); else openMenu();
+  };
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('#repoMenu')) closeMenu();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeMenu();
+  });
+
+  function switchRepo(id) {
+    if (state.repoId === id) return;
+    state.repoId = id;
+    renderRepoHeader();
+    switchTab(rs().tab || 'graph', true);
+    renderChanges();
+    renderGraph(false);
+    el('graphScroll').scrollTop = 0;
+    toast('已切换到仓库 ' + repo().name);
+  }
+
+  el('refreshBtn').onclick = function () {
+    var btn = this;
+    var svg = btn.firstElementChild;
+    if (svg) { svg.classList.remove('spin'); void svg.offsetWidth; svg.classList.add('spin'); }
+    btn.disabled = true;
+    setTimeout(function () {
+      btn.disabled = false;
+      rs().syncedAt = '刚刚刷新';
+      el('syncHint').textContent = rs().syncedAt;
+      renderGraph(true);
+      renderChanges();
+      toast(repo().emptyRepo ? '已刷新：scratch-pad 仍为空仓库' : '已刷新 ' + repo().name + ' · 本地引用已是最新');
+    }, 480);
+  };
+
+  function switchTab(tab, keep) {
+    var s = rs();
+    s.tab = tab;
+    el('tabChanges').classList.toggle('active', tab === 'changes');
+    el('tabGraph').classList.toggle('active', tab === 'graph');
+    el('changesView').classList.toggle('hidden', tab !== 'changes');
+    el('graphView').classList.toggle('hidden', tab !== 'graph');
+    if (tab === 'changes') renderChanges();
+    else if (!keep) renderGraph(true);
+  }
+  el('tabChanges').onclick = function () { switchTab('changes'); };
+  el('tabGraph').onclick = function () { switchTab('graph'); };
+
+  // Search filter
+  el('searchInput').addEventListener('input', function () {
+    rs().query = this.value;
+    el('searchClear').style.display = this.value ? 'flex' : 'none';
+    renderGraph(true);
+  });
+  el('searchClear').onclick = function () {
+    rs().query = '';
+    el('searchInput').value = '';
+    el('searchClear').style.display = 'none';
+    renderGraph(true);
+  };
+
+  el('gotoHeadBtn').onclick = function () {
+    if (repo().emptyRepo || !repo().commits.length) { toast('当前仓库暂无 HEAD 提交'); return; }
+    var head = null;
+    repo().commits.forEach(function (c) { if (!head && c.refs.some(function (rf) { return rf.t === 'head'; })) head = c; });
+    if (!head) return;
+    var s = rs();
+    var needed = 1, acc = 0;
+    for (var p = 0; p < repo().pageTotal; p++) {
+      acc += repo().pageSizes[p];
+      needed = p + 1;
+      var found = false;
+      repo().commits.slice(0, acc).forEach(function (c) { if (c.sha === head.sha) found = true; });
+      if (found) break;
+    }
+    s.loadedPages = Math.max(s.loadedPages, needed);
+    selectCommit(head.sha, true);
+  };
+
+  // Infinite scroll near bottom
+  var scrollTick = false;
+  el('graphScroll').addEventListener('scroll', function () {
+    if (scrollTick) return;
+    scrollTick = true;
+    requestAnimationFrame(function () {
+      scrollTick = false;
+      var elSc = el('graphScroll'), s = rs();
+      if (!s.query && hasMorePages() && !s.loading && elSc.scrollTop + elSc.clientHeight > elSc.scrollHeight - 48) {
+        loadMore(true);
+      }
+    });
+  });
+
+  // Keyboard navigation on graph rows
+  document.addEventListener('keydown', function (e) {
+    if (rs().tab !== 'graph' || repo().emptyRepo) return;
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    var rows = loadedCommits();
+    var idx = rows.findIndex(function (c) { return c.sha === rs().selectedSha; });
+    var next = e.key === 'ArrowDown' ? Math.min(rows.length - 1, idx + 1) : Math.max(0, idx - 1);
+    if (rows[next]) {
+      selectCommit(rows[next].sha, false);
+      var rowEl = el('graphContent').querySelector('.graph-row[data-sha="' + rows[next].sha + '"]');
+      if (rowEl) rowEl.scrollIntoView({ block: 'nearest' });
+    }
+  });
+
+  // Splitter drag & default sizing
+  var splitter = el('splitter');
+  function defaultDetailHeight() {
+    var wrap = el('graphSplit').parentElement;
+    var total = wrap.clientHeight || 430;
+    return Math.round(Math.min(285, Math.max(205, total * 0.42)));
+  }
+  function applyDetailHeight(h) {
+    var r = repo();
+    var containerH = el('graphView').clientHeight - 72; // toolbar 36 + splitter 5 approx
+    var maxH = Math.max(205, containerH - 175);
+    var val = Math.round(Math.min(maxH, Math.max(175, h)));
+    rs().detailH = val;
+    el('detailPanel').style.height = val + 'px';
+  }
+  splitter.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    splitter.classList.add('dragging');
+    splitter.setPointerCapture(e.pointerId);
+    var startY = e.clientY;
+    var startH = el('detailPanel').getBoundingClientRect().height;
+    function move(ev) {
+      applyDetailHeight(startH - (ev.clientY - startY));
+    }
+    function up() {
+      splitter.classList.remove('dragging');
+      splitter.removeEventListener('pointermove', move);
+      splitter.removeEventListener('pointerup', up);
+      splitter.removeEventListener('pointercancel', up);
+    }
+    splitter.addEventListener('pointermove', move);
+    splitter.addEventListener('pointerup', up);
+    splitter.addEventListener('pointercancel', up);
+  });
+  splitter.addEventListener('dblclick', function () {
+    applyDetailHeight(defaultDetailHeight());
+  });
+
+  window.addEventListener('resize', function () {
+    applyDetailHeight(rs().detailH || defaultDetailHeight());
+  });
+
+  // Init
+  rs().detailH = null;
+  renderRepoHeader();
+  renderChanges();
+  renderGraph(false);
+  applyDetailHeight(defaultDetailHeight());
+})();
+</script>
+</body>
+</html>

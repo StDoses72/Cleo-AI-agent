@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-platform="darwin">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cleo · 组合标签与浏览器</title>
+<link rel="stylesheet" href="./app.css">
+</head>
+<body><div id="root"></div><div id="labbar"></div>
+<script>
+const prefs=new Map([["cleo-theme","dark"]]);
+window.labStorage={getItem:key=>prefs.get(key)??null,setItem:(key,value)=>prefs.set(key,String(value)),removeItem:key=>prefs.delete(key)};
+</script>
+<script src="./preview.js"></script>
+</body>
+</html>

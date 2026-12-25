@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cleo · 子任务布局对比</title>
+<style>
+*{box-sizing:border-box}body{margin:0;--paper:#fff;--base:#f5f5f4;--ink:#242527;--muted:#787879;--line:#e5e5e4;--focus:#366d55;--wash:#edf6f1;--warn:#965e16;--accent:#e2ece7;font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:var(--base);color:var(--ink);-webkit-font-smoothing:antialiased}
+body.dark{--paper:#1c1d1e;--base:#131415;--ink:#f3f3f2;--muted:#aaa;--line:#353638;--focus:#98dab8;--wash:#1e3229;--warn:#f5bd71;--accent:#294339}
+button{border:0;background:none;cursor:pointer;color:inherit;font:inherit}button:hover{color:var(--focus)}
+main{max-width:1250px;margin:auto;padding:26px}nav,.head,.tabs,.bar,.segment,.status{display:flex;align-items:center}nav{justify-content:space-between;margin-bottom:18px;gap:14px;flex-wrap:wrap}.bar{gap:12px}.brand{font-weight:650;font-size:19px;letter-spacing:-.7px}.brand i{background:var(--ink);color:var(--paper);display:inline-grid;place-items:center;width:27px;height:27px;border-radius:8px;font-style:normal;margin-right:9px;font-size:18px}
+.segment{background:color-mix(in srgb,var(--muted) 10%,transparent);border-radius:9px;padding:3px;gap:2px}.segment button{font-size:13px;color:var(--muted);padding:5px 13px;border-radius:7px}.segment button[aria-pressed=true]{color:var(--ink);background:var(--paper);box-shadow:0 1px 3px #0001;font-weight:550}
+.layout{display:grid;grid-template-columns:minmax(340px,1fr) 332px 332px;background:var(--paper);border-radius:15px;overflow:hidden;border:1px solid var(--line);box-shadow:0 5px 16px #00000004}.layout.single{grid-template-columns:minmax(0,1fr) 332px;max-width:960px;margin:auto}
+.head{justify-content:space-between;height:54px;border-bottom:1px solid var(--line);padding:0 19px;font-size:14px;font-weight:600}.head small,.muted{font-weight:400;color:var(--muted);font-size:12px}.panel{border-left:1px solid var(--line)}.panel .head{background:color-mix(in srgb,var(--base) 65%,var(--paper))}.tabs{gap:24px;height:42px;border-bottom:1px solid var(--line);padding:0 16px;color:var(--muted);font-size:13px}.tabs b{border-bottom:2px solid var(--ink);line-height:40px;color:var(--ink)}iframe{border:0;display:block;width:100%;height:464px}.status{border-top:1px solid var(--line);margin:0 16px;justify-content:space-between;padding:11px 0;font-size:12px}.switch{width:27px;height:16px;border-radius:30px;background:var(--focus)}.switch:before{display:block;content:"";width:12px;height:12px;border-radius:50%;background:var(--paper);margin:2px 0 0 13px}
+.chat{padding:17px 23px}.turn{margin-bottom:16px}.user{margin-left:auto;width:fit-content;max-width:94%;background:var(--base);border-radius:12px;padding:8px 13px;font-size:13px}.answer{font-size:13px;margin:11px 0 7px}.answer b{margin-right:7px}details{border:1px solid var(--line);border-radius:9px;overflow:hidden}summary{cursor:pointer;font-weight:550;padding:8px 12px;font-size:13px}summary span{float:right;color:var(--muted);font-weight:400}.choice{display:block;width:100%;text-align:left;font-size:13px;padding:5px 14px}.choice span{float:right;color:var(--muted);font-size:12px}.choice:hover,.chosen{background:var(--wash)}.review{font-size:12px;color:var(--focus);margin-top:7px}.pending{color:var(--warn)!important}
+#peek{padding:12px 14px;background:var(--wash);border-radius:10px;font-size:13px;min-height:66px}#peek b{color:var(--focus)}.tip{color:var(--muted);font-size:12px;text-align:center;margin:14px 0 0}
+@media(max-width:1070px){.layout:not(.single){grid-template-columns:1fr 1fr}.layout:not(.single) .feed{grid-column:1/-1}.layout:not(.single) .chat{display:grid;grid-template-columns:1fr 1fr;gap:14px}.layout:not(.single) .turn:nth-child(2){display:none}.layout:not(.single) #peek{grid-column:1/-1}.panel{border-top:1px solid var(--line)}}
+@media(max-width:680px){main{padding:12px}.layout,.layout.single,.layout:not(.single),.layout:not(.single) .chat{display:block}.segment button{padding:5px 8px}.panel{border-left:none}.chat{padding:12px}.feed{min-width:0}.bar{flex-wrap:wrap}}
+</style>
+<main>
+<nav><div class="brand"><i>C</i>Cleo　<span style="font-weight:450;font-size:16px">子任务布局</span></div><div class="bar"><div class="segment"><button data-view="combined" aria-pressed="true">组合版</button><button data-view="all">原版对比</button><button data-view="list">A　按轮次</button><button data-view="flow">B　时间线</button></div><button id="theme">◐　深色</button></div></nav>
+<div class="layout">
+<section class="feed"><div class="head">开发　/　桌面端更新 <small>主会话 · Codex</small></div><div class="chat">
+<div class="turn"><div class="user">先修复登录，再跑一遍回归测试。</div><div class="answer"><b>Cleo</b> 登录接口和表单已修复，回归测试通过。</div><details><summary>修复登录 · 子任务 <span>3 / 3</span></summary></details><div class="review">✓　子任务完成，主助手已复核</div></div>
+<div class="turn"><div class="user">现有账号需要重新登录吗？</div><div class="answer"><b>Cleo</b> 不需要，原来的登录状态会保留。</div></div>
+<div class="turn"><div class="user">接下来更新安装器，做好后帮我联调。</div><div class="answer"><b>Cleo</b> 我在检查更新流程，另外安排了三项工作。</div><details open><summary>更新安装器 · 子任务 <span>0 / 3</span></summary></details></div>
+<div id="peek" aria-live="polite">点任一子任务，查看对应的会话和进度。</div>
+</div></section>
+<section class="panel" id="combined"><div class="head">子任务 <small>紧凑清单 · 客户端图标</small></div><div class="tabs">变更　 文件　 <b>详情</b></div><iframe title="组合版" src="list.html#combined"></iframe><div class="status">自动派工<span class="switch"></span></div></section>
+<section class="panel" id="list"><div class="head">A　分组清单 <small>Claude Opus</small></div><div class="tabs">变更　 文件　 <b>详情</b></div><iframe title="分组清单" src="list.html"></iframe><div class="status">自动派工<span class="switch"></span></div></section>
+<section class="panel" id="flow"><div class="head">B　进度时间线 <small>Codex</small></div><div class="tabs">变更　 文件　 <b>详情</b></div><iframe title="进度时间线" src="flow.html"></iframe><div class="status">自动派工<span class="switch"></span></div></section>
+</div>
+<p class="tip">模拟会话　·　三版使用同一组任务，点击分组可折叠，点击任务可查看进度。</p>
+</main>
+<script>
+const tasks=[['登录接口','Codex','已完成','已修复会话过期时的重试流程。'],['登录表单','Claude','已完成','已增加错误提示，输入内容会保留。'],['回归测试','Gemini','已完成','登录和恢复会话的 12 个场景全部通过。'],['安装脚本','Codex','运行中','正在核对安装包校验和。'],['更新界面','Claude','等待审批','需要批准运行安装器界面测试。'],['安装验证','Gemini','排队中','等待安装脚本和更新界面完成。']];
+const all=q=>[...document.querySelectorAll(q)],frames=all('iframe');
+tasks.forEach(([name,agent,state],i)=>{let b=document.createElement('button');b.className='choice';b.innerHTML=name+'<span class="'+(i===4?'pending':'')+'">'+agent+'　'+state+'</span>';b.onclick=()=>show(i+1);all('details')[i<3?0:1].append(b)});
+function show(id){if(!Number.isInteger(id)||!tasks[id-1])return;const [name,agent,state,text]=tasks[id-1];all('details')[id<4?0:1].open=true;all('.choice').forEach((b,i)=>b.classList.toggle('chosen',i===id-1));document.getElementById('peek').innerHTML='<b>第 '+(id<4?1:3)+' 轮 · '+name+'　'+agent+'</b><br>'+text}
+window.onmessage=e=>{if(frames.some(f=>f.contentWindow===e.source)&&e.data?.type==='open')show(e.data.id)};
+all('[data-view]').forEach(b=>b.onclick=()=>{const view=b.dataset.view;all('[data-view]').forEach(x=>x.setAttribute('aria-pressed',x===b));document.querySelector('.layout').classList.toggle('single',view!=='all');all('.panel').forEach(p=>p.hidden=view==='all'?p.id==='combined':view!==p.id)});
+document.querySelector('[data-view=combined]').click();
+document.getElementById('theme').onclick=e=>{const dark=document.body.classList.toggle('dark');e.target.textContent=dark?'◐　浅色':'◐　深色';frames.forEach(f=>f.contentWindow.postMessage({type:'theme',dark},'*'))};
+</script>
+</html>

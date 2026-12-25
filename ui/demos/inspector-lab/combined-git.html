@@ -1,0 +1,1118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cleo · Git Graph</title>
+<style>
+:root {
+  --bg: #161618;
+  --surface: #1d1d20;
+  --surface-2: #232327;
+  --surface-hover: #26262b;
+  --surface-active: #2c2c33;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text: #ececea;
+  --text-2: #a2a2a8;
+  --text-3: #93939c;
+  --blue: #5c9eff;
+  --blue-soft: rgba(92, 158, 255, 0.14);
+  --blue-border: rgba(92, 158, 255, 0.34);
+  --emerald: #3cd088;
+  --emerald-soft: rgba(60, 208, 136, 0.14);
+  --emerald-border: rgba(60, 208, 136, 0.34);
+  --violet: #b78bfa;
+  --violet-soft: rgba(183, 139, 250, 0.15);
+  --violet-border: rgba(183, 139, 250, 0.36);
+  --amber: #f0a742;
+  --amber-soft: rgba(240, 167, 66, 0.14);
+  --amber-border: rgba(240, 167, 66, 0.34);
+  --red: #f26d6d;
+  --red-soft: rgba(242, 109, 109, 0.13);
+  --teal: #38bdf8;
+  --row-h: 52px;
+  --graph-w: 58px;
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+  user-select: none;
+}
+
+button, input {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  outline: none;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* Custom macOS dark scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.inspector {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+  position: relative;
+  overflow: hidden;
+}
+
+/* Top Bar */
+.topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(22, 22, 24, 0.92);
+  position: relative;
+  z-index: 20;
+}
+
+.repo-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.repo-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  transition: background 0.14s ease, border-color 0.14s ease;
+  text-align: left;
+}
+.repo-btn:hover, .repo-btn[aria-expanded="true"] {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+.repo-icon {
+  flex: 0 0 auto;
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+}
+
+.repo-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.repo-branch-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  padding: 1px 5px;
+  border-radius: 4px;
+  max-width: 78px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repo-caret {
+  margin-left: auto;
+  flex: 0 0 auto;
+  color: var(--text-3);
+  transition: transform 0.15s ease;
+}
+.repo-btn[aria-expanded="true"] .repo-caret {
+  transform: rotate(180deg);
+}
+
+.icon-btn {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  border: 1px solid transparent;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.icon-btn:hover {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+.icon-btn.active {
+  background: var(--blue-soft);
+  color: var(--blue);
+  border-color: var(--blue-border);
+}
+.icon-btn.spinning svg {
+  animation: spin 0.52s cubic-bezier(0.4, 0, 0.2, 1);
+}
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* Repo Dropdown */
+.repo-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  right: 0;
+  min-width: 224px;
+  background: rgba(29, 29, 32, 0.97);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  padding: 4px;
+  display: none;
+  z-index: 50;
+}
+.repo-menu.open {
+  display: block;
+  animation: menuPop 0.14s ease-out;
+}
+@keyframes menuPop {
+  from { opacity: 0; transform: translateY(-4px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.repo-menu-label {
+  font-size: 10px;
+  color: var(--text-3);
+  padding: 4px 8px 3px;
+  letter-spacing: 0.03em;
+}
+
+.repo-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 5px;
+  text-align: left;
+  transition: background 0.12s ease;
+}
+.repo-option:hover {
+  background: var(--surface-hover);
+}
+.repo-option.selected {
+  background: rgba(92, 158, 255, 0.1);
+}
+.repo-option-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.repo-option-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.repo-option-sub {
+  font-size: 10.5px;
+  color: var(--text-2);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.repo-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+/* Graph Scroll Area */
+.graph-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  position: relative;
+}
+
+.graph-canvas {
+  position: relative;
+  width: 100%;
+}
+
+.graph-svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 2;
+  overflow: visible;
+}
+
+.graph-edge {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity 0.16s ease, stroke-width 0.16s ease;
+}
+.graph-edge.dimmed {
+  opacity: 0.24;
+}
+.graph-edge.lit {
+  opacity: 1;
+  stroke-width: 2.6;
+}
+
+.commit-rows {
+  position: relative;
+  z-index: 1;
+}
+
+.commit-row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: var(--row-h);
+  padding: 0 10px 0 var(--graph-w);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.035);
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.commit-row:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+.commit-row.is-head {
+  background: rgba(92, 158, 255, 0.045);
+}
+.commit-row.is-head:hover {
+  background: rgba(92, 158, 255, 0.085);
+}
+.commit-row.is-parent-lit {
+  background: rgba(255, 255, 255, 0.045);
+}
+.commit-row.just-loaded { animation: rowGlow .24s ease-out; }
+.commit-row.located-pulse {
+  animation: locateFlash 1.4s ease-out;
+}
+@keyframes rowGlow {
+  from { background: rgba(92, 158, 255, 0.06); }
+}
+@keyframes locateFlash {
+  0% { background: rgba(92, 158, 255, 0.28); }
+  60% { background: rgba(92, 158, 255, 0.12); }
+  100% { background: transparent; }
+}
+
+.commit-line1 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.commit-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.005em;
+}
+.commit-row.is-head .commit-title {
+  font-weight: 600;
+}
+
+.commit-arrow {
+  flex: 0 0 auto;
+  color: var(--text-3);
+  opacity: 0;
+  transform: translateX(-2px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  display: flex;
+  align-items: center;
+}
+.commit-row:hover .commit-arrow {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.commit-line2 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ref-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 3.5px;
+  font-size: 9.5px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  white-space: nowrap;
+}
+.ref-pill.head {
+  background: var(--blue-soft);
+  color: var(--blue);
+  border: 1px solid var(--blue-border);
+}
+.ref-pill.main {
+  background: rgba(92, 158, 255, 0.09);
+  color: #93c1ff;
+  border: 1px solid rgba(92, 158, 255, 0.24);
+}
+.ref-pill.tag {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  border: 1px solid var(--emerald-border);
+}
+.ref-pill.branch {
+  background: var(--violet-soft);
+  color: var(--violet);
+  border: 1px solid var(--violet-border);
+}
+.ref-pill.target {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-2);
+  border: 1px solid var(--border-strong);
+  font-weight: 500;
+}
+
+.commit-sha {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-2);
+}
+
+.commit-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 10.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.commit-time {
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: var(--text-3);
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+
+.detail-view {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
+}
+.detail-view.open {
+  transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.detail-nav {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(29, 29, 32, 0.88);
+  backdrop-filter: blur(12px);
+}
+
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px 0 5px;
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text);
+  transition: background 0.12s ease;
+}
+.back-btn:hover {
+  background: var(--surface-hover);
+}
+
+.detail-sha-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-2);
+  transition: all 0.12s ease;
+}
+.detail-sha-copy:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.detail-nav-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+
+/* Compact Inspector */
+:root { color-scheme:dark; }
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid #8cbbff;outline-offset:-2px}
+.inspector {max-width:700px;margin:auto}
+html,body{background:#101012}
+.topbar {background:var(--surface);height:43px;border-bottom:none;padding-inline:9px 12px}
+.repo-btn{width:auto;max-width:100%}
+.repo-menu{min-width:min(238px,calc(100vw - 24px))}
+.icon-btn:disabled{opacity:.32;cursor:default}
+.tabbar{display:flex;align-items:center;gap:18px;background:var(--surface);padding:0 15px;border-bottom:1px solid var(--border)}
+.tabbar button{position:relative;height:34px;display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);font-weight:500}
+.tabbar button[aria-selected=true],.tabbar button:hover{color:var(--text)}
+.tabbar button[aria-selected=true]:after{position:absolute;bottom:-1px;content:"";background:#85b6ff;border-radius:2px;width:100%;height:2px;left:0}
+#changesBadge{font-size:10.5px;line-height:16px;min-width:16px;background:#ffffff10;color:#b3b3ba;border-radius:5px}
+main,.list{display:flex;flex-direction:column;flex:1;min-height:0;position:relative;overflow:hidden}
+#search{display:flex;align-items:center;gap:7px;margin:8px 12px 1px;padding:0 9px;background:var(--surface);border-radius:7px;border:1px solid var(--border-strong)}
+#search:focus-within{border-color:#658bbf}
+#query{height:29px;min-width:0;flex:1;user-select:text;outline:0}
+#query::-webkit-search-cancel-button{display:none}
+#laneLegend{display:flex;align-items:center;flex-wrap:wrap;gap:2px 2px;border-bottom:1px solid var(--border);padding:7px 9px}
+.legend-item{display:flex;align-items:center;gap:6px;height:22px;padding:0 5px;font-size:11px;white-space:nowrap;color:#c2c2c9;border-radius:5px;transition:background .15s,color .15s}
+.legend-item:hover,.legend-item[aria-pressed=true]{color:#fff;background:color-mix(in srgb,var(--line) 16%, transparent)}
+.legend-item[aria-pressed=true]{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--line) 50%,transparent)}
+.legend-dot{display:inline-block;position:relative;background:var(--line);width:12px;height:1.5px;border-radius:3px}
+.legend-dot:before{content:"";position:absolute;width:6px;height:6px;left:3px;top:50%;transform:translateY(-50%);background:inherit;border-radius:100%}
+.graph-scroll{overscroll-behavior:contain}
+.commit-row{width:100%;text-align:left;align-items:stretch;padding-right:13px;gap:1px;transition:background .16s, opacity .16s}
+.commit-row .commit-title{font-size:12.5px;line-height:18px}
+.commit-row.is-parent-lit{background:#ffffff09}
+.commit-row.highlight{background:color-mix(in srgb,var(--line) 9%,transparent)}
+.commit-row.muted{opacity:.46}
+[data-line]{transition:opacity .16s,stroke-width .16s}
+[data-line].muted{opacity:.14}
+.graph-edge.lit{stroke-width:2.5}
+.commit-time,.commit-meta{font-size:10.8px}
+.commit-meta{color:#99999f}
+.ref-pill{border:none;font-weight:500;font-size:10px;padding:0 5px;height:16px}
+.ref-pill.head{color:#a3c7ff}
+.ref-pill.tag{color:#73daab}
+.ref-pill.branch{color:#caacfe}
+.history-tail{height:18px;pointer-events:none}
+.empty button{display:flex;gap:6px;align-items:center;border:1px solid var(--border);background:var(--surface);border-radius:7px;padding:6px 11px;color:#c6c6ce;font-size:11.5px}
+.empty button:hover{background:var(--surface-hover);color:#fff}
+.empty{min-height:220px;display:grid;justify-items:center;align-content:center;gap:14px;color:var(--text-2)}
+#commitDetailView .detail-nav{height:40px;background:var(--surface)}
+#commitDetailView .detail-nav svg,.icon,.tabbar svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.detail-sha-copy{font-size:11px;gap:6px}
+.detail-body,#changesPanel{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.card{padding:15px;user-select:text}
+.card h2{font-size:15px;line-height:1.45;letter-spacing:-.15px;font-weight:590;overflow-wrap:anywhere}
+.detail-refs{margin-bottom:9px}
+.author{color:#bdbdc4;margin-top:7px;font-size:11.5px;display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.author time{color:var(--text-3);font-size:11px}
+.card p{font-size:12px;line-height:1.62;color:#c2c2c8;margin-top:11px;white-space:pre-wrap;overflow-wrap:anywhere}
+h3{border-top:1px solid var(--border);display:flex;align-items:center;font-size:11.5px;font-weight:500;color:var(--text-2);padding:10px 15px 6px;gap:6px}
+.parents{padding:0 8px 10px}
+.parent-item,.file-row{display:flex;align-items:center;gap:8px;min-height:33px;width:100%;text-align:left;background:none}
+.parent-item{border-radius:6px;padding:0 7px;font-size:11.5px}
+.parent-item span,.filename{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+.parent-item code{font:11px var(--font-mono);color:#d9d9e0}
+.parent-item i{height:7px;width:7px;flex:none;border-radius:50%}
+.parent-item svg{margin-left:auto;color:var(--text-3)}
+.parent-item:hover,summary:hover{background:#ffffff0b}
+details{border-bottom:1px solid #ffffff0b}
+summary{list-style:none;cursor:pointer;padding:0 15px}
+summary::-webkit-details-marker{display:none}
+summary .icon{width:11px;color:var(--text-2);transition:transform .15s}
+details[open] summary .icon{transform:rotate(90deg)}
+.file-row .filename{font-size:12px}
+.filename small{font-size:10.5px;color:var(--text-3);margin-left:6px}
+.status{font:10.5px var(--font-mono);color:#dcb275}
+.stat{font:11px var(--font-mono);margin-left:auto;display:flex;gap:7px}
+.plus{color:#73cea6}.minus{color:#ed9090}
+.diff{background:#131316;font:11px/1.85 var(--font-mono);overflow:auto;user-select:text}
+.diff>div{min-width:100%;width:max-content;white-space:pre;padding:0 10px}
+.diff .hunk{background:#6ca3d612;color:#9ebce1}
+.diff .add{background:#3ac58b14;color:#a5e1c6}
+.diff .del{background:#e25a6a14;color:#eaa4ab}
+.diff i{display:inline-block;color:var(--text-3);min-width:24px;margin-right:6px;font-style:normal}
+@media(max-width:355px){.commit-meta{display:none}.commit-row{padding-right:9px}.commit-time{font-size:10px}.commit-line2{gap:4px}.detail-nav{padding:0 4px;gap:3px}.back-btn{padding-inline:3px}.commit-row .commit-title{font-size:12px}}
+@media(prefers-reduced-motion:reduce){*,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="inspector" id="inspector">
+  <header class="topbar">
+    <div class="repo-wrap">
+      <button class="repo-btn" id="repoBtn" aria-expanded="false" aria-haspopup="listbox" title="切换仓库">
+        <span class="repo-icon">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+            <path d="M2.5 3.8A1.3 1.3 0 0 1 3.8 2.5h2.9l1.4 1.5h4.1a1.3 1.3 0 0 1 1.3 1.3v6.9a1.3 1.3 0 0 1-1.3 1.3H3.8a1.3 1.3 0 0 1-1.3-1.3V3.8Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="repo-name" id="repoName">Cleo-AI-agent</span>
+        <span class="repo-branch-pill" id="repoBranchPill">main</span>
+        <span class="repo-caret">
+          <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+            <path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+      </button>
+      <div class="repo-menu" id="repoMenu" role="listbox"></div>
+    </div>
+
+    <button class="icon-btn" id="searchToggleBtn" title="筛选提交与分支">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+        <circle cx="7.2" cy="7.2" r="4.6" stroke="currentColor" stroke-width="1.4"/>
+        <path d="m10.7 10.7 2.8 2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>
+    </button>
+
+    <button class="icon-btn" id="refreshBtn" title="刷新仓库状态">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+        <path d="M13.2 8a5.2 5.2 0 1 1-1.3-3.45" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        <path d="M12.2 2.3v2.5H9.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
+  </header>
+
+  
+  <nav class="tabbar" role="tablist">
+    <button id="tabChanges" role="tab" aria-controls="changesPanel" aria-selected="false">Changes <span id="changesBadge"></span></button>
+    <button id="tabGraph" role="tab" aria-controls="graphPanel" aria-selected="true">Git Graph</button>
+  </nav>
+  <main>
+    <section class="list" role="tabpanel" aria-labelledby="tabGraph" id="graphPanel">
+      <div id="search" hidden>
+        <input id="query" type="search" aria-label="搜索提交" placeholder="提交、分支、作者或 SHA">
+        <button id="clearSearch" class="icon-btn" title="关闭搜索"></button>
+      </div>
+      <div id="laneLegend" role="group" aria-label="分支图例"></div>
+      <div id="graphScroll" class="graph-scroll"></div>
+    </section>
+    <section id="changesPanel" role="tabpanel" aria-labelledby="tabChanges" hidden></section>
+    <section class="detail-view" id="commitDetailView" aria-label="提交详情" inert></section>
+  </main>
+</div>
+<script>
+(() => {
+  'use strict';
+  const repos = [
+  {"name":"Cleo-AI-agent","branch":"main","statusText":"main · 3 项未提交变更","dotColor":"#5c9eff","pageSize":9,"pageStep":5,"workingFiles":[{"path":"src/picker/Trigger.tsx","status":"M","add":18,"del":4,"diff":[{"t":"ctx","n":24,"s":"  const { focusTarget, pinnedRefs } = useTargetLink();"},{"t":"del","n":25,"s":"  const isLinked = Boolean(activeId);"},{"t":"add","n":25,"s":"  const isLinked = pinnedRefs.includes(\"#1\");"},{"t":"add","n":26,"s":"  const handleFocus = () => focusTarget(\"t1\", { syncComposer: true });"},{"t":"ctx","n":27,"s":"  return ("},{"t":"del","n":28,"s":"    <button className=\"picker-trigger\" onClick={onSelect}>"},{"t":"add","n":28,"s":"    <button className=\"picker-trigger\" data-el=\"1\" onClick={handleFocus}>"},{"t":"add","n":29,"s":"      <Badge index=\"#1\" active={isLinked} />"},{"t":"ctx","n":30,"s":"    </button>"}],"hunk":"@@ -24,9 +24,14 @@ export function PickerTrigger({ activeId }) {"},{"path":"src/inspector/GraphRail.tsx","status":"M","add":24,"del":7,"diff":[{"t":"ctx","n":88,"s":"  if (!to.visible) {"},{"t":"del","n":89,"s":"    return null;"},{"t":"add","n":89,"s":"    const tailY = metrics.bottomY + 14;"},{"t":"add","n":90,"s":"    return { d: `M ${x1} ${y1} L ${x1} ${tailY}`, dashed: true, pending: to.sha };"},{"t":"ctx","n":91,"s":"  }"},{"t":"ctx","n":92,"s":"  const turnY = from.lane > to.lane ? y2 - rowH : y1 + rowH;"}],"hunk":"@@ -88,8 +88,13 @@ function buildEdgePath(from, to, metrics) {"},{"path":"src/composer/RefInput.tsx","status":"A","add":31,"del":2,"diff":[{"t":"ctx","n":41,"s":"  const active = focusedTargetId === target.id;"},{"t":"add","n":42,"s":"  const onClick = () => toggleFocusTarget(target.id);"},{"t":"ctx","n":43,"s":"  return ("},{"t":"del","n":44,"s":"    <span className=\"ref-token\">{target.refToken}</span>"},{"t":"add","n":44,"s":"    <button className={cx(\"ref-token\", active && \"focused\")} onClick={onClick}>"},{"t":"add","n":45,"s":"      {target.refToken}"},{"t":"add","n":46,"s":"    </button>"},{"t":"ctx","n":47,"s":"  );"}],"hunk":"@@ -41,7 +41,12 @@ export function RefToken({ target }) {"}],
+    "commits": [
+      {"sha":"e37c91b","fullSha":"e37c91b8a42d70f19c53b6e24d810fa723c19b40","lane":2,"color":"#b78bfa","refs":[{"type":"branch","name":"feat/picker"}],"title":"Bind selected elements to the composer","message":"为未合并分支 feat/picker 接入元素编号与输入框 @#ref 双向绑定能力。\n支持在 Inspector 中点击目标编号即刻联动高亮关联变更与提交记录。","parents":["9b41d02"],"author":"Lin Chen","relTime":"12 分钟前","exactTime":"2026-12-24 20:59","files":[{"path":"src/picker/Trigger.tsx","status":"M","add":18,"del":4,"hunk":"@@ -24,6 +24,11 @@ export function PickerTrigger() {","diff":[{"t":"ctx","n":24,"s":"  const { bindComposerRef } = usePickerStore();"},{"t":"del","n":25,"s":"  const handlePick = (el) => selectElement(el);"},{"t":"add","n":25,"s":"  const handlePick = (el, idx) => {"},{"t":"add","n":26,"s":"    selectElement(el, idx);"},{"t":"add","n":27,"s":"    bindComposerRef(`@#${idx}`, el.selector);"},{"t":"add","n":28,"s":"  };"}]},{"path":"src/composer/RefInput.tsx","status":"A","add":26,"del":0,"hunk":"@@ -0,0 +1,8 @@","diff":[{"t":"add","n":1,"s":"export function RefTokenChip({ index, targetId, active }) {"},{"t":"add","n":2,"s":"  return <button data-target={targetId} className=\"ref-token\">@#{index}</button>;"},{"t":"add","n":3,"s":"}"}]}]},
+      {"sha":"9b41d02","fullSha":"9b41d02c18e6b4f3a11d29e07c538b9104e2a6f1","lane":2,"color":"#b78bfa","refs":[],"title":"Show numbered badges on selected elements","message":"在页面选取模式下绘制紧凑元素编号徽章 (#1, #2, #3)，为右侧 Inspector 提供稳定的目标锚点。","parents":["2a19f03"],"author":"Lin Chen","relTime":"48 分钟前","exactTime":"2026-12-24 20:23","files":[{"path":"src/picker/BadgeOverlay.tsx","status":"A","add":42,"del":0,"hunk":"@@ -0,0 +1,7 @@","diff":[{"t":"add","n":1,"s":"export function BadgeOverlay({ targets }) {"},{"t":"add","n":2,"s":"  return targets.map((t, i) => <span key={t.id}>#{i + 1}</span>);"},{"t":"add","n":3,"s":"}"}]},{"path":"src/picker/styles.css","status":"M","add":14,"del":3,"hunk":"@@ -12,4 +12,7 @@ .picker-badge {","diff":[{"t":"ctx","n":12,"s":"  font-family: var(--font-mono);"},{"t":"del","n":13,"s":"  border-radius: 2px;"},{"t":"add","n":13,"s":"  border-radius: 4px;"},{"t":"add","n":14,"s":"  box-shadow: 0 2px 8px rgba(0,0,0,0.45);"}]}]},
+      {"sha":"a81efe6","fullSha":"a81efe65d3b290c14f8a71e092b4c3d518f0a214","lane":0,"color":"#5c9eff","refs":[{"type":"head","name":"HEAD"},{"type":"main","name":"main"}],"title":"Merge pull request #314","message":"合并 v1.0.4 发布分支，更新 macOS 公证签名与发布日志，修复检查器焦点。","parents":["7d3a510","f90ec4a"],"author":"Maya Wu","relTime":"2 小时前","exactTime":"2026-12-24 19:11","files":[{"path":"package.json","status":"M","add":1,"del":1,"hunk":"@@ -2,4 +2,4 @@","diff":[{"t":"ctx","n":2,"s":"  \"name\": \"cleo-ai-agent\","},{"t":"del","n":3,"s":"  \"version\": \"1.0.3\","},{"t":"add","n":3,"s":"  \"version\": \"1.0.4\","}]},{"path":"CHANGELOG.md","status":"M","add":19,"del":0,"hunk":"@@ -1,3 +1,8 @@","diff":[{"t":"add","n":1,"s":"## v1.0.4 (2026-12-24)"},{"t":"add","n":2,"s":"- 强化 Inspector Git Graph 轨道可读性与合并双亲视图"},{"t":"add","n":3,"s":"- 新增跨页父节点衔接与返回式提交详情抽屉"},{"t":"ctx","n":4,"s":""}]},{"path":"scripts/notarize.mjs","status":"M","add":14,"del":6,"hunk":"@@ -18,5 +18,7 @@ async function notarizeApp(appPath) {","diff":[{"t":"del","n":18,"s":"  const retries = 1;"},{"t":"add","n":18,"s":"  const retries = 3;"},{"t":"add","n":19,"s":"  const timeoutMs = 180_000;"},{"t":"ctx","n":20,"s":"  return submitNotary(appPath, { retries, timeoutMs });"}]}]},
+      {"sha":"f90ec4a","fullSha":"f90ec4a7e19b02d6c5a831f4209e7b11c3d8a04f","lane":1,"color":"#3cd088","refs":[{"type":"tag","name":"v1.0.4"}],"title":"Release Cleo v1.0.4","message":"标记正式版本 tag v1.0.4。\n完成 macOS arm64 / x64 通用包校验并归档 CHANGELOG。","parents":["4c8e21a"],"author":"Maya Wu","relTime":"3 小时前","exactTime":"2026-12-24 18:15","files":[{"path":"package.json","status":"M","add":1,"del":1,"hunk":"@@ -2,4 +2,4 @@","diff":[{"t":"del","n":3,"s":"  \"version\": \"1.0.4-rc.1\","},{"t":"add","n":3,"s":"  \"version\": \"1.0.4\","}]},{"path":"CHANGELOG.md","status":"M","add":19,"del":0,"hunk":"@@ -1,2 +1,6 @@","diff":[{"t":"add","n":1,"s":"## v1.0.4 (2026-12-24)"},{"t":"add","n":2,"s":"- Inspector 聚焦查看模式与可收起变更时间线"}]}]},
+      {"sha":"4c8e21a","fullSha":"4c8e21a92d03f8c7a6e14b905c22d7f1a4e0b832","lane":1,"color":"#3cd088","refs":[],"title":"Update notarization & changelog","message":"提升 macOS Notarization 稳定性，为公证超时增加指数退避重试。","parents":["2a19f03"],"author":"Maya Wu","relTime":"5 小时前","exactTime":"2026-12-24 16:04","files":[{"path":"scripts/notarize.mjs","status":"M","add":14,"del":6,"hunk":"@@ -16,5 +16,7 @@","diff":[{"t":"ctx","n":16,"s":"export async function submitNotary(appPath, opts) {"},{"t":"add","n":17,"s":"  logStep(\"Notarizing Cleo.app bundle...\");"}]}]},
+      {"sha":"7d3a510","fullSha":"7d3a510b8e4f91c2a7d60e35b19c48a20f7e1c63","lane":0,"color":"#5c9eff","refs":[],"title":"Keep inspector focus on refresh","message":"刷新仓库状态时保留当前聚焦的提交详情与滚动位置，避免重新渲染导致上下文跳回顶部。","parents":["2a19f03"],"author":"Kai Zhang","relTime":"6 小时前","exactTime":"2026-12-24 15:18","files":[{"path":"src/inspector/GraphPanel.tsx","status":"M","add":16,"del":8,"hunk":"@@ -52,6 +52,9 @@ function refreshGraphState() {","diff":[{"t":"add","n":52,"s":"  const prevScroll = scrollRef.current?.scrollTop ?? 0;"},{"t":"ctx","n":53,"s":"  await fetchGitLog();"},{"t":"add","n":54,"s":"  requestAnimationFrame(() => restoreScroll(prevScroll));"}]}]},
+      {"sha":"2a19f03","fullSha":"2a19f03d7c6a18e4b902f5c11a84d3e76b2c09f5","lane":0,"color":"#5c9eff","refs":[],"title":"Collapse the changes timeline","message":"在 Changes 页签新增可收起的时间线视图，按编辑时序组织目标元素与文件变更记录。","parents":["d18c44e"],"author":"Lin Chen","relTime":"昨天 19:40","exactTime":"2026-12-23 19:40","files":[{"path":"src/changes/TimelineRail.tsx","status":"A","add":68,"del":0,"hunk":"@@ -0,0 +1,6 @@","diff":[{"t":"add","n":1,"s":"export function TimelineRail({ items, collapsed, onToggle }) {"},{"t":"add","n":2,"s":"  return <section className=\"timeline-card\">...</section>;"},{"t":"add","n":3,"s":"}"}]}]},
+      {"sha":"d18c44e","fullSha":"d18c44e2a907b6c1e84f3d52a19c70b4e38f1a29","lane":0,"color":"#5c9eff","refs":[],"title":"Merge pull request #309","message":"合入 SVG 轨道三次贝塞尔曲线平滑算法，修复窄宽度下分叉与汇合折角生硬问题。","parents":["6b02a91","8f51c3d"],"author":"Kai Zhang","relTime":"昨天 16:15","exactTime":"2026-12-23 16:15","files":[{"path":"src/inspector/railGeometry.ts","status":"M","add":35,"del":18,"hunk":"@@ -31,5 +31,7 @@ export function cubicLaneJoin(x1, y1, x2, y2) {","diff":[{"t":"del","n":31,"s":"  return `M ${x1} ${y1} L ${x2} ${y2}`;"},{"t":"add","n":31,"s":"  const dy = (y2 - y1) * 0.52;"},{"t":"add","n":32,"s":"  return `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;"}]}]},
+      {"sha":"8f51c3d","fullSha":"8f51c3d0b5a4e91c7d2f8a36e10b4c97d52a8e11","lane":1,"color":"#f0a742","refs":[],"title":"Smooth curves at branch merges","message":"优化分叉与合并曲线控制点比例，并让次轨道颜色贯穿汇合弧段以增强视觉追踪。","parents":["5c72e18"],"author":"Kai Zhang","relTime":"昨天 14:22","exactTime":"2026-12-23 14:22","files":[{"path":"src/inspector/railGeometry.ts","status":"M","add":28,"del":14,"hunk":"@@ -22,4 +22,6 @@","diff":[{"t":"add","n":22,"s":"export const LANE_STROKE = 1.9;"},{"t":"ctx","n":23,"s":"export const NODE_RADIUS = 4.2;"}]}]},
+      {"sha":"6b02a91","fullSha":"6b02a91f4d3c8e72a51b09e4c83d7f2a10e6b54c","lane":0,"color":"#5c9eff","refs":[],"title":"perf(inspector): debounce DOM target highlight","message":"对页面目标元素悬停高亮增加 16ms 节流，降低高频移动时的重排开销。","parents":["1e90b77"],"author":"Lin Chen","relTime":"2 天前","exactTime":"2026-12-22 17:30","files":[{"path":"src/picker/highlight.ts","status":"M","add":11,"del":5,"hunk":"@@ -8,4 +8,6 @@","diff":[{"t":"add","n":8,"s":"let rafId = 0;"},{"t":"ctx","n":9,"s":"export function scheduleHighlight(node) {"}]}]},
+      {"sha":"5c72e18","fullSha":"5c72e18a9f0e3b6d2c4a81f70e5b9d3a62c1e840","lane":1,"color":"#f0a742","refs":[],"title":"test(graph): add cross-page parent link fixtures","message":"补充跨页加载历史时的父节点衔接单测，覆盖双轨道同时延伸至下一页的拓扑场景。","parents":["1e90b77"],"author":"Kai Zhang","relTime":"2 天前","exactTime":"2026-12-22 15:08","files":[{"path":"tests/graph/crossPage.spec.ts","status":"A","add":54,"del":0,"hunk":"@@ -0,0 +1,5 @@","diff":[{"t":"add","n":1,"s":"test(\"stitches pending parent edges on page 2 append\", () => {"},{"t":"add","n":2,"s":"  expect(edges.filter(e => e.dashed)).toHaveLength(0);"},{"t":"add","n":3,"s":"});"}]}]},
+      {"sha":"1e90b77","fullSha":"1e90b77c3b8a2f4d9e06c1a75d8b2e4f09a3c612","lane":0,"color":"#5c9eff","refs":[{"type":"tag","name":"v1.0.3"}],"title":"Release Cleo v1.0.3","message":"发布 Cleo v1.0.3，包含输入框内联引用标签与多仓库状态同步。","parents":["b44f120"],"author":"Maya Wu","relTime":"4 天前","exactTime":"2026-12-20 18:45","files":[{"path":"package.json","status":"M","add":1,"del":1,"hunk":"@@ -2,3 +2,3 @@","diff":[{"t":"del","n":3,"s":"  \"version\": \"1.0.2\","},{"t":"add","n":3,"s":"  \"version\": \"1.0.3\","}]}]},
+      {"sha":"b44f120","fullSha":"b44f120e7a5d1c8b3f92e40a6d1c8b5e3f72a904","lane":0,"color":"#5c9eff","refs":[],"title":"Merge pull request #298 from feat/ref-tokens","message":"合入输入框内联 @#ref 引用令牌能力。","parents":["3a70d11","90e4c2a"],"author":"Maya Wu","relTime":"5 天前","exactTime":"2026-12-19 14:12","files":[{"path":"src/composer/tokenParser.ts","status":"A","add":48,"del":0,"hunk":"@@ -0,0 +1,4 @@","diff":[{"t":"add","n":1,"s":"export const REF_TOKEN_RE = /@#(\\d+)/g;"}]}]},
+      {"sha":"90e4c2a","fullSha":"90e4c2ab1d7e4f8c3a50b29e6d1f7c4a83b0e521","lane":1,"color":"#38bdf8","refs":[],"title":"feat(composer): inline @#ref token popover","message":"在输入框输入 @# 时弹出当前页面已拾取元素列表，一键插入关联引用。","parents":["77c1e90"],"author":"Lin Chen","relTime":"5 天前","exactTime":"2026-12-19 11:20","files":[{"path":"src/composer/RefPopover.tsx","status":"A","add":63,"del":0,"hunk":"@@ -0,0 +1,4 @@","diff":[{"t":"add","n":1,"s":"export function RefPopover({ targets, onPick }) { ... }"}]}]},
+      {"sha":"3a70d11","fullSha":"3a70d11f9c2b6e4a8d05f13b7c9e2a4d6f80b135","lane":0,"color":"#5c9eff","refs":[],"title":"refactor(store): unify workspace repo adapter","message":"统一多仓库切换适配器接口，优雅处理空目录与未初始化 Git 工作区状态。","parents":["77c1e90"],"author":"Kai Zhang","relTime":"7 天前","exactTime":"2026-12-17 16:05","files":[{"path":"src/git/repoAdapter.ts","status":"M","add":39,"del":27,"hunk":"@@ -14,4 +14,6 @@","diff":[{"t":"add","n":14,"s":"export interface RepoSnapshot { empty: boolean; commits: Commit[]; }"}]}]},
+      {"sha":"77c1e90","fullSha":"77c1e90d4a8e2b5c1f63d90a7e4b2c8f51d0a639","lane":0,"color":"#5c9eff","refs":[],"title":"feat(git): parse branch heads and annotated tags","message":"解析本地分支 HEAD、未合并分支尖端与附注标签，输出结构化引用元数据。","parents":["629f361"],"author":"Maya Wu","relTime":"9 天前","exactTime":"2026-12-15 10:42","files":[{"path":"src/git/parseRefs.ts","status":"A","add":44,"del":0,"hunk":"@@ -0,0 +1,4 @@","diff":[{"t":"add","n":1,"s":"export function parseDecorations(raw: string) { ... }"}]}]},
+      {"sha":"629f361","fullSha":"629f3615c099273bb46eedf0051aab7076528aa1","lane":0,"color":"#5c9eff","refs":[],"title":"Read history from the active worktree","message":"按当前工作树读取提交历史。","parents":["726af6b"],"author":"Maya Wu","relTime":"9 天前","exactTime":"2026-12-15 09:36","files":[{"path":"src/git/history.ts","status":"M","add":1,"del":0,"hunk":"@@ -10,0 +11 @@","diff":[{"t":"add","n":11,"s":"const cwd = task.worktree;"}]}]},
+      {"sha":"726af6b","fullSha":"726af6ba8e8ed97f3f69c6ee334fa21404fdd586","lane":0,"color":"#5c9eff","refs":[],"title":"Merge pull request #292","message":"合入分支连线的绘制与测试。","parents":["69c73de","4907b2d"],"author":"Maya Wu","relTime":"10 天前","exactTime":"2026-12-14 19:24","files":[{"path":"src/graph/paths.ts","status":"M","add":1,"del":0,"hunk":"@@ -10,0 +11 @@","diff":[{"t":"add","n":11,"s":"export { branchCurve } from \"./curves\";"}]}]},
+      {"sha":"4907b2d","fullSha":"4907b2dea46afa6c7043721f7977471db4a87c81","lane":1,"color":"#f0a742","refs":[],"title":"Round the join at the parent node","message":"调整回到父节点的曲线。","parents":["ec14e21"],"author":"Kai Zhang","relTime":"10 天前","exactTime":"2026-12-14 18:14","files":[{"path":"src/graph/curves.ts","status":"M","add":1,"del":0,"hunk":"@@ -10,0 +11 @@","diff":[{"t":"add","n":11,"s":"const offset = rowHeight / 2;"}]}]},
+      {"sha":"69c73de","fullSha":"69c73de04220a93a43c942a35405bcffea26775c","lane":0,"color":"#5c9eff","refs":[],"title":"Keep the active branch in view","message":"在刷新后保留当前分支的位置。","parents":["ff588ea"],"author":"Maya Wu","relTime":"10 天前","exactTime":"2026-12-14 16:39","files":[{"path":"src/graph/view.ts","status":"M","add":1,"del":0,"hunk":"@@ -10,0 +11 @@","diff":[{"t":"add","n":11,"s":"viewport.restore(anchor);"}]}]},
+      {"sha":"ec14e21","fullSha":"ec14e21259cb0322d8baabe0d8b44b6f7cf2275e","lane":1,"color":"#f0a742","refs":[],"title":"Test curved merge paths","message":"覆盖两条分支汇合时的路径。","parents":["ff588ea"],"author":"Kai Zhang","relTime":"10 天前","exactTime":"2026-12-14 10:42","files":[{"path":"tests/graph/paths.spec.ts","status":"M","add":1,"del":0,"hunk":"@@ -10,0 +11 @@","diff":[{"t":"add","n":11,"s":"expect(curve.end).toEqual(parent.point);"}]}]},
+      {"sha":"ff588ea","fullSha":"ff588eac10db3ca81e3f62c1ea3bdeb4a385591f","lane":0,"color":"#5c9eff","refs":[],"title":"Set the initial lane spacing","message":"让相邻轨道的节点保留间距。","parents":["5e79dc0"],"author":"Maya Wu","relTime":"11 天前","exactTime":"2026-12-13 17:57","files":[{"path":"src/graph/layout.ts","status":"M","add":1,"del":0,"hunk":"@@ -10,0 +11 @@","diff":[{"t":"add","n":11,"s":"const laneWidth = 16;"}]}]},
+      {"sha":"5e79dc0","fullSha":"5e79dc0ff681477fb67c0c4f6c8f8667803d1112","lane":0,"color":"#5c9eff","refs":[],"title":"Merge pull request #286","message":"合入输入框的引用标签。","parents":["c073cd2","d7390c8"],"author":"Maya Wu","relTime":"11 天前","exactTime":"2026-12-13 13:42","files":[{"path":"src/composer/Composer.tsx","status":"M","add":1,"del":0,"hunk":"@@ -10,0 +11 @@","diff":[{"t":"add","n":11,"s":"<ReferenceChips items={refs} />"}]}]},
+      {"sha":"d7390c8","fullSha":"d7390c8d32565cab31f0627f4c09865e177576d8","lane":1,"color":"#38bdf8","refs":[],"title":"Keep keyboard focus after removing a chip","message":"移除引用后将焦点还给输入框。","parents":["c5984a2"],"author":"Lin Chen","relTime":"11 天前","exactTime":"2026-12-13 12:07","files":[{"path":"src/composer/ReferenceChips.tsx","status":"M","add":1,"del":0,"hunk":"@@ -10,0 +11 @@","diff":[{"t":"add","n":11,"s":"input.current?.focus();"}]}]},
+      {"sha":"c073cd2","fullSha":"c073cd2a4b82b854f757670b0090bc7e0566f46a","lane":0,"color":"#5c9eff","refs":[],"title":"Persist the inspector width","message":"下次启动时恢复上次的面板宽度。","parents":["0946da3"],"author":"Maya Wu","relTime":"12 天前","exactTime":"2026-12-12 21:39","files":[{"path":"src/layout/inspector.ts","status":"M","add":1,"del":0,"hunk":"@@ -10,0 +11 @@","diff":[{"t":"add","n":11,"s":"settings.inspectorWidth = width;"}]}]},
+      {"sha":"c5984a2","fullSha":"c5984a29c5400cbafe4b36c5c49a0bdb00ef4974","lane":1,"color":"#38bdf8","refs":[],"title":"Add a compact reference chip","message":"给每个引用分配稳定的标识。","parents":["0946da3"],"author":"Lin Chen","relTime":"12 天前","exactTime":"2026-12-12 18:18","files":[{"path":"src/composer/ReferenceChips.tsx","status":"M","add":1,"del":0,"hunk":"@@ -10,0 +11 @@","diff":[{"t":"add","n":11,"s":"<Chip key={ref.id} label={ref.title} />"}]}]},
+      {"sha":"0946da3","fullSha":"0946da3eb06d36bc14817552735a7c79ddb35597","lane":0,"color":"#5c9eff","refs":[],"title":"Add changes and graph tabs","message":"在检查器中切换变更和提交图。","parents":["7c30920"],"author":"Maya Wu","relTime":"13 天前","exactTime":"2026-12-11 18:39","files":[{"path":"src/inspector/tabs.ts","status":"M","add":1,"del":0,"hunk":"@@ -10,0 +11 @@","diff":[{"t":"add","n":11,"s":"const tabs = [\"changes\", \"graph\"];"}]}]},
+      {"sha":"7c30920","fullSha":"7c30920f9849bc0e9e8935b929440939dc631aef","lane":0,"color":"#5c9eff","refs":[{"type":"tag","name":"v1.0.2"}],"title":"Release Cleo v1.0.2","message":"发布新版右侧检查器。","parents":["0f4a812"],"author":"Maya Wu","relTime":"13 天前","exactTime":"2026-12-11 09:48","files":[{"path":"package.json","status":"M","add":1,"del":0,"hunk":"@@ -10,0 +11 @@","diff":[{"t":"add","n":11,"s":"  \"version\": \"1.0.2\","}]}]},
+      {"sha":"0f4a812","fullSha":"0f4a812b6e3c9d1a4f70b82e5c9a3d1f64b0e827","lane":0,"color":"#5c9eff","refs":[],"title":"chore: bootstrap Cleo-AI-agent inspector core","message":"初始化 Cleo-AI-agent 右侧 Inspector 核心模块与深色主题样式系统。","parents":[],"author":"Maya Wu","relTime":"14 天前","exactTime":"2026-12-10 09:30","files":[{"path":"src/inspector/index.ts","status":"A","add":32,"del":0,"hunk":"@@ -0,0 +1,3 @@","diff":[{"t":"add","n":1,"s":"export { InspectorRoot } from \"./InspectorRoot\";"}]}]}
+    ]},
+  {"name":"cleo-cli","branch":"main","statusText":"main · 工作区干净","dotColor":"#3cd088","pageSize":5,"pageStep":5,"workingFiles":[],
+    "commits": [
+      {"sha":"41d8c2e","fullSha":"41d8c2e9a7b4f10c3e82d5a6f91b4c2e80d7a315","lane":0,"color":"#5c9eff","refs":[{"type":"head","name":"HEAD"},{"type":"main","name":"main"},{"type":"tag","name":"v0.9.2"}],"title":"Merge pull request #88 from fix/stdin-eof","message":"修复管道输入在 EOF 时过早退出导致的输出截断问题，并发布 v0.9.2。","parents":["b27e10a","9f3c481"],"author":"Kai Zhang","relTime":"4 小时前","exactTime":"2026-12-24 17:02","files":[{"path":"src/io/stdin.ts","status":"M","add":12,"del":4,"hunk":"@@ -19,4 +19,7 @@","diff":[{"t":"del","n":19,"s":"  process.stdin.once(\"end\", flushNow);"},{"t":"add","n":19,"s":"  process.stdin.once(\"end\", () => drainQueue().then(flushNow));"}]}]},
+      {"sha":"9f3c481","fullSha":"9f3c481d2e8a5c7b0f14e9a6c3b8d2f71e0a4c59","lane":1,"color":"#3cd088","refs":[],"title":"fix(io): drain buffered chunks before EOF exit","message":"确保 stdout 缓冲区完整刷新后再返回退出码 0。","parents":["b27e10a"],"author":"Kai Zhang","relTime":"6 小时前","exactTime":"2026-12-24 15:10","files":[{"path":"src/io/stdin.ts","status":"M","add":10,"del":3,"hunk":"@@ -12,3 +12,5 @@","diff":[{"t":"add","n":12,"s":"export async function drainQueue() { ... }"}]}]},
+      {"sha":"b27e10a","fullSha":"b27e10a6c4f8e2b9d1a50c7f3e8b2d4a61c9f028","lane":0,"color":"#5c9eff","refs":[],"title":"feat(cli): add --json output for repo status","message":"新增 --json 参数，便于桌面端 Inspector 直接消费分支与工作区摘要。","parents":["62a0f9d"],"author":"Maya Wu","relTime":"2 天前","exactTime":"2026-12-22 14:25","files":[{"path":"src/commands/status.ts","status":"M","add":27,"del":6,"hunk":"@@ -30,3 +30,5 @@","diff":[{"t":"add","n":30,"s":"  if (flags.json) return console.log(JSON.stringify(summary));"}]}]},
+      {"sha":"62a0f9d","fullSha":"62a0f9dc8e1b4a7f2d90c3e6b1a8f4d20c7e5b91","lane":0,"color":"#5c9eff","refs":[],"title":"chore: initial cleo-cli package scaffold","message":"创建 cleo-cli 基础命令框架。","parents":[],"author":"Maya Wu","relTime":"11 天前","exactTime":"2026-12-13 11:00","files":[{"path":"src/index.ts","status":"A","add":19,"del":0,"hunk":"@@ -0,0 +1,3 @@","diff":[{"t":"add","n":1,"s":"#!/usr/bin/env node"}]}]}
+    ]},
+  {"name":"untitled-sandbox","branch":"","statusText":"尚无提交","dotColor":"#6e6e76","empty":true,"pageSize":9,"pageStep":5,"workingFiles":[],
+    "commits": [
+      
+    ]},
+  {"name":"Desktop","statusText":"非 Git 目录","dotColor":"#82848b","outside":true,"workingFiles":[],
+    "commits": [
+      
+    ]}
+  ];
+  const $ = id => document.getElementById(id);
+  const inspector = $('inspector'), graph = $('graphScroll'), legend = $('laneLegend');
+  const panel = $('graphPanel'), drawer = $('commitDetailView'), menu = $('repoMenu');
+  const query = $('query'), search = $('search');
+  const paths = {right:"m9 5 7 7-7 7",back:"m15 5-7 7 7 7",up:"m5 15 7-7 7 7",down:"m5 9 7 7 7-7",close:"m6 6 12 12M6 18 18 6",copy:"M8 8h12v12H8zM4 16V4h12",ok:"m4 12 5 5L20 6"};
+  const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+  const esc = val => String(val ?? '').replace(/[&<>"]/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[s]));
+  let repo, loaded, selectedLine=null, stack=[], showChanges=false;
+  const tracks = {
+    '#5c9eff': 'main', '#b78bfa': 'feat/picker', '#3cd088': 'release/v1.0.4',
+    '#f0a742': 'fix/track-bezier', '#38bdf8': 'feat/ref-tokens'
+  };
+  const trackName = color => color === '#3cd088' && repo.name === 'cleo-cli' ? 'fix/stdin-eof' : tracks[color];
+  const get = sha => repo.commits.find(c=>c.sha===sha);
+  function badges(c){
+    return c.refs.filter(r=>r.type!=='main').map(r=>`<span class="ref-pill ${r.type}">${r.type==='head'?'HEAD → '+esc(repo.branch):esc(r.name)}</span>`).join(' ');
+  }
+
+  // Observe the last stretch of rail, including on resize or a short initial page.
+  // Only the current sentinel may advance the cursor, once per page.
+  const historyObserver=new IntersectionObserver(entries=>{
+    if(!entries.some(e=>e.isIntersecting&&graph.contains(e.target)))return;
+    if(!graph.clientHeight||query.value.trim()||loaded>=repo.commits.length)return;
+    const start=loaded;
+    loaded=Math.min(loaded+repo.pageStep,repo.commits.length);
+    drawGraph(start);
+  },{root:graph,rootMargin:'0px 0px 52px 0px'});
+
+  function drawGraph(firstNew=0){
+    historyObserver.disconnect();
+    const oldTop=graph.getBoundingClientRect().top,oldScroll=graph.scrollTop;
+    const term=query.value.toLowerCase().trim();
+    const visible=term ? repo.commits.filter(c=>[c.title,c.sha,c.author,trackName(c.color),...c.refs.map(r=>r.name)].some(t=>t.toLowerCase().includes(term))) : repo.commits.slice(0,loaded);
+    const colors=new Set(visible.map(c=>c.color));
+    legend.hidden=!colors.size;
+    if(!firstNew)legend.replaceChildren();
+    for(const color of Object.keys(tracks)){
+      if(colors.has(color)&&!legend.querySelector(`[data-track="${color}"]`)){
+        legend.insertAdjacentHTML('beforeend',`<button class="legend-item" data-track="${color}" aria-pressed="${selectedLine===color}" style="--line:${color}" title="高亮 ${trackName(color)}"><i class="legend-dot"></i>${trackName(color)}</button>`);
+      }
+    }
+    if (!visible.length) {
+      graph.innerHTML=`<div class="empty">${term?'无匹配提交':repo.outside?'当前目录不在 Git 仓库中':'尚无提交'}<button id="emptyAction">${term?'清除搜索':'切换仓库'}</button></div>`;
+      return;
+    }
+
+    const w=inspector.clientWidth;
+    const ROW_H=parseInt(getComputedStyle(inspector).getPropertyValue('--row-h'));
+    const step=w<330?13:w<430?16:18, pad=w<330?13:17;
+    const laneX = i=>pad+i*step;
+    const width = laneX(Math.max(...repo.commits.map(c=>c.lane)))+18;
+    inspector.style.setProperty('--graph-w',width+'px');
+    const index=new Map(visible.map((c,i)=>[c.sha,i]));
+    const edges=[];
+    visible.forEach((c,fromIdx)=>c.parents.forEach(sha=>{
+      const parent=get(sha);
+      if (!parent || (term && !index.has(sha))) return;
+      edges.push({fromSha:c.sha,toSha:sha,fromIdx,toIdx:index.get(sha),
+        fromLane:c.lane,toLane:parent.lane,color:c.lane>=parent.lane?c.color:parent.color,
+        dashed:!index.has(sha)});
+    }));
+    const svgHeight=visible.length*ROW_H+(edges.some(e=>e.dashed)?18:0);
+    // Build SVG paths
+    let edgePathsHtml = '';
+    edges.forEach(e => {
+      const x1 = laneX(e.fromLane);
+      const y1 = e.fromIdx * ROW_H + ROW_H / 2;
+      let d = '';
+      if (e.dashed) {
+        const ySolidEnd = visible.length * ROW_H - 4;
+        const yDashEnd = svgHeight - 3;
+        // The dashed tail becomes a solid parent link when the next page arrives.
+        edgePathsHtml += `<path class="graph-edge" data-line="${e.color}" data-from="${e.fromSha}" data-to="${e.toSha}" d="M ${x1} ${y1} L ${x1} ${ySolidEnd}" stroke="${e.color}" stroke-width="1.9" opacity="0.88"/>`;
+        edgePathsHtml += `<path class="graph-edge" data-line="${e.color}" data-from="${e.fromSha}" data-to="${e.toSha}" d="M ${x1} ${ySolidEnd} L ${x1} ${yDashEnd}" stroke="${e.color}" stroke-width="1.8" stroke-dasharray="3 3" opacity="0.68"/>`;
+        edgePathsHtml += `<circle data-line="${e.color}" cx="${x1}" cy="${yDashEnd}" r="2.2" fill="${e.color}" opacity="0.72"/>`;
+        return;
+      }
+
+      const x2 = laneX(e.toLane);
+      const y2 = e.toIdx * ROW_H + ROW_H / 2;
+
+      if (e.fromLane === e.toLane) {
+        d = `M ${x1} ${y1} L ${x2} ${y2}`;
+      } else if (e.fromLane < e.toLane) {
+        // Branching / merging rightward (e.g. merge commit -> 2nd parent)
+        const turnY = Math.min(y2, y1 + ROW_H);
+        const c1y = y1 + (turnY - y1) * 0.56;
+        const c2y = turnY - (turnY - y1) * 0.52;
+        d = `M ${x1} ${y1} C ${x1} ${c1y}, ${x2} ${c2y}, ${x2} ${turnY}`;
+        if (y2 > turnY) d += ` L ${x2} ${y2}`;
+      } else {
+        // Merging / forking leftward back to lower lane
+        const turnY = Math.max(y1, y2 - ROW_H);
+        const c1y = turnY + (y2 - turnY) * 0.56;
+        const c2y = y2 - (y2 - turnY) * 0.52;
+        d = turnY > y1
+          ? `M ${x1} ${y1} L ${x1} ${turnY} C ${x1} ${c1y}, ${x2} ${c2y}, ${x2} ${y2}`
+          : `M ${x1} ${y1} C ${x1} ${c1y}, ${x2} ${c2y}, ${x2} ${y2}`;
+      }
+
+      edgePathsHtml += `<path class="graph-edge" data-line="${e.color}" data-from="${e.fromSha}" data-to="${e.toSha}" d="${d}" stroke="${e.color}" stroke-width="1.95" opacity="0.9"/>`;
+    });
+
+    // Build SVG nodes (on top of edges)
+    let nodesHtml = '';
+    visible.forEach((c, idx) => {
+      nodesHtml += `<g data-line="${c.color}" data-node="${c.sha}">`;
+      const cx = laneX(c.lane);
+      const cy = idx * ROW_H + ROW_H / 2;
+      const isHead = c.refs.some(r => r.type === 'head');
+      const isMerge = c.parents.length > 1;
+      const isUnmergedTip = c.refs.some(r => r.type === 'branch');
+
+      if (isHead) {
+        nodesHtml += `<circle cx="${cx}" cy="${cy}" r="9.2" fill="rgba(92,158,255,0.16)" stroke="rgba(92,158,255,0.45)" stroke-width="1"/>`;
+      } else if (isUnmergedTip) {
+        nodesHtml += `<circle cx="${cx}" cy="${cy}" r="8.2" fill="rgba(183,139,250,0.14)" stroke="rgba(183,139,250,0.36)" stroke-width="1"/>`;
+      }
+
+      if (isMerge) {
+        nodesHtml += `
+          <circle class="graph-node" data-sha="${c.sha}" cx="${cx}" cy="${cy}" r="5.5" fill="#161618" stroke="${c.color}" stroke-width="2"/>
+          <circle cx="${cx}" cy="${cy}" r="2.1" fill="${c.color}"/>`;
+      } else {
+        nodesHtml += `<circle class="graph-node" data-sha="${c.sha}" cx="${cx}" cy="${cy}" r="4.3" fill="${c.color}" stroke="#161618" stroke-width="1.8"/>`;
+      }
+      nodesHtml += '</g>';
+    });
+    const rows=visible.slice(firstNew).map(c=>`<button class="commit-row${c.refs.some(r=>r.type==='head')?' is-head':''}${firstNew?' just-loaded':''}" data-sha="${c.sha}" style="--line:${c.color}" title="${esc(c.title)}">
+        <span class="commit-line1"><span class="commit-title">${esc(c.title)}</span><span class="commit-arrow">${icon('right')}</span></span>
+        <span class="commit-line2">${badges(c)}<span class="commit-sha">${c.sha}</span><span class="commit-meta">· ${esc(c.author)}</span><time class="commit-time">${esc(c.relTime)}</time></span>
+      </button>`).join('');
+    const rails=`<svg class="graph-svg" aria-hidden="true" width="${width}" height="${svgHeight}">${edgePathsHtml}${nodesHtml}</svg>`;
+    const tail=!term&&loaded<repo.commits.length?'<div class="history-tail" aria-hidden="true"></div>':'';
+    if(firstNew){
+      // Leave old buttons in place so keyboard focus and pointer presses survive paging.
+      graph.querySelector('.graph-svg').outerHTML=rails;
+      graph.querySelector('.history-tail').outerHTML=rows+tail;
+    }else{
+      graph.innerHTML=`<div class="graph-canvas">${rails}${rows}${tail}</div>`;
+    }
+    // A new branch can wrap the legend. Keep the same visible row at the same height.
+    graph.scrollTop=oldScroll+(firstNew&&oldScroll>0?graph.getBoundingClientRect().top-oldTop:0);
+    const active=graph.querySelector('.commit-row:hover, .commit-row:focus-visible');
+    highlight(selectedLine,selectedLine?null:active?.dataset.sha);
+    if(tail)historyObserver.observe(graph.querySelector('.history-tail'));
+  }
+
+
+  function highlight(color,sha=null){
+    const c=get(sha);
+    for(const el of graph.querySelectorAll('[data-line]')){
+      const lit = c ? el.dataset.from===sha : el.dataset.line===color;
+      const dim = c ? (el.dataset.from && !lit) : (color && !lit);
+      el.classList.toggle('muted',!!dim);
+      el.classList.toggle('lit',lit);
+    }
+    for(const row of graph.querySelectorAll('.commit-row')){
+      const match=color && get(row.dataset.sha).color===color;
+      row.classList.toggle('muted',!!color&&!match);
+      row.classList.toggle('highlight',!!match);
+      row.classList.toggle('is-parent-lit',!!c?.parents.includes(row.dataset.sha));
+    }
+    for(const key of legend.children) key.setAttribute('aria-pressed',String(selectedLine===key.dataset.track));
+  }
+  function stats(files){
+    const sum=k=>files.reduce((s,f)=>s+f[k],0);
+    return `<span class="stat"><span class="plus">+${sum('add')}</span><span class="minus">−${sum('del')}</span></span>`;
+  }
+  function fileList(files){
+    return `<h3>变更文件 · ${files.length}${stats(files)}</h3>`+files.map((f,i)=>{
+      const split=f.path.lastIndexOf('/')+1;
+      const lines=f.diff.map(line=>`<div class="${line.t}"><i>${line.n??''}</i>${line.t==='add'?'+':line.t==='del'?'−':' '} ${esc(line.s)}</div>`).join('');
+      return `<details ${i===0?'open':''}>
+        <summary class="file-row" title="${esc(f.path)}">${icon('right')}<span class="status ${f.status==='A'?'plus':''}">${f.status}</span><span class="filename">${esc(f.path.slice(split))}<small>${esc(f.path.slice(0,split))}</small></span>${stats([f])}</summary>
+        <div class="diff"><div class="hunk">${esc(f.hunk)}</div>${lines}</div>
+      </details>`;
+    }).join('');
+  }
+  function detail(sha){
+    const c=get(sha), i=repo.commits.indexOf(c);
+    const parents=c.parents.map(id=>{
+      const p=get(id);
+      return `<button class="parent-item" data-parent="${id}" title="${esc(p.title)}"><i style="background:${p.color}"></i><code>${id}</code><span>${esc(p.title)}</span>${icon('right')}</button>`;
+    }).join('');
+    drawer.inert=false;
+    drawer.innerHTML=`<div class="detail-nav">
+      <button class="back-btn" id="detailBackBtn">${icon('back')}返回</button>
+      <button class="detail-sha-copy" id="copyShaBtn" title="复制提交 SHA"><span>${sha}</span>${icon('copy')}</button>
+      <div class="detail-nav-actions">
+        <button class="icon-btn" data-step="-1" title="较新提交" ${i===0?'disabled':''}>${icon('up')}</button>
+        <button class="icon-btn" data-step="1" title="较早提交" ${i===repo.commits.length-1?'disabled':''}>${icon('down')}</button>
+        <button class="icon-btn" id="closeDetail" title="返回提交图">${icon('close')}</button>
+      </div>
+    </div><div class="detail-body">
+      <section class="card">
+        ${badges(c)?'<div class="detail-refs">'+badges(c)+'</div>':''}
+        <h2>${esc(c.title)}</h2>
+        <div class="author">${esc(c.author)} · <time>${esc(c.exactTime)}</time></div>
+        <p>${esc(c.message)}</p>
+      </section>
+      ${parents?'<h3>父提交</h3><div class="parents">'+parents+'</div>':''}
+      ${fileList(c.files)}
+    </div>`;
+    panel.inert=true;
+    drawer.classList.add('open');
+    $('detailBackBtn').focus({preventScroll:true});
+  }
+  function closeDetail(focus=true){
+    const sha=stack[0];
+    drawer.inert=true;
+    drawer.classList.remove('open');
+    panel.inert=false;
+    stack=[];
+    if(focus&&sha)graph.querySelector(`.commit-row[data-sha="${sha}"]`)?.focus();
+  }
+  function back(){
+    if(stack.length<=1) return closeDetail();
+    stack.pop();
+    detail(stack.at(-1));
+  }
+  drawer.onclick=async e=>{
+    const btn=e.target.closest('button');
+    if(!btn)return;
+    if(btn.id==='detailBackBtn')return back();
+    if(btn.id==='closeDetail')return closeDetail();
+    const c=get(stack.at(-1));
+    if(btn.dataset.parent)stack.push(btn.dataset.parent);
+    if(btn.dataset.step)stack.push(repo.commits[repo.commits.indexOf(c)+Number(btn.dataset.step)].sha);
+    if(btn.id==='copyShaBtn'){
+      try{
+        await navigator.clipboard.writeText(c.fullSha);
+        btn.innerHTML='<span>'+c.sha+'</span>'+icon('ok');
+        setTimeout(()=>btn.innerHTML='<span>'+c.sha+'</span>'+icon('copy'),1150);
+      }catch{
+        const selection=getSelection();
+        btn.style.userSelect="text";
+        selection.selectAllChildren(btn.firstElementChild);
+        btn.title="已选中短 SHA";
+      }
+      return;
+    }
+    detail(stack.at(-1));
+  };
+
+  function setTab(changes){
+    closeDetail(false);
+    showChanges=changes;
+    $('tabChanges').setAttribute('aria-selected',String(changes));
+    $('tabGraph').setAttribute('aria-selected',String(!changes));
+    panel.hidden=changes;
+    $('searchToggleBtn').hidden=changes||!repo.commits.length;
+    $('changesPanel').hidden=!changes;
+    if(changes){
+      $('changesPanel').innerHTML=repo.workingFiles.length?fileList(repo.workingFiles):'<div class="empty">'+(repo.outside?'当前目录不在 Git 仓库中':'没有待提交的变更')+'</div>';
+    }
+  }
+  function setSearch(open){
+    search.hidden=!open;
+    $('searchToggleBtn').classList.toggle('active',open);
+    query.value='';
+    if(open){closeDetail(false);query.focus()}
+    selectedLine=null;
+    drawGraph();
+  }
+  function toggleMenu(open){
+    menu.classList.toggle('open',open);
+    $('repoBtn').setAttribute('aria-expanded',String(open));
+  }
+  function changeRepo(idx){
+    repo=repos[idx];
+    loaded=repo.pageSize;
+    $('repoName').textContent=repo.name;
+    $('repoBranchPill').textContent=repo.branch||'';
+    $('repoBranchPill').hidden=!repo.branch;
+    $('changesBadge').textContent=repo.workingFiles.length;
+    menu.innerHTML=repos.map((r,i)=>`<button data-repo="${i}" role="option" aria-selected="${r===repo}" class="repo-option ${r===repo?'selected':''}">
+        <span class="repo-dot" style="background:${r.dotColor}"></span>
+        <span class="repo-option-main"><span class="repo-option-name">${r.name}</span><span class="repo-option-sub">${r.statusText}</span></span>${r===repo?icon('ok'):''}
+      </button>`).join('');
+    toggleMenu(false);
+    setTab(showChanges);
+    setSearch(false);
+    graph.scrollTop=0;
+  }
+  $('clearSearch').innerHTML=icon('close');
+  $('clearSearch').onclick=()=>setSearch(false);
+  $('repoBtn').onclick=()=>toggleMenu(!menu.classList.contains('open'));
+  menu.onclick=e=>{
+    const option=e.target.closest('[data-repo]');
+    if(option)changeRepo(+option.dataset.repo);
+  };
+  $('tabChanges').onclick=()=>setTab(true);
+  $('tabGraph').onclick=()=>setTab(false);
+  $('refreshBtn').onclick=()=>{
+    const btn=$('refreshBtn');
+    btn.classList.remove('spinning');
+    void btn.offsetWidth;
+    btn.classList.add('spinning');
+    drawGraph();
+  };
+  $('searchToggleBtn').onclick=()=>setSearch(search.hidden);
+  query.oninput=()=>{selectedLine=null;drawGraph();graph.scrollTop=0};
+  graph.onclick=e=>{
+    if(e.target.closest('#emptyAction')){
+      if(query.value)setSearch(false);
+      else toggleMenu(true);
+    }
+    const row=e.target.closest('.commit-row');
+    if(row){stack=[row.dataset.sha];detail(stack[0])}
+  };
+  legend.onclick=e=>{
+    const tag=e.target.closest('[data-track]');
+    if(!tag)return;
+    const color=tag.dataset.track;
+    selectedLine=selectedLine===color?null:color;
+    highlight(selectedLine);
+    if(selectedLine){
+      const first=repo.commits.find(c=>c.color===selectedLine&&graph.querySelector(`.commit-row[data-sha="${c.sha}"]`));
+      graph.querySelector(`.commit-row[data-sha="${first?.sha}"]`)?.scrollIntoView({block:'nearest'});
+    }
+  };
+  for(const type of ['pointerover','focusin']){
+    legend.addEventListener(type,e=>{
+      const tag=e.target.closest('[data-track]');
+      highlight(tag?.dataset.track||selectedLine);
+    });
+    graph.addEventListener(type,e=>{
+      const row=e.target.closest('.commit-row');
+      highlight(selectedLine,selectedLine?null:row?.dataset.sha);
+    });
+  }
+  for(const area of [legend,graph]){
+    area.onpointerleave=()=>highlight(selectedLine);
+    area.onfocusout=()=>highlight(selectedLine);
+  }
+  document.addEventListener('click',e=>{
+    if(!e.target.closest('.repo-wrap,#emptyAction'))toggleMenu(false);
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){
+      if(menu.classList.contains('open')) toggleMenu(false);
+      else if(stack.length)back();
+      else if(!search.hidden)setSearch(false);
+      else {selectedLine=null;highlight(null)}
+    }
+    if(e.target.matches('[role=tab]') && ['ArrowLeft','ArrowRight'].includes(e.key)){
+      e.preventDefault();
+      setTab(!showChanges);
+      $(showChanges?'tabChanges':'tabGraph').focus();
+      return;
+    }
+    if(!['ArrowDown','ArrowUp'].includes(e.key)||e.target===query)return;
+    const step=e.key==='ArrowDown'?1:-1;
+    if(stack.length){
+      e.preventDefault();
+      drawer.querySelector(`[data-step="${step}"]`).click();
+    }else if(e.target.matches('.commit-row')){
+      e.preventDefault();
+      const rows=[...graph.querySelectorAll('.commit-row')];
+      rows[rows.indexOf(e.target)+step]?.focus();
+    }
+  });
+  changeRepo(0);
+  let lastWidth=inspector.clientWidth;
+  new ResizeObserver(()=>{
+    if(inspector.clientWidth && inspector.clientWidth!==lastWidth){
+      lastWidth=inspector.clientWidth;
+      drawGraph();
+    }
+  }).observe(inspector);
+})();
+</script>
+</body>
+</html>
+

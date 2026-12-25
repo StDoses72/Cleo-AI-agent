@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
+<title>Cleo · 外站框选测试</title>
+<style>
+*{box-sizing:border-box}body{margin:0;height:100vh;display:grid;grid-template-columns:clamp(290px,31%,405px) 1fr;color-scheme:dark;color:#eeeef0;background:#151517;font:13px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+aside,main{display:flex;flex-direction:column;min-width:0;min-height:0}main{border-left:1px solid #333}
+header,form,footer,.row{display:flex;align-items:center;gap:6px}
+header{height:48px;padding:0 15px;background:#1b1b1e;border-bottom:1px solid #ffffff14}
+small{color:#9e9ea6;font-size:11.5px}header small,footer button{margin-left:auto}
+button,input{font:inherit;color:inherit;background:none;border:0;padding:5px 9px;border-radius:7px}button{cursor:pointer;white-space:nowrap}button:hover{background:#ffffff12}button:disabled{opacity:.35;cursor:default}
+#pick{background:#29384d;color:#abceff}#pick[aria-pressed=true]{background:#a7ccff;color:#142033}
+form{background:#1b1b1e;border-bottom:1px solid #ffffff13;padding:8px 10px;height:48px}
+input{flex:1;min-width:0;background:#111114;color:#ccc}#viewport{flex:1}
+#feed{overflow:auto;flex:1;padding:20px 16px}p{margin:0 0 12px}#draft{margin:12px;padding:10px;border-radius:14px;background:#222225;border:1px solid #ffffff1b;max-height:49%;overflow:auto}
+#draft p{margin:4px 5px;color:#bbb}
+footer{margin-top:7px}footer button{background:#e4e4e6;color:#222;border-radius:18px;padding-inline:14px}footer button:hover{background:white}
+#examples{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}#examples button{border:1px solid #37373b;color:#bbb}
+details{border:1px solid #3c4858;color:#bbd3f9;background:#222c39;padding:5px 10px;border-radius:8px;margin-bottom:6px}
+summary{cursor:pointer;display:flex;align-items:center;gap:6px}summary:before{content:'▸'}details[open] summary:before{content:'▾'}summary button{margin-left:auto;padding:0 4px}
+.row{border-top:1px solid #ffffff15;align-items:start;padding:7px 0;overflow-wrap:anywhere;font-size:12px;color:#e0e4e8}
+code{font:11px/1.65 ui-monospace,monospace;color:#9dbfee;flex:none;max-width:75px}
+#note{min-height:20px;display:block;color:#a4c9ff}
+#feed details{margin:12px 0 12px 22px}
+</style>
+<aside>
+<header><strong>外站框选</strong><small>本地测试 · 未连接模型</small></header>
+<div id="feed">
+<p>点「选取」，然后在网页里单击或拖框。展开组合可以检查选中了什么。</p>
+<small>仅测试公开网页。不会读取原浏览器登录状态，请勿输入或选取敏感内容。</small>
+<div id="examples"><button data-url="https://www.iana.org/help/example-domains">IANA</button><button data-url="https://developer.mozilla.org/en-US/docs/Web/HTML">MDN</button></div>
+</div>
+<div id="draft"><div id="groups"></div><small id="note" role="status"></small><footer><small>仅本地模拟</small><button id="send" disabled>发送 ↑</button></footer></div>
+</aside>
+<main>
+<form><button type="button" id="back" title="后退">←</button><button type="button" id="reload" title="刷新">↻</button>
+<input aria-label="网页地址" id="url" placeholder="输入公开的 HTTPS 地址" autocomplete="off" spellcheck="false"><button type="submit">打开</button><button id="pick" type="button" aria-pressed="false">选取</button></form>
+<div id="viewport"></div>
+</main>
+<script src="shell.js"></script></html>

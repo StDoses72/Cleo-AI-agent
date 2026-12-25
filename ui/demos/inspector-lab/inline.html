@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cleo · 回复内联演示</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;color:#ececea;background:#161618;font:14px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif}
+body{max-width:694px;padding:16px 22px;margin:0 auto}
+nav{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid #ffffff14;padding:0 0 13px;margin-bottom:24px}
+button{background:none;color:#a2a2a8;border:none;border-radius:8px;padding:7px 12px;cursor:pointer;font:13px system-ui}
+button[aria-pressed=true],button:hover{color:#ececea;background:#2c2c31}
+p{margin:0 0 13px}
+#prompt{width:fit-content;margin:0 0 25px auto;background:#29292d;padding:9px 15px;border-radius:15px 15px 3px 15px;max-width:93%}
+iframe,pre{width:100%;border:1px solid #ffffff14;border-radius:12px;background:#1d1d20}
+iframe{height:390px;display:block}pre{padding:18px;overflow:auto;font:13px/1.7 ui-monospace,monospace;color:#c4dea4}
+[hidden]{display:none}
+@media(max-width:570px){body{padding:14px 10px}button{padding:7px}iframe{height:495px}}
+</style>
+<nav aria-label="提问方式"><button>直接试用</button><button>只要源码</button><button>一句话解释</button></nav>
+<p id="prompt"></p>
+<p id="response"></p>
+<iframe title="试试切换计费周期" src="pricing.html" sandbox="allow-scripts"></iframe>
+<pre hidden>import { useState } from "react";
+
+export default function Price() {
+  const [annual, setAnnual] = useState(false);
+  return (
+    &lt;button aria-pressed={annual}
+      onClick={() =&gt; setAnnual(!annual)}&gt;
+      {annual ? "年付 ¥948" : "月付 ¥99"}
+    &lt;/button&gt;
+  );
+}</pre>
+<script>
+const cases=[
+ ['让我试一下定价卡片上的月付和年付切换。','选一个套餐，再切换月付和年付，看看总价和每月均价怎么变。'],
+ ['只给我切换月付和年付的 React 源码。',''],
+ ['用一句话解释什么是切换开关。','切换开关让你在两种状态之间切换，比如开启或关闭通知。']
+]
+const controls=document.querySelectorAll('button')
+function show(i){
+  controls.forEach((b,j)=>b.setAttribute('aria-pressed',i===j))
+  document.querySelector('#prompt').textContent=cases[i][0]
+  document.querySelector('#response').textContent=cases[i][1]
+  document.querySelector('iframe').hidden=i!==0
+  document.querySelector('pre').hidden=i!==1
+}
+controls.forEach((b,i)=>b.onclick=()=>show(i))
+show(0)
+</script>
+</html>

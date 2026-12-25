@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Folio 浏览器面板</title>
+<style>
+:root { color-scheme:dark; --tx:#ececea; --t2:#a8a8ae; --t3:#8a8a92; --blue:#8fbcff; --green:#69d5ad; --line:rgba(255,255,255,.08); --ease:cubic-bezier(.25,.8,.3,1);
+  font:13px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif; color:var(--tx); background:#18181b; }
+* { box-sizing:border-box; scrollbar-width:thin; scrollbar-color:#404045 transparent; }
+html,body { margin:0; height:100%; overflow:hidden; -webkit-font-smoothing:antialiased; }
+body { display:flex; flex-direction:column; }
+button,input { font:inherit; color:inherit; border:0; background:none; padding:0; margin:0; }
+button { cursor:pointer; user-select:none; touch-action:manipulation; }
+button:disabled { opacity:.32; cursor:default; }
+:focus-visible { outline:2px solid #8ab8fa; outline-offset:1px; }
+[hidden] { display:none!important; }
+svg { display:block; flex:none; }
+.i { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+.i.s { width:13px; height:13px; }
+.ib { width:28px; height:28px; border-radius:7px; display:inline-grid; place-items:center; color:var(--t2); flex:none; transition:background .15s,color .15s; }
+.ib:hover:not(:disabled) { background:#ffffff12; color:#fff; }
+.bar { height:42px; flex:none; display:flex; align-items:center; gap:2px; padding:0 8px; border-bottom:1px solid var(--line); }
+.addr { flex:1; min-width:0; height:28px; margin:0 6px; }
+.addr input { width:100%; height:100%; border-radius:8px; background:#ffffff0b; padding:0 11px; font-size:12.5px; outline:0; border:1px solid transparent; text-overflow:ellipsis; }
+.addr input::placeholder { color:var(--t3); }
+.addr input:focus { border-color:#79aefa80; background:#111113; }
+.pickb { display:flex; align-items:center; gap:6px; height:28px; padding:0 10px 0 8px; border-radius:8px; color:var(--t2); font-size:12.5px; flex:none; }
+.pickb:hover:not(:disabled) { background:#ffffff12; color:#fff; }
+.pickb[aria-pressed=true] { background:#304c75; color:#dceaff; }
+@media (max-width:360px) { .bar { padding:0 5px; gap:0; } .ib { width:26px; } .addr { margin:0 4px; } .addr input { padding:0 8px; font-size:12px; } .pickb { padding:0 7px 0 6px; gap:4px; } }
+.stage { flex:1; min-height:0; position:relative; }
+.pane { position:absolute; inset:0; overflow:auto; overscroll-behavior:contain; }
+.stage.agent::after { content:""; position:absolute; inset:0; box-shadow:inset 0 0 0 2px #6da7fa; pointer-events:none; z-index:6; }
+.pill { position:absolute; left:50%; bottom:16px; transform:translateX(-50%); display:flex; align-items:center; gap:9px; height:38px; padding:0 7px 0 13px; border-radius:20px; background:#242428f5; border:1px solid #ffffff24; box-shadow:0 8px 28px #0006; font-size:12.5px; white-space:nowrap; z-index:9; max-width:calc(100% - 20px); }
+.pill.txt { padding-right:15px; }
+.pill > .i { color:var(--blue); } .pill.fin > .i { color:var(--green); }
+.pill span { overflow:hidden; text-overflow:ellipsis; } .pill .ib { width:24px; height:24px; margin-left:-5px; border-radius:50%; }
+.mini { height:25px; padding:0 10px; border-radius:13px; background:#d9e8ff; color:#17263c; font-weight:550; font-size:12px; flex:none; } .mini:hover { background:#fff; }
+.start { min-height:100%; display:grid; place-content:center; justify-items:center; gap:14px; padding:20px; color:var(--t3); font-size:12.5px; }
+.ex { display:flex; align-items:center; gap:12px; width:min(244px,100%); min-width:200px; padding:11px 13px; border-radius:12px; background:#222226; border:1px solid var(--line); text-align:left; color:var(--tx); transition:background .15s; }
+.ex:hover { background:#2c2c31; } .ex small { display:block; color:var(--t3); font-size:11.5px; }
+.fico { width:30px; height:30px; border-radius:8px; background:#f2eee5; color:#37513f; display:grid; place-items:center; font:600 17px Georgia,serif; flex:none; }
+
+/* 示例页 Folio */
+.doc { position:relative; min-height:100%; background:#f5f2eb; color:#25231f; container-type:inline-size; overflow:hidden; padding-bottom:70px; color-scheme:light; }
+.fh { display:flex; align-items:center; gap:20px; padding:18px 28px; font-size:13px; }
+.fh .logo { font:600 21px Georgia,serif; color:#2f4636; margin-right:auto; }
+.fh .nav { padding:4px 0; color:#77726a; border-bottom:1.5px solid transparent; } .fh .nav.cur { color:#25231f; border-color:#2f4636; }
+.fb { padding:14px 28px 0; }
+.fb h1 { font:500 30px/1.25 Georgia,"Songti SC",serif; margin:0 0 20px; width:fit-content; }
+.grid { display:grid; grid-template-columns:repeat(3,1fr); gap:24px 18px; }
+@container (max-width:640px) { .grid { grid-template-columns:repeat(2,1fr); gap:20px 14px; } .fh,.fb { padding-left:20px; padding-right:20px; } .fb h1 { font-size:25px; } }
+.art { display:block; width:100%; aspect-ratio:4/3; border-radius:5px; overflow:hidden; } .art svg { width:100%; height:100%; transition:transform .5s var(--ease); } .art:hover svg { transform:scale(1.03); }
+.meta { display:grid; grid-template-columns:1fr auto; align-items:center; margin-top:8px; }
+.meta strong { font-weight:600; font-size:13.5px; justify-self:start; } .meta small { color:#7b756b; font-size:12px; grid-row:2; justify-self:start; }
+.fav { grid-row:1/3; grid-column:2; width:32px; height:32px; border-radius:50%; display:grid; place-items:center; color:#6c675e; transition:background .15s,transform .15s; }
+.fav:hover { background:#e6e1d6; } .fav:active,.fav.hit { transform:scale(.86); }
+.fav.is { color:#b7442f; } .fav.is .i { fill:currentColor; }
+.none { color:#7b756b; padding:40px 0; }
+.det { max-width:620px; } .det .meta { margin-top:14px; } .det .art { aspect-ratio:16/10; cursor:default; } .det .back { color:#6b665d; margin-bottom:14px; font-size:13px; }
+.cur-a { position:absolute; left:0; top:0; z-index:7; pointer-events:none; transition:transform .6s cubic-bezier(.4,.05,.2,1),opacity .2s; filter:drop-shadow(0 2px 4px #0005); }
+.cur-a::after { content:""; position:absolute; left:-13px; top:-13px; width:28px; height:28px; border-radius:50%; border:2px solid #3f86ec; opacity:0; }
+.cur-a.tap::after { animation:tap .4s ease-out; }
+@keyframes tap { from { transform:scale(.3); opacity:1; } to { transform:scale(1.25); opacity:0; } }
+.picking .doc { cursor:crosshair; user-select:none; touch-action:none; } .picking .doc * { cursor:crosshair!important; }
+.doc .hov { outline:1.5px solid #3f86ec!important; outline-offset:3px; background-color:#3f86ec14; }
+.flash { animation:flash .5s 2; } @keyframes flash { 50% { outline:4px solid #3f86ec90; outline-offset:4px; } }
+.marq { position:absolute; border:1px solid #3f86ec; background:#3f86ec1f; border-radius:3px; pointer-events:none; z-index:6; }
+@container (max-width:340px) { .fh,.fb { padding-left:16px; padding-right:16px; } .fh { gap:14px; } .grid { gap:16px 12px; } .fb h1 { font-size:22px; margin-bottom:16px; } }
+@media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; } }
+</style>
+</head>
+<body>
+<div class="bar">
+  <button class="ib" id="back" aria-label="后退" title="后退"></button>
+  <button class="ib" id="fwd" aria-label="前进" title="前进"></button>
+  <button class="ib" id="rel" aria-label="刷新" title="刷新"></button>
+  <form class="addr" id="form"><input id="addr" aria-label="地址" placeholder="输入地址，仅本地示例" autocomplete="off" spellcheck="false"></form>
+  <button class="pickb" id="pick" aria-pressed="false" title="点选或框选页面元素"></button>
+</div>
+<div class="stage" id="stage"><div class="pane" id="pane"></div><div class="pill" id="pill" role="status" hidden></div></div>
+<script>
+const $ = id => document.getElementById(id), pane = $('pane');
+const P = {
+  back:'<path d="M9.800 3.700 5.500 8l4.300 4.300"/>',
+  fwd:'<path d="M6.200 3.700 10.500 8l-4.300 4.300"/>',
+  rel:'<path d="M13 8a5 5 0 1 1-1.500-3.600L13 5.800M13 2.700v3.100H9.900"/>',
+  pick:'<path d="M2.500 5V3.500a1 1 0 0 1 1-1H5M9 2.500h1.500a1 1 0 0 1 1 1V5M2.500 9v1.500a1 1 0 0 0 1 1H5M7.500 7.500l2.200 6 1.300-2.500 2.500-1.300z"/>',
+  cur:'<path d="m3.500 2.800 3.300 10 1.900-4.200 4.200-1.900z"/>',
+  ok:'<path d="m3.500 8.400 3 3 6-6.600"/>',
+  x:'<path d="m4.500 4.500 7 7m0-7-7 7"/>',
+  heart:'<path d="M8 13.200S2.500 10 2.500 6.200A2.900 2.900 0 0 1 8 5a2.900 2.900 0 0 1 5.500 1.200C13.500 10 8 13.200 8 13.200z"/>'
+};
+const I = (n, s) => `<svg class="i ${s || ''}" viewBox="0 0 16 16" aria-hidden="true">${P[n]}</svg>`;
+const hills = (sky, sun, a, b, c, d) => `<svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="${sky}" d="M0 0h400v300H0z"/><circle cx="${sun[0]}" cy="${sun[1]}" r="${sun[2]}" fill="${sun[3]}"/><path fill="${a}" d="${d[0]}"/><path fill="${b}" d="${d[1]}"/><path fill="${c}" d="${d[2]}"/></svg>`;
+const ridge = ['M0 165 75 105l52 42 78-82 66 72 50-36 79 64v170H0z', 'M0 215l88-58 70 46 84-60 72 52 86-38v143H0z', 'M0 252l110-36 94 30 100-42 96 34v62H0z'];
+const dune = ['M0 190Q110 110 210 175T400 150v150H0z', 'M0 235Q150 150 260 225T400 205v95H0z', 'M0 275Q90 215 220 262T400 250v50H0z'];
+const sea = ['M0 170h400v130H0z', 'M0 208q50-12 100 0t100 0 100 0 100 0v92H0z', 'M0 252q66-16 133 0t133 0 134 0v48H0z'];
+const hall = ['M40 300V130a65 65 0 0 1 130 0v170z', 'M150 300V155a60 60 0 0 1 120 0v145z', 'M255 300V110a62 62 0 0 1 124 0v190z'];
+const WORKS = [
+  ['mist', '雾中山脊', '林见', hills('#d7dfdc', [290,72,24,'#f7efdc'], '#a5b8b2', '#6f8b82', '#3b574d', ridge)],
+  ['dune', '日落沙丘', '周屿', hills('#f0cfa8', [120,92,34,'#fbf0d6'], '#dc9d6c', '#b96d48', '#7a4132', dune)],
+  ['tide', '无人海湾', '沈禾', hills('#cfe0e6', [200,150,46,'#f5e4c8'], '#7fa9b8', '#4b7f94', '#285468', sea)],
+  ['arch', '午后拱廊', '白川', hills('#e9ddca', [330,50,20,'#fff8e8'], '#c98f6f', '#a96a50', '#d9b28f', hall)],
+  ['night', '夜行北岭', '林见', hills('#26314b', [300,70,22,'#efe8d0'], '#45557a', '#2f3d5e', '#182138', ridge)],
+  ['field', '春田', '沈禾', hills('#e6e8cf', [90,64,22,'#fff7d8'], '#b6c284', '#87a05c', '#557542', dune)] ].map(([id, name, by, art]) => ({ id, name, by, art }));
+const page = { hist:[''], hi:0, site:null, view:null, title:'新标签页' };
+const run = { phase:'idle', step:'', at:0, tok:0 };
+const favs = new Set(['tide']);
+let picking = false, swallow = 0, linked = false, sent = '', finTimer = 0;
+const q = s => pane.querySelector(s), url = () => page.hist[page.hi];
+
+/* ---------- 与父页面通信 ---------- */
+// 收到父页面第一条消息前不回传，避免用空地址覆盖父页面保存的 url
+document.addEventListener('pointerdown',()=>parent.postMessage({type:'demo:focus'},'*'),true);
+function report() {
+  const m = { type:'demo:state', url:url(), title:page.title, phase:run.phase, step:run.step }, k = JSON.stringify(m);
+  if (linked && parent !== window && k !== sent) { sent = k; parent.postMessage(m, '*'); }
+}
+addEventListener('message', e => {
+  if (e.source !== parent || !e.data || !/^demo:(init|agent|take|give)$/.test(e.data.type)) return;
+  linked = true;
+  const t = e.data.type;
+  if (t === 'demo:init') { sent = ''; idle(); page.hist = [resolve(String(e.data.url || '')).url]; page.hi = 0; page.site = null; load(); }
+  else ({ 'demo:agent':startAgent, 'demo:take':takeOver, 'demo:give':giveBack })[t]();
+});
+
+/* ---------- 渲染 ---------- */
+function render() {
+  $('back').disabled = page.hi < 1; $('fwd').disabled = page.hi >= page.hist.length - 1;
+  $('pick').disabled = page.site !== 'folio'; $('pick').setAttribute('aria-pressed', picking);
+  document.body.classList.toggle('picking', picking); $('stage').classList.toggle('agent', run.phase === 'running');
+  let h = '', c = '';
+  if (picking) { h = `${I('pick')}<span>点选或拖动框选</span>`; c = 'txt'; }
+  else if (run.phase === 'running') h = `${I('cur')}<span>Agent · ${run.step}</span><button class="mini" data-act="take">接管</button>`;
+  else if (run.phase === 'paused') h = `<span>你在操作</span><button class="mini" data-act="give">交还 Agent</button><button class="ib" data-act="end" aria-label="结束" title="结束">${I('x', 's')}</button>`;
+  else if (run.phase === 'done' && finTimer) { h = `${I('ok')}<span>${run.step}</span>`; c = 'txt fin'; }
+  const p = $('pill'); p.hidden = !h; p.className = 'pill ' + c; if (p._h !== h) p.innerHTML = p._h = h;
+  report();
+}
+
+/* ---------- 示例站点 ---------- */
+function resolve(raw) {
+  const u = raw.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  if (!u) return { site:'start', url:'' };
+  const m = u.match(/^folio(?:\.local)?(?:\/(saved|work\/(\w+)))?$/);
+  if (m && (!m[2] || WORKS.some(w => w.id === m[2]))) return { site:'folio', url:'folio.local' + (m[1] ? '/' + m[1] : ''), view:m[2] ? 'work' : m[1] || 'all', id:m[2] };
+  return { site:'none', url:raw.trim() };
+}
+function go(raw) { const u = resolve(raw).url; if (url() !== u) { page.hist = page.hist.slice(0, page.hi + 1).concat(u); page.hi++; } load(); }
+const favBtn = (w, k) => `<button class="fav" data-fav="${w.id}" data-k="${k}" data-n="收藏按钮 · ${w.name}">${I('heart')}</button>`;
+const info = (w, k) => `<div class="meta"><strong data-k="${k}-name" data-n="标题 · ${w.name}">${w.name}</strong><small data-k="${k}-by" data-n="作者 · ${w.by}">${w.by}</small>${favBtn(w, k + '-fav')}</div>`;
+function load() {
+  const r = resolve(url());
+  if (r.site !== 'folio') {
+    page.title = r.site === 'start' ? '新标签页' : r.url;
+    pane.innerHTML = `<div class="start">${r.site === 'none' ? '<span>这里只能打开本地示例</span>' : ''}<button class="ex" data-go="folio.local"><span class="fico">F</span><span>Folio<small>folio.local</small></span></button></div>`;
+  } else {
+    if (page.site !== 'folio') pane.innerHTML = `<div class="doc"><div class="fh"><button class="logo" data-go="folio.local" data-k="logo" data-n="Folio 标志">Folio</button><button class="nav" data-v="all" data-go="folio.local" data-k="nav-all" data-n="导航 · 作品">作品</button><button class="nav" data-v="saved" data-go="folio.local/saved" data-k="nav-saved" data-n="导航 · 收藏">收藏 <span class="cnt"></span></button></div>
+      <div class="fb"><div class="lst"><h1 data-k="title" data-n="页面标题"></h1><div class="grid">${WORKS.map(w => `<article data-card="${w.id}" data-k="${w.id}" data-n="作品 · ${w.name}"><button class="art" data-go="folio.local/work/${w.id}" data-k="${w.id}-art" data-n="封面 · ${w.name}" aria-label="查看${w.name}">${w.art}</button>${info(w, w.id)}</article>`).join('')}</div><p class="none" hidden>还没有收藏</p></div><div class="det"></div></div></div>`;
+    const w = WORKS.find(x => x.id === r.id), d = q('.det');
+    page.title = w ? w.name : r.view === 'saved' ? 'Folio 收藏' : 'Folio';
+    q('h1').textContent = r.view === 'saved' ? '我的收藏' : '安静的风景';
+    q('.lst').hidden = !!w; d.hidden = !w;
+    d.innerHTML = w ? `<button class="back" data-go="folio.local" data-k="detail-back" data-n="返回作品">← 返回作品</button><div class="art" data-k="detail-${w.id}-art" data-n="大图 · ${w.name}">${w.art}</div>${info(w, `detail-${w.id}`)}` : '';
+    pane.querySelectorAll('.nav').forEach(n => n.classList.toggle('cur', n.dataset.v === r.view));
+  }
+  page.site = r.site; page.view = r.view; pane.scrollTop = 0; $('addr').value = url();
+  if (page.site !== 'folio') picking = false;
+  syncFavs(); render();
+}
+function syncFavs() {
+  if (page.site !== 'folio') return;
+  pane.querySelectorAll('.fav').forEach(b => { const on = favs.has(b.dataset.fav); b.classList.toggle('is', on); b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', on ? '取消收藏' : '收藏'); });
+  q('.cnt').textContent = favs.size;
+  pane.querySelectorAll('[data-card]').forEach(c => c.hidden = page.view === 'saved' && !favs.has(c.dataset.card));
+  q('.none').hidden = page.view !== 'saved' || favs.size > 0;
+}
+// 用户主动换页：运行中算接管，完成后回到空闲
+const userNav = fn => { takeOver(); if (run.phase === 'done') idle(); fn(); };
+
+/* ---------- 选取 ---------- */
+let drag = null, hov = null;
+const hover = n => { if (hov) hov.classList.remove('hov'); hov = n; if (n) n.classList.add('hov'); };
+const pt = e => { const d = q('.doc').getBoundingClientRect(); return [e.clientX - d.left, e.clientY - d.top]; };
+const box = (a, b) => ({ l:Math.min(a[0], b[0]), t:Math.min(a[1], b[1]), r:Math.max(a[0], b[0]), b:Math.max(a[1], b[1]) });
+function setPick(on) { picking = on; if (!on) { hover(null); if (drag && drag.m) drag.m.remove(); drag = null; } render(); }
+function finish(els, group) {
+  setPick(false);
+  els.forEach(n => { n.classList.add('flash'); setTimeout(() => n.classList.remove('flash'), 1000); });
+  if (parent !== window) parent.postMessage({ type:'demo:reference', group, items:els.map(n => ({ name:n.dataset.n, selector:`[data-k="${n.dataset.k}"]` })) }, '*');
+}
+function inBox(b) {
+  const o = q('.doc').getBoundingClientRect();
+  const hit = [...pane.querySelectorAll('[data-k]')].filter(n => {
+    const c = n.getBoundingClientRect(); if (!c.width) return false;
+    const l = c.left - o.left, t = c.top - o.top, cx = l + c.width / 2, cy = t + c.height / 2;
+    if (cx >= b.l && cx <= b.r && cy >= b.t && cy <= b.b) return true;
+    const w = Math.min(b.r, l + c.width) - Math.max(b.l, l), h = Math.min(b.b, t + c.height) - Math.max(b.t, t);
+    return w > 0 && h > 0 && w * h >= c.width * c.height / 2;
+  });
+  // 父子只留一层：子元素全中留父级，只中一部分留子元素
+  const kids = n => [...n.querySelectorAll('[data-k]')], whole = n => kids(n).every(k => hit.includes(k));
+  return hit.filter(n => (whole(n) || !kids(n).some(k => hit.includes(k))) && !hit.some(p => p !== n && p.contains(n) && whole(p)));
+}
+const userTakes = e => { if (e.isTrusted) takeOver(); };
+pane.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') userTakes(e); }, true);
+pane.addEventListener('pointerdown', e => {
+  userTakes(e);
+  if (!picking || e.button || !e.isPrimary || !e.target.closest('.doc')) return;
+  e.preventDefault(); drag = { a:pt(e), hit:e.target.closest('[data-k]') }; pane.setPointerCapture(e.pointerId);
+}, true);
+pane.addEventListener('pointermove', e => {
+  if (!picking) return;
+  if (!drag) return hover(e.target.closest('[data-k]'));
+  const b = pt(e);
+  if (!drag.m && Math.hypot(b[0] - drag.a[0], b[1] - drag.a[1]) > 5) { hover(null); drag.m = document.createElement('div'); drag.m.className = 'marq'; q('.doc').append(drag.m); }
+  if (drag.m) { const r = box(drag.a, b); Object.assign(drag.m.style, { left:r.l + 'px', top:r.t + 'px', width:r.r - r.l + 'px', height:r.b - r.t + 'px' }); }
+});
+pane.addEventListener('pointerup', e => {
+  if (!drag) return;
+  const d = drag, els = d.m ? inBox(box(d.a, pt(e))) : d.hit ? [d.hit] : [];
+  if (d.m) d.m.remove(); drag = null;
+  if (els.length) { swallow = performance.now() + 350; finish(els, !!d.m); }   // 没选中任何元素时继续等待选取
+});
+pane.addEventListener('pointercancel', () => { if (drag && drag.m) drag.m.remove(); drag = null; });
+pane.addEventListener('pointerleave', () => hover(null));
+pane.addEventListener('click', e => {
+  if (picking || e.isTrusted && e.detail && performance.now() < swallow) {
+    e.preventDefault(); e.stopPropagation();
+    const n = e.target.closest('[data-k]'); if (picking && !e.detail && n) finish([n], false);   // 键盘选取
+    return;
+  }
+  const f = e.target.closest('[data-fav]'), g = e.target.closest('[data-go]');
+  if (f) { const id = f.dataset.fav; favs.has(id) ? favs.delete(id) : favs.add(id); syncFavs(); }
+  else if (g) e.isTrusted ? userNav(() => go(g.dataset.go)) : go(g.dataset.go);
+}, true);
+
+/* ---------- Agent 演示 ---------- */
+const STOP = {}, STEPS = ['打开 Folio', '点收藏', '核对收藏页', '还原'];
+const CUR = '<svg width="24" height="26" viewBox="0 0 24 26"><path d="m2 2 6.5 19 4-7.5 8-3.7z" fill="#3f86ec" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+function startAgent() {
+  if (run.phase === 'running') return;
+  idle();
+  const w = WORKS.find(x => !favs.has(x.id)) || WORKS[0];
+  Object.assign(run, { phase:'running', at:0, step:STEPS[0], id:w.id, was:favs.has(w.id), flipped:false, good:true });
+  setPick(false); work();
+}
+async function work() {
+  const tok = ++run.tok, fav = `[data-k="${run.id}-fav"]`, isFav = () => favs.has(run.id);
+  const wait = ms => new Promise(ok => setTimeout(ok, ms)).then(() => { if (run.tok !== tok) throw STOP; });
+  const next = () => { run.step = STEPS[++run.at]; render(); };
+  const click = async (s, done) => {
+    const c = q(s).getBoundingClientRect(), v = pane.getBoundingClientRect();
+    if (v.width && (c.top < v.top + 8 || c.bottom > v.bottom - 70)) { pane.scrollBy({ top:c.top - v.top - v.height / 2, behavior:'smooth' }); await wait(420); }
+    run.sel = s; pointer(); await wait(820);
+    const p = q('.cur-a'), n = q(s); if (p) { p.classList.remove('tap'); void p.offsetWidth; p.classList.add('tap'); }
+    n.classList.add('hit'); await wait(150); n.classList.remove('hit'); n.click(); if (done) done(); await wait(650);
+  };
+  try {
+    await wait(450);
+    if (page.site !== 'folio') { for (const n of [3, 6, 9, 11]) { $('addr').value = 'folio.local'.slice(0, n); await wait(110); } go('folio.local'); await wait(500); }
+    if (run.at === 0) next();
+    if (run.at === 1) {
+      if (page.view !== 'all') await click('.logo');
+      if (isFav() === run.was) await click(fav, () => run.flipped = true);
+      next();
+    }
+    if (run.at === 2) {
+      if (page.view !== 'saved') await click('[data-v=saved]');
+      await wait(500);
+      run.good = q(`[data-card=${run.id}]`).hidden === !isFav() && +q('.cnt').textContent === favs.size;
+      next();
+    }
+    if (page.view !== 'all') await click('[data-v=all]');
+    if (run.flipped && isFav() !== run.was) await click(fav);
+    run.tok++; run.phase = 'done'; run.step = run.good ? '收藏按钮正常' : '收藏状态不一致'; dropPointer();
+    finTimer = setTimeout(() => { finTimer = 0; render(); }, 2600); render();
+  } catch (e) { if (e !== STOP) throw e; }
+}
+function pointer() {
+  const d = q('.doc'), n = d && run.phase === 'running' && run.sel && d.querySelector(run.sel);
+  if (!n || !n.getClientRects().length) return;
+  const o = d.getBoundingClientRect(), b = n.getBoundingClientRect(); let c = q('.cur-a');
+  if (!c) { c = document.createElement('div'); c.className = 'cur-a'; c.innerHTML = CUR; c.style.transform = `translate(${o.width * .6}px,${pane.scrollTop + pane.clientHeight * .7}px)`; d.append(c); void c.offsetWidth; }
+  c.style.transform = `translate(${b.left - o.left + b.width / 2}px,${b.top - o.top + b.height / 2}px)`;
+}
+function dropPointer() { run.sel = null; const c = q('.cur-a'); if (c) c.remove(); pane.querySelectorAll('.hit').forEach(n => n.classList.remove('hit')); }
+function takeOver() { if (run.phase !== 'running') return; run.tok++; run.phase = 'paused'; run.step = '你已接管'; dropPointer(); $('addr').value = url(); render(); }
+function giveBack() { if (run.phase !== 'paused') return; setPick(false); run.phase = 'running'; run.step = STEPS[run.at]; $('addr').blur(); render(); work(); }
+function idle() { run.tok++; run.phase = 'idle'; run.step = ''; clearTimeout(finTimer); finTimer = 0; dropPointer(); }
+
+/* ---------- 工具栏 ---------- */
+$('back').onclick = () => userNav(() => { page.hi--; load(); });
+$('fwd').onclick = () => userNav(() => { page.hi++; load(); });
+$('rel').onclick = () => userNav(() => { page.site = null; load(); });
+$('pick').onclick = () => { takeOver(); setPick(!picking); };
+$('form').onsubmit = e => { e.preventDefault(); const v = $('addr').value; userNav(() => go(v)); $('addr').blur(); };
+$('addr').onfocus = e => { takeOver(); e.target.select(); };
+$('pill').onclick = e => { const b = e.target.closest('[data-act]'); if (b) ({ take:takeOver, give:giveBack, end:() => { idle(); render(); } })[b.dataset.act](); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && picking) setPick(false); });
+new ResizeObserver(pointer).observe($('stage'));
+$('back').innerHTML = I('back'); $('fwd').innerHTML = I('fwd'); $('rel').innerHTML = I('rel'); $('pick').innerHTML = I('pick') + '选取';
+load();
+</script>
+</body>
+</html>

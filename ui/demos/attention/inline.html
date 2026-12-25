@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cleo · Inline run summary</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --muted: #a2a2a8;
+      --line: rgb(236 236 234 / 15%);
+      --warning: #d6ad5c;
+      --column: min(calc(100% - clamp(24px, 7vw, 56px)), clamp(780px, 84vw, 1360px));
+      background: #161618;
+      color: #cfcfcd;
+      font: 14px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+        "Microsoft YaHei UI", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      height: 100vh;
+      height: 100dvh;
+      display: grid;
+      grid-template-rows: minmax(0, 1fr) auto;
+    }
+    svg {
+      flex: none;
+      width: 14px;
+      height: 14px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    main { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #414144 transparent; }
+    article {
+      width: var(--column);
+      margin: auto;
+      padding: clamp(18px, 5vh, 36px) clamp(5px, 5vw - 12px, 36px) 16px;
+    }
+    article > ol { margin: 0; padding-left: 1.6em; }
+    article > ol li + li { margin-top: 5px; }
+    li::marker { color: #85858c; }
+    p { margin: 12px 0 0; }
+    strong { color: #ececea; font-weight: 600; }
+
+    .run {
+      margin-top: clamp(18px, 5vh, 36px);
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 18px;
+      font-variant-numeric: tabular-nums;
+    }
+    .duration, .notice, .tools, .option {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .duration { min-height: 30px; white-space: nowrap; }
+    summary {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      column-gap: 11px;
+      width: fit-content;
+      list-style: none;
+      border-radius: 5px;
+      cursor: pointer;
+      user-select: none;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary:focus-visible { outline: 2px solid var(--warning); outline-offset: 3px; }
+    summary .duration::after {
+      content: "";
+      height: 12px;
+      margin-left: 5px;
+      border-right: 1px solid var(--line);
+    }
+    .notice {
+      min-height: 30px;
+      margin: 0 -6px;
+      padding: 3px 6px;
+      color: var(--warning);
+      border-radius: 6px;
+      font-weight: 500;
+      transition: background 140ms, color 140ms;
+    }
+    .count {
+      padding: 0 5px;
+      border-radius: 5px;
+      background: rgb(214 173 92 / 12%);
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 17px;
+    }
+    .chevron { width: 12px; height: 12px; transition: transform 160ms ease; }
+    summary:hover .notice, summary:focus-visible .notice {
+      color: #e8c17b;
+      background: rgb(214 173 92 / 8%);
+    }
+    details[open] .chevron { transform: rotate(180deg); }
+    .records {
+      margin: 7px 0 0 6px;
+      padding-left: 13px;
+      border-left: 1px solid var(--line);
+      overflow-wrap: anywhere;
+    }
+    .records h2 { margin: 0 0 4px; font: inherit; font-weight: 500; color: #cfcfcd; }
+    .records ol { margin: 0; padding-left: 21px; line-height: 24px; }
+    .records li { padding-left: 4px; }
+    .records code { font: 12px/1.8 ui-monospace, monospace; }
+
+    .composer {
+      width: var(--column);
+      margin: 10px auto clamp(10px, 2vh, 16px);
+      padding: 14px 13px 10px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #1f1f22;
+      box-shadow: 0 1px 2px rgb(0 0 0 / 30%);
+    }
+    .composer:focus-within { border-color: #747478; }
+    textarea {
+      display: block;
+      width: 100%;
+      height: 44px;
+      padding: 0 2px;
+      resize: none;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: #ececea;
+      font: inherit;
+      line-height: 21px;
+    }
+    textarea::placeholder { color: #85858c; }
+    .tools {
+      gap: clamp(12px, 2.6vw, 20px);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .attach { width: 18px; height: 18px; margin-left: 5px; }
+    .model { padding-left: 16px; border-left: 1px solid var(--line); }
+    .option svg:last-child { width: 12px; height: 12px; stroke-width: 2.3; }
+    .context { margin-left: auto; font-size: 11px; font-weight: 400; }
+    .context::before {
+      content: "";
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: conic-gradient(#cfcfcd 37%, #414144 37%);
+      mask: radial-gradient(closest-side, transparent 73%, black 76%);
+    }
+    .send {
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      color: #1f1f22;
+      background: #5b5b5d;
+    }
+    .send svg { width: 20px; height: 20px; }
+
+    @media (max-width: 600px) {
+      .access span, .access svg:last-child { display: none; }
+    }
+    @media (max-width: 500px) {
+      .effort, .access { display: none; }
+      .composer { padding: 11px 10px 8px; }
+      .model { padding-left: 10px; }
+      .attach { margin-left: 1px; }
+    }
+    @media (max-width: 420px) {
+      .single summary .duration::after { display: none; }
+      .single summary { flex-direction: column; align-items: start; }
+      summary { column-gap: 8px; }
+      summary .duration::after { margin-left: 2px; }
+      .notice { gap: 4px; }
+      .context span { display: none; }
+    }
+    @media (max-height: 560px) {
+      article { padding-block: 14px 10px; line-height: 1.5; }
+      p { margin-top: 9px; }
+      .run { margin-top: 14px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .notice, .chevron { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <article>
+      <ol start="5">
+        <li>你选择喜欢的方案。</li>
+        <li>主 Agent 合并选中的改动，确认后清理其余目录。</li>
+      </ol>
+      <p>甚至可以选择 <strong>A 的布局、B 的交互、C 的图标</strong>，让主 Agent 综合实现。</p>
+      <p>这就非常适合我们现在一起做 Cleo 的工作方式。</p>
+      <p>目前三个方案均为独立交互原型，尚未改动正式界面，也没有创建真实 worktree。你可以先慢慢玩一下。</p>
+
+      <div class="run" lang="en">
+        <details>
+          <summary>
+            <span class="duration">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              <time datetime="PT7M48S">Duration 7 min 48 s</time>
+            </span>
+            <span class="notice">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.8M12 16.6v.1"/></svg>
+              <span class="message"></span>
+              <span class="count"></span>
+              <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="#down"/></svg>
+            </span>
+          </summary>
+          <section class="records" aria-label="Run records">
+            <h2>Run needs attention</h2>
+          </section>
+        </details>
+      </div>
+    </article>
+  </main>
+
+  <footer class="composer" lang="en">
+    <textarea aria-label="Message draft" placeholder="Describe what you want to accomplish"></textarea>
+    <div class="tools" aria-hidden="true">
+      <svg class="attach" viewBox="0 0 24 24"><path d="m21 11-9.5 9.5a6 6 0 0 1-8.5-8.5l9.4-9.4a4 4 0 0 1 5.7 5.7l-9.5 9.5a2 2 0 0 1-2.8-2.8l8.8-8.8"/></svg>
+      <span class="option model">codex · GPT-6.3-Astra<svg viewBox="0 0 24 24"><path id="down" d="m5 9 7 7 7-7"/></svg></span>
+      <span class="option effort">Extra high<svg viewBox="0 0 24 24"><use href="#down"/></svg></span>
+      <span class="option access">
+        <svg viewBox="0 0 24 24"><path d="M12 2c3 2 5 3 8 3v7q0 6-8 10-8-4-8-10V5c3 0 5-1 8-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+        <span>Full access</span><svg viewBox="0 0 24 24"><use href="#down"/></svg>
+      </span>
+      <span class="option context"><span>37%</span></span>
+      <span class="send"><svg viewBox="0 0 24 24"><path d="M12 21V3m-8 8 8-8 8 8"/></svg></span>
+    </div>
+  </footer>
+
+  <script>
+    const scenario = new URLSearchParams(location.search).get('case');
+    const details = document.querySelector('details');
+    const main = document.querySelector('main');
+    if (scenario === 'ok') {
+      details.replaceWith(document.querySelector('.duration'));
+    } else {
+      const single = scenario === 'single';
+      const messages = single ? ['Permission denied: src/index.ts'] : Array(5).fill('Run ended');
+      const records = document.querySelector('.records');
+      const count = document.querySelector('.count');
+      document.querySelector('.message').textContent = messages[0];
+      if (single) {
+        details.classList.add('single');
+        count.remove();
+        const error = document.createElement('code');
+        error.textContent = messages[0];
+        records.append(error);
+      } else {
+        count.textContent = '×' + messages.length;
+        const list = document.createElement('ol');
+        for (const message of messages) {
+          const item = document.createElement('li');
+          item.textContent = message;
+          list.append(item);
+        }
+        records.append(list);
+      }
+      details.addEventListener('toggle', () => {
+        if (details.open) main.scrollTop = main.scrollHeight;
+      });
+      details.addEventListener('keydown', event => {
+        if (event.key === 'Escape') details.open = false;
+      });
+    }
+    main.scrollTop = main.scrollHeight;
+  </script>
+</body>
+</html>

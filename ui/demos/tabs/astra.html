@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cleo</title>
+<style>
+*{box-sizing:border-box}
+:root{--line:#e7e7e9;--mut:#83858e;--blue:#4278de;--paper:#f6f6f7;--mono:ui-monospace,"SF Mono",Menlo,monospace}
+body{margin:0;background:white;color:#26272c;font:13px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;display:flex;height:100vh;width:100vw;overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,textarea{color:inherit;font:inherit;border:0;background:none;outline:none}
+button{cursor:pointer;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:6px;white-space:nowrap}
+button:hover,.hover:hover{background:#191a2310;color:#1d1e23}
+button:focus-visible,[tabindex]:focus-visible{outline:2px solid #7398e4;outline-offset:-2px}
+svg{width:16px;height:16px;flex:none;vertical-align:middle;stroke:currentColor;stroke-width:1.65;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.row{display:flex;align-items:center;gap:8px}
+.grow{flex:1;min-width:0}
+.dim{color:var(--mut)}
+.small{font-size:12px}
+.icon{height:28px;width:28px;color:#696b74;flex:none}
+aside,main{display:flex;flex-direction:column;min-height:0}
+aside{width:226px;flex:none;background:var(--paper);border-right:1px solid #dfdfe2;user-select:none}
+.brand{height:47px;padding:0 16px;gap:8px;font-size:14px;font-weight:630;letter-spacing:.1px}
+.light{border-radius:50%;background:#ff5f57;width:12px;height:12px;box-shadow:inset 0 0 0 .6px #0002}
+.light:nth-child(2){background:#febc2e}.light:nth-child(3){background:#28c840;margin-right:14px}
+.logo{display:inline-grid;place-items:center;color:white;background:linear-gradient(150deg,#57595f,#34353a);width:20px;height:20px;border-radius:6px;box-shadow:inset 0 1px 1px #fff3}
+.logo svg{stroke-width:3.6;width:17px;height:17px}
+nav{padding:12px 11px 17px}
+nav button,.bottom button{height:35px;padding:0 10px;gap:11px;width:100%;justify-content:flex-start;font-weight:500}
+nav button svg{width:17px;height:17px}
+kbd{margin-left:auto;font:12px -apple-system,BlinkMacSystemFont,sans-serif;color:#93959d}
+#filter{width:calc(100% - 28px);margin:0 14px 10px;background:white;border:1px solid #ddd;border-radius:7px;padding:7px}
+#tree{padding:0 10px;overflow:auto}
+.section{margin:0 5px 5px 9px;color:#888991;font-size:12px;font-weight:500}
+.section .icon{width:23px;height:23px;color:#85868e}
+.folder{display:flex;width:100%;height:34px;font-weight:590;justify-content:flex-start;padding:0 6px;gap:6px}
+.folder svg:first-child{width:13px;color:#94949c}
+.folder svg:nth-child(2){color:#656771;margin-right:2px}
+.group{margin:2px 0 13px 12px}
+.session{display:flex;padding:8px 9px 8px 10px;align-items:flex-start;gap:8px;border-radius:8px;cursor:pointer;margin:2px 0;line-height:19px}
+.session:hover{background:#eeeef0}
+.session.on{background:#e6e7ea}
+.session.on b{font-weight:600}
+.session b{font-weight:460}
+.meta{display:flex;gap:5px;align-items:center;font-size:11px;line-height:16px;color:#84858e;margin-top:3px}
+.meta span{font-family:var(--mono);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta svg{width:12px;height:12px}
+.status{display:inline-flex;align-items:center;justify-content:center;width:15px;height:18px;flex:none;color:#999ba3}
+.status svg{width:15px;height:15px;stroke-width:1.8}
+.run{color:var(--blue)}
+.run svg{animation:rotate 1.6s linear infinite;stroke-width:2.45}
+@keyframes rotate{to{transform:rotate(360deg)}}
+.wait{color:#c68418}.done{color:#41916e}
+.bottom{padding:10px 12px;border-top:1px solid var(--line);color:#5e6069}
+.bottom button{width:auto}
+main{flex:1;min-width:0}
+header{background:#f3f3f5;height:47px;flex:none;box-shadow:inset 0 -1px #dfe0e3;padding:0 12px 0 10px;gap:4px!important;user-select:none}
+#tabs{align-self:stretch;display:flex;align-items:flex-end;flex:1;min-width:0;padding:6px 4px 0 5px;overflow:auto;scrollbar-width:none;position:relative}
+#tabs::-webkit-scrollbar{display:none}
+.tab{position:relative;display:flex;align-items:center;gap:8px;height:40px;flex:0 1 185px;min-width:132px;color:#64666e;padding:0 9px 0 14px;border-radius:10px 10px 0 0;cursor:default;border:1px solid transparent;outline-offset:-3px}
+.tab:not(.active):hover{background:#eaeaec}
+.tab:not(.active):after{content:"";position:absolute;width:1px;height:19px;right:-1px;background:#d9dade}
+.tab.active{color:#202125;background:white;font-weight:570;border-color:#dedfe3;border-bottom-color:white;box-shadow:0 -1px 3px #00000004;z-index:1}
+.tab .grow{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.tab button{width:20px;height:21px;border-radius:5px;color:#777981;flex:none}
+.tab button svg{width:14px;height:14px}
+.tab .pin{margin-right:-6px}
+.tab:not(:hover):not(.active):not(.fixed) .pin{display:none}
+.tab.fixed{flex-basis:161px}
+.fixed .pin{color:var(--blue);background:#4676da12}
+#tabs>.icon{margin:0 0 7px 7px}
+#tabs.over{background:#e7eefb;box-shadow:inset 0 -2px var(--blue);border-radius:8px}
+.tab.before:before,.tab.after:before{content:"";position:absolute;width:3px;border-radius:3px;background:var(--blue);left:0;top:3px;bottom:3px}
+.tab.after:before{left:auto;right:0}
+.dragging{opacity:.45}
+.bar{height:47px;border-bottom:1px solid #ededee;flex:none;padding:0 18px 0 22px;color:#71737c;gap:10px;font-size:12.5px}
+.bar strong{font-weight:560;color:#33343b}
+.bar .status{width:13px}
+.bar .status svg,.bar .branch svg{width:14px}
+.branch{font:12px var(--mono);gap:5px}
+.sep{width:1px;height:15px;background:var(--line);margin:0 4px}
+#scroll{overflow:auto;min-height:0;flex:1;scrollbar-width:thin}
+article{width:min(748px,calc(100% - 68px));margin:0 auto;padding:25px 0 20px;color:#34353c;font-size:14px;line-height:1.8}
+.user{background:#f3f3f4;border-radius:15px;padding:11px 17px;max-width:79%;width:fit-content;margin:0 0 23px auto;line-height:1.72;white-space:pre-wrap;overflow-wrap:anywhere}
+.by{font-size:13px;font-weight:600;color:#292a30}
+.by time{font-size:12px;color:#9899a1;font-weight:400}
+p{margin:10px 0 12px}
+code{font:12.5px var(--mono);padding:2px 5px;background:#f3f3f5;border:1px solid #eaeaee;border-radius:5px;color:#494b54}
+details{font-size:12px;color:#747680}
+summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;user-select:none}
+summary::-webkit-details-marker{display:none}
+summary svg:last-child{width:13px}
+details[open] summary svg:last-child{transform:rotate(90deg)}
+.trace{margin:13px 0}
+.trace summary{width:fit-content;font-size:12.5px}
+.trace div{margin:6px 0 0 7px;padding:3px 12px;border-left:1px solid #ddd;font:12px/1.9 var(--mono)}
+.diff{margin:16px 0 17px;border:1px solid #dedfe3;border-radius:10px;overflow:hidden;background:white}
+.diff summary{background:#fafafb;padding:8px 13px;gap:9px;color:#50515b;font-weight:530;font-size:12.5px}
+.diff[open] summary{border-bottom:1px solid var(--line)}
+.plus{color:#26815a}.minus{color:#c55350}
+.lines{padding:7px 0;overflow:auto;font:12px/23px var(--mono);color:#454752}
+.lines div{white-space:pre;min-width:max-content;padding-right:12px}
+.lines i{display:inline-block;width:44px;text-align:right;margin-right:13px;font-style:normal;opacity:.53;font-size:11px}
+.del{background:#fff0f0}.add{background:#eaf8f0}
+.lines em{font-style:normal;color:#8d509d}
+.lines b{font-weight:400;color:#247458}
+.progress{color:#747680;font-size:13px;gap:9px;margin:14px 0}
+.progress svg{width:15px}
+footer{width:min(780px,calc(100% - 40px));margin:0 auto 19px;flex:none}
+.composer{border:1px solid #d7d8dd;border-radius:16px;background:white;box-shadow:0 3px 12px #181b2408,0 1px 3px #181b2409;padding:13px 13px 10px}
+.composer:focus-within{border-color:#afb3bc}
+textarea{resize:none;display:block;width:100%;font-size:14px;padding:2px 4px;height:59px;line-height:1.6}
+textarea::placeholder{color:#9799a1}
+.actions{gap:6px;color:#62646d;font-size:12.5px}
+.actions button{padding:5px 6px}
+.actions svg:last-child:not(:only-child){width:13px}
+.actions .icon svg{width:19px;height:19px}
+#send{width:31px;height:31px;border-radius:50%;color:white;background:#303137;margin-left:5px}
+#send:hover{background:#505159}
+#send:disabled{opacity:.35}
+#send svg{width:18px;height:18px}
+#menu{position:fixed;padding:5px;border:1px solid #dedfe3;background:#fff;border-radius:11px;box-shadow:0 6px 26px #26273520;z-index:20;min-width:163px}
+#menu button{display:flex;justify-content:flex-start;padding:8px 10px;width:100%}
+[hidden]{display:none!important}
+.empty{display:grid;place-content:center;height:100%;color:#81838b;text-align:center;gap:14px}
+.primary{background:#31323a;color:white;padding:7px 13px}
+@media(max-width:1020px){aside{width:204px}.tab{gap:5px;padding:0 6px;min-width:125px}.tab .pin{margin-right:-3px}article{width:calc(100% - 48px)}.user{max-width:90%}.optional{display:none}.actions{gap:2px}.bar{gap:7px}}
+@media(max-height:720px){article{padding-top:15px}.user{margin-bottom:15px}textarea{height:43px}footer{margin-bottom:12px}}
+</style>
+<aside>
+<div class="brand row"><i class="light"></i><i class="light"></i><i class="light"></i><span id="app"></span>Cleo</div>
+<nav><button id="new"></button><button id="search"></button></nav>
+<input hidden id="filter" placeholder="搜索会话">
+<div id="tree" class="grow"></div>
+<div class="bottom row"><button id="settings"></button><div class="grow"></div><button id="panel"></button></div>
+</aside>
+<main>
+<header class="row"><button class="icon" id="side" title="切换侧栏"></button><div id="tabs" role="tablist" data-drop="tabs"></div><button class="icon" title="所有标签页" id="all"></button></header>
+<div id="bar" class="bar row"></div>
+<div id="scroll"><article id="thread"></article></div>
+<footer><div class="composer"><textarea id="draft" placeholder="描述你想完成的事情" aria-label="消息"></textarea><div class="actions row">
+<button id="attach" class="icon" title="添加上下文"></button><span class="sep"></span><button id="model"></button><button id="mode"></button><div class="grow"></div><span class="row dim small optional" id="usage"></span><button id="send"></button>
+</div></div></footer>
+</main>
+<div id="menu" hidden></div>
+<script>
+const $=s=>document.querySelector(s),by=id=>document.getElementById(id)
+const paths={
+logo:'M19 7a8 8 0 1 0 0 10 M15.8 12h3.4',
+new:'M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7 M17 3l4 4-10 10-5 1 1-5Z',
+search:'M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0M16 16l5 5',
+folder:'M3 18V6q0-2 2-2h5l3 3h6q2 0 2 2v1M3 19l2-8h17l-2 8q-.3 1-2 1H5q-2 0-2-2',
+down:'M6 9l6 6 6-6',right:'M9 6l6 6-6 6',plus:'M5 12h14M12 5v14',close:'M6 6l12 12M6 18L18 6',
+pin:'M15 3l6 6-2 1-4 4v4l-9-9h4l4-4zM10 14l-7 7',
+side:'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2M9 3v18M16 9l-3 3 3 3',
+branch:'M6 3v12m3 3a3 3 0 1 1-6 0 3 3 0 1 1 6 0m12-12a3 3 0 1 1-6 0 3 3 0 1 1 6 0M18 9q0 5-6 5t-6 3',
+run:'M21 12a9 9 0 1 1-8-9',wait:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v6m0 3v.2',
+done:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M8 12l3 3 5-6',
+idle:'M4 16a9 8.5 0 1 1 5 4l-6 1Z',more:'M5 12h.1m6.9 0h.1m6.9 0h.1',
+settings:'M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0m6 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+terminal:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M7 9l3 3-3 3m6 0h4',
+file:'M14 3H5v18h14V8zM14 3v6h5M9 13h6M9 16h4',
+shield:'M12 2l8 4v6q0 6-8 10-8-4-8-10V6zM8.5 12l2.5 2.5 5-5',
+up:'M12 20V4m-6 6 6-6 6 6',stop:'M7 7h10v10H7z',
+chart:'M4 20v-5m5 5V9m5 11V4m5 16v-9',
+ring:'M12 3a9 9 0 1 1-.1 0',check:'M5 12l5 5L20 7'
+}
+const ic=k=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'" '+(k==='more'?'style="stroke-width:3.5"':k==='stop'?'fill="currentColor"':'')+'/></svg>'
+const logo='<span class="logo">'+ic('logo')+'</span>'
+const projects=['Cleo AI agent','Orbit Notes'],states={run:'正在运行',wait:'等待审批',done:'已完成',idle:'未打开',pause:'已停止'}
+const data=[null,...[
+['登录状态修复','Codex','main','run'],['安装器更新','Claude','cleo/installer','wait'],['回归测试','Gemini','main','done'],['快捷键冲突','Codex','cleo/shortcuts','idle'],['导出笔记','Claude','main','idle']
+].map(([name,agent,branch,state],i)=>({name,agent,branch,state,project:+(i===4),draft:'',messages:[],mode:'请求批准'}))]
+let opened=[1,2,3],active=1,pins=new Set(),fold=new Set(),drag=null
+const status=i=>'<span class="status '+data[i].state+'" title="'+states[data[i].state]+'">'+ic(data[i].state==='pause'?'idle':data[i].state)+'</span>'
+const btn=(id,html,fn)=>{by(id).innerHTML=html;by(id).onclick=fn}
+const menu=by('menu'),draft=by('draft'),tabs=by('tabs')
+function list(el,items){
+ menu.replaceChildren()
+ items.forEach(([label,fn])=>{let b=document.createElement('button');b.innerHTML=label;b.onclick=()=>{menu.hidden=true;fn()};menu.append(b)})
+ menu.hidden=false
+ let r=el.getBoundingClientRect()
+ menu.style.left=Math.min(r.left,innerWidth-menu.offsetWidth-10)+'px'
+ menu.style.top=(r.bottom+menu.offsetHeight<innerHeight?r.bottom+5:r.top-menu.offsetHeight-5)+'px'
+}
+document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))menu.hidden=true})
+function tree(){
+ let html='<div class="section row">开发<span class="grow"></span><button class="icon" id="add" title="新任务">'+ic('plus')+'</button></div>'
+ projects.forEach((name,p)=>{
+ html+='<button class="folder" data-p="'+p+'">'+ic(fold.has(p)?'right':'down')+ic('folder')+name+'</button><div class="group" '+(fold.has(p)?'hidden':'')+'>'
+ data.forEach((d,i)=>{if(d&&d.project===p&&d.name.toLowerCase().includes(by('filter').value.toLowerCase()))html+='<div draggable="true" role="button" tabindex="0" data-session="'+i+'" class="session '+(i===active?'on':'')+'" title="'+d.agent+' · '+d.branch+' · '+states[d.state]+'">'+status(i)+'<div class="grow"><b>'+d.name+'</b><div class="meta">'+d.agent+' · '+ic('branch')+'<span>'+d.branch+'</span></div></div></div>'})
+ html+='</div>'})
+ by('tree').innerHTML=html
+ by('add').onclick=create
+ document.querySelectorAll('[data-p]').forEach(el=>el.onclick=()=>{let p=+el.dataset.p;fold.has(p)?fold.delete(p):fold.add(p);tree()})
+ document.querySelectorAll('[data-session]').forEach(el=>{el.onclick=()=>openTab(+el.dataset.session);el.onkeydown=e=>{if(e.key==='Enter')el.click()}})
+}
+function strip(){
+ tabs.innerHTML=opened.map(i=>'<div role="tab" aria-selected="'+(active===i)+'" tabindex="0" draggable="true" data-tab="'+i+'" class="tab '+(active===i?'active ':'')+(pins.has(i)?'fixed':'')+'">'+status(i)+'<span class="grow">'+data[i].name+'</span><button class="pin" data-pin="'+i+'" title="'+(pins.has(i)?'取消固定':'固定标签页')+'">'+ic('pin')+'</button><button title="关闭标签页" data-close="'+i+'">'+ic('close')+'</button></div>').join('')+'<button class="icon" title="新标签页" id="moreTab">'+ic('plus')+'</button>'
+ by('moreTab').onclick=create
+ let el=$('.active');if(el)el.scrollIntoView({inline:'nearest',block:'nearest'})
+}
+function openTab(i,index){
+ if(!opened.includes(i))opened.splice(index??opened.length,0,i)
+ if(active!==i){if(active)data[active].scroll=by('scroll').scrollTop;active=i;render()}else{tree();strip()}
+}
+function closeTab(i){
+ let j=opened.indexOf(i);if(j<0)return
+ opened.splice(j,1);pins.delete(i)
+ if(i===active){data[i].scroll=by('scroll').scrollTop;active=opened[j]||opened[j-1]||0;render()}else strip()
+}
+function pin(i){
+ opened.splice(opened.indexOf(i),1)
+ if(pins.has(i)){pins.delete(i);opened.splice(pins.size,0,i)}else{opened.splice(pins.size,0,i);pins.add(i)}
+ strip()
+}
+tabs.onclick=e=>{let t=e.target.closest('[data-tab]');if(!t)return;let i=+t.dataset.tab;if(e.target.closest('[data-close]'))closeTab(i);else if(e.target.closest('[data-pin]'))pin(i);else openTab(i)}
+tabs.onauxclick=e=>{let t=e.target.closest('[data-tab]');if(t&&e.button===1)closeTab(+t.dataset.tab)}
+tabs.onkeydown=e=>{if(e.key==='Enter'&&e.target.dataset.tab)openTab(+e.target.dataset.tab)}
+function clearDrag(){
+ tabs.classList.remove('over');tabs.querySelectorAll('.before,.after').forEach(el=>el.classList.remove('before','after'))
+}
+document.addEventListener('dragstart',e=>{
+ let t=e.target.closest('[data-tab],[data-session]');if(!t)return
+ drag={id:+(t.dataset.tab||t.dataset.session),tab:!!t.dataset.tab}
+ e.dataTransfer.setData('text/plain',String(drag.id));e.dataTransfer.effectAllowed=drag.tab?'move':'copy'
+ requestAnimationFrame(()=>{if(drag)t.classList.add('dragging')})
+})
+function finish(){clearDrag();drag=null;document.querySelectorAll('.dragging').forEach(t=>t.classList.remove('dragging'))}
+document.addEventListener('dragend',finish)
+function target(e){
+ let i=drag.id,arr=opened.filter(n=>n!==i),p=pins.size-Number(pins.has(i))
+ let pos=arr.findIndex(n=>{let r=$('[data-tab="'+n+'"]').getBoundingClientRect();return e.clientX<r.left+r.width/2})
+ if(pos<0)pos=arr.length
+ return [arr,pins.has(i)?Math.min(pos,p):Math.max(pos,p)]
+}
+tabs.ondragover=e=>{
+ if(!drag)return;e.preventDefault();e.dataTransfer.dropEffect=drag.tab?'move':'copy';clearDrag();tabs.classList.add('over')
+ let [arr,k]=target(e),existing=!drag.tab&&opened.includes(drag.id)
+ let mark=existing?drag.id:arr[k]||arr.at(-1)
+ if(mark)$('[data-tab="'+mark+'"]').classList.add(existing||arr[k]?'before':'after')
+}
+tabs.ondragleave=e=>{if(!tabs.contains(e.relatedTarget))clearDrag()}
+tabs.ondrop=e=>{
+ if(!drag)return;e.preventDefault();let [arr,k]=target(e),{id,tab}=drag;finish()
+ if(tab){arr.splice(k,0,id);opened=arr;strip()}else openTab(id,k)
+}
+const qa=[null,['重新打开 Cleo 时，偶尔会先闪一下登录页，然后才进入工作区。帮我查一下原因并修复，别影响正常退出登录。',`<p>我检查了启动时的会话恢复流程，定位到了登录页闪现的原因。</p>
+<details class="trace"><summary>${ic('terminal')} 已搜索 restoreSession，读取了 3 个文件 ${ic('right')}</summary><div>src/auth/AuthProvider.tsx<br>src/router/AppRouter.tsx<br>tests/session.test.ts</div></details>
+<p>读取本地凭据需要一点时间。原来的 <code>AuthProvider</code> 默认用户已退出，路由就会先显示登录页。我加了一个 <code>restoring</code> 状态，等凭据校验结束再决定显示哪个页面。</p>
+<details open class="diff"><summary>${ic('file')} AuthProvider.tsx <span class="grow dim">src/auth</span><span class="plus">+12</span><span class="minus">−4</span>${ic('right')}</summary>
+<div class="lines"><div><i>23</i>  <em>export function</em> AuthProvider({ children }: Props) {</div><div class="del"><i>24</i>−   const [status, setStatus] = useState&lt;AuthStatus&gt;('signedOut')</div><div class="add"><i>24</i>+   const [status, setStatus] = useState&lt;AuthStatus&gt;(<b>'restoring'</b>)</div><div class="add"><i>25</i>+   if (status === <b>'restoring'</b>) return &lt;StartupScreen /&gt;</div></div></details>`],
+['更新一下 macOS 安装器，保留现有的签名配置。','<p>已更新安装器配置。需要执行本地打包命令来检查安装包布局。</p><code>pnpm build:mac --dir</code>'],
+['跑一下桌面端的回归测试。','<p>全部 36 项测试通过。覆盖了会话切换、草稿恢复和工作区重新加载。</p>'],
+['检查新任务和新窗口的快捷键冲突。','<p>我会先比对应用菜单和工作区的快捷键注册表。</p>'],
+['把项目笔记导出成 Markdown。','<p>已整理导出目录，笔记会按原有层级排列，图片使用相对路径。</p>']]
+function controls(){
+ let d=data[active];if(!d)return
+ let stop=d.state==='run'&&!draft.value.trim()
+ btn('send',ic(stop?'stop':'up'),()=>{
+ if(stop)d.state='pause'
+ else if(draft.value.trim()){d.messages.push(draft.value);d.draft='';d.state='run';d.scroll=99999}
+ render()})
+ by('send').title=stop?'停止运行':'发送';by('send').disabled=!stop&&!draft.value.trim()
+}
+function render(){
+ tree();strip();let d=data[active],a=by('thread')
+ $('footer').hidden=by('bar').hidden=!d
+ if(!d){a.innerHTML='<div class="empty">从侧栏选择会话，或将会话拖到标签栏</div>';return}
+ by('bar').innerHTML=ic('folder')+projects[d.project]+ic('right')+'<strong class="grow">'+d.name+'</strong>'+status(active)+states[d.state]+'<span class="sep"></span><span class="row branch">'+ic('branch')+d.branch+'</span><button class="icon" id="opts"></button>'
+ btn('opts',ic('more'),e=>list(e.currentTarget,[[ic('pin')+(pins.has(active)?'取消固定':'固定标签页'),()=>pin(active)],[ic('close')+'关闭标签页',()=>closeTab(active)]]))
+ let q=qa[active]
+ a.innerHTML=q?'<div class="user">'+q[0]+'</div><div class="row by">'+logo+' Cleo <time>14:26</time></div>'+q[1]:''
+ d.messages.forEach(m=>{let n=document.createElement('div');n.className='user';n.textContent=m;a.append(n)})
+ if(d.state==='run')a.insertAdjacentHTML('beforeend','<div class="row progress">'+status(active)+(active===1&&!d.messages.length?'正在验证会话恢复和主动退出流程…':'正在处理…')+'</div>')
+ if(d.state==='wait'){a.insertAdjacentHTML('beforeend','<p><button class="primary" id="approve">批准执行</button></p>');by('approve').onclick=()=>{d.state='run';render()}}
+ draft.value=d.draft
+ btn('model',ic('terminal')+d.agent+(d.agent==='Codex'?' · GPT-5.4':'')+ic('down'),e=>list(e.currentTarget,['Codex','Claude','Gemini'].map(x=>[x,()=>{d.agent=x;render()}])))
+ btn('mode',ic('shield')+d.mode+ic('down'),e=>list(e.currentTarget,['请求批准','只读','自动批准'].map(x=>[x,()=>{d.mode=x;render()}])))
+ controls();by('scroll').scrollTop=d.scroll||0
+}
+function create(){
+ data.push({...data[active||1],name:'新任务',messages:[],scroll:0,draft:'',state:'idle'})
+ openTab(data.length-1);draft.focus()
+}
+draft.oninput=()=>{data[active].draft=draft.value;controls()}
+draft.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&draft.value.trim()){e.preventDefault();by('send').click()}}
+by('app').innerHTML=logo
+btn('new',ic('new')+'新任务<kbd>⌘ N</kbd>',create)
+btn('search',ic('search')+'搜索<kbd>⌘ K</kbd>',()=>{let f=by('filter');f.hidden=!f.hidden;f.value='';tree();f.focus()})
+by('filter').oninput=tree
+btn('side',ic('side'),()=>{$('aside').hidden=!$('aside').hidden})
+btn('all',ic('down'),e=>list(e.currentTarget,[...opened.map((i,k)=>[status(i)+data[i].name+' <kbd>⌘ '+(k+1)+'</kbd>',()=>openTab(i)]),[ic('plus')+'新任务',create]]))
+btn('settings',ic('settings')+'设置',()=>by('mode').click())
+btn('panel',ic('chart'),e=>list(e.currentTarget,[['上下文已使用 28%',()=>{}]]))
+btn('attach',ic('plus'),e=>list(e.currentTarget,projects.map(x=>[x,()=>{draft.value+='@'+x+' ';draft.oninput();draft.focus()}])))
+by('usage').innerHTML=ic('ring')+'28%'
+document.onkeydown=e=>{
+ if(e.key==='Escape')menu.hidden=true
+ if(!e.metaKey&&!e.ctrlKey)return
+ let k=e.key,fn={n:create,t:create,w:()=>closeTab(active),k:()=>by('search').click()}[k]
+ if(opened[+k-1])fn=()=>openTab(opened[+k-1])
+ if(fn){e.preventDefault();fn()}
+}
+render()
+</script></html>

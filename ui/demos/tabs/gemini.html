@@ -1,0 +1,2864 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cleo</title>
+<style>
+:root {
+  --bg-app: #ffffff;
+  --bg-sidebar: #f7f7f8;
+  --bg-topbar: #f9f9fb;
+  --bg-hover: #efefef;
+  --bg-active-row: #eaecef;
+  --border-hairline: #e8e8ec;
+  --border-subtle: #ededf0;
+  --border-strong: #d6d8df;
+
+  --text-primary: #1a1b1f;
+  --text-secondary: #565863;
+  --text-muted: #8b8e99;
+
+  /* Workspace Group: Shared Main Directory */
+  --ws-shared-bg: #f1f2f4;
+  --ws-shared-border: #dfe1e7;
+  --ws-shared-badge-bg: #e4e6ec;
+  --ws-shared-badge-fg: #4e525c;
+  --ws-shared-icon: #5b5f6b;
+
+  /* Workspace Group: Isolated Worktree */
+  --ws-wt-bg: #f1f5fc;
+  --ws-wt-border: #cad8f0;
+  --ws-wt-accent: #4c73b8;
+  --ws-wt-badge-bg: #e1ebfa;
+  --ws-wt-badge-fg: #2f5291;
+  --ws-wt-icon: #3c62a6;
+
+  /* Status Colors (Cleo restrained palette) */
+  --status-run: #2f8f5b;
+  --status-run-bg: #edf7f1;
+  --status-wait: #b57414;
+  --status-wait-bg: #fdf5e4;
+  --status-wait-border: #f0dcb1;
+  --status-done: #3b8e60;
+  --status-idle: #9fa3ae;
+
+  --drop-accent: #3b6fd8;
+  --drop-bg: #eef4ff;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+}
+
+button, input, textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.app {
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg-app);
+}
+
+/* ==================== LEFT SIDEBAR ==================== */
+.sidebar {
+  width: 220px;
+  min-width: 204px;
+  flex-shrink: 0;
+  height: 100%;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sidebar-titlebar {
+  height: 44px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.window-dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+}
+
+.window-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #dcdde2;
+  border: 0.5px solid rgba(0, 0, 0, 0.06);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.brand-mark {
+  width: 19px;
+  height: 19px;
+  border-radius: 5px;
+  background: #202124;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sidebar-actions {
+  padding: 2px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  transition: background 0.12s ease;
+  text-align: left;
+}
+
+.nav-btn:hover {
+  background: var(--bg-hover);
+}
+
+.nav-btn svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.search-box {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin: 2px 2px 0;
+  padding: 0 8px;
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+}
+
+.search-box.open {
+  display: flex;
+}
+
+.search-box svg {
+  width: 13px;
+  height: 13px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.search-box input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.search-box input::placeholder {
+  color: var(--text-muted);
+}
+
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 8px 12px;
+}
+
+.sidebar-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.1);
+  border-radius: 4px;
+}
+
+.section-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  letter-spacing: 0.01em;
+}
+
+.section-label svg {
+  width: 10px;
+  height: 10px;
+}
+
+.project-block {
+  margin-bottom: 10px;
+}
+
+.project-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  color: var(--text-primary);
+}
+
+.project-name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.project-name-wrap svg {
+  width: 13.5px;
+  height: 13.5px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.project-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.project-count {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  flex-shrink: 0;
+}
+
+.session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 1px;
+}
+
+.session-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px 6px 9px;
+  border-radius: 7px;
+  cursor: grab;
+  transition: background 0.12s ease, opacity 0.12s ease, box-shadow 0.12s ease;
+  border: 1px solid transparent;
+}
+
+.session-item:hover {
+  background: var(--bg-hover);
+}
+
+.session-item.is-active {
+  background: var(--bg-active-row);
+  border-color: rgba(0, 0, 0, 0.04);
+}
+
+.session-item.is-dragging {
+  opacity: 0.42;
+  cursor: grabbing;
+}
+
+.session-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.status-icon {
+  width: 13px;
+  height: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.status-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.spin {
+  animation: spin 1.6s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.session-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-item.is-unopened .session-title {
+  color: #4b4e58;
+  font-weight: 450;
+}
+
+.session-open-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #9fa5b4;
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
+.session-item.is-active .session-open-dot {
+  background: var(--text-primary);
+  opacity: 1;
+}
+
+.session-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 19px;
+  min-width: 0;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.agent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.agent-chip svg {
+  width: 11px;
+  height: 11px;
+}
+
+.meta-sep {
+  color: #cfd2da;
+}
+
+.branch-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 82px;
+}
+
+.branch-tag.is-shared {
+  background: #ebebef;
+  color: #5b5e68;
+}
+
+.branch-tag.is-worktree {
+  background: var(--ws-wt-badge-bg);
+  color: var(--ws-wt-badge-fg);
+}
+
+.session-status-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 19px;
+  margin-top: 1px;
+}
+
+.status-label {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.status-label.running { color: var(--status-run); }
+.status-label.approval {
+  color: var(--status-wait);
+  background: var(--status-wait-bg);
+  padding: 0 5px;
+  border-radius: 4px;
+}
+.status-label.completed { color: var(--text-muted); }
+.status-label.unopened { color: #a0a3ae; }
+
+.drag-hint-grip {
+  opacity: 0;
+  color: var(--text-muted);
+  transition: opacity 0.12s ease;
+  display: inline-flex;
+}
+
+.session-item:hover .drag-hint-grip {
+  opacity: 0.75;
+}
+
+.sidebar-footer {
+  height: 36px;
+  padding: 0 10px;
+  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.footer-icons {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.icon-btn svg {
+  width: 13.5px;
+  height: 13.5px;
+}
+
+.ws-summary-foot {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* ==================== MAIN AREA ==================== */
+.main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-app);
+  overflow: hidden;
+}
+
+/* ==================== WORKSPACE-GROUPED TAB BAR (SCHEME C) ==================== */
+.tabbar-shell {
+  height: 44px;
+  flex-shrink: 0;
+  background: var(--bg-topbar);
+  border-bottom: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  gap: 8px;
+  position: relative;
+}
+
+.tabbar {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 5px 2px;
+  scrollbar-width: none;
+  border-radius: 8px;
+  transition: background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.tabbar::-webkit-scrollbar {
+  display: none;
+}
+
+.tabbar.drop-ready {
+  background: rgba(59, 111, 216, 0.03);
+}
+
+.tabbar.is-drag-over {
+  background: var(--drop-bg);
+  box-shadow: inset 0 0 0 1.5px rgba(59, 111, 216, 0.42);
+}
+
+/* Workspace Group Container */
+.ws-group {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 2px 3px 2px 3px;
+  border-radius: 9px;
+  gap: 2px;
+  flex-shrink: 0;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+/* Shared main directory visual identity: solid neutral stone capsule */
+.ws-group.is-shared {
+  background: var(--ws-shared-bg);
+  border: 1px solid var(--ws-shared-border);
+}
+
+/* Isolated worktree visual identity: cool mist surface, subtle left accent & crisp slate-blue frame */
+.ws-group.is-worktree {
+  background: var(--ws-wt-bg);
+  border: 1px dashed #b9cceb;
+  box-shadow: inset 2.5px 0 0 var(--ws-wt-accent);
+  padding-left: 5px;
+}
+
+.ws-group.is-collapsed.has-active {
+  box-shadow: 0 0 0 1.5px rgba(26, 27, 31, 0.22);
+}
+
+.ws-group.is-worktree.is-collapsed.has-active {
+  box-shadow: inset 2.5px 0 0 var(--ws-wt-accent), 0 0 0 1.5px rgba(76, 115, 184, 0.35);
+}
+
+.ws-group.drop-target-group {
+  box-shadow: 0 0 0 1.5px var(--drop-accent);
+}
+
+.ws-group.drop-before::before,
+.ws-group.drop-after::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--drop-accent);
+  z-index: 10;
+}
+
+.ws-group.drop-before::before { left: -6px; }
+.ws-group.drop-after::after { right: -6px; }
+
+.ws-group-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 6px 0 5px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  transition: background 0.12s ease, color 0.12s ease;
+  cursor: pointer;
+}
+
+.ws-group-header:hover {
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--text-primary);
+}
+
+.ws-chevron {
+  width: 11px;
+  height: 11px;
+  color: var(--text-muted);
+  transition: transform 0.14s ease;
+  flex-shrink: 0;
+}
+
+.ws-group.is-collapsed .ws-chevron {
+  transform: rotate(-90deg);
+}
+
+.ws-type-icon {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.ws-group.is-shared .ws-type-icon { color: var(--ws-shared-icon); }
+.ws-group.is-worktree .ws-type-icon { color: var(--ws-wt-icon); }
+
+.ws-branch-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+  max-width: 108px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-kind-pill {
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 2.5px 4.5px;
+  border-radius: 4px;
+  letter-spacing: 0.01em;
+  flex-shrink: 0;
+}
+
+.ws-group.is-shared .ws-kind-pill {
+  background: var(--ws-shared-badge-bg);
+  color: var(--ws-shared-badge-fg);
+}
+
+.ws-group.is-worktree .ws-kind-pill {
+  background: var(--ws-wt-badge-bg);
+  color: var(--ws-wt-badge-fg);
+}
+
+.ws-collapsed-meta {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: 2px;
+}
+
+.ws-group.is-collapsed .ws-collapsed-meta {
+  display: inline-flex;
+}
+
+.ws-count-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.07);
+  color: var(--text-primary);
+}
+
+.ws-mini-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.ws-mini-dot.running { background: var(--status-run); }
+.ws-mini-dot.approval { background: var(--status-wait); }
+
+.ws-divider {
+  width: 1px;
+  height: 14px;
+  background: rgba(0, 0, 0, 0.08);
+  margin: 0 1px;
+  flex-shrink: 0;
+}
+
+.ws-group.is-collapsed .ws-divider,
+.ws-group.is-collapsed .ws-tabs {
+  display: none;
+}
+
+.ws-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Individual Tab */
+.tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 5px 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  max-width: 172px;
+  min-width: 0;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease;
+}
+
+.tab:hover {
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--text-primary);
+}
+
+.tab.is-active {
+  background: #ffffff;
+  color: var(--text-primary);
+  font-weight: 550;
+  border-color: rgba(0, 0, 0, 0.07);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.ws-group.is-worktree .tab.is-active {
+  border-color: rgba(76, 115, 184, 0.25);
+}
+
+.tab.is-dragging {
+  opacity: 0.35;
+}
+
+.tab.drop-before::before,
+.tab.drop-after::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--drop-accent);
+  z-index: 10;
+}
+
+.tab.drop-before::before { left: -2px; }
+.tab.drop-after::after { right: -2px; }
+
+.tab-status {
+  width: 12px;
+  height: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.tab-status svg {
+  width: 12px;
+  height: 12px;
+}
+
+.tab-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 106px;
+}
+
+.tab-close {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  opacity: 0.45;
+  flex-shrink: 0;
+  transition: background 0.1s ease, color 0.1s ease, opacity 0.1s ease;
+}
+
+.tab:hover .tab-close,
+.tab.is-active .tab-close {
+  opacity: 0.8;
+}
+
+.tab-close:hover {
+  background: rgba(0, 0, 0, 0.07);
+  color: var(--text-primary);
+  opacity: 1;
+}
+
+.tab-close svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* Drop feedback badge inside tabbar */
+.tabbar-drop-banner {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px dashed var(--drop-accent);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--drop-accent);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.tabbar.is-drag-over .tabbar-drop-banner.visible {
+  display: inline-flex;
+}
+
+.tabbar-empty-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  padding: 0 8px;
+}
+
+/* ==================== CONTEXT SUB-HEADER ==================== */
+.session-subheader {
+  height: 38px;
+  flex-shrink: 0;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+.breadcrumb-project {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.breadcrumb-sep {
+  color: #c9ccd4;
+  display: inline-flex;
+}
+
+.breadcrumb-title {
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.subheader-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.ws-context-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.ws-context-pill.is-shared {
+  background: var(--ws-shared-bg);
+  border: 1px solid var(--ws-shared-border);
+  color: var(--ws-shared-badge-fg);
+}
+
+.ws-context-pill.is-worktree {
+  background: var(--ws-wt-bg);
+  border: 1px solid var(--ws-wt-border);
+  color: var(--ws-wt-badge-fg);
+}
+
+.ws-context-pill svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.ws-context-path {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  opacity: 0.85;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.status-pill.running {
+  background: var(--status-run-bg);
+  color: var(--status-run);
+}
+
+.status-pill.approval {
+  background: var(--status-wait-bg);
+  color: var(--status-wait);
+  border: 1px solid var(--status-wait-border);
+}
+
+.status-pill.completed {
+  background: #f3f4f6;
+  color: var(--text-secondary);
+}
+
+.status-pill.unopened {
+  background: #f3f4f6;
+  color: var(--text-muted);
+}
+
+.status-pill svg {
+  width: 11.5px;
+  height: 11.5px;
+}
+
+/* ==================== CONVERSATION CANVAS ==================== */
+.conversation-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px 16px;
+  user-select: text;
+}
+
+.conversation-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.conversation-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.11);
+  border-radius: 4px;
+}
+
+.conversation-inner {
+  max-width: 740px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.msg-user-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.msg-time {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.msg-user-bubble {
+  max-width: 78%;
+  padding: 10px 14px;
+  background: #f4f4f6;
+  border: 1px solid #ececef;
+  border-radius: 12px;
+  font-size: 13.5px;
+  line-height: 1.58;
+  color: var(--text-primary);
+}
+
+.msg-assistant {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.msg-assistant-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.assistant-avatar {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: #202124;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.assistant-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.assistant-model {
+  font-size: 11px;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.assistant-model svg {
+  width: 11px;
+  height: 11px;
+}
+
+.msg-prose {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text-primary);
+}
+
+.msg-prose code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: #f3f4f6;
+  border: 1px solid #e7e8ec;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: #2c2e36;
+}
+
+/* Tool trace list */
+.tool-trace {
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  background: #fbfbfc;
+  overflow: hidden;
+}
+
+.tool-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tool-row:last-child {
+  border-bottom: none;
+}
+
+.tool-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tool-left svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.tool-verb {
+  color: var(--text-secondary);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.tool-target {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tool-right {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Code / Diff Card */
+.code-card {
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.code-card-head {
+  height: 32px;
+  padding: 0 12px;
+  background: #f8f8fa;
+  border-bottom: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+}
+
+.code-file {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.code-file svg {
+  width: 12.5px;
+  height: 12.5px;
+  color: var(--text-muted);
+}
+
+.diff-stat {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.diff-add-count { color: #2b7a4b; }
+.diff-del-count { color: #b84242; }
+
+.code-body {
+  padding: 8px 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.58;
+  overflow-x: auto;
+}
+
+.code-line {
+  display: flex;
+  padding: 0 12px;
+  white-space: pre;
+}
+
+.code-line.add {
+  background: #eef9f2;
+  color: #1f5c38;
+}
+
+.code-line.del {
+  background: #fdf0f0;
+  color: #8f2d2d;
+}
+
+.code-line.ctx {
+  color: #464954;
+}
+
+.ln {
+  width: 28px;
+  flex-shrink: 0;
+  color: #a6a9b4;
+  user-select: none;
+}
+
+/* Terminal output block */
+.term-card {
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  background: #f9fafb;
+  overflow: hidden;
+}
+
+.term-head {
+  height: 30px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.term-cmd {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-primary);
+}
+
+.term-body {
+  padding: 9px 12px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: #424550;
+  white-space: pre-wrap;
+}
+
+.term-ok { color: var(--status-run); }
+.term-dim { color: var(--text-muted); }
+
+/* Approval Card */
+.approval-card {
+  border: 1px solid var(--status-wait-border);
+  background: #fffcf5;
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.approval-card.is-resolved {
+  border-color: var(--border-hairline);
+  background: #f9fafb;
+}
+
+.approval-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.approval-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #8f5b0d;
+}
+
+.approval-card.is-resolved .approval-title {
+  color: var(--status-run);
+}
+
+.approval-title svg {
+  width: 14px;
+  height: 14px;
+}
+
+.approval-cmd {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: #ffffff;
+  border: 1px solid #eee1c5;
+  color: var(--text-primary);
+}
+
+.approval-card.is-resolved .approval-cmd {
+  border-color: var(--border-hairline);
+}
+
+.approval-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.approval-note {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.btn-group {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.btn-primary {
+  height: 27px;
+  padding: 0 11px;
+  border-radius: 6px;
+  background: #202124;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background 0.12s ease;
+}
+
+.btn-primary:hover {
+  background: #34363c;
+}
+
+.btn-secondary {
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background 0.12s ease;
+}
+
+.btn-secondary:hover {
+  background: #f3f4f6;
+  color: var(--text-primary);
+}
+
+/* Summary Table (Session 3 / 4) */
+.summary-grid {
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12px;
+}
+
+.summary-row:last-child {
+  border-bottom: none;
+}
+
+.summary-key {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-primary);
+}
+
+.summary-val {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Empty Workspace State */
+.empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-muted);
+  padding: 32px;
+  text-align: center;
+}
+
+.empty-state svg {
+  width: 28px;
+  height: 28px;
+  color: #c2c5cf;
+}
+
+.empty-state h3 {
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--text-secondary);
+}
+
+.empty-state p {
+  font-size: 12.5px;
+  max-width: 320px;
+  line-height: 1.55;
+}
+
+/* ==================== BOTTOM COMPOSER ==================== */
+.composer-area {
+  flex-shrink: 0;
+  padding: 8px 24px 16px;
+  background: #ffffff;
+}
+
+.composer-box {
+  max-width: 740px;
+  margin: 0 auto;
+  border: 1px solid #e1e2e7;
+  border-radius: 14px;
+  background: #ffffff;
+  padding: 10px 12px 8px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.composer-box:focus-within {
+  border-color: #bfc3cf;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+.composer-input {
+  width: 100%;
+  min-height: 40px;
+  max-height: 110px;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 13.5px;
+  line-height: 1.52;
+  color: var(--text-primary);
+}
+
+.composer-input::placeholder {
+  color: #a0a3ae;
+}
+
+.composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 2px;
+}
+
+.composer-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.composer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  transition: background 0.12s ease;
+  white-space: nowrap;
+}
+
+.composer-pill:hover {
+  background: #f3f4f6;
+}
+
+.composer-pill svg {
+  width: 12.5px;
+  height: 12.5px;
+  color: var(--text-muted);
+}
+
+.composer-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.draft-indicator {
+  font-size: 11px;
+  color: var(--text-muted);
+  display: none;
+}
+
+.draft-indicator.visible {
+  display: inline;
+}
+
+.ctx-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.send-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #d5d7de;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, transform 0.1s ease;
+}
+
+.send-btn.ready {
+  background: #202124;
+}
+
+.send-btn.ready:hover {
+  background: #35373e;
+}
+
+.send-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ==================== RESPONSIVE <= 960px (840px target) ==================== */
+@media (max-width: 960px) {
+  .sidebar {
+    width: 204px;
+  }
+  .session-subheader {
+    padding: 0 14px;
+  }
+  .ws-context-path {
+    display: none;
+  }
+  .conversation-scroll {
+    padding: 16px 16px 12px;
+  }
+  .composer-area {
+    padding: 6px 16px 12px;
+  }
+  .tab {
+    max-width: 138px;
+  }
+  .tab-title {
+    max-width: 82px;
+  }
+  .ws-branch-label {
+    max-width: 86px;
+  }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- LEFT SIDEBAR -->
+  <aside class="sidebar" aria-label="项目与会话">
+    <div class="sidebar-titlebar">
+      <div class="window-dots" aria-hidden="true">
+        <span class="window-dot"></span>
+        <span class="window-dot"></span>
+        <span class="window-dot"></span>
+      </div>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+            <path d="M8.8 3.6A3.7 3.7 0 1 0 8.8 8.4" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span>Cleo</span>
+      </div>
+    </div>
+
+    <div class="sidebar-actions">
+      <button class="nav-btn" id="btnNewTask" type="button">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9.5 2.5H4a1.5 1.5 0 0 0-1.5 1.5v8A1.5 1.5 0 0 0 4 13.5h8a1.5 1.5 0 0 0 1.5-1.5V6.5"/>
+          <path d="M11.6 2.1a1.2 1.2 0 0 1 1.7 1.7L8 9.1 5.8 9.7l.6-2.2 5.2-5.4Z"/>
+        </svg>
+        <span>新任务</span>
+      </button>
+      <button class="nav-btn" id="btnSearchToggle" type="button">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="7.2" cy="7.2" r="4.5"/>
+          <path d="m10.7 10.7 2.8 2.8"/>
+        </svg>
+        <span>搜索</span>
+      </button>
+      <div class="search-box" id="searchBox">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="7.2" cy="7.2" r="4.5"/>
+          <path d="m10.7 10.7 2.8 2.8"/>
+        </svg>
+        <input id="searchInput" type="text" placeholder="筛选会话、分支或模型" autocomplete="off">
+      </div>
+    </div>
+
+    <div class="sidebar-scroll" id="sidebarList"></div>
+
+    <div class="sidebar-footer">
+      <div class="footer-icons">
+        <button class="icon-btn" id="btnExpandAll" type="button" title="展开全部工作区组">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2.5" y="3" width="11" height="10" rx="2"/>
+            <path d="M6 3v10"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="btnCollapseAll" type="button" title="折叠非当前工作区组">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 5.5h10M3 8h7M3 10.5h4.5"/>
+          </svg>
+        </button>
+      </div>
+      <div class="ws-summary-foot" id="sidebarWsSummary">2 工作区</div>
+    </div>
+  </aside>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="main">
+    <!-- TOP WORKSPACE-GROUPED TAB BAR -->
+    <header class="tabbar-shell">
+      <div class="tabbar" id="tabbar" data-drop="tabs" role="tablist" aria-label="按工作区分组的会话标签"></div>
+    </header>
+
+    <!-- ACTIVE SESSION CONTEXT BAR -->
+    <div class="session-subheader" id="sessionSubheader"></div>
+
+    <!-- CONVERSATION STREAM -->
+    <section class="conversation-scroll" id="conversationScroll" aria-live="polite"></section>
+
+    <!-- COMPOSER -->
+    <footer class="composer-area" id="composerArea">
+      <div class="composer-box">
+        <textarea class="composer-input" id="composerInput" rows="2" placeholder="描述你想完成的事情"></textarea>
+        <div class="composer-bar">
+          <div class="composer-left">
+            <button class="icon-btn" type="button" title="附加文件">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m11.5 5.2-5.1 5.1a1.7 1.7 0 0 1-2.4-2.4l5.6-5.6a2.8 2.8 0 0 1 4 4L8 11.9a3.9 3.9 0 0 1-5.5-5.5l5.1-5.1"/>
+              </svg>
+            </button>
+            <div class="composer-pill" id="composerAgentPill"></div>
+            <div class="composer-pill" id="composerPolicyPill">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8 2.2 3.2 4v3.8c0 3 2 5 4.8 6 2.8-1 4.8-3 4.8-6V4L8 2.2Z"/>
+                <path d="m6.1 8.1 1.3 1.3 2.6-2.7"/>
+              </svg>
+              <span>请求批准</span>
+            </div>
+          </div>
+          <div class="composer-right">
+            <span class="draft-indicator" id="draftIndicator">草稿已暂存</span>
+            <span class="ctx-meter" id="ctxMeter">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                <circle cx="8" cy="8" r="5.6" stroke="#e4e6ec" stroke-width="1.8"/>
+                <circle cx="8" cy="8" r="5.6" stroke="#7d8290" stroke-width="1.8" stroke-dasharray="10 26" stroke-linecap="round" transform="rotate(-90 8 8)"/>
+              </svg>
+              <span id="ctxPct">28%</span>
+            </span>
+            <button class="send-btn" id="sendBtn" type="button" title="发送消息">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8 12.5V3.5M4.5 7 8 3.5 11.5 7"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<script>
+(function () {
+  /* ==================== ICON LIBRARY (UNIFIED LINEAR SVG) ==================== */
+  const ICONS = {
+    folder: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 4.2A1.2 1.2 0 0 1 3.4 3h2.9l1.3 1.4h5a1.2 1.2 0 0 1 1.2 1.2v6.2a1.2 1.2 0 0 1-1.2 1.2H3.4a1.2 1.2 0 0 1-1.2-1.2V4.2Z"/></svg>',
+    sharedDir: '<svg class="ws-type-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 4.3A1.2 1.2 0 0 1 3.4 3.1h2.8l1.2 1.3h5.2a1.2 1.2 0 0 1 1.2 1.2v6.1a1.2 1.2 0 0 1-1.2 1.2H3.4a1.2 1.2 0 0 1-1.2-1.2V4.3Z"/><path d="M5.5 8.5h5"/></svg>',
+    worktree: '<svg class="ws-type-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.5" cy="3.8" r="1.6"/><circle cx="4.5" cy="12.2" r="1.6"/><circle cx="11.5" cy="6.6" r="1.6"/><path d="M4.5 5.4v5.2M4.5 10.6c0-2.2 1.5-3.4 5.4-3.8"/></svg>',
+    chevronDown: '<svg class="ws-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.2 3.5 3.6 3.5-3.6"/></svg>',
+    chevronRight: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6.2 4.5 3.6 3.5-3.6 3.5"/></svg>',
+    close: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg>',
+    grip: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 4.5h.01M10 4.5h.01M6 8h.01M10 8h.01M6 11.5h.01M10 11.5h.01"/></svg>',
+    statusRunning: '<svg class="spin" viewBox="0 0 16 16" fill="none" stroke="#2f8f5b" stroke-width="1.7" stroke-linecap="round"><path d="M13 8a5 5 0 1 1-1.9-3.9"/></svg>',
+    statusApproval: '<svg viewBox="0 0 16 16" fill="none" stroke="#b57414" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M8 5.2v3.3M8 10.8h.01"/></svg>',
+    statusCompleted: '<svg viewBox="0 0 16 16" fill="none" stroke="#3b8e60" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="m5.7 8.1 1.6 1.6 3.1-3.2"/></svg>',
+    statusUnopened: '<svg viewBox="0 0 16 16" fill="none" stroke="#9fa3ae" stroke-width="1.4" stroke-dasharray="2.4 2.2"><circle cx="8" cy="8" r="5.2"/></svg>',
+    agentCodex: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="3.2" width="11.6" height="9.6" rx="2.2"/><path d="m5.3 6.6 1.8 1.4-1.8 1.4M8.5 9.6h2.2"/></svg>',
+    agentClaude: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2.4v11.2M2.4 8h11.2M4.1 4.1l7.8 7.8M11.9 4.1l-7.8 7.8"/></svg>',
+    agentGemini: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 2.2c.6 3.1 2.7 5.2 5.8 5.8-3.1.6-5.2 2.7-5.8 5.8-.6-3.1-2.7-5.2-5.8-5.8 3.1-.6 5.2-2.7 5.8-5.8Z"/></svg>',
+    file: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 2.4h4.7L12 5.5v8.1a1 1 0 0 1-1 1H4.2a1 1 0 0 1-1-1V3.4a1 1 0 0 1 1-1Z"/><path d="M8.8 2.4v3.2H12"/></svg>',
+    terminal: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 5.2 3 2.8-3 2.8M8 11h4.5"/></svg>',
+    check: '<svg viewBox="0 0 16 16" fill="none" stroke="#3b8e60" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3.8 8.3 2.7 2.7 5.7-6"/></svg>',
+    shield: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2 3.2 4v3.8c0 3 2 5 4.8 6 2.8-1 4.8-3 4.8-6V4L8 2.2Z"/><path d="M8 5.5v2.8M8 10.6h.01"/></svg>',
+    cleoMark: '<svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M8.8 3.6A3.7 3.7 0 1 0 8.8 8.4" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    emptyTabs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M9 4v5"/></svg>'
+  };
+
+  /* ==================== FIXED DOMAIN DATA ==================== */
+  const PROJECTS = [
+    { id: 'cleo', name: 'Cleo AI agent', sessionIds: ['1', '2', '3', '4'] },
+    { id: 'orbit', name: 'Orbit Notes', sessionIds: ['5'] }
+  ];
+
+  const WORKSPACES = {
+    'cleo-main': {
+      id: 'cleo-main',
+      projectId: 'cleo',
+      projectShort: 'Cleo',
+      branch: 'main',
+      label: 'main',
+      kind: 'shared',
+      kindLabel: '主目录',
+      path: '~/Projects/Cleo-AI-agent'
+    },
+    'cleo-installer': {
+      id: 'cleo-installer',
+      projectId: 'cleo',
+      projectShort: 'Cleo',
+      branch: 'cleo/installer',
+      label: 'cleo/installer',
+      kind: 'worktree',
+      kindLabel: '独立',
+      path: '~/Projects/.worktrees/cleo-installer'
+    },
+    'cleo-shortcuts': {
+      id: 'cleo-shortcuts',
+      projectId: 'cleo',
+      projectShort: 'Cleo',
+      branch: 'cleo/shortcuts',
+      label: 'cleo/shortcuts',
+      kind: 'worktree',
+      kindLabel: '独立',
+      path: '~/Projects/.worktrees/cleo-shortcuts'
+    },
+    'orbit-main': {
+      id: 'orbit-main',
+      projectId: 'orbit',
+      projectShort: 'Orbit',
+      branch: 'main',
+      label: 'Orbit · main',
+      kind: 'shared',
+      kindLabel: '主目录',
+      path: '~/Projects/Orbit-Notes'
+    }
+  };
+
+  const SESSIONS = {
+    '1': {
+      id: '1',
+      projectId: 'cleo',
+      projectName: 'Cleo AI agent',
+      title: '登录状态修复',
+      agent: 'Codex',
+      modelDetail: 'codex · gpt-5.6-sol',
+      branch: 'main',
+      workspaceId: 'cleo-main',
+      status: 'running',
+      statusText: '正在运行',
+      ctxPct: '32%',
+      messages: [
+        {
+          role: 'user',
+          time: '14:18',
+          text: 'macOS 休眠唤醒后，桌面端偶发刷新 token 竞态导致返回 401 并强制退登。排查下 sessionStore 的并发刷新逻辑并补齐回归用例。'
+        },
+        {
+          role: 'assistant',
+          time: '14:18',
+          prose: '已定位根因：唤醒后网络恢复瞬间，侧栏轮询与主窗口心跳会同时触发 <code>refreshAccessToken()</code>，第二个请求携带已轮换的旧 refresh token 触发服务端吊销。我已在共享主目录 <code>main</code> 中为刷新过程加入 single-flight 互斥锁并放宽 30s 时钟偏移阈值，正在执行鉴权测试套件。',
+          tools: [
+            { verb: '读取', target: 'src/auth/sessionStore.ts', right: '184 行 · 已完成', done: true },
+            { verb: '检索', target: 'refreshAccessToken (6 处调用)', right: '18 ms · 已完成', done: true },
+            { verb: '修改', target: 'src/auth/tokenRefresher.ts', right: '+19 / -6', done: true }
+          ],
+          diff: {
+            file: 'src/auth/tokenRefresher.ts',
+            add: 19,
+            del: 6,
+            lines: [
+              { type: 'ctx', n: '41', text: '  private inFlight: Promise<SessionTokens> | null = null;' },
+              { type: 'del', n: '42', text: '- async ensureFreshToken(): Promise<SessionTokens> {' },
+              { type: 'del', n: '43', text: '-   if (!this.isExpired(0)) return this.current;' },
+              { type: 'add', n: '42', text: '+ async ensureFreshToken(skewSec = 30): Promise<SessionTokens> {' },
+              { type: 'add', n: '43', text: '+   if (!this.isExpired(skewSec)) return this.current;' },
+              { type: 'add', n: '44', text: '+   if (this.inFlight) return this.inFlight;' },
+              { type: 'add', n: '45', text: '+   this.inFlight = this.requestRefresh().finally(() => {' },
+              { type: 'add', n: '46', text: '+     this.inFlight = null;' },
+              { type: 'add', n: '47', text: '+   });' },
+              { type: 'add', n: '48', text: '+   return this.inFlight;' }
+            ]
+          },
+          terminal: {
+            cmd: 'vitest run tests/auth/sessionRefresher.spec.ts',
+            state: '正在运行',
+            lines: [
+              { cls: 'term-ok', text: '✓ merges concurrent wake-up refresh requests (14ms)' },
+              { cls: 'term-ok', text: '✓ preserves active session across 25s clock skew (6ms)' },
+              { cls: 'term-dim', text: '… running retries transient offline ECONNRESET before signout' }
+            ]
+          }
+        }
+      ]
+    },
+    '2': {
+      id: '2',
+      projectId: 'cleo',
+      projectName: 'Cleo AI agent',
+      title: '安装器更新',
+      agent: 'Claude',
+      modelDetail: 'claude · sonnet-4.5',
+      branch: 'cleo/installer',
+      workspaceId: 'cleo-installer',
+      status: 'approval',
+      statusText: '等待审批',
+      ctxPct: '24%',
+      approvalResolved: false,
+      messages: [
+        {
+          role: 'user',
+          time: '14:12',
+          text: '在独立 worktree 中更新 macOS Universal DMG 打包与公证校验脚本，不要影响主目录正在进行的鉴权修复。'
+        },
+        {
+          role: 'assistant',
+          time: '14:13',
+          prose: '已在独立工作树 <code>.worktrees/cleo-installer</code> 内更新构建清单与 DMG 架构校验逻辑，与主目录 <code>main</code> 完全隔离。下一步需要执行公证预检脚本验证 <code>arm64 + x64</code> 签名链，请审批执行命令。',
+          tools: [
+            { verb: '更新', target: 'scripts/build-dmg.sh', right: '+24 / -8', done: true },
+            { verb: '更新', target: 'src/updater/manifest.ts', right: '+11 / -3', done: true }
+          ],
+          diff: {
+            file: 'scripts/build-dmg.sh',
+            add: 24,
+            del: 8,
+            lines: [
+              { type: 'ctx', n: '28', text: '  lipo -create "$ARM_BIN" "$X64_BIN" -output "$UNI_BIN"' },
+              { type: 'del', n: '29', text: '- codesign --deep --force --sign "$APPLE_ID" "$APP_BUNDLE"' },
+              { type: 'add', n: '29', text: '+ codesign --force --options runtime --timestamp \\' },
+              { type: 'add', n: '30', text: '+   --entitlements build/entitlements.mac.plist \\' },
+              { type: 'add', n: '31', text: '+   --sign "$APPLE_ID" "$APP_BUNDLE"' }
+            ]
+          },
+          approval: {
+            cmd: 'bash scripts/notarize-dry-run.sh --arch universal --worktree cleo/installer',
+            note: '仅在独立 worktree 目录执行只读签名校验，不上传外部服务。'
+          }
+        }
+      ]
+    },
+    '3': {
+      id: '3',
+      projectId: 'cleo',
+      projectName: 'Cleo AI agent',
+      title: '回归测试',
+      agent: 'Gemini',
+      modelDetail: 'gemini · 2.5-pro',
+      branch: 'main',
+      workspaceId: 'cleo-main',
+      status: 'completed',
+      statusText: '已完成',
+      ctxPct: '19%',
+      messages: [
+        {
+          role: 'user',
+          time: '13:54',
+          text: '跑一遍主分支核心 IPC 通道与工作区文件监听的回归测试，确认没有残留临时文件。'
+        },
+        {
+          role: 'assistant',
+          time: '13:55',
+          prose: '主分支 <code>main</code> 全部 42 项回归用例已通过，总耗时 6.4s。工作树校验为 clean，未向共享主目录写入额外临时文件。',
+          tools: [
+            { verb: '执行', target: 'pnpm test:regression --filter ipc,watcher', right: '42/42 通过 · 6.4s', done: true },
+            { verb: '校验', target: 'git status --porcelain', right: '无多余变更', done: true }
+          ],
+          summary: [
+            { key: 'tests/ipc/channel-bridge.spec.ts', val: '16 passed · 1.8s' },
+            { key: 'tests/workspace/worktree-watcher.spec.ts', val: '14 passed · 2.5s' },
+            { key: 'tests/tabs/session-draft-state.spec.ts', val: '12 passed · 2.1s' }
+          ]
+        }
+      ]
+    },
+    '4': {
+      id: '4',
+      projectId: 'cleo',
+      projectName: 'Cleo AI agent',
+      title: '快捷键冲突',
+      agent: 'Codex',
+      modelDetail: 'codex · gpt-5.6-sol',
+      branch: 'cleo/shortcuts',
+      workspaceId: 'cleo-shortcuts',
+      status: 'unopened',
+      statusText: '未打开',
+      ctxPct: '14%',
+      messages: [
+        {
+          role: 'user',
+          time: '11:30',
+          text: '排查编辑器聚焦时 Cmd+W 与关闭当前会话标签的快捷键冲突，同时补充 Cmd+Shift+W 折叠当前工作区组。'
+        },
+        {
+          role: 'assistant',
+          time: '11:31',
+          prose: '已在独立 worktree <code>cleo/shortcuts</code> 梳理快捷键优先级：当焦点位于标签工作区时优先拦截 <code>Cmd+W</code> 仅关闭当前会话视图，不销毁后台会话；保留 <code>Cmd+K</code> 唤起会话快速检索。',
+          summary: [
+            { key: 'Cmd + W', val: '关闭当前会话标签（保留会话）' },
+            { key: 'Cmd + Shift + W', val: '折叠 / 展开当前工作区组' },
+            { key: 'Cmd + K', val: '聚焦左侧会话搜索' }
+          ]
+        }
+      ]
+    },
+    '5': {
+      id: '5',
+      projectId: 'orbit',
+      projectName: 'Orbit Notes',
+      title: '导出笔记',
+      agent: 'Claude',
+      modelDetail: 'claude · sonnet-4.5',
+      branch: 'main',
+      workspaceId: 'orbit-main',
+      status: 'unopened',
+      statusText: '未打开',
+      ctxPct: '11%',
+      messages: [
+        {
+          role: 'user',
+          time: '10:42',
+          text: '为 Orbit Notes 增加批量导出 Markdown（含 YAML frontmatter），并把双链自动改写为相对路径。'
+        },
+        {
+          role: 'assistant',
+          time: '10:43',
+          prose: '已整理 <code>Orbit Notes</code> 主目录的序列化方案：遍历文档树生成标准 frontmatter，并基于 slug 映射表将 <code>[[页面标题]]</code> 无损转换为相对 Markdown 链接。',
+          diff: {
+            file: 'src/export/markdownSerializer.ts',
+            add: 16,
+            del: 2,
+            lines: [
+              { type: 'ctx', n: '14', text: '  export function rewriteWikiLinks(md: string, map: SlugMap) {' },
+              { type: 'add', n: '15', text: '+   return md.replace(/\\[\\[([^\\]]+)\\]\\]/g, (_, title) => {' },
+              { type: 'add', n: '16', text: '+     const target = map.get(title.trim());' },
+              { type: 'add', n: '17', text: '+     return target ? `[${title}](./${target}.md)` : title;' },
+              { type: 'add', n: '18', text: '+   });' },
+              { type: 'ctx', n: '19', text: '  }' }
+            ]
+          }
+        }
+      ]
+    }
+  };
+
+  /* ==================== APPLICATION STATE (IN-MEMORY ONLY) ==================== */
+  const state = {
+    // Workspace groups currently present in the tab bar (ordered)
+    // Initial Scheme C state: main -> [1, 3], cleo/installer -> [2]; active = 1
+    groups: [
+      { workspaceId: 'cleo-main', tabIds: ['1', '3'], collapsed: false },
+      { workspaceId: 'cleo-installer', tabIds: ['2'], collapsed: false }
+    ],
+    activeTabId: '1',
+    drafts: { '1': '', '2': '', '3': '', '4': '', '5': '' },
+    searchOpen: false,
+    searchQuery: '',
+    drag: null // { type: 'session'|'tab'|'group', id: string, workspaceId?: string }
+  };
+
+  /* ==================== HELPERS ==================== */
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function getStatusIcon(status) {
+    if (status === 'running') return ICONS.statusRunning;
+    if (status === 'approval') return ICONS.statusApproval;
+    if (status === 'completed') return ICONS.statusCompleted;
+    return ICONS.statusUnopened;
+  }
+
+  function getAgentIcon(agent) {
+    if (agent === 'Codex') return ICONS.agentCodex;
+    if (agent === 'Claude') return ICONS.agentClaude;
+    return ICONS.agentGemini;
+  }
+
+  function isTabOpen(sessionId) {
+    return state.groups.some(g => g.tabIds.includes(sessionId));
+  }
+
+  function findGroupOfSession(sessionId) {
+    return state.groups.find(g => g.tabIds.includes(sessionId)) || null;
+  }
+
+  function getAllOpenTabIds() {
+    const out = [];
+    for (const g of state.groups) {
+      for (const id of g.tabIds) out.push(id);
+    }
+    return out;
+  }
+
+  function openOrActivateSession(sessionId) {
+    const session = SESSIONS[sessionId];
+    if (!session) return;
+    const wsId = session.workspaceId;
+    let group = state.groups.find(g => g.workspaceId === wsId);
+    if (!group) {
+      group = { workspaceId: wsId, tabIds: [sessionId], collapsed: false };
+      state.groups.push(group);
+    } else {
+      if (!group.tabIds.includes(sessionId)) {
+        group.tabIds.push(sessionId);
+      }
+      group.collapsed = false;
+    }
+    state.activeTabId = sessionId;
+    renderAll();
+  }
+
+  function closeTab(sessionId) {
+    const groupIdx = state.groups.findIndex(g => g.tabIds.includes(sessionId));
+    if (groupIdx === -1) return;
+    const group = state.groups[groupIdx];
+    const flatBefore = getAllOpenTabIds();
+    const flatIdx = flatBefore.indexOf(sessionId);
+
+    group.tabIds = group.tabIds.filter(id => id !== sessionId);
+    if (group.tabIds.length === 0) {
+      state.groups.splice(groupIdx, 1);
+    }
+
+    if (state.activeTabId === sessionId) {
+      const flatAfter = getAllOpenTabIds();
+      if (flatAfter.length === 0) {
+        state.activeTabId = null;
+      } else {
+        const nextIdx = Math.min(flatIdx, flatAfter.length - 1);
+        state.activeTabId = flatAfter[nextIdx];
+        const nextGroup = findGroupOfSession(state.activeTabId);
+        if (nextGroup) nextGroup.collapsed = false;
+      }
+    }
+    renderAll();
+  }
+
+  function toggleGroupCollapse(workspaceId) {
+    const group = state.groups.find(g => g.workspaceId === workspaceId);
+    if (!group) return;
+    group.collapsed = !group.collapsed;
+    renderTabs();
+  }
+
+  function reorderTabWithinGroup(sourceId, targetId, insertAfter) {
+    const group = findGroupOfSession(sourceId);
+    if (!group || !group.tabIds.includes(targetId) || sourceId === targetId) return;
+    const oldIdx = group.tabIds.indexOf(sourceId);
+    group.tabIds.splice(oldIdx, 1);
+    let targetIdx = group.tabIds.indexOf(targetId);
+    if (insertAfter) targetIdx += 1;
+    group.tabIds.splice(targetIdx, 0, sourceId);
+    renderTabs();
+  }
+
+  function reorderWorkspaceGroup(sourceWsId, targetWsId, insertAfter) {
+    if (sourceWsId === targetWsId) return;
+    const oldIdx = state.groups.findIndex(g => g.workspaceId === sourceWsId);
+    if (oldIdx === -1) return;
+    const [moved] = state.groups.splice(oldIdx, 1);
+    let targetIdx = state.groups.findIndex(g => g.workspaceId === targetWsId);
+    if (targetIdx === -1) {
+      state.groups.push(moved);
+    } else {
+      if (insertAfter) targetIdx += 1;
+      state.groups.splice(targetIdx, 0, moved);
+    }
+    renderTabs();
+  }
+
+  function resolveDropSide(rect, clientX, sourceIndex, targetIndex) {
+    if (!clientX || (clientX >= rect.left + rect.width * 0.4 && clientX <= rect.left + rect.width * 0.6)) {
+      return sourceIndex < targetIndex;
+    }
+    return clientX > rect.left + rect.width / 2;
+  }
+
+  /* ==================== RENDER: SIDEBAR ==================== */
+  function renderSidebar() {
+    const container = document.getElementById('sidebarList');
+    const q = state.searchQuery.trim().toLowerCase();
+
+    let html = `
+      <div class="section-label">
+        ${ICONS.chevronDown}
+        <span>开发</span>
+      </div>
+    `;
+
+    for (const proj of PROJECTS) {
+      const visibleIds = proj.sessionIds.filter(id => {
+        if (!q) return true;
+        const s = SESSIONS[id];
+        return (
+          s.title.toLowerCase().includes(q) ||
+          s.branch.toLowerCase().includes(q) ||
+          s.agent.toLowerCase().includes(q) ||
+          s.projectName.toLowerCase().includes(q)
+        );
+      });
+
+      if (q && visibleIds.length === 0) continue;
+
+      html += `
+        <div class="project-block">
+          <div class="project-row">
+            <div class="project-name-wrap">
+              ${ICONS.folder}
+              <span class="project-name">${escapeHtml(proj.name)}</span>
+            </div>
+            <span class="project-count">${proj.sessionIds.length}</span>
+          </div>
+          <div class="session-list">
+      `;
+
+      for (const id of visibleIds) {
+        const s = SESSIONS[id];
+        const ws = WORKSPACES[s.workspaceId];
+        const opened = isTabOpen(id);
+        const active = state.activeTabId === id;
+        const statusCls = s.status;
+        const displayStatus = (s.status === 'unopened' && opened) ? '已打开' : s.statusText;
+        const statusLabelCls = (s.status === 'unopened' && opened) ? 'completed' : statusCls;
+
+        html += `
+          <div class="session-item ${active ? 'is-active' : ''} ${!opened ? 'is-unopened' : ''}"
+               draggable="true"
+               data-session="${s.id}"
+               title="拖拽到上方标签栏打开，或点击切换（工作区：${escapeHtml(ws.label)}）">
+            <div class="session-top">
+              <span class="status-icon">${getStatusIcon(s.status)}</span>
+              <span class="session-title">${escapeHtml(s.title)}</span>
+              ${opened ? '<span class="session-open-dot" title="已在标签栏打开"></span>' : ''}
+            </div>
+            <div class="session-meta">
+              <span class="agent-chip">${getAgentIcon(s.agent)}<span>${escapeHtml(s.agent)}</span></span>
+              <span class="meta-sep">·</span>
+              <span class="branch-tag ${ws.kind === 'worktree' ? 'is-worktree' : 'is-shared'}">${escapeHtml(s.branch)}</span>
+            </div>
+            <div class="session-status-line">
+              <span class="status-label ${statusLabelCls}">${escapeHtml(displayStatus)}</span>
+              <span class="drag-hint-grip" aria-hidden="true">${ICONS.grip}</span>
+            </div>
+          </div>
+        `;
+      }
+
+      html += `</div></div>`;
+    }
+
+    container.innerHTML = html;
+
+    const wsSummary = document.getElementById('sidebarWsSummary');
+    wsSummary.textContent = `${state.groups.length} 工作区 · ${getAllOpenTabIds().length} 标签`;
+  }
+
+  /* ==================== RENDER: WORKSPACE-GROUPED TAB BAR ==================== */
+  function renderTabs() {
+    const tabbar = document.getElementById('tabbar');
+    if (state.groups.length === 0) {
+      tabbar.innerHTML = `
+        <div class="tabbar-empty-hint">
+          <span>暂无已打开标签 — 将左侧会话拖到此处即可按原工作区打开</span>
+        </div>
+        <div class="tabbar-drop-banner" id="tabbarDropBanner"></div>
+      `;
+      return;
+    }
+
+    let html = '';
+    for (const group of state.groups) {
+      const ws = WORKSPACES[group.workspaceId];
+      const hasActive = group.tabIds.includes(state.activeTabId);
+      const hasRunning = group.tabIds.some(id => SESSIONS[id].status === 'running');
+      const hasApproval = group.tabIds.some(id => SESSIONS[id].status === 'approval');
+
+      html += `
+        <div class="ws-group ${ws.kind === 'worktree' ? 'is-worktree' : 'is-shared'} ${group.collapsed ? 'is-collapsed' : ''} ${hasActive ? 'has-active' : ''}"
+             data-workspace="${ws.id}">
+          <button class="ws-group-header"
+                  type="button"
+                  draggable="true"
+                  data-ws-toggle="${ws.id}"
+                  title="${ws.kind === 'worktree' ? '独立 worktree 目录' : '共用主目录'} · ${escapeHtml(ws.path)}（点击折叠/展开）">
+            ${ICONS.chevronDown}
+            ${ws.kind === 'worktree' ? ICONS.worktree : ICONS.sharedDir}
+            <span class="ws-branch-label">${escapeHtml(ws.label)}</span>
+            <span class="ws-kind-pill">${escapeHtml(ws.kindLabel)}</span>
+            <span class="ws-collapsed-meta">
+              <span class="ws-count-badge">${group.tabIds.length}</span>
+              ${hasRunning ? '<span class="ws-mini-dot running" title="含运行中会话"></span>' : ''}
+              ${hasApproval ? '<span class="ws-mini-dot approval" title="含等待审批会话"></span>' : ''}
+            </span>
+          </button>
+          <span class="ws-divider" aria-hidden="true"></span>
+          <div class="ws-tabs">
+      `;
+
+      for (const tabId of group.tabIds) {
+        const s = SESSIONS[tabId];
+        const isActive = state.activeTabId === tabId;
+        html += `
+          <div class="tab ${isActive ? 'is-active' : ''}"
+               role="tab"
+               aria-selected="${isActive ? 'true' : 'false'}"
+               draggable="true"
+               data-tab="${s.id}"
+               data-tab-ws="${ws.id}"
+               title="${escapeHtml(s.title)} · ${escapeHtml(s.agent)} · ${escapeHtml(ws.label)}">
+            <span class="tab-status">${getStatusIcon(s.status)}</span>
+            <span class="tab-title">${escapeHtml(s.title)}</span>
+            <button class="tab-close" type="button" data-close="${s.id}" aria-label="关闭 ${escapeHtml(s.title)}">
+              ${ICONS.close}
+            </button>
+          </div>
+        `;
+      }
+
+      html += `</div></div>`;
+    }
+
+    html += `<div class="tabbar-drop-banner" id="tabbarDropBanner"></div>`;
+    tabbar.innerHTML = html;
+  }
+
+  /* ==================== RENDER: SUBHEADER & CONVERSATION ==================== */
+  function renderWorkspaceContent() {
+    const subheader = document.getElementById('sessionSubheader');
+    const scrollEl = document.getElementById('conversationScroll');
+    const composerArea = document.getElementById('composerArea');
+    const composerInput = document.getElementById('composerInput');
+    const agentPill = document.getElementById('composerAgentPill');
+    const ctxPct = document.getElementById('ctxPct');
+
+    if (!state.activeTabId || !SESSIONS[state.activeTabId]) {
+      subheader.innerHTML = `
+        <div class="breadcrumb">
+          <span class="breadcrumb-project">Cleo Desktop</span>
+          <span class="breadcrumb-sep">${ICONS.chevronRight}</span>
+          <span class="breadcrumb-title">未选择会话</span>
+        </div>
+        <div class="subheader-meta"></div>
+      `;
+      scrollEl.innerHTML = `
+        <div class="empty-state">
+          ${ICONS.emptyTabs}
+          <h3>工作区标签栏已清空</h3>
+          <p>已关闭的会话仍保留在左侧列表中。可将任意会话拖拽到上方标签栏，或直接点击左侧会话重新打开。</p>
+        </div>
+      `;
+      composerArea.style.opacity = '0.5';
+      composerArea.style.pointerEvents = 'none';
+      return;
+    }
+
+    composerArea.style.opacity = '1';
+    composerArea.style.pointerEvents = 'auto';
+
+    const s = SESSIONS[state.activeTabId];
+    const ws = WORKSPACES[s.workspaceId];
+    const group = state.groups.find(g => g.workspaceId === s.workspaceId);
+    const peerCount = group ? group.tabIds.length - 1 : 0;
+
+    const wsRelation = ws.kind === 'worktree'
+      ? '独立 worktree · 隔离变更'
+      : (peerCount > 0 ? `主目录 · 与 ${peerCount} 个标签共用` : '主目录 · 共用工作区');
+
+    subheader.innerHTML = `
+      <div class="breadcrumb">
+        <span class="breadcrumb-project">${escapeHtml(s.projectName)}</span>
+        <span class="breadcrumb-sep">${ICONS.chevronRight}</span>
+        <span class="breadcrumb-title">${escapeHtml(s.title)}</span>
+      </div>
+      <div class="subheader-meta">
+        <div class="ws-context-pill ${ws.kind === 'worktree' ? 'is-worktree' : 'is-shared'}" title="${escapeHtml(ws.path)}">
+          ${ws.kind === 'worktree' ? ICONS.worktree : ICONS.sharedDir}
+          <span>${escapeHtml(ws.branch)}</span>
+          <span style="opacity:.45">·</span>
+          <span>${escapeHtml(wsRelation)}</span>
+          <span class="ws-context-path">${escapeHtml(ws.path)}</span>
+        </div>
+        <div class="status-pill ${s.status}">
+          ${getStatusIcon(s.status)}
+          <span>${escapeHtml(s.status === 'unopened' ? '已打开' : s.statusText)}</span>
+        </div>
+      </div>
+    `;
+
+    let msgsHtml = '<div class="conversation-inner">';
+    for (const m of s.messages) {
+      if (m.role === 'user') {
+        msgsHtml += `
+          <div class="msg-user-wrap">
+            <span class="msg-time">${escapeHtml(m.time)}</span>
+            <div class="msg-user-bubble">${escapeHtml(m.text)}</div>
+          </div>
+        `;
+      } else {
+        msgsHtml += `
+          <div class="msg-assistant">
+            <div class="msg-assistant-head">
+              <span class="assistant-avatar">${ICONS.cleoMark}</span>
+              <span class="assistant-name">Cleo</span>
+              <span class="assistant-model">${getAgentIcon(s.agent)}<span>${escapeHtml(s.modelDetail)}</span></span>
+              <span class="msg-time">${escapeHtml(m.time)}</span>
+            </div>
+            <div class="msg-prose">${m.prose}</div>
+        `;
+
+        if (m.tools && m.tools.length) {
+          msgsHtml += '<div class="tool-trace">';
+          for (const t of m.tools) {
+            msgsHtml += `
+              <div class="tool-row">
+                <div class="tool-left">
+                  ${t.done ? ICONS.check : ICONS.statusRunning}
+                  <span class="tool-verb">${escapeHtml(t.verb)}</span>
+                  <span class="tool-target">${escapeHtml(t.target)}</span>
+                </div>
+                <span class="tool-right">${escapeHtml(t.right)}</span>
+              </div>
+            `;
+          }
+          msgsHtml += '</div>';
+        }
+
+        if (m.diff) {
+          msgsHtml += `
+            <div class="code-card">
+              <div class="code-card-head">
+                <span class="code-file">${ICONS.file}<span>${escapeHtml(m.diff.file)}</span></span>
+                <span class="diff-stat">
+                  <span class="diff-add-count">+${m.diff.add}</span>
+                  <span class="diff-del-count">-${m.diff.del}</span>
+                </span>
+              </div>
+              <div class="code-body">
+          `;
+          for (const line of m.diff.lines) {
+            msgsHtml += `<div class="code-line ${line.type}"><span class="ln">${escapeHtml(line.n)}</span><span>${escapeHtml(line.text)}</span></div>`;
+          }
+          msgsHtml += '</div></div>';
+        }
+
+        if (m.terminal) {
+          msgsHtml += `
+            <div class="term-card">
+              <div class="term-head">
+                <span class="term-cmd">${ICONS.terminal}<span>${escapeHtml(m.terminal.cmd)}</span></span>
+                <span style="color:var(--status-run);font-weight:500;">${escapeHtml(m.terminal.state)}</span>
+              </div>
+              <div class="term-body">${m.terminal.lines.map(l => `<div class="${l.cls}">${escapeHtml(l.text)}</div>`).join('')}</div>
+            </div>
+          `;
+        }
+
+        if (m.approval) {
+          if (s.approvalResolved) {
+            msgsHtml += `
+              <div class="approval-card is-resolved">
+                <div class="approval-top">
+                  <span class="approval-title">${ICONS.check}<span>已批准并在独立 worktree 中执行</span></span>
+                </div>
+                <div class="approval-cmd">${escapeHtml(m.approval.cmd)}</div>
+                <div class="approval-note">公证预检已启动，签名链校验通过（arm64 + x64）。</div>
+              </div>
+            `;
+          } else {
+            msgsHtml += `
+              <div class="approval-card">
+                <div class="approval-top">
+                  <span class="approval-title">${ICONS.shield}<span>等待审批 · 命令执行确认</span></span>
+                </div>
+                <div class="approval-cmd">${escapeHtml(m.approval.cmd)}</div>
+                <div class="approval-actions">
+                  <span class="approval-note">${escapeHtml(m.approval.note)}</span>
+                  <div class="btn-group">
+                    <button class="btn-secondary" type="button" data-approval-action="defer">稍后处理</button>
+                    <button class="btn-primary" type="button" data-approval-action="approve">批准执行</button>
+                  </div>
+                </div>
+              </div>
+            `;
+          }
+        }
+
+        if (m.summary) {
+          msgsHtml += '<div class="summary-grid">';
+          for (const row of m.summary) {
+            msgsHtml += `
+              <div class="summary-row">
+                <span class="summary-key">${escapeHtml(row.key)}</span>
+                <span class="summary-val">${escapeHtml(row.val)}</span>
+              </div>
+            `;
+          }
+          msgsHtml += '</div>';
+        }
+
+        msgsHtml += '</div>';
+      }
+    }
+    msgsHtml += '</div>';
+    scrollEl.innerHTML = msgsHtml;
+
+    // Sync composer with per-tab draft
+    const draft = state.drafts[s.id] || '';
+    composerInput.value = draft;
+    composerInput.placeholder = `继续在 ${ws.branch} 中向 ${s.agent} 发送指令…`;
+    agentPill.innerHTML = `${getAgentIcon(s.agent)}<span>${escapeHtml(s.modelDetail)}</span>`;
+    ctxPct.textContent = s.ctxPct;
+    syncComposerControls(draft);
+  }
+
+  function syncComposerControls(val) {
+    const trimmed = val.trim();
+    const sendBtn = document.getElementById('sendBtn');
+    const draftInd = document.getElementById('draftIndicator');
+    sendBtn.classList.toggle('ready', trimmed.length > 0);
+    draftInd.classList.toggle('visible', val.length > 0);
+  }
+
+  function renderAll() {
+    renderSidebar();
+    renderTabs();
+    renderWorkspaceContent();
+  }
+
+  /* ==================== CLEAR DRAG FEEDBACK ==================== */
+  function clearDragVisuals() {
+    document.querySelectorAll('.is-dragging').forEach(el => el.classList.remove('is-dragging'));
+    document.querySelectorAll('.drop-before, .drop-after, .drop-target-group').forEach(el => {
+      el.classList.remove('drop-before', 'drop-after', 'drop-target-group');
+    });
+    const tabbar = document.getElementById('tabbar');
+    tabbar.classList.remove('drop-ready', 'is-drag-over');
+    const banner = document.getElementById('tabbarDropBanner');
+    if (banner) {
+      banner.classList.remove('visible');
+      banner.textContent = '';
+    }
+  }
+
+  function parseDragPayload(e) {
+    if (state.drag) return state.drag;
+    try {
+      const raw = e.dataTransfer ? e.dataTransfer.getData('text/plain') : '';
+      if (raw && raw.includes(':')) {
+        const [type, id] = raw.split(':');
+        if (type === 'session' && SESSIONS[id]) return { type: 'session', id };
+        if (type === 'tab' && SESSIONS[id]) return { type: 'tab', id, workspaceId: SESSIONS[id].workspaceId };
+        if (type === 'group' && WORKSPACES[id]) return { type: 'group', id };
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /* ==================== EVENT BINDINGS ==================== */
+  function bindEvents() {
+    const sidebarList = document.getElementById('sidebarList');
+    const tabbar = document.getElementById('tabbar');
+    const composerInput = document.getElementById('composerInput');
+    const sendBtn = document.getElementById('sendBtn');
+    const scrollEl = document.getElementById('conversationScroll');
+
+    // Sidebar click -> open or activate session
+    sidebarList.addEventListener('click', (e) => {
+      const item = e.target.closest('[data-session]');
+      if (!item) return;
+      openOrActivateSession(item.dataset.session);
+    });
+
+    // Sidebar dragstart -> native HTML draggable source
+    sidebarList.addEventListener('dragstart', (e) => {
+      const item = e.target.closest('[data-session]');
+      if (!item) return;
+      const id = item.dataset.session;
+      state.drag = { type: 'session', id, workspaceId: SESSIONS[id].workspaceId };
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'copyMove';
+        e.dataTransfer.setData('text/plain', 'session:' + id);
+      }
+      item.classList.add('is-dragging');
+      tabbar.classList.add('drop-ready');
+    });
+
+    sidebarList.addEventListener('dragend', () => {
+      state.drag = null;
+      clearDragVisuals();
+    });
+
+    // Tabbar click -> close tab, activate tab, or collapse/expand workspace group
+    tabbar.addEventListener('click', (e) => {
+      const closeBtn = e.target.closest('[data-close]');
+      if (closeBtn) {
+        e.stopPropagation();
+        closeTab(closeBtn.dataset.close);
+        return;
+      }
+
+      const tabEl = e.target.closest('[data-tab]');
+      if (tabEl) {
+        state.activeTabId = tabEl.dataset.tab;
+        renderAll();
+        return;
+      }
+
+      const toggleBtn = e.target.closest('[data-ws-toggle]');
+      if (toggleBtn) {
+        toggleGroupCollapse(toggleBtn.dataset.wsToggle);
+      }
+    });
+
+    // Tabbar dragstart -> tab reorder OR workspace group reorder
+    tabbar.addEventListener('dragstart', (e) => {
+      const tabEl = e.target.closest('[data-tab]');
+      if (tabEl) {
+        const id = tabEl.dataset.tab;
+        const wsId = SESSIONS[id].workspaceId;
+        state.drag = { type: 'tab', id, workspaceId: wsId };
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', 'tab:' + id);
+        }
+        tabEl.classList.add('is-dragging');
+        tabbar.classList.add('drop-ready');
+        return;
+      }
+
+      const groupHeader = e.target.closest('[data-ws-toggle]');
+      if (groupHeader) {
+        const wsId = groupHeader.dataset.wsToggle;
+        state.drag = { type: 'group', id: wsId, workspaceId: wsId };
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', 'group:' + wsId);
+        }
+        groupHeader.closest('.ws-group').classList.add('is-dragging');
+        tabbar.classList.add('drop-ready');
+      }
+    });
+
+    tabbar.addEventListener('dragend', () => {
+      state.drag = null;
+      clearDragVisuals();
+    });
+
+    // Tabbar dragover -> crisp visual feedback for session drop, same-group tab reorder, or cross-group reorder
+    tabbar.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      const payload = parseDragPayload(e);
+      if (e.dataTransfer) {
+        e.dataTransfer.dropEffect = payload && payload.type === 'session' ? 'copy' : 'move';
+      }
+      tabbar.classList.add('is-drag-over');
+
+      tabbar.querySelectorAll('.drop-before, .drop-after, .drop-target-group').forEach(el => {
+        el.classList.remove('drop-before', 'drop-after', 'drop-target-group');
+      });
+
+      const banner = document.getElementById('tabbarDropBanner');
+      if (!payload) return;
+
+      if (payload.type === 'session') {
+        const s = SESSIONS[payload.id];
+        const ws = WORKSPACES[s.workspaceId];
+        const existingGroupEl = tabbar.querySelector(`.ws-group[data-workspace="${ws.id}"]`);
+        if (existingGroupEl) {
+          existingGroupEl.classList.add('drop-target-group');
+        }
+        if (banner) {
+          const already = isTabOpen(s.id);
+          banner.textContent = already
+            ? `激活「${s.title}」· ${ws.label}`
+            : `打开到 ${ws.label}（${ws.kind === 'worktree' ? '独立 worktree' : '主目录'}）`;
+          banner.classList.add('visible');
+        }
+        return;
+      }
+
+      if (payload.type === 'tab') {
+        const targetTab = e.target.closest('[data-tab]');
+        const targetGroupEl = e.target.closest('.ws-group');
+        if (targetTab && targetTab.dataset.tab !== payload.id) {
+          const targetId = targetTab.dataset.tab;
+          const targetWsId = SESSIONS[targetId].workspaceId;
+          if (targetWsId === payload.workspaceId) {
+            const grp = state.groups.find(g => g.workspaceId === targetWsId);
+            const after = resolveDropSide(
+              targetTab.getBoundingClientRect(),
+              e.clientX,
+              grp.tabIds.indexOf(payload.id),
+              grp.tabIds.indexOf(targetId)
+            );
+            targetTab.classList.add(after ? 'drop-after' : 'drop-before');
+            return;
+          }
+        }
+        if (targetGroupEl && targetGroupEl.dataset.workspace !== payload.workspaceId) {
+          const srcIdx = state.groups.findIndex(g => g.workspaceId === payload.workspaceId);
+          const tgtIdx = state.groups.findIndex(g => g.workspaceId === targetGroupEl.dataset.workspace);
+          const after = resolveDropSide(targetGroupEl.getBoundingClientRect(), e.clientX, srcIdx, tgtIdx);
+          targetGroupEl.classList.add(after ? 'drop-after' : 'drop-before');
+          if (banner) {
+            banner.textContent = '移动工作区组位置（保留原工作区）';
+            banner.classList.add('visible');
+          }
+        }
+        return;
+      }
+
+      if (payload.type === 'group') {
+        const targetGroupEl = e.target.closest('.ws-group');
+        if (targetGroupEl && targetGroupEl.dataset.workspace !== payload.id) {
+          const srcIdx = state.groups.findIndex(g => g.workspaceId === payload.id);
+          const tgtIdx = state.groups.findIndex(g => g.workspaceId === targetGroupEl.dataset.workspace);
+          const after = resolveDropSide(targetGroupEl.getBoundingClientRect(), e.clientX, srcIdx, tgtIdx);
+          targetGroupEl.classList.add(after ? 'drop-after' : 'drop-before');
+        }
+      }
+    });
+
+    tabbar.addEventListener('dragleave', (e) => {
+      if (!tabbar.contains(e.relatedTarget)) {
+        tabbar.classList.remove('is-drag-over');
+        tabbar.querySelectorAll('.drop-before, .drop-after, .drop-target-group').forEach(el => {
+          el.classList.remove('drop-before', 'drop-after', 'drop-target-group');
+        });
+        const banner = document.getElementById('tabbarDropBanner');
+        if (banner) banner.classList.remove('visible');
+      }
+    });
+
+    // Tabbar drop -> execute open/activate or reorder (never mutating session's workspace)
+    tabbar.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const payload = parseDragPayload(e);
+      clearDragVisuals();
+      state.drag = null;
+      if (!payload) return;
+
+      if (payload.type === 'session') {
+        openOrActivateSession(payload.id);
+        return;
+      }
+
+      if (payload.type === 'tab') {
+        const targetTab = e.target.closest('[data-tab]');
+        const targetGroupEl = e.target.closest('.ws-group');
+
+        if (targetTab && targetTab.dataset.tab !== payload.id) {
+          const targetId = targetTab.dataset.tab;
+          const targetWsId = SESSIONS[targetId].workspaceId;
+          if (targetWsId === payload.workspaceId) {
+            const grp = state.groups.find(g => g.workspaceId === targetWsId);
+            const after = resolveDropSide(
+              targetTab.getBoundingClientRect(),
+              e.clientX,
+              grp.tabIds.indexOf(payload.id),
+              grp.tabIds.indexOf(targetId)
+            );
+            reorderTabWithinGroup(payload.id, targetId, after);
+            return;
+          }
+        }
+
+        if (targetGroupEl && targetGroupEl.dataset.workspace !== payload.workspaceId) {
+          const targetWsId = targetGroupEl.dataset.workspace;
+          const srcIdx = state.groups.findIndex(g => g.workspaceId === payload.workspaceId);
+          const tgtIdx = state.groups.findIndex(g => g.workspaceId === targetWsId);
+          const after = resolveDropSide(targetGroupEl.getBoundingClientRect(), e.clientX, srcIdx, tgtIdx);
+          reorderWorkspaceGroup(payload.workspaceId, targetWsId, after);
+        }
+        return;
+      }
+
+      if (payload.type === 'group') {
+        const targetGroupEl = e.target.closest('.ws-group');
+        if (targetGroupEl && targetGroupEl.dataset.workspace !== payload.id) {
+          const targetWsId = targetGroupEl.dataset.workspace;
+          const srcIdx = state.groups.findIndex(g => g.workspaceId === payload.id);
+          const tgtIdx = state.groups.findIndex(g => g.workspaceId === targetWsId);
+          const after = resolveDropSide(targetGroupEl.getBoundingClientRect(), e.clientX, srcIdx, tgtIdx);
+          reorderWorkspaceGroup(payload.id, targetWsId, after);
+        }
+      }
+    });
+
+    // Approval card inline interaction (Session 2)
+    scrollEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-approval-action]');
+      if (!btn || !state.activeTabId) return;
+      const s = SESSIONS[state.activeTabId];
+      if (!s) return;
+      if (btn.dataset.approvalAction === 'approve') {
+        s.approvalResolved = true;
+        s.status = 'running';
+        s.statusText = '正在运行';
+        renderAll();
+      }
+    });
+
+    // Composer per-tab independent drafts
+    composerInput.addEventListener('input', () => {
+      if (!state.activeTabId) return;
+      state.drafts[state.activeTabId] = composerInput.value;
+      syncComposerControls(composerInput.value);
+    });
+
+    function submitComposerMessage() {
+      if (!state.activeTabId) return;
+      const text = (state.drafts[state.activeTabId] || '').trim();
+      if (!text) return;
+      const s = SESSIONS[state.activeTabId];
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      s.messages.push({ role: 'user', time: `${hh}:${mm}`, text });
+      state.drafts[state.activeTabId] = '';
+      renderWorkspaceContent();
+      scrollEl.scrollTop = scrollEl.scrollHeight;
+    }
+
+    composerInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        submitComposerMessage();
+      }
+    });
+
+    sendBtn.addEventListener('click', submitComposerMessage);
+
+    // Sidebar header controls
+    const btnSearchToggle = document.getElementById('btnSearchToggle');
+    const searchBox = document.getElementById('searchBox');
+    const searchInput = document.getElementById('searchInput');
+
+    btnSearchToggle.addEventListener('click', () => {
+      state.searchOpen = !state.searchOpen;
+      searchBox.classList.toggle('open', state.searchOpen);
+      if (state.searchOpen) {
+        searchInput.focus();
+      } else {
+        state.searchQuery = '';
+        searchInput.value = '';
+        renderSidebar();
+      }
+    });
+
+    searchInput.addEventListener('input', () => {
+      state.searchQuery = searchInput.value;
+      renderSidebar();
+    });
+
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        state.searchOpen = false;
+        state.searchQuery = '';
+        searchInput.value = '';
+        searchBox.classList.remove('open');
+        renderSidebar();
+      }
+    });
+
+    document.getElementById('btnNewTask').addEventListener('click', () => {
+      if (!state.activeTabId) {
+        openOrActivateSession('1');
+      }
+      composerInput.focus();
+    });
+
+    document.getElementById('btnExpandAll').addEventListener('click', () => {
+      state.groups.forEach(g => { g.collapsed = false; });
+      renderTabs();
+    });
+
+    document.getElementById('btnCollapseAll').addEventListener('click', () => {
+      state.groups.forEach(g => {
+        if (!g.tabIds.includes(state.activeTabId)) {
+          g.collapsed = true;
+        }
+      });
+      renderTabs();
+    });
+  }
+
+  bindEvents();
+  renderAll();
+})();
+</script>
+</body>
+</html>

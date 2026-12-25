@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>子任务 · 分组清单</title>
+<style>
+:root{
+  color-scheme:light;
+  --bg:#fff;--text:#1d1d1f;--sub:#6e6e73;--line:rgba(0,0,0,.09);
+  --hover:rgba(0,0,0,.04);--active:rgba(0,0,0,.07);
+  --run:#0a6fdc;--wait:#a85b00;--wait-bg:rgba(230,140,20,.13);--done:#2b8a48;--idle:#8e8e93;
+}
+html[data-theme=dark]{
+  color-scheme:dark;
+  --bg:#1e1e20;--text:#f2f2f4;--sub:#a1a1a8;--line:rgba(255,255,255,.1);
+  --hover:rgba(255,255,255,.05);--active:rgba(255,255,255,.09);
+  --run:#5aa9ff;--wait:#f5b04c;--wait-bg:rgba(245,176,76,.14);--done:#5cc47c;--idle:#8e8e93;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font:13px/1.4 -apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased}
+main{width:100%;max-width:360px;min-height:400px;margin:0 auto;padding:12px 10px}
+button{font:inherit;color:inherit;background:none;border:0;margin:0;text-align:left;cursor:default;width:100%}
+button:focus-visible{outline:2px solid var(--run);outline-offset:-2px}
+svg{display:block;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+header{display:flex;align-items:baseline;justify-content:space-between;padding:2px 8px 10px}
+h2{margin:0;font-size:13px;font-weight:600}
+.total{font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums}
+section{border-top:1px solid var(--line);padding:6px 0}
+h3{margin:0;font:inherit}
+.head{display:flex;align-items:center;gap:8px;height:34px;padding:0 8px;border-radius:7px}
+.head:hover,.row:hover{background:var(--hover)}
+.chev{width:16px;flex:none;display:grid;place-items:center;color:var(--sub);transition:transform .18s ease}
+.head[aria-expanded=true] .chev{transform:rotate(90deg)}
+.name{font-weight:600;white-space:nowrap}
+.round{font-size:12px;color:var(--sub);flex:1;white-space:nowrap}
+.count{font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums}
+.body{display:grid;grid-template-rows:1fr;transition:grid-template-rows .2s ease}
+.body.shut{grid-template-rows:0fr}
+ul{list-style:none;margin:0;padding:0;overflow:hidden;min-height:0}
+.row{display:flex;align-items:center;gap:8px;height:38px;padding:0 8px;border-radius:7px}
+.row:active,.row.on{background:var(--active)}
+.icon{width:16px;flex:none}
+.title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agent{flex:1;font-size:12px;color:var(--sub);white-space:nowrap}
+.state{font-size:12px;white-space:nowrap;color:var(--sub)}
+.done .icon{color:var(--done)}
+.run .icon,.run .state{color:var(--run)}
+.wait .icon,.wait .state{color:var(--wait)}
+.wait .state{background:var(--wait-bg);padding:2px 7px;border-radius:5px;margin-right:-4px;font-weight:500}
+.idle .icon{color:var(--idle)}
+.run .spin{transform-origin:8px 8px;animation:spin 1.1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <header><h2>子任务</h2><span class="total">已完成 3/6</span></header>
+  <div id="list"></div>
+</main>
+<script>
+window.addEventListener("message", e => { if (e.source === parent && e.data?.type === "theme") document.documentElement.dataset.theme = e.data.dark ? "dark" : "light"; });
+const ROUNDS = [
+  {n:3, name:'更新安装器', items:[
+    [4,'安装脚本','Codex','run'],[5,'更新界面','Claude','wait'],[6,'安装验证','Gemini','idle']]},
+  {n:1, name:'修复登录', items:[
+    [1,'登录接口','Codex','done'],[2,'登录表单','Claude','done'],[3,'回归测试','Gemini','done']]}
+];
+const LABEL = {done:'已完成',run:'运行中',wait:'等待审批',idle:'排队中'};
+const svg = d => `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  done:svg('<circle cx="8" cy="8" r="6"/><path d="m5.5 8.2 1.7 1.7 3.4-3.7"/>'),
+  run:svg('<circle cx="8" cy="8" r="6" opacity=".22"/><path class="spin" d="M8 2a6 6 0 0 1 6 6"/>'),
+  wait:svg('<circle cx="8" cy="8" r="6"/><path d="M6.5 6v4M9.5 6v4"/>'),
+  idle:svg('<circle cx="8" cy="8" r="6" stroke-dasharray="1.8 2.4"/>')
+};
+const combined = location.hash === '#combined';
+const agents = {
+    Claude:'<path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M5.6 18.4 18.4 5.6M8.4 3.6l7.2 16.8M3.6 8.4l16.8 7.2M3.6 15.6l16.8-7.2M8.4 20.4l7.2-16.8"/>',
+    Codex:'<rect x="2" y="4" width="20" height="16" rx="4"/><path d="m6.5 9 3 3-3 3m6 0h4.5"/>',
+    Gemini:'<path d="M12 2Q13 11 22 12 13 13 12 22 11 13 2 12 11 11 12 2Z" fill="currentColor"/>',
+};
+if (combined) {
+  ICON.wait=svg('<circle cx="8" cy="8" r="6"/><path d="M8 5v3.4m0 2v.3"/>');
+  document.querySelector('main').style.setProperty('--run','var(--done)');
+}
+function mark(agent) {
+  return combined ? '<svg style="display:inline-block;vertical-align:-2px;margin-right:4px" width="14" height="14" viewBox="0 0 24 24">'+agents[agent]+'</svg>' : '';
+}
+const list = document.getElementById('list');
+list.innerHTML = ROUNDS.map(r => `
+  <section>
+    <h3><button class="head" type="button" aria-expanded="true" aria-controls="r${r.n}">
+      <span class="chev">${svg('<path d="m6.5 4.5 3.5 3.5-3.5 3.5"/>')}</span>
+      <span class="name">${r.name}</span><span class="round">第 ${r.n} 轮</span>
+      <span class="count" aria-label="已完成 ${r.items.filter(i=>i[3]==='done').length} 项，共 ${r.items.length} 项">${r.items.filter(i=>i[3]==='done').length}/${r.items.length}</span>
+    </button></h3>
+    <div class="body" id="r${r.n}"><ul>${r.items.map(([id,title,agent,s]) => `
+      <li><button class="row ${s}" type="button" data-id="${id}">
+        <span class="icon">${ICON[s]}</span><span class="title">${title}</span>
+        <span class="agent">${mark(agent)}${agent}</span><span class="state">${LABEL[s]}</span>
+      </button></li>`).join('')}</ul></div>
+  </section>`).join('');
+
+list.addEventListener('click', e => {
+  const head = e.target.closest('.head');
+  if (head) {
+    const open = head.getAttribute('aria-expanded') !== 'true';
+    const body = document.getElementById(head.getAttribute('aria-controls'));
+    head.setAttribute('aria-expanded', open);
+    body.classList.toggle('shut', !open);
+    body.inert = !open;
+    return;
+  }
+  const row = e.target.closest('.row');
+  if (!row) return;
+  list.querySelectorAll('.row.on').forEach(x => x.classList.remove('on'));
+  row.classList.add('on');
+  parent.postMessage({type:'open', id:Number(row.dataset.id)}, '*');
+});
+
+// 上下方向键在可见的行之间移动
+list.addEventListener('keydown', e => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const all = [...list.querySelectorAll('button')].filter(b => !b.closest('[inert]'));
+  const next = all[all.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1)];
+  if (next) { e.preventDefault(); next.focus(); }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cleo · 交互对比</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;font:13px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;color:#ececea;background:#101012;--muted:#a2a2a8;--edge:#ffffff15;--accent:#c4dea4}
+body{margin:0 auto;max-width:2048px;height:100dvh;display:flex;flex-direction:column;padding:0 18px}
+button,select,a{color:inherit;font:inherit;border:0;cursor:pointer;text-decoration:none;background:none;border-radius:7px;padding:6px 10px}
+button:hover,a:hover,select:hover{color:white;background:#ffffff0c}
+:focus-visible{outline:2px solid var(--accent)}
+header,footer,section,nav,h1,button,h2,a,.group{display:flex;align-items:center;gap:8px}
+header,footer,section{flex-wrap:wrap;justify-content:space-between}
+header{gap:14px;border-bottom:1px solid var(--edge);padding:15px 0}
+nav{gap:2px;background:#1d1d20;padding:3px;border-radius:10px}
+button[aria-pressed=true]{background:#37373b;color:white;box-shadow:0 1px 3px #0003}
+h1,h2,p{margin:0;font-size:13px;font-weight:520}
+h1{font-size:16px;letter-spacing:-.3px;font-weight:630}
+h1 small{padding-left:10px;margin-left:4px;border-left:1px solid #ffffff28;letter-spacing:0}
+small,nav,section,footer{color:var(--muted);font-weight:400}
+small,footer,section{font-size:12px}
+section{padding:10px 2px;min-height:51px}
+section b{font-weight:500;color:#dededd}
+.group{gap:4px}
+select{appearance:auto;color:#c5c5c9;border:1px solid var(--edge);padding:5px 6px;background:#1b1b1e}
+svg{display:block;width:16px;height:16px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.6;fill:none;flex:none}
+nav svg{width:15px;height:15px}
+nav button[aria-pressed=true] svg{color:var(--accent)}
+main{min-height:480px;flex:1;display:flex;justify-content:safe center;gap:12px;overflow:auto;padding-bottom:1px}
+article{background:#19191c;border:1px solid #ffffff20;border-radius:13px;display:flex;flex-direction:column;min-width:304px;flex:1;max-width:var(--max,530px);overflow:hidden}
+h2{border-bottom:1px solid var(--edge);padding:6px 10px;gap:2px;height:45px;flex-shrink:0}
+h2 small{margin-left:auto;font-size:11.5px}
+h2 b{font:600 12px ui-monospace,monospace;color:var(--accent);border:1px solid #bfd59a30;background:#bfd59a0e;display:grid;place-items:center;border-radius:6px;width:22px;height:22px}
+h2 button{padding:4px 6px}
+h2 a{color:var(--muted);padding:6px}
+h2 svg{width:14px;height:14px}
+iframe{background:#161618;display:block;border:0;flex:1;width:100%;min-height:0}
+footer{padding:9px 1px 11px;gap:5px}
+footer a{padding:3px 6px}
+kbd{font:11px ui-monospace,monospace;padding:1px 5px;border:1px solid #ffffff26;border-radius:4px}
+[hidden]{display:none!important}
+body[data-topic="browser"] article{--max:650px}
+body[data-topic="browser"] article.focus,body[data-topic="source"] article{--max:1250px}
+body[data-topic="inline"] article{--max:740px}
+article.fixed{flex:0 0 var(--width);min-width:var(--width)}
+@media(max-width:980px){body{padding:0 10px}header{gap:8px;padding:10px 0}h1 small,#keys{display:none}nav button{padding:6px 8px}main{gap:8px}}
+@media(max-width:790px){#topics{order:4;width:100%;justify-content:space-around}header{gap:9px}#topics button{gap:5px}section{gap:5px}main{scroll-snap-type:x mandatory}article{scroll-snap-align:center;min-width:100%}footer>span{font-size:11px}}
+@media(max-width:420px){#topics button{padding:7px 4px;font-size:12px}h1{font-size:14px}h2 small{font-size:11px}#reset span{display:none}nav button{padding:6px 7px}}
+
+body{padding-inline:16px}
+header{padding:13px 0}
+body[data-topic="overview"] header{border-bottom:none}
+body[data-topic="overview"] main{border:1px solid #ffffff1d;border-radius:13px;gap:0;max-width:1660px;width:100%;margin:auto;padding:0;box-shadow:0 5px 16px #00000024;background:#161618}
+body[data-topic="overview"] article{border:none;border-radius:0;max-width:none;min-width:0}
+body[data-topic="overview"] article[data-panel=git]{flex:0 0 clamp(336px,28%,460px);border-left:1px solid #ffffff1a}
+body[data-topic="overview"] h2{display:none}
+#overviewLinks{display:flex;align-items:center;gap:6px}
+#overviewLinks a{padding:3px 6px;display:inline-flex;gap:3px}
+#overviewLinks svg,#issue svg{width:13px;height:13px}
+footer{padding:9px 2px 10px}
+#compare{margin-left:6px}
+#views button{padding:4px 13px;letter-spacing:.025em}
+#views button:last-child[aria-pressed=true]{color:var(--accent)}
+#views:has([aria-pressed=false]:last-child):not(:has([aria-pressed=true]))+#compare{color:#e6e7e9;background:#323237;border-color:transparent}
+section .group{flex-wrap:wrap}
+section{gap:8px;padding:8px 0}
+@media(min-width:791px) and (max-width:1120px){
+ body[data-topic="overview"] article[data-panel=git]{flex-basis:38%}
+}
+@media(max-width:790px){
+ body{padding:0 9px}
+ body[data-topic="overview"] main{flex-direction:column;scroll-snap-type:none;min-height:538px}
+ body[data-topic="overview"] article{min-height:538px;flex:none;flex-basis:100%}
+ body[data-topic="overview"] article[data-panel=git]{display:none}
+ #topics{gap:1px}
+ #topics button{padding-inline:7px;white-space:nowrap}
+ #topics button svg{display:none}
+ #keys{display:none}
+ #views button{padding-inline:10px}
+ footer{font-size:11px}
+}
+@media(max-width:420px){
+ #topics button{padding-inline:5px}
+ #views button{padding-inline:8px}
+ select{font-size:11px}
+ #overviewLinks{gap:0}
+ #overviewLinks a{font-size:10px;padding:3px}
+ #overviewLinks svg{display:none}
+ #scope{line-height:1.35}
+}
+
+</style>
+<header>
+<h1><svg style="width:25px;height:25px" viewBox="0 0 24 24"><rect width="24" height="24" rx="7" fill="#ececea" stroke="none"/><path d="M16.5 7.6a6.2 6.2 0 1 0 0 8.8" stroke="#171719" stroke-width="2.8"/><circle cx="16.6" cy="12" r="1.55" fill="#171719" stroke="none"/></svg>Cleo <small>交互预览</small></h1>
+<nav id="topics" aria-label="功能">
+<button data-page="overview"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16M16 4v16"/></svg>融合版</button>
+<button data-page="git"><svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8v8m12-5c0 6-12 2-12 6"/></svg>Git Graph</button>
+<button data-page="browser"><svg viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4M4 16v4h4M10 10l11 4-5 2-2 5z"/></svg>元素引用</button>
+<button data-page="inline"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></svg>内联演示</button>
+</nav>
+<div class="group">
+<button id="reset" title="重置当前画面"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg><span>重置</span></button>
+</div>
+</header>
+<section>
+<div class="group">
+<nav id="views" aria-label="选择方案"><button>A</button><button>B</button><button>C</button><button>D 融合</button></nav>
+<select id="compare" aria-label="并排对比">
+<option value="" disabled>并排对比</option><option value="34">C + D</option><option value="14">A + D</option><option value="24">B + D</option>
+<option value="1234">全部方案</option><option value="123">原三版</option>
+</select>
+</div>
+<div class="group">
+<select id="size" aria-label="检查器宽度"><option value="0">自适应宽度</option><option value="280">280 px · 最窄</option><option value="370">370 px · 默认</option><option value="480">480 px · 加宽</option></select>
+<button id="original">看原版</button>
+<a id="issue" target="_blank" rel="noopener"></a>
+</div>
+</section>
+<main></main>
+<footer><span id="scope"></span><span id="overviewLinks">
+<a href="combined-browser.html" target="_blank" rel="noopener">单独看元素引用 ↗</a>
+<a href="combined-git.html" target="_blank" rel="noopener">单独看 Git 图 ↗</a>
+</span><span id="keys"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> 聚焦方案　<kbd>0</kbd> 并排</span></footer>
+<script>
+const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
+
+const versions=[
+ ['astra','Astra','原位展开','行内引用'],
+ ['kimi','Kimi K3.2 Flash','上下分栏','引用检查区'],
+ ['neon','Gemini Neon','聚焦详情','变更时间线'],
+ ['combined','Astra + Gemini','精简轨道','框选与跟踪']
+]
+const info={
+ overview:[0,'融合版','本地原型 · 模拟数据'],
+ git:[315,'Git Graph','点图例高亮分支，点提交查看详情。'],
+ browser:[317,'元素引用','框选可同时添加多个引用，单击标签可跟踪。'],
+ source:[317,'原版','原版会同步更新文字和 aria-pressed。'],
+ inline:[316,'内联演示','预设回复 · 未连接模型']
+}
+const external='<svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6L10 14M9 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>'
+const current=()=>Object.hasOwn(info,location.hash.slice(1))?location.hash.slice(1):'overview'
+let page=current()
+const panels=new Map()
+const focusByPage={git:'34',browser:'4'}
+function panelFor(key,id=1){
+  const [file,name,title,other]=versions[id-1]
+  const race=Object.hasOwn(focusByPage,key)
+  const src=race?file+'-'+key+'.html':key==='source'?'issue-317.html':'inline.html'
+  if(panels.has(src))return panels.get(src)
+  const label=race?(key==='git'?title:other):key==='source'?'Issue #317 · 原版':'对话预览'
+  const el=document.createElement('article')
+  el.dataset.panel=key
+  el.innerHTML='<h2>'+(race?'<button title="单独查看或返回对比"><b>'+'ABCD'[id-1]+'</b>'+label+'</button><small>'+name+'</small>':'<span style="margin:0 auto 0 6px">'+label+'</span>')+'<a href="'+src+'" target="_blank" rel="noopener" title="单独打开">'+external+'</a></h2><iframe '+(key==='inline'?'':'sandbox="allow-scripts"')+' title="'+label+'" src="'+src+'"></iframe>'
+  if(race)el.querySelector('button').onclick=()=>select(focusByPage[page]===String(id)?(id===4?'34':id+'4'):String(id))
+  panels.set(src,el)
+  $('main').append(el)
+  return el
+}
+function select(ids){
+  if(!Object.hasOwn(focusByPage,page))return
+  focusByPage[page]=ids
+  render()
+}
+function render(reset=false){
+  const focus=focusByPage[page],race=!!focus
+  const [number,title,hint]=info[page]
+  document.body.dataset.topic=page
+  document.title='Cleo · '+title
+  $('#issue').href='https://github.com/StDoses72/Cleo-AI-agent/issues/'+number
+  $('#issue').innerHTML='#'+number+external
+  $('#scope').textContent=page==='browser'&&focus==='4'?'每次框选合为一组，展开后可单独跟踪元素。':hint
+  $('section').hidden=!race&&page!=='source'
+  $('#views').hidden=$('#compare').hidden=!race
+  $('#size').hidden=page!=='git'
+  $('#original').hidden=!['browser','source'].includes(page)
+  $('#original').textContent=page==='source'?'返回对比':'看原版'
+  $('#overviewLinks').hidden=page!=='overview'
+  $('#keys').hidden=!race
+  $('#compare').value=race&&focus.length>1?focus:''
+  all('#topics button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.page===(page==='source'?'browser':page)))
+  all('#views button').forEach((b,i)=>b.setAttribute('aria-pressed',focus===String(i+1)))
+  const active=page==='overview'?[panelFor('browser',4),panelFor('git',4)]:
+    (focus||'1').split('').map(id=>panelFor(page,+id))
+  for(const el of panels.values()){
+    el.hidden=!active.includes(el)
+    if(el.hidden)continue
+    el.style.order=active.indexOf(el)
+    const width=page==='git'?Number($('#size').value):0
+    el.classList.toggle('fixed',!!width)
+    el.style.setProperty('--width',width+2+'px')
+    el.classList.toggle('focus',active.length===1)
+    if(reset){const frame=el.querySelector('iframe');frame.src=frame.src}
+  }
+  $('main').scrollLeft=0
+}
+function go(key){if(page!==key)location.hash=key}
+all('#topics button').forEach(b=>b.onclick=()=>go(b.dataset.page))
+all('#views button').forEach((b,i)=>b.onclick=()=>select(String(i+1)))
+$('#compare').onchange=e=>select(e.target.value)
+$('#size').onchange=()=>render()
+$('#original').onclick=()=>go(page==='source'?'browser':'source')
+$('#reset').onclick=()=>render(true)
+addEventListener('hashchange',()=>{page=current();render()})
+addEventListener('keydown',e=>{
+ if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&/^[0-4]$/.test(e.key)&&e.target.tagName!=='SELECT')select(e.key==='0'?'1234':e.key)
+})
+render()
+</script>
+</html>
+

@@ -1,0 +1,4099 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cleo Inspector</title>
+<style>
+:root {
+  --bg: #161618;
+  --surface: #1d1d20;
+  --surface-2: #232327;
+  --surface-hover: #26262b;
+  --surface-active: #2c2c33;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text: #ececea;
+  --text-2: #a2a2a8;
+  --text-3: #6e6e76;
+  --blue: #5c9eff;
+  --blue-soft: rgba(92, 158, 255, 0.14);
+  --blue-border: rgba(92, 158, 255, 0.34);
+  --emerald: #3cd088;
+  --emerald-soft: rgba(60, 208, 136, 0.14);
+  --emerald-border: rgba(60, 208, 136, 0.34);
+  --violet: #b78bfa;
+  --violet-soft: rgba(183, 139, 250, 0.15);
+  --violet-border: rgba(183, 139, 250, 0.36);
+  --amber: #f0a742;
+  --amber-soft: rgba(240, 167, 66, 0.14);
+  --amber-border: rgba(240, 167, 66, 0.34);
+  --red: #f26d6d;
+  --red-soft: rgba(242, 109, 109, 0.13);
+  --teal: #38bdf8;
+  --row-h: 48px;
+  --graph-w: 58px;
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+  user-select: none;
+}
+
+button, input {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  outline: none;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* Custom macOS dark scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.inspector {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+  position: relative;
+  overflow: hidden;
+}
+
+/* Top Bar */
+.topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(22, 22, 24, 0.92);
+  position: relative;
+  z-index: 20;
+}
+
+.repo-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.repo-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  transition: background 0.14s ease, border-color 0.14s ease;
+  text-align: left;
+}
+.repo-btn:hover, .repo-btn[aria-expanded="true"] {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+.repo-icon {
+  flex: 0 0 auto;
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+}
+
+.repo-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.repo-branch-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  padding: 1px 5px;
+  border-radius: 4px;
+  max-width: 78px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repo-caret {
+  margin-left: auto;
+  flex: 0 0 auto;
+  color: var(--text-3);
+  transition: transform 0.15s ease;
+}
+.repo-btn[aria-expanded="true"] .repo-caret {
+  transform: rotate(180deg);
+}
+
+.icon-btn {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  border: 1px solid transparent;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.icon-btn:hover {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+.icon-btn.active {
+  background: var(--blue-soft);
+  color: var(--blue);
+  border-color: var(--blue-border);
+}
+.icon-btn.spinning svg {
+  animation: spin 0.52s cubic-bezier(0.4, 0, 0.2, 1);
+}
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* Repo Dropdown */
+.repo-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  right: 0;
+  min-width: 224px;
+  background: rgba(29, 29, 32, 0.97);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  padding: 4px;
+  display: none;
+  z-index: 50;
+}
+.repo-menu.open {
+  display: block;
+  animation: menuPop 0.14s ease-out;
+}
+@keyframes menuPop {
+  from { opacity: 0; transform: translateY(-4px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.repo-menu-label {
+  font-size: 10px;
+  color: var(--text-3);
+  padding: 4px 8px 3px;
+  letter-spacing: 0.03em;
+}
+
+.repo-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 5px;
+  text-align: left;
+  transition: background 0.12s ease;
+}
+.repo-option:hover {
+  background: var(--surface-hover);
+}
+.repo-option.selected {
+  background: rgba(92, 158, 255, 0.1);
+}
+.repo-option-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.repo-option-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.repo-option-sub {
+  font-size: 10.5px;
+  color: var(--text-2);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.repo-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+/* Tab Bar */
+.tabbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.tab-btn {
+  position: relative;
+  height: 34px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+  transition: color 0.14s ease;
+}
+.tab-btn:hover {
+  color: var(--text);
+}
+.tab-btn.active {
+  color: var(--text);
+}
+.tab-btn.active::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--blue);
+}
+
+.tab-badge {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  padding: 0 5px;
+  height: 15px;
+  line-height: 15px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  border: 1px solid var(--border);
+}
+.tab-btn.active .tab-badge {
+  background: var(--blue-soft);
+  color: var(--blue);
+  border-color: var(--blue-border);
+}
+
+.tabbar-meta {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sync-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--emerald);
+  opacity: 0.85;
+  flex: 0 0 auto;
+}
+
+/* Main Stage */
+.stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.view-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+}
+.view-panel.hidden {
+  display: none;
+}
+
+/* Search / Filter Subbar */
+.filter-bar {
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+}
+.filter-bar.open {
+  display: flex;
+}
+
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  transition: border-color 0.14s ease;
+}
+.search-box:focus-within {
+  border-color: var(--blue-border);
+}
+.search-box input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--text);
+}
+.search-box input::placeholder {
+  color: var(--text-3);
+}
+
+.filter-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.chip-btn {
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  color: var(--text-2);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  transition: all 0.12s ease;
+}
+.chip-btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.chip-btn.active {
+  background: var(--blue-soft);
+  color: var(--blue);
+  border-color: var(--blue-border);
+}
+
+/* Graph Summary Strip */
+.graph-strip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(29, 29, 32, 0.55);
+  font-size: 10.5px;
+  color: var(--text-2);
+}
+.lane-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  padding: 1px 4px;
+  border-radius: 4px;
+  transition: background 0.12s ease;
+}
+.legend-item:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.legend-item.active {
+  background: var(--surface-active);
+  color: var(--text);
+}
+.legend-swatch {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+.strip-hint {
+  flex: 0 0 auto;
+  color: var(--text-3);
+  font-size: 10px;
+}
+
+/* Graph Scroll Area */
+.graph-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  position: relative;
+}
+
+.graph-canvas {
+  position: relative;
+  width: 100%;
+}
+
+.graph-svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 2;
+  overflow: visible;
+}
+
+.graph-edge {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity 0.16s ease, stroke-width 0.16s ease;
+}
+.graph-edge.dimmed {
+  opacity: 0.24;
+}
+.graph-edge.lit {
+  opacity: 1;
+  stroke-width: 2.6;
+}
+
+.commit-rows {
+  position: relative;
+  z-index: 1;
+}
+
+.commit-row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: var(--row-h);
+  padding: 0 10px 0 var(--graph-w);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.035);
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.commit-row:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+.commit-row.is-head {
+  background: rgba(92, 158, 255, 0.045);
+}
+.commit-row.is-head:hover {
+  background: rgba(92, 158, 255, 0.085);
+}
+.commit-row.is-parent-lit {
+  background: rgba(255, 255, 255, 0.045);
+}
+.commit-row.just-loaded {
+  animation: rowGlow 1.1s ease-out;
+}
+.commit-row.located-pulse {
+  animation: locateFlash 1.4s ease-out;
+}
+@keyframes rowGlow {
+  0% { background: rgba(92, 158, 255, 0.16); }
+  100% { background: transparent; }
+}
+@keyframes locateFlash {
+  0% { background: rgba(92, 158, 255, 0.28); }
+  60% { background: rgba(92, 158, 255, 0.12); }
+  100% { background: transparent; }
+}
+
+.commit-line1 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.commit-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.005em;
+}
+.commit-row.is-head .commit-title {
+  font-weight: 600;
+}
+
+.commit-arrow {
+  flex: 0 0 auto;
+  color: var(--text-3);
+  opacity: 0;
+  transform: translateX(-2px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  display: flex;
+  align-items: center;
+}
+.commit-row:hover .commit-arrow {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.commit-line2 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ref-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 3.5px;
+  font-size: 9.5px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  white-space: nowrap;
+}
+.ref-pill.head {
+  background: var(--blue-soft);
+  color: var(--blue);
+  border: 1px solid var(--blue-border);
+}
+.ref-pill.main {
+  background: rgba(92, 158, 255, 0.09);
+  color: #93c1ff;
+  border: 1px solid rgba(92, 158, 255, 0.24);
+}
+.ref-pill.tag {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  border: 1px solid var(--emerald-border);
+}
+.ref-pill.branch {
+  background: var(--violet-soft);
+  color: var(--violet);
+  border: 1px solid var(--violet-border);
+}
+.ref-pill.target {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-2);
+  border: 1px solid var(--border-strong);
+  font-weight: 500;
+}
+
+.commit-sha {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-2);
+}
+
+.commit-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 10.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.commit-time {
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: var(--text-3);
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* Cross-page Load Older Bar */
+.load-more-wrap {
+  position: relative;
+  padding: 10px 10px 16px var(--graph-w);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pending-parents-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  font-size: 10px;
+  color: var(--text-3);
+}
+.pending-sha {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-2);
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+  padding: 1px 5px;
+  border-radius: 3.5px;
+}
+
+.load-more-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  transition: background 0.14s ease, border-color 0.14s ease;
+  align-self: flex-start;
+}
+.load-more-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+.load-more-btn.loading {
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.history-end {
+  padding: 10px 10px 18px var(--graph-w);
+  font-size: 10.5px;
+  color: var(--text-3);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Focused Detail Drawer / Slide-in View (Direction C) */
+.detail-view {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
+}
+.detail-view.open {
+  transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.detail-nav {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(29, 29, 32, 0.88);
+  backdrop-filter: blur(12px);
+}
+
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px 0 5px;
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text);
+  transition: background 0.12s ease;
+}
+.back-btn:hover {
+  background: var(--surface-hover);
+}
+
+.detail-sha-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-2);
+  transition: all 0.12s ease;
+}
+.detail-sha-copy:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.detail-nav-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.detail-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 10px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.card-pad {
+  padding: 10px;
+}
+
+.detail-refs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-bottom: 7px;
+}
+
+.detail-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  user-select: text;
+}
+
+.detail-msg {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--text-2);
+  line-height: 1.55;
+  white-space: pre-line;
+  user-select: text;
+}
+
+.author-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+}
+
+.avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 600;
+  flex: 0 0 auto;
+  border: 1px solid var(--border-strong);
+}
+
+.author-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.author-name {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+.author-time {
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.section-head-left {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.parent-list {
+  display: flex;
+  flex-direction: column;
+}
+.parent-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 10px;
+  text-align: left;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  transition: background 0.12s ease;
+}
+.parent-item:last-child {
+  border-bottom: none;
+}
+.parent-item:hover {
+  background: var(--surface-hover);
+}
+.parent-badge {
+  font-size: 9.5px;
+  color: var(--text-3);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  padding: 1px 5px;
+  border-radius: 3.5px;
+  flex: 0 0 auto;
+}
+.parent-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Linked Target Chips inside Commit Detail */
+.linked-targets-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+}
+.linked-target-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  width: 100%;
+  text-align: left;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.linked-target-row:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+/* File Diff Accordion */
+.file-row-wrap {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.file-row-wrap:last-child {
+  border-bottom: none;
+}
+
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 10px;
+  text-align: left;
+  transition: background 0.12s ease;
+}
+.file-row:hover {
+  background: var(--surface-hover);
+}
+
+.status-tag {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  border-radius: 3.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+.status-tag.M {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.status-tag.A {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+}
+.status-tag.D {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.file-path-box {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  overflow: hidden;
+}
+.file-name {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.file-dir {
+  font-size: 10px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.diff-stat {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+.stat-add { color: var(--emerald); }
+.stat-del { color: var(--red); }
+
+.diff-box {
+  display: none;
+  background: #121214;
+  border-top: 1px solid var(--border);
+  padding: 6px 0;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  user-select: text;
+}
+.diff-box.open {
+  display: block;
+}
+.diff-hunk {
+  color: var(--text-3);
+  padding: 1px 10px 3px;
+  font-size: 10px;
+}
+.diff-line {
+  display: flex;
+  padding: 0 10px;
+  white-space: pre;
+  min-width: max-content;
+}
+.diff-line.add {
+  background: rgba(60, 208, 136, 0.11);
+  color: #8eeab8;
+}
+.diff-line.del {
+  background: rgba(242, 109, 109, 0.11);
+  color: #f7a1a1;
+}
+.diff-line.ctx {
+  color: var(--text-2);
+}
+.diff-ln {
+  width: 24px;
+  flex: 0 0 24px;
+  color: var(--text-3);
+  opacity: 0.65;
+  user-select: none;
+}
+
+/* =========================================
+   CHANGES TAB (Direction C: Targets <-> Refs + Collapsible Timeline)
+   ========================================= */
+.changes-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.target-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.target-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.target-head-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+}
+.clear-focus-btn {
+  font-size: 10px;
+  color: var(--blue);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--blue-soft);
+  border: 1px solid var(--blue-border);
+}
+.clear-focus-btn:hover {
+  background: rgba(92, 158, 255, 0.22);
+}
+
+.target-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 8px 10px 6px;
+}
+
+.el-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+.el-badge.t1 { background: var(--violet-soft); color: var(--violet); border: 1px solid var(--violet-border); }
+.el-badge.t2 { background: var(--blue-soft); color: var(--blue); border: 1px solid var(--blue-border); }
+.el-badge.t3 { background: var(--emerald-soft); color: var(--emerald); border: 1px solid var(--emerald-border); }
+
+.target-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 6px 0 4px;
+  border-radius: 5px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  transition: all 0.14s ease;
+  max-width: 100%;
+}
+.target-chip:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+.target-chip.focused.t1 { border-color: var(--violet); background: rgba(183, 139, 250, 0.12); box-shadow: 0 0 0 1px rgba(183, 139, 250, 0.22); }
+.target-chip.focused.t2 { border-color: var(--blue); background: rgba(92, 158, 255, 0.12); box-shadow: 0 0 0 1px rgba(92, 158, 255, 0.22); }
+.target-chip.focused.t3 { border-color: var(--emerald); background: rgba(60, 208, 136, 0.12); box-shadow: 0 0 0 1px rgba(60, 208, 136, 0.22); }
+.target-chip.dimmed {
+  opacity: 0.45;
+}
+
+.target-chip-name {
+  font-size: 11px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.target-pin {
+  font-size: 9.5px;
+  color: var(--text-3);
+  padding: 0 3px;
+  border-radius: 3px;
+}
+.target-pin.linked {
+  color: var(--text-2);
+}
+
+/* Composer Reference Mirror */
+.composer-mirror {
+  margin: 0 10px 9px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  background: #131315;
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.composer-mirror-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--text-3);
+}
+.composer-tokens {
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--text-2);
+  word-break: break-word;
+}
+.ref-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 17px;
+  padding: 0 5px;
+  margin: 0 2px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: -1px;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease;
+}
+.ref-token.t1 { background: var(--violet-soft); color: var(--violet); border: 1px solid var(--violet-border); }
+.ref-token.t2 { background: var(--blue-soft); color: var(--blue); border: 1px solid var(--blue-border); }
+.ref-token.t3 { background: var(--emerald-soft); color: var(--emerald); border: 1px solid var(--emerald-border); }
+.ref-token.focused {
+  transform: translateY(-1px);
+  box-shadow: 0 0 0 1.5px currentColor;
+}
+.ref-token.dimmed {
+  opacity: 0.35;
+}
+.ref-token.unpinned {
+  opacity: 0.38;
+  border-style: dashed;
+  text-decoration: line-through;
+}
+
+.target-detail-strip {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+  font-size: 10.5px;
+  color: var(--text-2);
+}
+.target-detail-strip.show {
+  display: flex;
+}
+.target-selector {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mini-link-btn {
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: var(--text-2);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.mini-link-btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+/* Collapsible Change Timeline */
+.timeline-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.timeline-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  text-align: left;
+  transition: background 0.12s ease;
+}
+.timeline-toggle:hover {
+  background: var(--surface-hover);
+}
+.tl-chevron {
+  color: var(--text-3);
+  transition: transform 0.16s ease;
+  display: flex;
+  align-items: center;
+}
+.timeline-card.collapsed .tl-chevron {
+  transform: rotate(-90deg);
+}
+.tl-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.tl-count {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--text-2);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  padding: 0 5px;
+  border-radius: 99px;
+}
+.tl-summary {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.timeline-list {
+  border-top: 1px solid var(--border);
+  padding: 6px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.timeline-card.collapsed .timeline-list {
+  display: none;
+}
+
+.tl-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 7px 6px 4px;
+  border-radius: 6px;
+  width: 100%;
+  text-align: left;
+  transition: background 0.12s ease, opacity 0.14s ease;
+}
+.tl-item:hover {
+  background: var(--surface-hover);
+}
+.tl-item.lit {
+  background: rgba(92, 158, 255, 0.09);
+}
+.tl-item.dimmed {
+  opacity: 0.36;
+}
+
+.tl-rail {
+  flex: 0 0 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: stretch;
+  padding-top: 4px;
+}
+.tl-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--bg);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16);
+  flex: 0 0 auto;
+}
+.tl-line {
+  width: 1.5px;
+  flex: 1 1 auto;
+  background: rgba(255, 255, 255, 0.09);
+  margin-top: 3px;
+  min-height: 14px;
+}
+.tl-item:last-child .tl-line {
+  display: none;
+}
+
+.tl-content {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.tl-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.tl-desc {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tl-time {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-3);
+}
+.tl-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+  flex-wrap: wrap;
+}
+.tl-file {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+}
+
+/* Working Tree File Cards */
+.wt-group {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.wt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.wt-action {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.wt-action:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.wt-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px 7px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  transition: background 0.12s ease, opacity 0.14s ease;
+}
+.wt-file:last-child {
+  border-bottom: none;
+}
+.wt-file:hover {
+  background: var(--surface-hover);
+}
+.wt-file.lit {
+  background: rgba(92, 158, 255, 0.08);
+}
+.wt-file.dimmed {
+  opacity: 0.38;
+}
+
+.stage-btn {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+  border: 1px solid transparent;
+  transition: all 0.12s ease;
+}
+.stage-btn:hover {
+  background: var(--surface-active);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+/* Empty State */
+.empty-state {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 28px 20px;
+  gap: 10px;
+}
+.empty-illus {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+.empty-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.empty-desc {
+  font-size: 11.5px;
+  color: var(--text-2);
+  max-width: 230px;
+  line-height: 1.5;
+}
+.empty-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.btn-primary {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 6px;
+  background: var(--blue-soft);
+  color: var(--blue);
+  border: 1px solid var(--blue-border);
+  font-size: 11.5px;
+  font-weight: 500;
+  transition: background 0.14s ease;
+}
+.btn-primary:hover {
+  background: rgba(92, 158, 255, 0.22);
+}
+.btn-secondary {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-2);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  transition: all 0.14s ease;
+}
+.btn-secondary:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+/* Toast */
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%) translateY(8px);
+  background: rgba(34, 34, 38, 0.96);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: 11px;
+  padding: 5px 11px;
+  border-radius: 99px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  z-index: 60;
+  white-space: nowrap;
+}
+.toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Responsive Compactness for 280px / 370px / 480px */
+@media (max-width: 320px) {
+  .topbar { padding: 0 7px; gap: 4px; }
+  .tabbar { padding: 0 7px; }
+  .tab-btn { padding: 0 8px; font-size: 11.5px; }
+  .tabbar-meta .sync-label { display: none; }
+  .repo-branch-pill { display: none; }
+  .strip-hint { display: none; }
+  .commit-meta { display: none; }
+  .file-dir { display: none; }
+  .tl-summary { display: none; }
+  .detail-body { padding: 10px 8px 16px; }
+  .changes-scroll { padding: 8px; }
+}
+
+@media (min-width: 440px) {
+  .topbar { padding: 0 12px; }
+  .tabbar { padding: 0 12px; }
+  .commit-row { padding-right: 14px; }
+  .detail-body { padding: 14px 14px 22px; }
+  .changes-scroll { padding: 12px 14px; }
+}
+</style>
+</head>
+<body>
+<div class="inspector" id="inspector">
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="repo-wrap">
+      <button class="repo-btn" id="repoBtn" aria-expanded="false" aria-haspopup="listbox" title="切换仓库">
+        <span class="repo-icon">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+            <path d="M2.5 3.8A1.3 1.3 0 0 1 3.8 2.5h2.9l1.4 1.5h4.1a1.3 1.3 0 0 1 1.3 1.3v6.9a1.3 1.3 0 0 1-1.3 1.3H3.8a1.3 1.3 0 0 1-1.3-1.3V3.8Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="repo-name" id="repoName">Cleo-AI-agent</span>
+        <span class="repo-branch-pill" id="repoBranchPill">main</span>
+        <span class="repo-caret">
+          <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+            <path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+      </button>
+      <div class="repo-menu" id="repoMenu" role="listbox"></div>
+    </div>
+
+    <button class="icon-btn" id="searchToggleBtn" title="筛选提交与分支">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+        <circle cx="7.2" cy="7.2" r="4.6" stroke="currentColor" stroke-width="1.4"/>
+        <path d="m10.7 10.7 2.8 2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>
+    </button>
+
+    <button class="icon-btn" id="refreshBtn" title="刷新仓库状态">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+        <path d="M13.2 8a5.2 5.2 0 1 1-1.3-3.45" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        <path d="M12.2 2.3v2.5H9.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
+  </header>
+
+  <!-- Tabs -->
+  <nav class="tabbar" role="tablist">
+    <button class="tab-btn" id="tabChanges" role="tab" aria-selected="false">
+      <span>Changes</span>
+      <span class="tab-badge" id="changesBadge">3</span>
+    </button>
+    <button class="tab-btn active" id="tabGraph" role="tab" aria-selected="true">
+      <span>Git Graph</span>
+    </button>
+    <div class="tabbar-meta" id="syncStatus">
+      <span class="sync-dot"></span>
+      <span class="sync-label">已同步</span>
+    </div>
+  </nav>
+
+  <!-- Main Stage -->
+  <main class="stage">
+    <!-- GIT GRAPH TAB -->
+    <section class="view-panel" id="graphPanel" aria-label="Git Graph">
+      <div class="filter-bar" id="filterBar">
+        <div class="search-box">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="color:var(--text-3);flex:0 0 auto;">
+            <circle cx="7.2" cy="7.2" r="4.6" stroke="currentColor" stroke-width="1.4"/>
+            <path d="m10.7 10.7 2.8 2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+          <input type="text" id="graphSearchInput" placeholder="搜索提交标题、SHA、作者或标签…">
+          <button id="clearSearchBtn" style="display:none;color:var(--text-3);padding:2px;" title="清空">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M3 3l6 6M9 3 3 9" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+        <div class="filter-chips" id="filterChips">
+          <button class="chip-btn active" data-filter="all">全部轨道</button>
+          <button class="chip-btn" data-filter="main">main</button>
+          <button class="chip-btn" data-filter="unmerged">feat/picker</button>
+          <button class="chip-btn" data-filter="targets">含元素引用</button>
+        </div>
+      </div>
+
+      <div class="graph-strip" id="graphStrip">
+        <div class="lane-legend" id="laneLegend"></div>
+        <span class="strip-hint">点击提交聚焦详情</span>
+      </div>
+
+      <div class="graph-scroll" id="graphScroll"></div>
+
+      <!-- Focused Commit Detail View (Returnable Drawer) -->
+      <div class="detail-view" id="commitDetailView" aria-hidden="true"></div>
+    </section>
+
+    <!-- CHANGES TAB -->
+    <section class="view-panel hidden" id="changesPanel" aria-label="Changes">
+      <div class="changes-scroll" id="changesScroll"></div>
+      <!-- Focused Change / Diff Detail View (Returnable Drawer) -->
+      <div class="detail-view" id="changeDetailView" aria-hidden="true"></div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ======================== DATA ======================== */
+  const REPOS = {
+    'Cleo-AI-agent': {
+      name: 'Cleo-AI-agent',
+      branch: 'main',
+      statusText: 'main · 3 项未提交变更',
+      dotColor: '#5c9eff',
+      pageSize: 9,
+      pageStep: 5,
+      targets: [
+        {
+          id: 't1',
+          num: '#1',
+          label: 'PickerTrigger',
+          selector: 'button.picker-trigger[data-el="1"]',
+          refToken: '@#1',
+          pinned: true,
+          color: '#b78bfa',
+          linkedCommit: 'e37c91b'
+        },
+        {
+          id: 't2',
+          num: '#2',
+          label: 'InspectorRail',
+          selector: 'aside.inspector-rail > svg.graph-svg',
+          refToken: '@#2',
+          pinned: true,
+          color: '#5c9eff',
+          linkedCommit: '7d3a510'
+        },
+        {
+          id: 't3',
+          num: '#3',
+          label: 'RefComposer',
+          selector: 'div.composer-input[data-refs]',
+          refToken: '@#3',
+          pinned: true,
+          color: '#3cd088',
+          linkedCommit: '2a19f03'
+        }
+      ],
+      timeline: [
+        {
+          id: 'tl-1',
+          time: '21:08',
+          title: '绑定 #1 页面编号到 Picker 浮层状态',
+          file: 'src/picker/Trigger.tsx',
+          targetIds: ['t1'],
+          commitRef: 'e37c91b',
+          add: 18,
+          del: 4,
+          color: '#b78bfa',
+          note: '点击页面选取按钮时同步广播元素编号 #1，并点亮输入框内对应的 @#1 引用芯片。',
+          hunk: '@@ -24,9 +24,14 @@ export function PickerTrigger({ activeId }) {',
+          diff: [
+            { t: 'ctx', n: 24, s: '  const { focusTarget, pinnedRefs } = useTargetLink();' },
+            { t: 'del', n: 25, s: '  const isLinked = Boolean(activeId);' },
+            { t: 'add', n: 25, s: '  const isLinked = pinnedRefs.includes("#1");' },
+            { t: 'add', n: 26, s: '  const handleFocus = () => focusTarget("t1", { syncComposer: true });' },
+            { t: 'ctx', n: 27, s: '  return (' },
+            { t: 'del', n: 28, s: '    <button className="picker-trigger" onClick={onSelect}>' },
+            { t: 'add', n: 28, s: '    <button className="picker-trigger" data-el="1" onClick={handleFocus}>' },
+            { t: 'add', n: 29, s: '      <Badge index="#1" active={isLinked} />' },
+            { t: 'ctx', n: 30, s: '    </button>' }
+          ]
+        },
+        {
+          id: 'tl-2',
+          time: '21:04',
+          title: '修正 #2 轨道跨页父节点虚线衔接坐标',
+          file: 'src/inspector/GraphRail.tsx',
+          targetIds: ['t2'],
+          commitRef: 'a81efe6',
+          add: 24,
+          del: 7,
+          color: '#5c9eff',
+          note: '当父提交位于未加载的更早历史页时，保持当前轨道垂直延伸并以虚线尾端提示待加载 SHA。',
+          hunk: '@@ -88,8 +88,13 @@ function buildEdgePath(from, to, metrics) {',
+          diff: [
+            { t: 'ctx', n: 88, s: '  if (!to.visible) {' },
+            { t: 'del', n: 89, s: '    return null;' },
+            { t: 'add', n: 89, s: '    const tailY = metrics.bottomY + 14;' },
+            { t: 'add', n: 90, s: '    return { d: `M ${x1} ${y1} L ${x1} ${tailY}`, dashed: true, pending: to.sha };' },
+            { t: 'ctx', n: 91, s: '  }' },
+            { t: 'ctx', n: 92, s: '  const turnY = from.lane > to.lane ? y2 - rowH : y1 + rowH;' }
+          ]
+        },
+        {
+          id: 'tl-3',
+          time: '20:59',
+          title: '支持 #3 输入框 @#ref 芯片反向定位变更',
+          file: 'src/composer/RefInput.tsx',
+          targetIds: ['t3', 't1'],
+          commitRef: 'e37c91b',
+          add: 31,
+          del: 2,
+          color: '#3cd088',
+          note: '在输入框中点击 @#1 / @#2 / @#3 引用标记时，双向高亮对应页面目标与右侧变更时间线。',
+          hunk: '@@ -41,7 +41,12 @@ export function RefToken({ target }) {',
+          diff: [
+            { t: 'ctx', n: 41, s: '  const active = focusedTargetId === target.id;' },
+            { t: 'add', n: 42, s: '  const onClick = () => toggleFocusTarget(target.id);' },
+            { t: 'ctx', n: 43, s: '  return (' },
+            { t: 'del', n: 44, s: '    <span className="ref-token">{target.refToken}</span>' },
+            { t: 'add', n: 44, s: '    <button className={cx("ref-token", active && "focused")} onClick={onClick}>' },
+            { t: 'add', n: 45, s: '      {target.refToken}' },
+            { t: 'add', n: 46, s: '    </button>' },
+            { t: 'ctx', n: 47, s: '  );' }
+          ]
+        },
+        {
+          id: 'tl-4',
+          time: '20:54',
+          title: '建立 #2 与 #3 的聚焦视图返回栈',
+          file: 'src/inspector/useTargetLink.ts',
+          targetIds: ['t2', 't3'],
+          commitRef: '2a19f03',
+          add: 14,
+          del: 5,
+          color: '#a2a2a8',
+          note: '确保从时间线或提交详情返回时保留当前元素聚焦态，不丢失审阅上下文。',
+          hunk: '@@ -12,6 +12,10 @@ export function useTargetLink() {',
+          diff: [
+            { t: 'ctx', n: 12, s: '  const [focusedId, setFocusedId] = useState(null);' },
+            { t: 'add', n: 13, s: '  const [navStack, setNavStack] = useState([]);' },
+            { t: 'del', n: 14, s: '  const reset = () => setFocusedId(null);' },
+            { t: 'add', n: 14, s: '  const popView = () => setNavStack(s => s.slice(0, -1));' }
+          ]
+        }
+      ],
+      workingFiles: [
+        {
+          id: 'wf-1',
+          path: 'src/picker/Trigger.tsx',
+          status: 'M',
+          staged: false,
+          add: 18,
+          del: 4,
+          targetIds: ['t1'],
+          timelineId: 'tl-1'
+        },
+        {
+          id: 'wf-2',
+          path: 'src/inspector/GraphRail.tsx',
+          status: 'M',
+          staged: false,
+          add: 24,
+          del: 7,
+          targetIds: ['t2'],
+          timelineId: 'tl-2'
+        },
+        {
+          id: 'wf-3',
+          path: 'src/composer/RefInput.tsx',
+          status: 'A',
+          staged: false,
+          add: 31,
+          del: 2,
+          targetIds: ['t3', 't1'],
+          timelineId: 'tl-3'
+        }
+      ],
+      commits: [
+        {
+          sha: 'e37c91b',
+          fullSha: 'e37c91b8a42d70f19c53b6e24d810fa723c19b40',
+          lane: 2,
+          color: '#b78bfa',
+          refs: [{ type: 'branch', name: 'feat/picker' }],
+          title: 'feat(picker): bind #1–#3 target refs to composer',
+          message: '为未合并分支 feat/picker 接入元素编号与输入框 @#ref 双向绑定能力。\n支持在 Inspector 中点击目标编号即刻联动高亮关联变更与提交记录。',
+          parents: ['9b41d02'],
+          author: 'Lin Chen',
+          initials: 'LC',
+          avatarBg: 'rgba(183, 139, 250, 0.16)',
+          avatarFg: '#c9a6ff',
+          relTime: '12 分钟前',
+          exactTime: '2026-12-24 20:59',
+          targetIds: ['t1', 't2', 't3'],
+          files: [
+            {
+              path: 'src/picker/Trigger.tsx', status: 'M', add: 18, del: 4,
+              hunk: '@@ -24,6 +24,11 @@ export function PickerTrigger() {',
+              diff: [
+                { t: 'ctx', n: 24, s: '  const { bindComposerRef } = usePickerStore();' },
+                { t: 'del', n: 25, s: '  const handlePick = (el) => selectElement(el);' },
+                { t: 'add', n: 25, s: '  const handlePick = (el, idx) => {' },
+                { t: 'add', n: 26, s: '    selectElement(el, idx);' },
+                { t: 'add', n: 27, s: '    bindComposerRef(`@#${idx}`, el.selector);' },
+                { t: 'add', n: 28, s: '  };' }
+              ]
+            },
+            {
+              path: 'src/composer/RefInput.tsx', status: 'A', add: 26, del: 0,
+              hunk: '@@ -0,0 +1,8 @@',
+              diff: [
+                { t: 'add', n: 1, s: 'export function RefTokenChip({ index, targetId, active }) {' },
+                { t: 'add', n: 2, s: '  return <button data-target={targetId} className="ref-token">@#{index}</button>;' },
+                { t: 'add', n: 3, s: '}' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: '9b41d02',
+          fullSha: '9b41d02c18e6b4f3a11d29e07c538b9104e2a6f1',
+          lane: 2,
+          color: '#b78bfa',
+          refs: [],
+          title: 'feat(picker): render numbered DOM target badges',
+          message: '在页面选取模式下绘制紧凑元素编号徽章 (#1, #2, #3)，为右侧 Inspector 提供稳定的目标锚点。',
+          parents: ['2a19f03'],
+          author: 'Lin Chen',
+          initials: 'LC',
+          avatarBg: 'rgba(183, 139, 250, 0.16)',
+          avatarFg: '#c9a6ff',
+          relTime: '48 分钟前',
+          exactTime: '2026-12-24 20:23',
+          targetIds: ['t1', 't2'],
+          files: [
+            {
+              path: 'src/picker/BadgeOverlay.tsx', status: 'A', add: 42, del: 0,
+              hunk: '@@ -0,0 +1,7 @@',
+              diff: [
+                { t: 'add', n: 1, s: 'export function BadgeOverlay({ targets }) {' },
+                { t: 'add', n: 2, s: '  return targets.map((t, i) => <span key={t.id}>#{i + 1}</span>);' },
+                { t: 'add', n: 3, s: '}' }
+              ]
+            },
+            {
+              path: 'src/picker/styles.css', status: 'M', add: 14, del: 3,
+              hunk: '@@ -12,4 +12,7 @@ .picker-badge {',
+              diff: [
+                { t: 'ctx', n: 12, s: '  font-family: var(--font-mono);' },
+                { t: 'del', n: 13, s: '  border-radius: 2px;' },
+                { t: 'add', n: 13, s: '  border-radius: 4px;' },
+                { t: 'add', n: 14, s: '  box-shadow: 0 2px 8px rgba(0,0,0,0.45);' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: 'a81efe6',
+          fullSha: 'a81efe65d3b290c14f8a71e092b4c3d518f0a214',
+          lane: 0,
+          color: '#5c9eff',
+          refs: [
+            { type: 'head', name: 'HEAD' },
+            { type: 'main', name: 'main' }
+          ],
+          title: 'Merge pull request #314',
+          message: 'Merge pull request #314 from cleo-ai/release/v1.0.4\n\n合入 Release Cleo v1.0.4 分支至主干，包含 macOS 公证签名升级、发布日志与 Inspector 焦点视图修复。',
+          parents: ['7d3a510', 'f90ec4a'],
+          parentLabels: ['第一父提交 · main', '第二父提交 · v1.0.4'],
+          author: 'Maya Wu',
+          initials: 'MW',
+          avatarBg: 'rgba(92, 158, 255, 0.16)',
+          avatarFg: '#8bbcff',
+          relTime: '2 小时前',
+          exactTime: '2026-12-24 19:11',
+          targetIds: ['t2'],
+          files: [
+            {
+              path: 'package.json', status: 'M', add: 1, del: 1,
+              hunk: '@@ -2,4 +2,4 @@',
+              diff: [
+                { t: 'ctx', n: 2, s: '  "name": "cleo-ai-agent",' },
+                { t: 'del', n: 3, s: '  "version": "1.0.3",' },
+                { t: 'add', n: 3, s: '  "version": "1.0.4",' }
+              ]
+            },
+            {
+              path: 'CHANGELOG.md', status: 'M', add: 19, del: 0,
+              hunk: '@@ -1,3 +1,8 @@',
+              diff: [
+                { t: 'add', n: 1, s: '## v1.0.4 (2026-12-24)' },
+                { t: 'add', n: 2, s: '- 强化 Inspector Git Graph 轨道可读性与合并双亲视图' },
+                { t: 'add', n: 3, s: '- 新增跨页父节点衔接与返回式提交详情抽屉' },
+                { t: 'ctx', n: 4, s: '' }
+              ]
+            },
+            {
+              path: 'scripts/notarize.mjs', status: 'M', add: 14, del: 6,
+              hunk: '@@ -18,5 +18,7 @@ async function notarizeApp(appPath) {',
+              diff: [
+                { t: 'del', n: 18, s: '  const retries = 1;' },
+                { t: 'add', n: 18, s: '  const retries = 3;' },
+                { t: 'add', n: 19, s: '  const timeoutMs = 180_000;' },
+                { t: 'ctx', n: 20, s: '  return submitNotary(appPath, { retries, timeoutMs });' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: 'f90ec4a',
+          fullSha: 'f90ec4a7e19b02d6c5a831f4209e7b11c3d8a04f',
+          lane: 1,
+          color: '#3cd088',
+          refs: [{ type: 'tag', name: 'v1.0.4' }],
+          title: 'Release Cleo v1.0.4',
+          message: '标记正式版本 tag v1.0.4。\n完成 macOS arm64 / x64 通用包校验并归档 CHANGELOG。',
+          parents: ['4c8e21a'],
+          author: 'Maya Wu',
+          initials: 'MW',
+          avatarBg: 'rgba(60, 208, 136, 0.16)',
+          avatarFg: '#6ee7b7',
+          relTime: '3 小时前',
+          exactTime: '2026-12-24 18:15',
+          targetIds: [],
+          files: [
+            {
+              path: 'package.json', status: 'M', add: 1, del: 1,
+              hunk: '@@ -2,4 +2,4 @@',
+              diff: [
+                { t: 'del', n: 3, s: '  "version": "1.0.4-rc.1",' },
+                { t: 'add', n: 3, s: '  "version": "1.0.4",' }
+              ]
+            },
+            {
+              path: 'CHANGELOG.md', status: 'M', add: 19, del: 0,
+              hunk: '@@ -1,2 +1,6 @@',
+              diff: [
+                { t: 'add', n: 1, s: '## v1.0.4 (2026-12-24)' },
+                { t: 'add', n: 2, s: '- Inspector 聚焦查看模式与可收起变更时间线' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: '4c8e21a',
+          fullSha: '4c8e21a92d03f8c7a6e14b905c22d7f1a4e0b832',
+          lane: 1,
+          color: '#3cd088',
+          refs: [],
+          title: 'chore(release): update notarization & changelog',
+          message: '提升 macOS Notarization 稳定性，为公证超时增加指数退避重试。',
+          parents: ['2a19f03'],
+          author: 'Maya Wu',
+          initials: 'MW',
+          avatarBg: 'rgba(60, 208, 136, 0.16)',
+          avatarFg: '#6ee7b7',
+          relTime: '5 小时前',
+          exactTime: '2026-12-24 16:04',
+          targetIds: [],
+          files: [
+            {
+              path: 'scripts/notarize.mjs', status: 'M', add: 14, del: 6,
+              hunk: '@@ -16,5 +16,7 @@',
+              diff: [
+                { t: 'ctx', n: 16, s: 'export async function submitNotary(appPath, opts) {' },
+                { t: 'add', n: 17, s: '  logStep("Notarizing Cleo.app bundle...");' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: '7d3a510',
+          fullSha: '7d3a510b8e4f91c2a7d60e35b19c48a20f7e1c63',
+          lane: 0,
+          color: '#5c9eff',
+          refs: [],
+          title: 'fix(inspector): keep focused view state on refresh',
+          message: '刷新仓库状态时保留当前聚焦的提交详情与滚动位置，避免重新渲染导致上下文跳回顶部。',
+          parents: ['2a19f03'],
+          author: 'Kai Zhang',
+          initials: 'KZ',
+          avatarBg: 'rgba(240, 167, 66, 0.16)',
+          avatarFg: '#f5be6b',
+          relTime: '6 小时前',
+          exactTime: '2026-12-24 15:18',
+          targetIds: ['t2'],
+          files: [
+            {
+              path: 'src/inspector/GraphPanel.tsx', status: 'M', add: 16, del: 8,
+              hunk: '@@ -52,6 +52,9 @@ function refreshGraphState() {',
+              diff: [
+                { t: 'add', n: 52, s: '  const prevScroll = scrollRef.current?.scrollTop ?? 0;' },
+                { t: 'ctx', n: 53, s: '  await fetchGitLog();' },
+                { t: 'add', n: 54, s: '  requestAnimationFrame(() => restoreScroll(prevScroll));' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: '2a19f03',
+          fullSha: '2a19f03d7c6a18e4b902f5c11a84d3e76b2c09f5',
+          lane: 0,
+          color: '#5c9eff',
+          refs: [],
+          title: 'feat(changes): collapsible change timeline rail',
+          message: '在 Changes 页签新增可收起的时间线视图，按编辑时序组织目标元素与文件变更记录。',
+          parents: ['d18c44e'],
+          author: 'Lin Chen',
+          initials: 'LC',
+          avatarBg: 'rgba(183, 139, 250, 0.16)',
+          avatarFg: '#c9a6ff',
+          relTime: '昨天 19:40',
+          exactTime: '2026-12-23 19:40',
+          targetIds: ['t3'],
+          files: [
+            {
+              path: 'src/changes/TimelineRail.tsx', status: 'A', add: 68, del: 0,
+              hunk: '@@ -0,0 +1,6 @@',
+              diff: [
+                { t: 'add', n: 1, s: 'export function TimelineRail({ items, collapsed, onToggle }) {' },
+                { t: 'add', n: 2, s: '  return <section className="timeline-card">...</section>;' },
+                { t: 'add', n: 3, s: '}' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: 'd18c44e',
+          fullSha: 'd18c44e2a907b6c1e84f3d52a19c70b4e38f1a29',
+          lane: 0,
+          color: '#5c9eff',
+          refs: [],
+          title: 'Merge pull request #309 from fix/track-bezier',
+          message: '合入 SVG 轨道三次贝塞尔曲线平滑算法，修复窄宽度下分叉与汇合折角生硬问题。',
+          parents: ['6b02a91', '8f51c3d'],
+          parentLabels: ['第一父提交 · main', '第二父提交 · fix/track-bezier'],
+          author: 'Kai Zhang',
+          initials: 'KZ',
+          avatarBg: 'rgba(240, 167, 66, 0.16)',
+          avatarFg: '#f5be6b',
+          relTime: '昨天 16:15',
+          exactTime: '2026-12-23 16:15',
+          targetIds: [],
+          files: [
+            {
+              path: 'src/inspector/railGeometry.ts', status: 'M', add: 35, del: 18,
+              hunk: '@@ -31,5 +31,7 @@ export function cubicLaneJoin(x1, y1, x2, y2) {',
+              diff: [
+                { t: 'del', n: 31, s: '  return `M ${x1} ${y1} L ${x2} ${y2}`;' },
+                { t: 'add', n: 31, s: '  const dy = (y2 - y1) * 0.52;' },
+                { t: 'add', n: 32, s: '  return `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: '8f51c3d',
+          fullSha: '8f51c3d0b5a4e91c7d2f8a36e10b4c97d52a8e11',
+          lane: 1,
+          color: '#f0a742',
+          refs: [],
+          title: 'fix(graph): smooth cubic curves on branch merge',
+          message: '优化分叉与合并曲线控制点比例，并让次轨道颜色贯穿汇合弧段以增强视觉追踪。',
+          parents: ['5c72e18'],
+          author: 'Kai Zhang',
+          initials: 'KZ',
+          avatarBg: 'rgba(240, 167, 66, 0.16)',
+          avatarFg: '#f5be6b',
+          relTime: '昨天 14:22',
+          exactTime: '2026-12-23 14:22',
+          targetIds: [],
+          files: [
+            {
+              path: 'src/inspector/railGeometry.ts', status: 'M', add: 28, del: 14,
+              hunk: '@@ -22,4 +22,6 @@',
+              diff: [
+                { t: 'add', n: 22, s: 'export const LANE_STROKE = 1.9;' },
+                { t: 'ctx', n: 23, s: 'export const NODE_RADIUS = 4.2;' }
+              ]
+            }
+          ]
+        },
+        /* ---------- PAGE 2 (indices 9..13) ---------- */
+        {
+          sha: '6b02a91',
+          fullSha: '6b02a91f4d3c8e72a51b09e4c83d7f2a10e6b54c',
+          lane: 0,
+          color: '#5c9eff',
+          refs: [],
+          title: 'perf(inspector): debounce DOM target highlight',
+          message: '对页面目标元素悬停高亮增加 16ms 节流，降低高频移动时的重排开销。',
+          parents: ['1e90b77'],
+          author: 'Lin Chen',
+          initials: 'LC',
+          avatarBg: 'rgba(183, 139, 250, 0.16)',
+          avatarFg: '#c9a6ff',
+          relTime: '2 天前',
+          exactTime: '2026-12-22 17:30',
+          targetIds: ['t1'],
+          files: [
+            {
+              path: 'src/picker/highlight.ts', status: 'M', add: 11, del: 5,
+              hunk: '@@ -8,4 +8,6 @@',
+              diff: [
+                { t: 'add', n: 8, s: 'let rafId = 0;' },
+                { t: 'ctx', n: 9, s: 'export function scheduleHighlight(node) {' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: '5c72e18',
+          fullSha: '5c72e18a9f0e3b6d2c4a81f70e5b9d3a62c1e840',
+          lane: 1,
+          color: '#f0a742',
+          refs: [],
+          title: 'test(graph): add cross-page parent link fixtures',
+          message: '补充跨页加载历史时的父节点衔接单测，覆盖双轨道同时延伸至下一页的拓扑场景。',
+          parents: ['1e90b77'],
+          author: 'Kai Zhang',
+          initials: 'KZ',
+          avatarBg: 'rgba(240, 167, 66, 0.16)',
+          avatarFg: '#f5be6b',
+          relTime: '2 天前',
+          exactTime: '2026-12-22 15:08',
+          targetIds: [],
+          files: [
+            {
+              path: 'tests/graph/crossPage.spec.ts', status: 'A', add: 54, del: 0,
+              hunk: '@@ -0,0 +1,5 @@',
+              diff: [
+                { t: 'add', n: 1, s: 'test("stitches pending parent edges on page 2 append", () => {' },
+                { t: 'add', n: 2, s: '  expect(edges.filter(e => e.dashed)).toHaveLength(0);' },
+                { t: 'add', n: 3, s: '});' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: '1e90b77',
+          fullSha: '1e90b77c3b8a2f4d9e06c1a75d8b2e4f09a3c612',
+          lane: 0,
+          color: '#5c9eff',
+          refs: [{ type: 'tag', name: 'v1.0.3' }],
+          title: 'Release Cleo v1.0.3',
+          message: '发布 Cleo v1.0.3，包含输入框内联引用标签与多仓库状态同步。',
+          parents: ['b44f120'],
+          author: 'Maya Wu',
+          initials: 'MW',
+          avatarBg: 'rgba(92, 158, 255, 0.16)',
+          avatarFg: '#8bbcff',
+          relTime: '4 天前',
+          exactTime: '2026-12-20 18:45',
+          targetIds: [],
+          files: [
+            {
+              path: 'package.json', status: 'M', add: 1, del: 1,
+              hunk: '@@ -2,3 +2,3 @@',
+              diff: [
+                { t: 'del', n: 3, s: '  "version": "1.0.2",' },
+                { t: 'add', n: 3, s: '  "version": "1.0.3",' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: 'b44f120',
+          fullSha: 'b44f120e7a5d1c8b3f92e40a6d1c8b5e3f72a904',
+          lane: 0,
+          color: '#5c9eff',
+          refs: [],
+          title: 'Merge pull request #298 from feat/ref-tokens',
+          message: '合入输入框内联 @#ref 引用令牌能力。',
+          parents: ['3a70d11', '90e4c2a'],
+          parentLabels: ['第一父提交 · main', '第二父提交 · feat/ref-tokens'],
+          author: 'Maya Wu',
+          initials: 'MW',
+          avatarBg: 'rgba(92, 158, 255, 0.16)',
+          avatarFg: '#8bbcff',
+          relTime: '5 天前',
+          exactTime: '2026-12-19 14:12',
+          targetIds: ['t3'],
+          files: [
+            {
+              path: 'src/composer/tokenParser.ts', status: 'A', add: 48, del: 0,
+              hunk: '@@ -0,0 +1,4 @@',
+              diff: [
+                { t: 'add', n: 1, s: 'export const REF_TOKEN_RE = /@#(\\d+)/g;' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: '90e4c2a',
+          fullSha: '90e4c2ab1d7e4f8c3a50b29e6d1f7c4a83b0e521',
+          lane: 1,
+          color: '#38bdf8',
+          refs: [],
+          title: 'feat(composer): inline @#ref token popover',
+          message: '在输入框输入 @# 时弹出当前页面已拾取元素列表，一键插入关联引用。',
+          parents: ['77c1e90'],
+          author: 'Lin Chen',
+          initials: 'LC',
+          avatarBg: 'rgba(56, 189, 248, 0.16)',
+          avatarFg: '#7dd3fc',
+          relTime: '5 天前',
+          exactTime: '2026-12-19 11:20',
+          targetIds: ['t3'],
+          files: [
+            {
+              path: 'src/composer/RefPopover.tsx', status: 'A', add: 63, del: 0,
+              hunk: '@@ -0,0 +1,4 @@',
+              diff: [
+                { t: 'add', n: 1, s: 'export function RefPopover({ targets, onPick }) { ... }' }
+              ]
+            }
+          ]
+        },
+        /* ---------- PAGE 3 (indices 14..16) ---------- */
+        {
+          sha: '3a70d11',
+          fullSha: '3a70d11f9c2b6e4a8d05f13b7c9e2a4d6f80b135',
+          lane: 0,
+          color: '#5c9eff',
+          refs: [],
+          title: 'refactor(store): unify workspace repo adapter',
+          message: '统一多仓库切换适配器接口，优雅处理空目录与未初始化 Git 工作区状态。',
+          parents: ['77c1e90'],
+          author: 'Kai Zhang',
+          initials: 'KZ',
+          avatarBg: 'rgba(240, 167, 66, 0.16)',
+          avatarFg: '#f5be6b',
+          relTime: '7 天前',
+          exactTime: '2026-12-17 16:05',
+          targetIds: [],
+          files: [
+            {
+              path: 'src/git/repoAdapter.ts', status: 'M', add: 39, del: 27,
+              hunk: '@@ -14,4 +14,6 @@',
+              diff: [
+                { t: 'add', n: 14, s: 'export interface RepoSnapshot { empty: boolean; commits: Commit[]; }' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: '77c1e90',
+          fullSha: '77c1e90d4a8e2b5c1f63d90a7e4b2c8f51d0a639',
+          lane: 0,
+          color: '#5c9eff',
+          refs: [],
+          title: 'feat(git): parse branch heads and annotated tags',
+          message: '解析本地分支 HEAD、未合并分支尖端与附注标签，输出结构化引用元数据。',
+          parents: ['0f4a812'],
+          author: 'Maya Wu',
+          initials: 'MW',
+          avatarBg: 'rgba(92, 158, 255, 0.16)',
+          avatarFg: '#8bbcff',
+          relTime: '9 天前',
+          exactTime: '2026-12-15 10:42',
+          targetIds: [],
+          files: [
+            {
+              path: 'src/git/parseRefs.ts', status: 'A', add: 44, del: 0,
+              hunk: '@@ -0,0 +1,4 @@',
+              diff: [
+                { t: 'add', n: 1, s: 'export function parseDecorations(raw: string) { ... }' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: '0f4a812',
+          fullSha: '0f4a812b6e3c9d1a4f70b82e5c9a3d1f64b0e827',
+          lane: 0,
+          color: '#5c9eff',
+          refs: [],
+          title: 'chore: bootstrap Cleo-AI-agent inspector core',
+          message: '初始化 Cleo-AI-agent 右侧 Inspector 核心模块与深色主题样式系统。',
+          parents: [],
+          author: 'Maya Wu',
+          initials: 'MW',
+          avatarBg: 'rgba(92, 158, 255, 0.16)',
+          avatarFg: '#8bbcff',
+          relTime: '14 天前',
+          exactTime: '2026-12-10 09:30',
+          targetIds: [],
+          files: [
+            {
+              path: 'src/inspector/index.ts', status: 'A', add: 32, del: 0,
+              hunk: '@@ -0,0 +1,3 @@',
+              diff: [
+                { t: 'add', n: 1, s: 'export { InspectorRoot } from "./InspectorRoot";' }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+
+    'cleo-cli': {
+      name: 'cleo-cli',
+      branch: 'main',
+      statusText: 'main · 工作区干净',
+      dotColor: '#3cd088',
+      pageSize: 5,
+      pageStep: 5,
+      targets: [],
+      timeline: [],
+      workingFiles: [],
+      commits: [
+        {
+          sha: '41d8c2e',
+          fullSha: '41d8c2e9a7b4f10c3e82d5a6f91b4c2e80d7a315',
+          lane: 0,
+          color: '#5c9eff',
+          refs: [
+            { type: 'head', name: 'HEAD' },
+            { type: 'main', name: 'main' },
+            { type: 'tag', name: 'v0.9.2' }
+          ],
+          title: 'Merge pull request #88 from fix/stdin-eof',
+          message: '修复管道输入在 EOF 时过早退出导致的输出截断问题，并发布 v0.9.2。',
+          parents: ['b27e10a', '9f3c481'],
+          parentLabels: ['第一父提交 · main', '第二父提交 · fix/stdin-eof'],
+          author: 'Kai Zhang',
+          initials: 'KZ',
+          avatarBg: 'rgba(240, 167, 66, 0.16)',
+          avatarFg: '#f5be6b',
+          relTime: '4 小时前',
+          exactTime: '2026-12-24 17:02',
+          targetIds: [],
+          files: [
+            {
+              path: 'src/io/stdin.ts', status: 'M', add: 12, del: 4,
+              hunk: '@@ -19,4 +19,7 @@',
+              diff: [
+                { t: 'del', n: 19, s: '  process.stdin.once("end", flushNow);' },
+                { t: 'add', n: 19, s: '  process.stdin.once("end", () => drainQueue().then(flushNow));' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: '9f3c481',
+          fullSha: '9f3c481d2e8a5c7b0f14e9a6c3b8d2f71e0a4c59',
+          lane: 1,
+          color: '#3cd088',
+          refs: [],
+          title: 'fix(io): drain buffered chunks before EOF exit',
+          message: '确保 stdout 缓冲区完整刷新后再返回退出码 0。',
+          parents: ['b27e10a'],
+          author: 'Kai Zhang',
+          initials: 'KZ',
+          avatarBg: 'rgba(60, 208, 136, 0.16)',
+          avatarFg: '#6ee7b7',
+          relTime: '6 小时前',
+          exactTime: '2026-12-24 15:10',
+          targetIds: [],
+          files: [
+            {
+              path: 'src/io/stdin.ts', status: 'M', add: 10, del: 3,
+              hunk: '@@ -12,3 +12,5 @@',
+              diff: [
+                { t: 'add', n: 12, s: 'export async function drainQueue() { ... }' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: 'b27e10a',
+          fullSha: 'b27e10a6c4f8e2b9d1a50c7f3e8b2d4a61c9f028',
+          lane: 0,
+          color: '#5c9eff',
+          refs: [],
+          title: 'feat(cli): add --json output for repo status',
+          message: '新增 --json 参数，便于桌面端 Inspector 直接消费分支与工作区摘要。',
+          parents: ['62a0f9d'],
+          author: 'Maya Wu',
+          initials: 'MW',
+          avatarBg: 'rgba(92, 158, 255, 0.16)',
+          avatarFg: '#8bbcff',
+          relTime: '2 天前',
+          exactTime: '2026-12-22 14:25',
+          targetIds: [],
+          files: [
+            {
+              path: 'src/commands/status.ts', status: 'M', add: 27, del: 6,
+              hunk: '@@ -30,3 +30,5 @@',
+              diff: [
+                { t: 'add', n: 30, s: '  if (flags.json) return console.log(JSON.stringify(summary));' }
+              ]
+            }
+          ]
+        },
+        {
+          sha: '62a0f9d',
+          fullSha: '62a0f9dc8e1b4a7f2d90c3e6b1a8f4d20c7e5b91',
+          lane: 0,
+          color: '#5c9eff',
+          refs: [],
+          title: 'chore: initial cleo-cli package scaffold',
+          message: '创建 cleo-cli 基础命令框架。',
+          parents: [],
+          author: 'Maya Wu',
+          initials: 'MW',
+          avatarBg: 'rgba(92, 158, 255, 0.16)',
+          avatarFg: '#8bbcff',
+          relTime: '11 天前',
+          exactTime: '2026-12-13 11:00',
+          targetIds: [],
+          files: [
+            {
+              path: 'src/index.ts', status: 'A', add: 19, del: 0,
+              hunk: '@@ -0,0 +1,3 @@',
+              diff: [
+                { t: 'add', n: 1, s: '#!/usr/bin/env node' }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+
+    'untitled-sandbox': {
+      name: 'untitled-sandbox',
+      branch: '',
+      statusText: '未初始化 Git · 空状态',
+      dotColor: '#6e6e76',
+      empty: true,
+      pageSize: 9,
+      pageStep: 5,
+      targets: [],
+      timeline: [],
+      workingFiles: [],
+      commits: []
+    }
+  };
+
+  /* ======================== STATE ======================== */
+  const state = {
+    repoKey: 'Cleo-AI-agent',
+    activeTab: 'graph', // default Graph
+    loadedCount: { 'Cleo-AI-agent': 9, 'cleo-cli': 5, 'untitled-sandbox': 0 },
+    newlyLoadedShas: new Set(),
+    searchOpen: false,
+    searchQuery: '',
+    graphFilter: 'all', // all | main | unmerged | targets
+    hoveredSha: null,
+    locatedSha: null,
+    // Returnable focus view stacks
+    commitStack: [], // array of sha strings
+    expandedCommitFiles: new Set(),
+    changeDetail: null, // { type: 'timeline'|'file', id }
+    // Changes tab interactive state
+    timelineCollapsed: false,
+    focusedTargetId: null, // 't1' | 't2' | 't3' | null
+    graphMetrics: { pad: 15, step: 16, width: 58 }
+  };
+
+  /* ======================== DOM REFS ======================== */
+  const inspectorEl = document.getElementById('inspector');
+  const repoBtn = document.getElementById('repoBtn');
+  const repoNameEl = document.getElementById('repoName');
+  const repoBranchPill = document.getElementById('repoBranchPill');
+  const repoMenu = document.getElementById('repoMenu');
+  const searchToggleBtn = document.getElementById('searchToggleBtn');
+  const refreshBtn = document.getElementById('refreshBtn');
+  const tabChanges = document.getElementById('tabChanges');
+  const tabGraph = document.getElementById('tabGraph');
+  const changesBadge = document.getElementById('changesBadge');
+  const syncStatus = document.getElementById('syncStatus');
+
+  const graphPanel = document.getElementById('graphPanel');
+  const changesPanel = document.getElementById('changesPanel');
+  const filterBar = document.getElementById('filterBar');
+  const graphSearchInput = document.getElementById('graphSearchInput');
+  const clearSearchBtn = document.getElementById('clearSearchBtn');
+  const filterChips = document.getElementById('filterChips');
+  const graphStrip = document.getElementById('graphStrip');
+  const laneLegend = document.getElementById('laneLegend');
+  const graphScroll = document.getElementById('graphScroll');
+  const commitDetailView = document.getElementById('commitDetailView');
+  const changesScroll = document.getElementById('changesScroll');
+  const changeDetailView = document.getElementById('changeDetailView');
+  const toastEl = document.getElementById('toast');
+
+  /* ======================== HELPERS ======================== */
+  function esc(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function currentRepo() {
+    return REPOS[state.repoKey];
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+  }
+
+  function copyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    } catch (_) {
+      fallbackCopy(text);
+    }
+    showToast('已复制 ' + text);
+  }
+
+  function fallbackCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (_) {}
+    document.body.removeChild(ta);
+  }
+
+  function splitFilePath(p) {
+    const idx = p.lastIndexOf('/');
+    if (idx === -1) return { name: p, dir: '' };
+    return { name: p.slice(idx + 1), dir: p.slice(0, idx) };
+  }
+
+  function getTargetById(repo, id) {
+    return repo.targets.find(t => t.id === id);
+  }
+
+  function updateGraphMetrics() {
+    const w = inspectorEl.clientWidth || 370;
+    const repo = currentRepo();
+    const visible = getVisibleCommits();
+    const maxLane = visible.reduce((m, c) => Math.max(m, c.lane), 0);
+    const lanes = Math.max(maxLane + 1, 1);
+
+    let pad, step;
+    if (w <= 315) {
+      pad = 12;
+      step = 13;
+    } else if (w <= 420) {
+      pad = 15;
+      step = 16;
+    } else {
+      pad = 17;
+      step = 18;
+    }
+    const width = Math.max(36, pad + (lanes - 1) * step + 18);
+    state.graphMetrics = { pad, step, width };
+    inspectorEl.style.setProperty('--graph-w', width + 'px');
+  }
+
+  function laneX(lane) {
+    return state.graphMetrics.pad + lane * state.graphMetrics.step;
+  }
+
+  function getVisibleCommits() {
+    const repo = currentRepo();
+    if (!repo.commits.length) return [];
+    const limit = state.loadedCount[state.repoKey] || repo.pageSize;
+    let list = repo.commits.slice(0, limit);
+
+    if (state.graphFilter === 'main') {
+      list = list.filter(c => c.lane === 0);
+    } else if (state.graphFilter === 'unmerged') {
+      list = list.filter(c => c.lane === 2 || c.refs.some(r => r.name === 'feat/picker'));
+    } else if (state.graphFilter === 'targets') {
+      list = list.filter(c => c.targetIds && c.targetIds.length > 0);
+    }
+
+    const q = state.searchQuery.trim().toLowerCase();
+    if (q) {
+      list = list.filter(c =>
+        c.title.toLowerCase().includes(q) ||
+        c.sha.toLowerCase().includes(q) ||
+        c.author.toLowerCase().includes(q) ||
+        c.refs.some(r => r.name.toLowerCase().includes(q))
+      );
+    }
+    return list;
+  }
+
+  /* ======================== RENDER HEADER & TABS ======================== */
+  function renderChrome() {
+    const repo = currentRepo();
+    repoNameEl.textContent = repo.name;
+    if (repo.branch) {
+      repoBranchPill.style.display = '';
+      repoBranchPill.textContent = repo.branch;
+    } else {
+      repoBranchPill.style.display = 'none';
+    }
+
+    const count = repo.workingFiles.length;
+    changesBadge.textContent = String(count);
+    changesBadge.style.opacity = count ? '1' : '0.55';
+
+    tabChanges.classList.toggle('active', state.activeTab === 'changes');
+    tabChanges.setAttribute('aria-selected', String(state.activeTab === 'changes'));
+    tabGraph.classList.toggle('active', state.activeTab === 'graph');
+    tabGraph.setAttribute('aria-selected', String(state.activeTab === 'graph'));
+
+    graphPanel.classList.toggle('hidden', state.activeTab !== 'graph');
+    changesPanel.classList.toggle('hidden', state.activeTab !== 'changes');
+
+    searchToggleBtn.classList.toggle('active', state.searchOpen && state.activeTab === 'graph');
+    searchToggleBtn.style.visibility = state.activeTab === 'graph' ? 'visible' : 'hidden';
+
+    renderRepoMenu();
+  }
+
+  function renderRepoMenu() {
+    const items = Object.values(REPOS).map(r => {
+      const sel = r.name === state.repoKey;
+      return `
+        <button class="repo-option ${sel ? 'selected' : ''}" data-repo="${esc(r.name)}" role="option" aria-selected="${sel}">
+          <span class="repo-dot" style="background:${r.dotColor}"></span>
+          <span class="repo-option-main">
+            <span class="repo-option-name">
+              <span>${esc(r.name)}</span>
+              ${r.empty ? '<span class="ref-pill target">空仓库</span>' : ''}
+            </span>
+            <span class="repo-option-sub">${esc(r.statusText)}</span>
+          </span>
+          ${sel ? '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" style="color:var(--blue);flex:0 0 auto"><path d="M2.5 6.3 4.8 8.6 9.5 3.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>' : ''}
+        </button>`;
+    }).join('');
+
+    repoMenu.innerHTML = `<div class="repo-menu-label">工作区仓库</div>${items}`;
+  }
+
+  /* ======================== RENDER GIT GRAPH ======================== */
+  function renderGraphLegend() {
+    const repo = currentRepo();
+    if (repo.empty || !repo.commits.length) {
+      graphStrip.style.display = 'none';
+      return;
+    }
+    graphStrip.style.display = 'flex';
+
+    if (repo.name === 'Cleo-AI-agent') {
+      laneLegend.innerHTML = `
+        <button class="legend-item ${state.graphFilter === 'all' ? 'active' : ''}" data-lfilter="all" title="显示全部轨道">
+          <span class="legend-swatch" style="background:var(--blue)"></span><span>main</span>
+        </button>
+        <button class="legend-item ${state.graphFilter === 'unmerged' ? 'active' : ''}" data-lfilter="unmerged" title="筛选未合并分支 feat/picker">
+          <span class="legend-swatch" style="background:var(--violet)"></span><span>feat/picker</span>
+        </button>
+        <span class="legend-item" style="cursor:default">
+          <span class="legend-swatch" style="background:var(--emerald)"></span><span>v1.0.4</span>
+        </span>
+      `;
+    } else {
+      laneLegend.innerHTML = `
+        <span class="legend-item active" style="cursor:default">
+          <span class="legend-swatch" style="background:var(--blue)"></span><span>main</span>
+        </span>
+        <span class="legend-item" style="cursor:default">
+          <span class="legend-swatch" style="background:var(--emerald)"></span><span>v0.9.2</span>
+        </span>
+      `;
+    }
+  }
+
+  function renderGitGraph() {
+    const repo = currentRepo();
+    renderGraphLegend();
+
+    // Empty Repo State
+    if (repo.empty || repo.commits.length === 0) {
+      graphScroll.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-illus">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+              <circle cx="7" cy="6.5" r="2.5" stroke="currentColor" stroke-width="1.6"/>
+              <circle cx="7" cy="17.5" r="2.5" stroke="currentColor" stroke-width="1.6"/>
+              <circle cx="17" cy="11.5" r="2.5" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2"/>
+              <path d="M7 9v6M9.3 7.5c3.2 0 4.5 1.8 5.4 3.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="empty-title">未检测到 Git 提交历史</div>
+          <div class="empty-desc">当前目录 <code>${esc(repo.name)}</code> 尚未初始化仓库。初始化后即可追踪分支轨道与变更时间线。</div>
+          <div class="empty-actions">
+            <button class="btn-primary" id="initRepoBtn">初始化 Git 仓库</button>
+            <button class="btn-secondary" id="jumpMainRepoBtn">切换至 Cleo-AI-agent</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const visible = getVisibleCommits();
+    if (visible.length === 0) {
+      graphScroll.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-title">没有匹配的提交</div>
+          <div class="empty-desc">尝试调整筛选条件或清空搜索关键词。</div>
+          <div class="empty-actions">
+            <button class="btn-secondary" id="resetFilterBtn">重置筛选</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    updateGraphMetrics();
+    const ROW_H = 48;
+    const shaToIdx = new Map();
+    visible.forEach((c, i) => shaToIdx.set(c.sha, i));
+    const allBySha = new Map();
+    repo.commits.forEach(c => allBySha.set(c.sha, c));
+
+    // Determine unloaded cross-page parents
+    const pendingParents = [];
+    const seenPending = new Set();
+    const edges = [];
+
+    visible.forEach((c, idx) => {
+      c.parents.forEach((pSha, pIdx) => {
+        if (shaToIdx.has(pSha)) {
+          const toIdx = shaToIdx.get(pSha);
+          const pCommit = visible[toIdx];
+          const edgeColor = c.lane === pCommit.lane
+            ? c.color
+            : (c.lane > pCommit.lane ? c.color : pCommit.color);
+          edges.push({
+            fromSha: c.sha,
+            toSha: pSha,
+            fromIdx: idx,
+            toIdx,
+            fromLane: c.lane,
+            toLane: pCommit.lane,
+            color: edgeColor,
+            dashed: false,
+            isSecondParent: pIdx === 1
+          });
+        } else {
+          // Cross-page parent (or filtered-out parent)
+          const actualParent = allBySha.get(pSha);
+          const color = actualParent ? (c.lane > actualParent.lane ? c.color : actualParent.color) : c.color;
+          edges.push({
+            fromSha: c.sha,
+            toSha: pSha,
+            fromIdx: idx,
+            toIdx: visible.length,
+            fromLane: c.lane,
+            toLane: c.lane,
+            color,
+            dashed: true
+          });
+          if (!seenPending.has(pSha)) {
+            seenPending.add(pSha);
+            pendingParents.push({ sha: pSha, color });
+          }
+        }
+      });
+    });
+
+    const totalLoaded = state.loadedCount[state.repoKey] || repo.pageSize;
+    const remaining = Math.max(0, repo.commits.length - totalLoaded);
+    const isFiltered = state.graphFilter !== 'all' || state.searchQuery.trim() !== '';
+    const hasPendingTail = edges.some(e => e.dashed);
+    const svgHeight = visible.length * ROW_H + (hasPendingTail ? 24 : 0);
+
+    // Build SVG paths
+    let edgePathsHtml = '';
+    edges.forEach(e => {
+      const x1 = laneX(e.fromLane);
+      const y1 = e.fromIdx * ROW_H + ROW_H / 2;
+      let d = '';
+      if (e.dashed) {
+        const ySolidEnd = visible.length * ROW_H - 4;
+        const yDashEnd = svgHeight - 3;
+        // Solid portion down to list bottom + dashed continuation into load-more zone
+        edgePathsHtml += `<path class="graph-edge" data-from="${e.fromSha}" data-to="${e.toSha}" d="M ${x1} ${y1} L ${x1} ${ySolidEnd}" stroke="${e.color}" stroke-width="1.9" opacity="0.88"/>`;
+        edgePathsHtml += `<path class="graph-edge" data-from="${e.fromSha}" data-to="${e.toSha}" d="M ${x1} ${ySolidEnd} L ${x1} ${yDashEnd}" stroke="${e.color}" stroke-width="1.8" stroke-dasharray="3 3" opacity="0.68"/>`;
+        edgePathsHtml += `<circle cx="${x1}" cy="${yDashEnd}" r="2.2" fill="${e.color}" opacity="0.72"/>`;
+        return;
+      }
+
+      const x2 = laneX(e.toLane);
+      const y2 = e.toIdx * ROW_H + ROW_H / 2;
+
+      if (e.fromLane === e.toLane) {
+        d = `M ${x1} ${y1} L ${x2} ${y2}`;
+      } else if (e.fromLane < e.toLane) {
+        // Branching / merging rightward (e.g. merge commit -> 2nd parent)
+        const turnY = Math.min(y2, y1 + ROW_H);
+        const c1y = y1 + (turnY - y1) * 0.56;
+        const c2y = turnY - (turnY - y1) * 0.52;
+        d = `M ${x1} ${y1} C ${x1} ${c1y}, ${x2} ${c2y}, ${x2} ${turnY}`;
+        if (y2 > turnY) d += ` L ${x2} ${y2}`;
+      } else {
+        // Merging / forking leftward back to lower lane
+        const turnY = Math.max(y1, y2 - ROW_H);
+        const c1y = turnY + (y2 - turnY) * 0.56;
+        const c2y = y2 - (y2 - turnY) * 0.52;
+        d = turnY > y1
+          ? `M ${x1} ${y1} L ${x1} ${turnY} C ${x1} ${c1y}, ${x2} ${c2y}, ${x2} ${y2}`
+          : `M ${x1} ${y1} C ${x1} ${c1y}, ${x2} ${c2y}, ${x2} ${y2}`;
+      }
+
+      edgePathsHtml += `<path class="graph-edge" data-from="${e.fromSha}" data-to="${e.toSha}" d="${d}" stroke="${e.color}" stroke-width="1.95" opacity="0.9"/>`;
+    });
+
+    // Build SVG nodes (on top of edges)
+    let nodesHtml = '';
+    visible.forEach((c, idx) => {
+      const cx = laneX(c.lane);
+      const cy = idx * ROW_H + ROW_H / 2;
+      const isHead = c.refs.some(r => r.type === 'head');
+      const isMerge = c.parents.length > 1;
+      const isUnmergedTip = c.refs.some(r => r.type === 'branch');
+
+      if (isHead) {
+        nodesHtml += `<circle cx="${cx}" cy="${cy}" r="9.2" fill="rgba(92,158,255,0.16)" stroke="rgba(92,158,255,0.45)" stroke-width="1"/>`;
+      } else if (isUnmergedTip) {
+        nodesHtml += `<circle cx="${cx}" cy="${cy}" r="8.2" fill="rgba(183,139,250,0.14)" stroke="rgba(183,139,250,0.36)" stroke-width="1"/>`;
+      }
+
+      if (isMerge) {
+        nodesHtml += `
+          <circle class="graph-node" data-sha="${c.sha}" cx="${cx}" cy="${cy}" r="5.5" fill="#161618" stroke="${c.color}" stroke-width="2"/>
+          <circle cx="${cx}" cy="${cy}" r="2.1" fill="${c.color}"/>`;
+      } else {
+        nodesHtml += `<circle class="graph-node" data-sha="${c.sha}" cx="${cx}" cy="${cy}" r="4.3" fill="${c.color}" stroke="#161618" stroke-width="1.8"/>`;
+      }
+    });
+
+    // Build commit rows
+    const rowsHtml = visible.map(c => {
+      const isHead = c.refs.some(r => r.type === 'head');
+      const justLoaded = state.newlyLoadedShas.has(c.sha);
+      const located = state.locatedSha === c.sha;
+      const refHtml = c.refs.map(r => {
+        const icon = r.type === 'tag'
+          ? '<svg width="8" height="8" viewBox="0 0 12 12" fill="none"><path d="M2 6.2V2.6a.6.6 0 0 1 .6-.6h3.6L10.3 6 6.2 10.1 2 6.2Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>'
+          : '';
+        return `<span class="ref-pill ${r.type}">${icon}${esc(r.name)}</span>`;
+      }).join('');
+
+      const targetTagHtml = (c.targetIds && c.targetIds.length)
+        ? `<span class="ref-pill target" title="关联页面目标">${c.targetIds.map(id => {
+            const t = getTargetById(repo, id);
+            return t ? t.num : '';
+          }).join(' ')}</span>`
+        : '';
+
+      return `
+        <div class="commit-row ${isHead ? 'is-head' : ''} ${justLoaded ? 'just-loaded' : ''} ${located ? 'located-pulse' : ''}" data-sha="${c.sha}" tabindex="0" role="button">
+          <div class="commit-line1">
+            <span class="commit-title">${esc(c.title)}</span>
+            <span class="commit-arrow">
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M4.5 2.5 8 6 4.5 9.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+          </div>
+          <div class="commit-line2">
+            ${refHtml}
+            ${targetTagHtml}
+            <span class="commit-sha">${esc(c.sha)}</span>
+            <span class="commit-meta">· ${esc(c.author)}</span>
+            <span class="commit-time">${esc(c.relTime)}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    // Footer: Load older history (with cross-page parents) OR history end
+    let footerHtml = '';
+    if (!isFiltered && remaining > 0) {
+      const pendingHtml = pendingParents.length
+        ? `<div class="pending-parents-row">
+            <span>跨页父节点:</span>
+            ${pendingParents.map(p => `<span class="pending-sha"><span class="legend-swatch" style="background:${p.color};width:5px;height:5px;"></span>${esc(p.sha)}</span>`).join('')}
+          </div>`
+        : '';
+      footerHtml = `
+        <div class="load-more-wrap">
+          ${pendingHtml}
+          <button class="load-more-btn" id="loadMoreBtn">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M8 3.2v9.6M4.4 9.2 8 12.8l3.6-3.6" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>加载更早历史（剩余 ${remaining} 条）</span>
+          </button>
+        </div>
+      `;
+    } else if (!isFiltered) {
+      const rootSha = repo.commits[repo.commits.length - 1].sha;
+      footerHtml = `
+        <div class="history-end">
+          <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="3" stroke="currentColor" stroke-width="1.3"/></svg>
+          <span>已加载全部 ${repo.commits.length} 条提交 · 根提交 ${esc(rootSha)}</span>
+        </div>
+      `;
+    } else {
+      footerHtml = `
+        <div class="history-end">
+          <span>筛选结果：${visible.length} 条提交</span>
+          <button class="mini-link-btn" id="resetFilterBtn">显示全部</button>
+        </div>
+      `;
+    }
+
+    graphScroll.innerHTML = `
+      <div class="graph-canvas">
+        <svg class="graph-svg" width="${state.graphMetrics.width}" height="${svgHeight}" viewBox="0 0 ${state.graphMetrics.width} ${svgHeight}">
+          <g class="edges-layer">${edgePathsHtml}</g>
+          <g class="nodes-layer">${nodesHtml}</g>
+        </svg>
+        <div class="commit-rows">${rowsHtml}</div>
+        ${footerHtml}
+      </div>
+    `;
+
+    // Clear one-shot highlight flags after paint
+    if (state.newlyLoadedShas.size) {
+      setTimeout(() => state.newlyLoadedShas.clear(), 1200);
+    }
+    if (state.locatedSha) {
+      const targetRow = graphScroll.querySelector(`.commit-row[data-sha="${state.locatedSha}"]`);
+      if (targetRow) {
+        targetRow.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+      setTimeout(() => { state.locatedSha = null; }, 1400);
+    }
+  }
+
+  function applyGraphHover(sha) {
+    const svg = graphScroll.querySelector('.graph-svg');
+    if (!svg) return;
+    const edges = svg.querySelectorAll('.graph-edge');
+    const rows = graphScroll.querySelectorAll('.commit-row');
+    rows.forEach(r => r.classList.remove('is-parent-lit'));
+
+    if (!sha) {
+      edges.forEach(el => {
+        el.classList.remove('lit', 'dimmed');
+      });
+      return;
+    }
+
+    const parentShas = new Set();
+    edges.forEach(el => {
+      const from = el.getAttribute('data-from');
+      const to = el.getAttribute('data-to');
+      if (from === sha) {
+        el.classList.add('lit');
+        el.classList.remove('dimmed');
+        parentShas.add(to);
+      } else {
+        el.classList.add('dimmed');
+        el.classList.remove('lit');
+      }
+    });
+
+    parentShas.forEach(pSha => {
+      const row = graphScroll.querySelector(`.commit-row[data-sha="${pSha}"]`);
+      if (row) row.classList.add('is-parent-lit');
+    });
+  }
+
+  /* ======================== FOCUSED COMMIT DETAIL VIEW (DIRECTION C) ======================== */
+  function openCommitDetail(sha, pushStack = true) {
+    const repo = currentRepo();
+    const idx = repo.commits.findIndex(c => c.sha === sha);
+    if (idx === -1) return;
+
+    // Auto-expand loaded pages if jumping to an older parent commit
+    const currentLoaded = state.loadedCount[state.repoKey] || repo.pageSize;
+    if (idx >= currentLoaded) {
+      state.loadedCount[state.repoKey] = Math.min(repo.commits.length, idx + 3);
+      renderGitGraph();
+    }
+
+    if (pushStack) {
+      if (state.commitStack[state.commitStack.length - 1] !== sha) {
+        state.commitStack.push(sha);
+      }
+    } else {
+      state.commitStack = [sha];
+    }
+
+    // Expand first file diff by default for immediate focus
+    const commit = repo.commits[idx];
+    state.expandedCommitFiles.clear();
+    if (commit.files && commit.files.length) {
+      state.expandedCommitFiles.add(commit.sha + ':' + commit.files[0].path);
+    }
+
+    renderCommitDetail();
+  }
+
+  function closeCommitDetail() {
+    state.commitStack = [];
+    commitDetailView.classList.remove('open');
+    commitDetailView.setAttribute('aria-hidden', 'true');
+  }
+
+  function stepBackCommitDetail() {
+    if (state.commitStack.length > 1) {
+      state.commitStack.pop();
+      const prevSha = state.commitStack[state.commitStack.length - 1];
+      const repo = currentRepo();
+      const commit = repo.commits.find(c => c.sha === prevSha);
+      state.expandedCommitFiles.clear();
+      if (commit && commit.files && commit.files.length) {
+        state.expandedCommitFiles.add(commit.sha + ':' + commit.files[0].path);
+      }
+      renderCommitDetail();
+    } else {
+      closeCommitDetail();
+    }
+  }
+
+  function renderCommitDetail() {
+    if (!state.commitStack.length) {
+      closeCommitDetail();
+      return;
+    }
+
+    const repo = currentRepo();
+    const sha = state.commitStack[state.commitStack.length - 1];
+    const idx = repo.commits.findIndex(c => c.sha === sha);
+    const c = repo.commits[idx];
+    if (!c) {
+      closeCommitDetail();
+      return;
+    }
+
+    const hasPrev = idx > 0;
+    const hasNext = idx < repo.commits.length - 1;
+    const backLabel = state.commitStack.length > 1
+      ? `返回 ${state.commitStack[state.commitStack.length - 2]}`
+      : '返回轨道';
+
+    const refPills = c.refs.map(r => `<span class="ref-pill ${r.type}">${esc(r.name)}</span>`).join('');
+    const mergePill = c.parents.length > 1
+      ? `<span class="ref-pill target">合并双亲 (${c.parents.length})</span>`
+      : '';
+
+    // Parents card
+    const parentsHtml = c.parents.length ? `
+      <div class="card">
+        <div class="section-head">
+          <span class="section-head-left">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="4.5" cy="4" r="2" stroke="currentColor" stroke-width="1.35"/><circle cx="11.5" cy="4" r="2" stroke="currentColor" stroke-width="1.35"/><circle cx="8" cy="12" r="2" stroke="currentColor" stroke-width="1.35"/><path d="M4.5 6c0 2.4 3.5 2.4 3.5 4M11.5 6c0 2.4-3.5 2.4-3.5 4" stroke="currentColor" stroke-width="1.35"/></svg>
+            <span>父提交引用</span>
+          </span>
+          <span style="font-size:10px;color:var(--text-3)">点击跳转</span>
+        </div>
+        <div class="parent-list">
+          ${c.parents.map((pSha, pIdx) => {
+            const pCommit = repo.commits.find(x => x.sha === pSha);
+            const pLabel = (c.parentLabels && c.parentLabels[pIdx]) || (c.parents.length > 1 ? `父提交 #${pIdx + 1}` : '父提交');
+            const pLoaded = repo.commits.findIndex(x => x.sha === pSha) < (state.loadedCount[state.repoKey] || repo.pageSize);
+            return `
+              <button class="parent-item" data-jump-sha="${esc(pSha)}">
+                <span class="legend-swatch" style="background:${pCommit ? pCommit.color : '#a2a2a8'}"></span>
+                <span class="commit-sha" style="color:var(--text)">${esc(pSha)}</span>
+                <span class="parent-badge">${esc(pLabel)}${!pLoaded ? ' · 跨页' : ''}</span>
+                <span class="parent-title">${esc(pCommit ? pCommit.title : '')}</span>
+                <svg width="11" height="11" viewBox="0 0 12 12" fill="none" style="color:var(--text-3);flex:0 0 auto"><path d="M4.5 2.5 8 6 4.5 9.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>`;
+          }).join('')}
+        </div>
+      </div>
+    ` : `
+      <div class="card card-pad" style="font-size:11px;color:var(--text-3);display:flex;align-items:center;gap:6px;">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="3" stroke="currentColor" stroke-width="1.3"/></svg>
+        <span>根提交（无父节点）</span>
+      </div>
+    `;
+
+    // Linked Targets <-> Composer Refs Card
+    const linkedTargets = (c.targetIds || []).map(id => getTargetById(repo, id)).filter(Boolean);
+    const targetsHtml = linkedTargets.length ? `
+      <div class="card">
+        <div class="section-head">
+          <span class="section-head-left">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5" stroke="currentColor" stroke-width="1.35"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>
+            <span>关联目标与输入框引用</span>
+          </span>
+          <span style="font-size:10px;color:var(--text-3)">跳转 Changes</span>
+        </div>
+        <div class="linked-targets-list">
+          ${linkedTargets.map(t => `
+            <button class="linked-target-row" data-jump-target="${t.id}">
+              <span class="el-badge ${t.id}">${esc(t.num)}</span>
+              <span style="font-size:11px;font-weight:500;color:var(--text);white-space:nowrap">${esc(t.label)}</span>
+              <span style="color:var(--text-3);font-size:10px;">↔</span>
+              <span class="ref-token ${t.id}" style="margin:0;pointer-events:none">${esc(t.refToken)}</span>
+              <span style="margin-left:auto;font-size:10px;color:var(--text-3)">查看变更</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    ` : '';
+
+    // Files & Expandable Diffs Card
+    const totalAdd = c.files.reduce((s, f) => s + f.add, 0);
+    const totalDel = c.files.reduce((s, f) => s + f.del, 0);
+    const filesHtml = `
+      <div class="card">
+        <div class="section-head">
+          <span class="section-head-left">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M4 2.5h5.2L12.5 5.8v7.7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><path d="M9 2.5v3.5h3.5" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>
+            <span>变更文件 (${c.files.length})</span>
+          </span>
+          <span class="diff-stat">
+            <span class="stat-add">+${totalAdd}</span>
+            <span class="stat-del">-${totalDel}</span>
+          </span>
+        </div>
+        <div>
+          ${c.files.map(f => {
+            const key = c.sha + ':' + f.path;
+            const isOpen = state.expandedCommitFiles.has(key);
+            const parts = splitFilePath(f.path);
+            const diffLines = (f.diff || []).map(l => `
+              <div class="diff-line ${l.t}">
+                <span class="diff-ln">${l.n}</span>
+                <span>${l.t === 'add' ? '+' : l.t === 'del' ? '-' : ' '} ${esc(l.s)}</span>
+              </div>`).join('');
+            return `
+              <div class="file-row-wrap">
+                <button class="file-row" data-toggle-file="${esc(key)}">
+                  <svg width="10" height="10" viewBox="0 0 12 12" fill="none" style="color:var(--text-3);flex:0 0 auto;transform:rotate(${isOpen ? '90deg' : '0deg'});transition:transform 0.14s ease">
+                    <path d="M4.2 2.8 7.8 6 4.2 9.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                  <span class="status-tag ${f.status}">${f.status}</span>
+                  <span class="file-path-box">
+                    <span class="file-name">${esc(parts.name)}</span>
+                    ${parts.dir ? `<span class="file-dir">${esc(parts.dir)}</span>` : ''}
+                  </span>
+                  <span class="diff-stat">
+                    ${f.add ? `<span class="stat-add">+${f.add}</span>` : ''}
+                    ${f.del ? `<span class="stat-del">-${f.del}</span>` : ''}
+                  </span>
+                </button>
+                <div class="diff-box ${isOpen ? 'open' : ''}">
+                  <div class="diff-hunk">${esc(f.hunk || '@@ -1,4 +1,4 @@')}</div>
+                  ${diffLines}
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
+    commitDetailView.innerHTML = `
+      <div class="detail-nav">
+        <button class="back-btn" id="detailBackBtn">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M7.5 2.5 4 6l3.5 3.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>${esc(backLabel)}</span>
+        </button>
+        <button class="detail-sha-copy" id="copyShaBtn" data-copy="${esc(c.sha)}" title="复制短 SHA (${esc(c.fullSha)})">
+          <span class="legend-swatch" style="background:${c.color};width:6px;height:6px;"></span>
+          <span>${esc(c.sha)}</span>
+          <svg width="10" height="10" viewBox="0 0 14 14" fill="none"><rect x="4.5" y="4.5" width="7" height="7" rx="1.2" stroke="currentColor" stroke-width="1.3"/><path d="M9.5 4.5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v5.5a1 1 0 0 0 1 1h1.5" stroke="currentColor" stroke-width="1.3"/></svg>
+        </button>
+        <div class="detail-nav-actions">
+          <button class="icon-btn" id="locateInGraphBtn" title="在轨道中定位此提交">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="4.5" stroke="currentColor" stroke-width="1.35"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>
+          </button>
+          <button class="icon-btn" id="prevCommitBtn" ${hasPrev ? '' : 'disabled style="opacity:0.3;pointer-events:none"'} title="较新提交">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M3 7.5 6 4.5l3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="icon-btn" id="nextCommitBtn" ${hasNext ? '' : 'disabled style="opacity:0.3;pointer-events:none"'} title="较早提交">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M3 4.5 6 7.5l3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="detail-body">
+        <div class="card card-pad">
+          ${(refPills || mergePill) ? `<div class="detail-refs">${refPills}${mergePill}</div>` : ''}
+          <div class="detail-title">${esc(c.title)}</div>
+          <div class="detail-msg">${esc(c.message)}</div>
+          <div class="author-row">
+            <span class="avatar" style="background:${c.avatarBg};color:${c.avatarFg}">${esc(c.initials)}</span>
+            <div class="author-info">
+              <div class="author-name">${esc(c.author)}</div>
+              <div class="author-time">${esc(c.relTime)} · ${esc(c.exactTime)}</div>
+            </div>
+          </div>
+        </div>
+        ${parentsHtml}
+        ${targetsHtml}
+        ${filesHtml}
+      </div>
+    `;
+
+    commitDetailView.classList.add('open');
+    commitDetailView.setAttribute('aria-hidden', 'false');
+  }
+
+  /* ======================== RENDER CHANGES TAB (DIRECTION C) ======================== */
+  function renderChangesTab() {
+    const repo = currentRepo();
+
+    if (repo.empty) {
+      changesScroll.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-illus">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <path d="M5 7h14M5 12h9M5 17h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+              <circle cx="18" cy="16" r="3" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.5 2"/>
+            </svg>
+          </div>
+          <div class="empty-title">暂无工作区变更</div>
+          <div class="empty-desc">当前目录尚未初始化 Git，暂无可追踪的变更时间线或元素引用关联。</div>
+          <div class="empty-actions">
+            <button class="btn-primary" id="initRepoBtnChanges">初始化 Git 仓库</button>
+            <button class="btn-secondary" id="jumpMainRepoBtnChanges">切换至 Cleo-AI-agent</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (!repo.workingFiles.length && !repo.timeline.length) {
+      changesScroll.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-illus" style="color:var(--emerald)">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <path d="m5.5 12.5 4.2 4.2 8.8-9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="empty-title">工作区干净</div>
+          <div class="empty-desc">${esc(repo.name)} 当前分支 ${esc(repo.branch)} 没有未提交变更。可切换至 Git Graph 查看提交历史。</div>
+          <div class="empty-actions">
+            <button class="btn-secondary" id="goGraphBtn">查看 Git Graph</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const focusId = state.focusedTargetId;
+    const focusedTarget = focusId ? getTargetById(repo, focusId) : null;
+    const pinnedCount = repo.targets.filter(t => t.pinned).length;
+
+    // 1. Target <-> Composer Reference Association Card
+    const targetsPanelHtml = `
+      <div class="target-panel">
+        <div class="target-head">
+          <span class="target-head-title">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="color:var(--blue)">
+              <circle cx="8" cy="8" r="5" stroke="currentColor" stroke-width="1.4"/>
+              <circle cx="8" cy="8" r="1.6" fill="currentColor"/>
+              <path d="M8 1.4v2M8 12.6v2M1.4 8h2M12.6 8h2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+            </svg>
+            <span>页面目标 ↔ 输入框引用</span>
+          </span>
+          ${focusId
+            ? `<button class="clear-focus-btn" id="clearTargetFocusBtn">聚焦 ${esc(focusedTarget.num)} · 清除</button>`
+            : `<span style="font-size:10px;color:var(--text-3)">${pinnedCount}/${repo.targets.length} 已引用</span>`}
+        </div>
+
+        <div class="target-grid">
+          ${repo.targets.map(t => {
+            const isFocused = focusId === t.id;
+            const isDimmed = focusId && !isFocused;
+            return `
+              <button class="target-chip ${t.id} ${isFocused ? 'focused' : ''} ${isDimmed ? 'dimmed' : ''}" data-focus-target="${t.id}" title="${esc(t.selector)}">
+                <span class="el-badge ${t.id}">${esc(t.num)}</span>
+                <span class="target-chip-name">${esc(t.label)}</span>
+              </button>`;
+          }).join('')}
+        </div>
+
+        <div class="composer-mirror">
+          <div class="composer-mirror-head">
+            <span>输入框引用对应</span>
+            <span>点击编号联动高亮</span>
+          </div>
+          <div class="composer-tokens">
+            修复${renderRefToken(repo.targets[0], focusId)}选取后${renderRefToken(repo.targets[1], focusId)}轨道衔接，并同步${renderRefToken(repo.targets[2], focusId)}聚焦态
+          </div>
+        </div>
+
+        <div class="target-detail-strip ${focusedTarget ? 'show' : ''}">
+          ${focusedTarget ? `
+            <span class="target-selector" title="${esc(focusedTarget.selector)}">${esc(focusedTarget.num)} ${esc(focusedTarget.selector)}</span>
+            <div style="display:flex;align-items:center;gap:4px;flex:0 0 auto;">
+              <button class="mini-link-btn" data-toggle-pin="${focusedTarget.id}">${focusedTarget.pinned ? '取消引用' : '加入引用'}</button>
+              <button class="mini-link-btn" data-open-commit="${focusedTarget.linkedCommit}">${esc(focusedTarget.linkedCommit)}</button>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+
+    // 2. Collapsible Change Timeline
+    const timelineItemsHtml = repo.timeline.map(item => {
+      const matched = !focusId || item.targetIds.includes(focusId);
+      const isLit = Boolean(focusId && item.targetIds.includes(focusId));
+      const badges = item.targetIds.map(tid => {
+        const t = getTargetById(repo, tid);
+        return t ? `<span class="el-badge ${t.id}" style="height:14px;font-size:9px;min-width:16px;">${esc(t.num)}</span>` : '';
+      }).join('');
+      return `
+        <button class="tl-item ${isLit ? 'lit' : ''} ${!matched ? 'dimmed' : ''}" data-open-timeline="${item.id}">
+          <div class="tl-rail">
+            <span class="tl-dot" style="background:${item.color}"></span>
+            <span class="tl-line"></span>
+          </div>
+          <div class="tl-content">
+            <div class="tl-top">
+              <span class="tl-desc">${esc(item.title)}</span>
+              <span class="tl-time">${esc(item.time)}</span>
+            </div>
+            <div class="tl-sub">
+              ${badges}
+              <span class="tl-file">${esc(splitFilePath(item.file).name)}</span>
+              <span class="diff-stat" style="margin-left:auto">
+                <span class="stat-add">+${item.add}</span>
+                <span class="stat-del">-${item.del}</span>
+              </span>
+            </div>
+          </div>
+        </button>`;
+    }).join('');
+
+    const timelineHtml = `
+      <div class="timeline-card ${state.timelineCollapsed ? 'collapsed' : ''}" id="timelineCard">
+        <button class="timeline-toggle" id="timelineToggleBtn" aria-expanded="${!state.timelineCollapsed}">
+          <span class="tl-chevron">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="color:var(--text-2);flex:0 0 auto"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.35"/><path d="M8 5v3.2l2.2 1.3" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="tl-title">变更时间线</span>
+          <span class="tl-count">${repo.timeline.length} 步</span>
+          <span class="tl-summary">${state.timelineCollapsed ? '已收起 · 点击展开' : '20:54–21:08'}</span>
+        </button>
+        <div class="timeline-list">
+          ${timelineItemsHtml}
+        </div>
+      </div>
+    `;
+
+    // 3. Working Tree Files (Staged + Unstaged)
+    const stagedFiles = repo.workingFiles.filter(f => f.staged);
+    const unstagedFiles = repo.workingFiles.filter(f => !f.staged);
+
+    const renderFileGroup = (title, files, isStaged) => {
+      if (!files.length) return '';
+      return `
+        <div class="wt-group">
+          <div class="wt-head">
+            <span>${title} (${files.length})</span>
+            <button class="wt-action" data-stage-all="${isStaged ? 'unstage' : 'stage'}">${isStaged ? '全部取消' : '全部暂存'}</button>
+          </div>
+          <div>
+            ${files.map(f => {
+              const parts = splitFilePath(f.path);
+              const matched = !focusId || f.targetIds.includes(focusId);
+              const isLit = Boolean(focusId && f.targetIds.includes(focusId));
+              const badges = f.targetIds.map(tid => {
+                const t = getTargetById(repo, tid);
+                return t ? `<span class="el-badge ${t.id}" style="height:14px;font-size:9px;min-width:16px;">${esc(t.num)}</span>` : '';
+              }).join('');
+              return `
+                <div class="wt-file ${isLit ? 'lit' : ''} ${!matched ? 'dimmed' : ''}" data-open-wtfile="${f.id}">
+                  <span class="status-tag ${f.status}">${f.status}</span>
+                  <span class="file-path-box">
+                    <span class="file-name">${esc(parts.name)}</span>
+                    ${parts.dir ? `<span class="file-dir">${esc(parts.dir)}</span>` : ''}
+                  </span>
+                  ${badges}
+                  <span class="diff-stat">
+                    <span class="stat-add">+${f.add}</span>
+                    <span class="stat-del">-${f.del}</span>
+                  </span>
+                  <button class="stage-btn" data-toggle-stage="${f.id}" title="${isStaged ? '取消暂存' : '暂存更改'}">
+                    ${isStaged
+                      ? '<svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M2.5 6h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>'
+                      : '<svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M6 2.5v7M2.5 6h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>'}
+                  </button>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    };
+
+    changesScroll.innerHTML =
+      targetsPanelHtml +
+      timelineHtml +
+      renderFileGroup('已暂存更改', stagedFiles, true) +
+      renderFileGroup('未暂存更改', unstagedFiles, false);
+  }
+
+  function renderRefToken(t, focusId) {
+    if (!t) return '';
+    const isFocused = focusId === t.id;
+    const isDimmed = focusId && !isFocused;
+    return `<button class="ref-token ${t.id} ${isFocused ? 'focused' : ''} ${isDimmed ? 'dimmed' : ''} ${!t.pinned ? 'unpinned' : ''}" data-focus-target="${t.id}" title="点击聚焦页面目标 ${esc(t.num)} ${esc(t.label)}">${esc(t.refToken)}</button>`;
+  }
+
+  /* ======================== FOCUSED CHANGE / TIMELINE DETAIL VIEW ======================== */
+  function openChangeDetail(timelineId, fileId) {
+    state.changeDetail = { timelineId, fileId };
+    renderChangeDetail();
+  }
+
+  function closeChangeDetail() {
+    state.changeDetail = null;
+    changeDetailView.classList.remove('open');
+    changeDetailView.setAttribute('aria-hidden', 'true');
+  }
+
+  function renderChangeDetail() {
+    if (!state.changeDetail) {
+      closeChangeDetail();
+      return;
+    }
+    const repo = currentRepo();
+    const tl = repo.timeline.find(t => t.id === state.changeDetail.timelineId) || repo.timeline[0];
+    const wf = state.changeDetail.fileId
+      ? repo.workingFiles.find(f => f.id === state.changeDetail.fileId)
+      : repo.workingFiles.find(f => f.timelineId === tl.id);
+    if (!tl) {
+      closeChangeDetail();
+      return;
+    }
+
+    const targets = tl.targetIds.map(id => getTargetById(repo, id)).filter(Boolean);
+    const diffLines = tl.diff.map(l => `
+      <div class="diff-line ${l.t}">
+        <span class="diff-ln">${l.n}</span>
+        <span>${l.t === 'add' ? '+' : l.t === 'del' ? '-' : ' '} ${esc(l.s)}</span>
+      </div>`).join('');
+
+    changeDetailView.innerHTML = `
+      <div class="detail-nav">
+        <button class="back-btn" id="changeDetailBackBtn">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M7.5 2.5 4 6l3.5 3.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>返回变更</span>
+        </button>
+        <span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);margin-left:2px;">${esc(tl.time)}</span>
+        <div class="detail-nav-actions">
+          ${wf ? `<button class="mini-link-btn" id="detailStageToggleBtn" data-wf="${wf.id}">${wf.staged ? '取消暂存' : '暂存文件'}</button>` : ''}
+        </div>
+      </div>
+
+      <div class="detail-body">
+        <div class="card card-pad">
+          <div class="detail-title">${esc(tl.title)}</div>
+          <div class="detail-msg">${esc(tl.note)}</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-top:9px;padding-top:8px;border-top:1px solid var(--border);font-size:10.5px;color:var(--text-2);">
+            <span style="font-family:var(--font-mono)">${esc(tl.file)}</span>
+            <span class="diff-stat"><span class="stat-add">+${tl.add}</span><span class="stat-del">-${tl.del}</span></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <span class="section-head-left">
+              <span>关联目标与基准提交</span>
+            </span>
+          </div>
+          <div class="linked-targets-list">
+            ${targets.map(t => `
+              <button class="linked-target-row" data-focus-from-detail="${t.id}">
+                <span class="el-badge ${t.id}">${esc(t.num)}</span>
+                <span style="font-size:11px;font-weight:500;color:var(--text)">${esc(t.label)}</span>
+                <span style="color:var(--text-3);font-size:10px;">↔</span>
+                <span class="ref-token ${t.id}" style="margin:0;pointer-events:none">${esc(t.refToken)}</span>
+                <span style="margin-left:auto;font-size:10px;color:var(--text-3)">聚焦高亮</span>
+              </button>`).join('')}
+            <button class="linked-target-row" data-open-commit="${esc(tl.commitRef)}">
+              <span class="legend-swatch" style="background:var(--violet)"></span>
+              <span style="font-size:11px;color:var(--text-2)">关联提交</span>
+              <span class="commit-sha" style="color:var(--text)">${esc(tl.commitRef)}</span>
+              <span style="margin-left:auto;font-size:10px;color:var(--blue)">在 Git Graph 查看 →</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <span class="section-head-left"><span>变更差异</span></span>
+            <span class="diff-stat"><span class="stat-add">+${tl.add}</span><span class="stat-del">-${tl.del}</span></span>
+          </div>
+          <div class="diff-box open" style="border-top:none;">
+            <div class="diff-hunk">${esc(tl.hunk)}</div>
+            ${diffLines}
+          </div>
+        </div>
+      </div>
+    `;
+
+    changeDetailView.classList.add('open');
+    changeDetailView.setAttribute('aria-hidden', 'false');
+  }
+
+  /* ======================== ACTIONS ======================== */
+  function switchRepo(repoKey) {
+    if (!REPOS[repoKey]) return;
+    state.repoKey = repoKey;
+    state.graphFilter = 'all';
+    state.searchQuery = '';
+    graphSearchInput.value = '';
+    clearSearchBtn.style.display = 'none';
+    state.focusedTargetId = null;
+    state.commitStack = [];
+    state.changeDetail = null;
+    closeCommitDetail();
+    closeChangeDetail();
+    syncFilterChipUI();
+    closeRepoMenu();
+    renderAll();
+    showToast('已切换仓库 ' + repoKey);
+  }
+
+  function initEmptyRepo() {
+    const repo = REPOS['untitled-sandbox'];
+    if (!repo.empty) return;
+    repo.empty = false;
+    repo.branch = 'main';
+    repo.statusText = 'main · 刚初始化';
+    repo.dotColor = '#5c9eff';
+    repo.commits = [
+      {
+        sha: 'c01a001',
+        fullSha: 'c01a0019f4e2d8c7a3b10e5f9c2d4a6b8e01f3a2',
+        lane: 0,
+        color: '#5c9eff',
+        refs: [
+          { type: 'head', name: 'HEAD' },
+          { type: 'main', name: 'main' }
+        ],
+        title: 'chore: initial commit',
+        message: '通过 Cleo Inspector 初始化本地 Git 仓库并创建默认主分支 main。',
+        parents: [],
+        author: 'You',
+        initials: 'YO',
+        avatarBg: 'rgba(92, 158, 255, 0.16)',
+        avatarFg: '#8bbcff',
+        relTime: '刚刚',
+        exactTime: '2026-12-24 21:11',
+        targetIds: [],
+        files: [
+          {
+            path: 'README.md', status: 'A', add: 3, del: 0,
+            hunk: '@@ -0,0 +1,3 @@',
+            diff: [
+              { t: 'add', n: 1, s: '# untitled-sandbox' },
+              { t: 'add', n: 2, s: '' },
+              { t: 'add', n: 3, s: 'Initialized in Cleo workspace.' }
+            ]
+          }
+        ]
+      }
+    ];
+    state.loadedCount['untitled-sandbox'] = 5;
+    renderAll();
+    showToast('已初始化 Git 仓库 · main');
+  }
+
+  function openRepoMenu() {
+    repoMenu.classList.add('open');
+    repoBtn.setAttribute('aria-expanded', 'true');
+  }
+  function closeRepoMenu() {
+    repoMenu.classList.remove('open');
+    repoBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function syncFilterChipUI() {
+    filterChips.querySelectorAll('.chip-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.filter === state.graphFilter);
+    });
+  }
+
+  function renderAll() {
+    renderChrome();
+    renderGitGraph();
+    renderChangesTab();
+    if (state.commitStack.length) renderCommitDetail();
+    if (state.changeDetail) renderChangeDetail();
+  }
+
+  /* ======================== EVENT BINDINGS ======================== */
+  repoBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    repoMenu.classList.contains('open') ? closeRepoMenu() : openRepoMenu();
+  });
+
+  repoMenu.addEventListener('click', e => {
+    const opt = e.target.closest('.repo-option');
+    if (opt) switchRepo(opt.dataset.repo);
+  });
+
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.repo-wrap')) closeRepoMenu();
+  });
+
+  tabGraph.addEventListener('click', () => {
+    state.activeTab = 'graph';
+    renderChrome();
+    renderGitGraph();
+  });
+
+  tabChanges.addEventListener('click', () => {
+    state.activeTab = 'changes';
+    renderChrome();
+    renderChangesTab();
+  });
+
+  searchToggleBtn.addEventListener('click', () => {
+    state.searchOpen = !state.searchOpen;
+    filterBar.classList.toggle('open', state.searchOpen);
+    searchToggleBtn.classList.toggle('active', state.searchOpen);
+    if (state.searchOpen) {
+      graphSearchInput.focus();
+    }
+  });
+
+  graphSearchInput.addEventListener('input', () => {
+    state.searchQuery = graphSearchInput.value;
+    clearSearchBtn.style.display = state.searchQuery ? 'inline-flex' : 'none';
+    renderGitGraph();
+  });
+
+  clearSearchBtn.addEventListener('click', () => {
+    state.searchQuery = '';
+    graphSearchInput.value = '';
+    clearSearchBtn.style.display = 'none';
+    renderGitGraph();
+    graphSearchInput.focus();
+  });
+
+  filterChips.addEventListener('click', e => {
+    const btn = e.target.closest('.chip-btn');
+    if (!btn) return;
+    state.graphFilter = btn.dataset.filter;
+    syncFilterChipUI();
+    renderGitGraph();
+  });
+
+  laneLegend.addEventListener('click', e => {
+    const btn = e.target.closest('[data-lfilter]');
+    if (!btn) return;
+    const f = btn.dataset.lfilter;
+    state.graphFilter = (state.graphFilter === f && f !== 'all') ? 'all' : f;
+    syncFilterChipUI();
+    renderGitGraph();
+  });
+
+  refreshBtn.addEventListener('click', () => {
+    refreshBtn.classList.remove('spinning');
+    void refreshBtn.offsetWidth;
+    refreshBtn.classList.add('spinning');
+    const lbl = syncStatus.querySelector('.sync-label');
+    if (lbl) lbl.textContent = '刚刚刷新';
+    renderAll();
+    showToast('已刷新 ' + currentRepo().name + ' 状态');
+  });
+
+  // Graph Scroll delegated events
+  graphScroll.addEventListener('mouseover', e => {
+    const row = e.target.closest('.commit-row');
+    const sha = row ? row.dataset.sha : null;
+    if (sha !== state.hoveredSha) {
+      state.hoveredSha = sha;
+      applyGraphHover(sha);
+    }
+  });
+
+  graphScroll.addEventListener('mouseleave', () => {
+    if (state.hoveredSha) {
+      state.hoveredSha = null;
+      applyGraphHover(null);
+    }
+  });
+
+  graphScroll.addEventListener('click', e => {
+    if (e.target.closest('#initRepoBtn')) {
+      initEmptyRepo();
+      return;
+    }
+    if (e.target.closest('#jumpMainRepoBtn')) {
+      switchRepo('Cleo-AI-agent');
+      return;
+    }
+    if (e.target.closest('#resetFilterBtn')) {
+      state.graphFilter = 'all';
+      state.searchQuery = '';
+      graphSearchInput.value = '';
+      clearSearchBtn.style.display = 'none';
+      syncFilterChipUI();
+      renderGitGraph();
+      return;
+    }
+    const loadBtn = e.target.closest('#loadMoreBtn');
+    if (loadBtn) {
+      const repo = currentRepo();
+      const prevCount = state.loadedCount[state.repoKey] || repo.pageSize;
+      const nextCount = Math.min(repo.commits.length, prevCount + repo.pageStep);
+      loadBtn.classList.add('loading');
+      loadBtn.innerHTML = '<span>正在衔接跨页父节点…</span>';
+      setTimeout(() => {
+        state.newlyLoadedShas.clear();
+        for (let i = prevCount; i < nextCount; i++) {
+          state.newlyLoadedShas.add(repo.commits[i].sha);
+        }
+        state.loadedCount[state.repoKey] = nextCount;
+        renderGitGraph();
+        showToast(`已加载 ${nextCount - prevCount} 条更早提交并衔接轨道`);
+      }, 180);
+      return;
+    }
+    const row = e.target.closest('.commit-row');
+    if (row) {
+      openCommitDetail(row.dataset.sha, false);
+    }
+  });
+
+  graphScroll.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      const row = e.target.closest('.commit-row');
+      if (row) {
+        e.preventDefault();
+        openCommitDetail(row.dataset.sha, false);
+      }
+    }
+  });
+
+  // Commit Detail delegated events
+  commitDetailView.addEventListener('click', e => {
+    if (e.target.closest('#detailBackBtn')) {
+      stepBackCommitDetail();
+      return;
+    }
+    const copyBtn = e.target.closest('#copyShaBtn');
+    if (copyBtn) {
+      copyText(copyBtn.dataset.copy);
+      return;
+    }
+    if (e.target.closest('#locateInGraphBtn')) {
+      const sha = state.commitStack[state.commitStack.length - 1];
+      state.locatedSha = sha;
+      closeCommitDetail();
+      renderGitGraph();
+      showToast('已在轨道中定位 ' + sha);
+      return;
+    }
+    if (e.target.closest('#prevCommitBtn')) {
+      const repo = currentRepo();
+      const sha = state.commitStack[state.commitStack.length - 1];
+      const idx = repo.commits.findIndex(c => c.sha === sha);
+      if (idx > 0) openCommitDetail(repo.commits[idx - 1].sha, false);
+      return;
+    }
+    if (e.target.closest('#nextCommitBtn')) {
+      const repo = currentRepo();
+      const sha = state.commitStack[state.commitStack.length - 1];
+      const idx = repo.commits.findIndex(c => c.sha === sha);
+      if (idx >= 0 && idx < repo.commits.length - 1) openCommitDetail(repo.commits[idx + 1].sha, false);
+      return;
+    }
+    const jumpParent = e.target.closest('[data-jump-sha]');
+    if (jumpParent) {
+      openCommitDetail(jumpParent.dataset.jumpSha, true);
+      return;
+    }
+    const jumpTarget = e.target.closest('[data-jump-target]');
+    if (jumpTarget) {
+      state.focusedTargetId = jumpTarget.dataset.jumpTarget;
+      state.activeTab = 'changes';
+      state.timelineCollapsed = false;
+      closeChangeDetail();
+      renderAll();
+      const t = getTargetById(currentRepo(), state.focusedTargetId);
+      if (t) showToast(`已聚焦页面目标 ${t.num} ↔ ${t.refToken}`);
+      return;
+    }
+    const toggleFile = e.target.closest('[data-toggle-file]');
+    if (toggleFile) {
+      const key = toggleFile.dataset.toggleFile;
+      if (state.expandedCommitFiles.has(key)) state.expandedCommitFiles.delete(key);
+      else state.expandedCommitFiles.add(key);
+      renderCommitDetail();
+    }
+  });
+
+  // Changes Tab delegated events
+  changesScroll.addEventListener('click', e => {
+    if (e.target.closest('#initRepoBtnChanges')) {
+      initEmptyRepo();
+      return;
+    }
+    if (e.target.closest('#jumpMainRepoBtnChanges')) {
+      switchRepo('Cleo-AI-agent');
+      return;
+    }
+    if (e.target.closest('#goGraphBtn')) {
+      state.activeTab = 'graph';
+      renderChrome();
+      renderGitGraph();
+      return;
+    }
+    if (e.target.closest('#clearTargetFocusBtn')) {
+      state.focusedTargetId = null;
+      renderChangesTab();
+      return;
+    }
+    const togglePin = e.target.closest('[data-toggle-pin]');
+    if (togglePin) {
+      const t = getTargetById(currentRepo(), togglePin.dataset.togglePin);
+      if (t) {
+        t.pinned = !t.pinned;
+        renderChangesTab();
+        showToast(t.pinned ? `已将 ${t.refToken} 加入输入框引用` : `已取消 ${t.refToken} 引用`);
+      }
+      return;
+    }
+    const openCommit = e.target.closest('[data-open-commit]');
+    if (openCommit) {
+      state.activeTab = 'graph';
+      renderChrome();
+      renderGitGraph();
+      openCommitDetail(openCommit.dataset.openCommit, false);
+      return;
+    }
+    const focusTarget = e.target.closest('[data-focus-target]');
+    if (focusTarget) {
+      const tid = focusTarget.dataset.focusTarget;
+      state.focusedTargetId = state.focusedTargetId === tid ? null : tid;
+      renderChangesTab();
+      return;
+    }
+    if (e.target.closest('#timelineToggleBtn')) {
+      state.timelineCollapsed = !state.timelineCollapsed;
+      renderChangesTab();
+      return;
+    }
+    const tlItem = e.target.closest('[data-open-timeline]');
+    if (tlItem) {
+      openChangeDetail(tlItem.dataset.openTimeline, null);
+      return;
+    }
+    const stageBtn = e.target.closest('[data-toggle-stage]');
+    if (stageBtn) {
+      e.stopPropagation();
+      const repo = currentRepo();
+      const f = repo.workingFiles.find(x => x.id === stageBtn.dataset.toggleStage);
+      if (f) {
+        f.staged = !f.staged;
+        renderChangesTab();
+        showToast((f.staged ? '已暂存 ' : '已取消暂存 ') + splitFilePath(f.path).name);
+      }
+      return;
+    }
+    const stageAll = e.target.closest('[data-stage-all]');
+    if (stageAll) {
+      const repo = currentRepo();
+      const toStaged = stageAll.dataset.stageAll === 'stage';
+      repo.workingFiles.forEach(f => { f.staged = toStaged; });
+      renderChangesTab();
+      showToast(toStaged ? '已全部暂存' : '已全部取消暂存');
+      return;
+    }
+    const wtFile = e.target.closest('[data-open-wtfile]');
+    if (wtFile) {
+      const f = currentRepo().workingFiles.find(x => x.id === wtFile.dataset.openWtfile);
+      if (f) openChangeDetail(f.timelineId, f.id);
+    }
+  });
+
+  // Change Detail delegated events
+  changeDetailView.addEventListener('click', e => {
+    if (e.target.closest('#changeDetailBackBtn')) {
+      closeChangeDetail();
+      return;
+    }
+    const stageBtn = e.target.closest('#detailStageToggleBtn');
+    if (stageBtn) {
+      const f = currentRepo().workingFiles.find(x => x.id === stageBtn.dataset.wf);
+      if (f) {
+        f.staged = !f.staged;
+        renderChangesTab();
+        renderChangeDetail();
+        showToast((f.staged ? '已暂存 ' : '已取消暂存 ') + splitFilePath(f.path).name);
+      }
+      return;
+    }
+    const focusFromDetail = e.target.closest('[data-focus-from-detail]');
+    if (focusFromDetail) {
+      state.focusedTargetId = focusFromDetail.dataset.focusFromDetail;
+      state.timelineCollapsed = false;
+      closeChangeDetail();
+      renderChangesTab();
+      return;
+    }
+    const openCommit = e.target.closest('[data-open-commit]');
+    if (openCommit) {
+      state.activeTab = 'graph';
+      closeChangeDetail();
+      renderChrome();
+      renderGitGraph();
+      openCommitDetail(openCommit.dataset.openCommit, false);
+    }
+  });
+
+  // Keyboard Navigation
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if (repoMenu.classList.contains('open')) {
+        closeRepoMenu();
+      } else if (state.activeTab === 'graph' && state.commitStack.length) {
+        stepBackCommitDetail();
+      } else if (state.activeTab === 'changes' && state.changeDetail) {
+        closeChangeDetail();
+      } else if (state.searchOpen) {
+        state.searchOpen = false;
+        filterBar.classList.remove('open');
+        searchToggleBtn.classList.remove('active');
+      }
+    }
+  });
+
+  // Responsive SVG lane recalibration on container resize (280 / 370 / 480)
+  if (typeof ResizeObserver !== 'undefined') {
+    let resizeRaf = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(() => {
+        if (state.activeTab === 'graph') renderGitGraph();
+      });
+    });
+    ro.observe(inspectorEl);
+  }
+
+  /* ======================== INITIAL RENDER ======================== */
+  renderAll();
+})();
+</script>
+</body>
+</html>

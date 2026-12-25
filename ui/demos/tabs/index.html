@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cleo · 会话标签页实验</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eeefef;color:#262829;font:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}button,a{font:inherit;color:inherit}button{cursor:pointer;background:none;border:none}button:hover,a:hover{color:#0a7257}button:focus-visible,a:focus-visible{outline:2px solid #33806e;outline-offset:2px}button:disabled{opacity:.4;cursor:default}svg{display:block;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.65;flex:none}h1,h2,p{margin:0}body{height:100dvh;display:flex;flex-direction:column}header{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:12px 21px;flex-wrap:wrap;background:#fafafa;border-bottom:1px solid #dedfdf}h1,.tools,.choices,.actions,.choice,.caption,.foot,.tools button,.topic,.row,.bar{display:flex;align-items:center}h1{font-size:16px;letter-spacing:-.04em;gap:9px;font-weight:620}h1 b{width:25px;height:25px;line-height:25px;text-align:center;border-radius:7px;background:#343638;color:white;font-size:18px;font-weight:700}h1 span{font-weight:500;font-size:13px;letter-spacing:0;color:#636766;border-left:1px solid #dedede;padding-left:11px;margin-left:3px}.choices{gap:3px;background:#eaeceb;border-radius:10px;padding:3px}.choice{padding:6px 13px;gap:8px;border-radius:8px;color:#626665;font-size:13px;font-weight:500}.choice b{font:550 11px/16px ui-monospace,monospace}.choice small{font-size:11px;color:#787b7a}.choice[aria-pressed=true]{background:white;color:#232624;box-shadow:0 1px 3px #20231f1a,0 0 0 1px #00000006}.choice[aria-pressed=true] b{color:#087258}.tools{gap:8px}.tools button,.tools a{gap:6px;color:#515553;text-decoration:none;border-radius:7px;padding:6px 8px;display:inline-flex;align-items:center}.tools button:hover,.tools a:hover{background:#ebeeed}.tools .special{border:1px solid #dedfdf;background:white}
+main{flex:1;min-height:0;padding:15px 19px 0;display:flex;align-items:stretch;justify-content:center}.stage{position:relative;overflow:hidden;border:1px solid #d6d8d7;box-shadow:0 6px 18px #2229250a,0 1px 3px #22292505;border-radius:13px;background:white;width:100%;max-width:1800px}iframe{position:absolute;top:0;left:0;border:none;transform-origin:0 0;display:block;background:white}iframe[hidden], [hidden]{display:none!important}.foot{padding:11px 21px 13px;justify-content:space-between;color:#666b69;gap:12px;font-size:12px}.foot b{color:#252926;font-weight:600;white-space:nowrap}.caption{gap:10px}.caption span{color:#656a68}.foot em{font-style:normal;white-space:nowrap;color:#757a78}.overview{display:grid;width:100%;max-width:1550px;grid-template-columns:repeat(2,minmax(0,1fr));align-content:center;gap:18px;overflow:auto}.overview button{padding:0;display:block;background:#fff;overflow:hidden;border:1px solid #d9dbda;box-shadow:0 3px 10px #19251907;border-radius:14px;text-align:left;transition:.2s transform}.overview button:hover{transform:translateY(-3px)}.overview img{display:block;width:100%;border-bottom:1px solid #e0e1e0}.overview h2{margin:15px 18px 5px;font-size:16px}.overview p{margin:0 18px 20px;line-height:1.75;color:#696d6b}
+dialog{border:1px solid #d3d7d4;border-radius:16px;width:min(610px,calc(100% - 30px));padding:23px 25px;color:inherit;box-shadow:0 12px 60px #1c282332}dialog::backdrop{background:#1c222449;backdrop-filter:blur(2px)}.bar{justify-content:space-between}.bar h2{font-size:17px;font-weight:600}.bar button{font-size:20px}.hint{color:#6b706d;margin:9px 0 16px}.actions{gap:3px;padding:3px;background:#eef0ef;border-radius:8px}.actions button{padding:8px;border-radius:6px;flex:1}.actions button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #1d221f18;font-weight:600}.tree{border:1px solid #e4e7e5;margin:14px 0;padding:4px 15px;border-radius:10px}.row{gap:12px;padding:13px 0}.row+.row{border-top:1px solid #eceded}.row strong{width:92px;font-weight:500}.row code{font-size:12px}.row span{margin-left:auto;color:#176e55;font-weight:550}#consequence{background:#edf6f1;border-radius:9px;padding:14px;line-height:1.7;color:#255940;min-height:72px}.sample{padding-top:12px;color:#797e7b;font-size:12px}
+@media(max-width:1140px){.choice small,h1 span,.foot em{display:none}.choice{padding:6px 9px}.overview{gap:10px}}@media(max-width:836px){header{gap:7px;padding:9px 12px}.choices{order:3;width:100%;justify-content:space-around}.tools{margin-left:auto}.tools button,.tools a{padding:5px 6px}.overview{grid-template-columns:1fr;align-content:start}.caption{align-items:flex-start;flex-direction:column;gap:2px}.foot{padding:10px 12px}main{padding:10px 8px 0}.choice{padding:6px 4px;gap:4px}}@media(max-width:510px){.tools button span,.tools a span{display:none}.tools .special span{display:block}.choice b{display:none}}
+@media(min-width:837px){
+.overview{max-width:min(1280px,calc((100dvh - 300px)*1.68));min-width:690px;align-content:safe center;gap:14px}
+.overview h2{margin:10px 13px 2px;font-size:14px}
+.overview p{margin:0 13px 12px;font-size:12px}
+}
+@media(max-width:1270px){.choice small{display:none}.choice{padding:6px 9px}}
+@media(max-width:980px){.tools button:not(.special) span,.tools a span{display:none}}
+@media(max-width:836px){.choice{padding:5px}}
+</style>
+</head>
+<body>
+<header>
+<h1><b>C</b> Cleo <span>会话标签页</span></h1>
+<nav class="choices" aria-label="切换方案">
+<button data-key="combined" class="choice" aria-pressed="true"><b>D</b>组合版</button>
+<button data-key="astra" class="choice"><b>A</b>轻量标签<small>Astra</small></button>
+<button data-key="opus" class="choice"><b>B</b>左右分屏<small>Opus</small></button>
+<button data-key="gemini" class="choice"><b>C</b>工作区分组<small>Gemini</small></button>
+<button data-key="all" class="choice">总览</button>
+</nav>
+<div class="tools">
+<button id="reset" title="还原当前方案"><svg width="15" height="15" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg><span>还原</span></button>
+<a id="solo" target="_blank" rel="noopener" title="在新标签中全尺寸打开" href="astra.html"><svg width="15" height="15" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M11 5H4v15h15v-7"/></svg><span>全尺寸</span></a>
+<button class="special" id="git"><svg width="15" height="15" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 8v8m12-8c0 8-10 4-11 8"/></svg><span>试试 Worktree</span></button>
+</div>
+</header>
+<main>
+<div class="stage"></div><div class="overview" hidden></div>
+</main>
+<div class="foot"><div class="caption" aria-live="polite"><b></b><span></span></div><em>交互原型　·　仅使用模拟会话</em></div>
+<dialog id="sandbox" aria-labelledby="lab"><div class="bar"><h2 id="lab">同一仓库，两种工作方式</h2><button aria-label="关闭" id="exit">×</button></div>
+<p class="hint">假设刚才把按钮文案从「登录」改成「继续」，还没提交。第二个会话会看到什么？</p>
+<div class="actions"><button aria-pressed="true" data-mode="shared">共用当前目录</button><button aria-pressed="false" data-mode="separate">新建 Worktree</button></div>
+<div class="tree">
+<div class="row"><strong>登录状态修复</strong><code>main</code><span>继续</span></div>
+<div class="row"><strong>回归测试</strong><code id="branch">main</code><span id="button-label">继续</span></div>
+</div>
+<p id="consequence"></p><p class="sample">只在此预览中模拟两个目录，切换不会改变本地仓库。</p></dialog>
+<script>
+const $=s=>document.querySelector(s);
+const views={
+combined:['D · 组合版','拖动中线调宽，点分支名折叠分组。右上角合并为单栏后，把会话拖到右侧可再次分屏。','Astra 的版式、Gemini 的工作区分组、Opus 的左右分屏。'],
+astra:['A · Astra','从左栏拖「快捷键冲突」到标签栏。切换标签，看看草稿有没有保留。','适合频繁切换会话，尽量给正文留出空间。'],
+opus:['B · Opus','试试把侧栏会话拖到右侧，并排查看两段对话。','适合一边看实现，一边对照测试或处理审批。'],
+gemini:['C · Gemini Neon','观察 main 和 cleo/installer 两个工作区，把「导出笔记」拖入标签栏。','适合多个目录同时开发，避免在错误的分支里修改文件。'],
+all:['四种布局','点击任意缩略图进入可操作的原型。','']
+};
+let active='';
+for(const [id,[name,help,desc]] of Object.entries(views)){
+ if(id==='all')continue;
+ const f=document.createElement('iframe');f.dataset.id=id;f.title=name;f.src=id+'.html';f.hidden=true;f.setAttribute('sandbox','allow-scripts');$('.stage').append(f);
+ const btn=document.createElement('button');btn.innerHTML='<img alt="" src="'+id+'.png"><h2>'+name+'</h2><p>'+desc+'</p>';btn.onclick=()=>choose(id);$('.overview').append(btn)
+}
+function fit(){
+ const w=$('.stage').clientWidth,h=$('.stage').clientHeight;if(!w||!h)return;
+ const scale=Math.min(1,w/1040,h/652);
+ document.querySelectorAll('iframe').forEach(f=>{f.style.width=w/scale+'px';f.style.height=h/scale+'px';f.style.transform='scale('+scale+')'})
+}
+function choose(key){
+ active=key;
+ document.querySelectorAll('[data-key]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.key===key)));
+ document.querySelectorAll('iframe').forEach(f=>f.hidden=f.dataset.id!==key);
+ $('.stage').hidden=key==='all';$('.overview').hidden=key!=='all';
+ $('#reset').hidden=$('#solo').hidden=key==='all';$('#solo').href=key+'.html';
+ $('.caption b').textContent=views[key][0];$('.caption span').textContent=views[key][1];
+ history.replaceState(null,'','#'+key);fit();
+}
+document.querySelectorAll('[data-key]').forEach(b=>b.onclick=()=>choose(b.dataset.key));
+$('#reset').onclick=()=>{const frame=$('iframe[data-id="'+active+'"]');frame.src=frame.getAttribute('src')};
+$('#git').onclick=()=>$('#sandbox').showModal();$('#exit').onclick=()=>$('#sandbox').close();
+function example(mode){
+ const linked=mode==='shared';
+ document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
+ $('#branch').textContent=linked?'main':'cleo/regression';
+ $('#button-label').textContent=linked?'继续':'登录';
+ $('#consequence').textContent=linked?'两个会话看到的是同一份文件。现在跑测试，会覆盖到你刚改的「继续」。如果两个助手同时改这份文件，也会互相影响。':'新目录从最近一次提交开始。这里的按钮还是「登录」，原目录的改动留在原处。要测试新文案，需要先把对应改动带到这个目录。';
+}
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>example(b.dataset.mode));
+example('shared');new ResizeObserver(fit).observe($('.stage'));choose(Object.hasOwn(views,location.hash.slice(1))?location.hash.slice(1):'combined');
+</script>
+</body>
+</html>

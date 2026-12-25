@@ -1,0 +1,1111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方案定价</title>
+<style>
+  :root {
+    --bg: #1d1d20;
+    --card-top: #28282e;
+    --card-bottom: #222227;
+    --surface: #18181b;
+    --surface-soft: rgba(255, 255, 255, 0.032);
+    --border: rgba(255, 255, 255, 0.09);
+    --border-soft: rgba(255, 255, 255, 0.06);
+    --text-1: #f4f4f6;
+    --text-2: #a3a3ae;
+    --text-3: #747480;
+    --emerald: #34d399;
+    --emerald-bright: #6ee7b7;
+    --emerald-deep: #10b981;
+    --emerald-bg: rgba(52, 211, 153, 0.11);
+    --emerald-border: rgba(52, 211, 153, 0.28);
+    --cta-bg: #f4f4f6;
+    --cta-text: #16161a;
+    --cta-hover: #ffffff;
+    --radius-card: 16px;
+    --radius-box: 11px;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    background: var(--bg);
+    color: var(--text-1);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    line-height: 1.4;
+  }
+
+  body {
+    padding: 10px;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+  }
+
+  .card {
+    position: relative;
+    width: 100%;
+    max-width: 620px;
+    min-width: 270px;
+    background: linear-gradient(180deg, var(--card-top) 0%, var(--card-bottom) 100%);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: 15px 16px 16px;
+    box-shadow:
+      0 14px 34px rgba(0, 0, 0, 0.36),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+  }
+
+  .card::before {
+    content: "";
+    position: absolute;
+    top: -70px;
+    right: -60px;
+    width: 240px;
+    height: 180px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(52, 211, 153, 0.14) 0%, rgba(52, 211, 153, 0) 70%);
+    pointer-events: none;
+    transition: opacity 280ms var(--ease), transform 360ms var(--ease);
+  }
+
+  .card[data-cycle="monthly"]::before {
+    opacity: 0.22;
+    transform: scale(0.88);
+  }
+
+  /* Top controls */
+  .topbar {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 11px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .seg {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    background: var(--surface);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 999px;
+    padding: 3px;
+    flex-shrink: 0;
+  }
+
+  .seg-thumb {
+    position: absolute;
+    top: 3px;
+    left: 0;
+    height: calc(100% - 6px);
+    border-radius: 999px;
+    background: #303038;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .seg.ready .seg-thumb {
+    transition: transform 240ms var(--ease), width 240ms var(--ease), background-color 220ms var(--ease);
+  }
+
+  .seg--billing[data-active="annual"] .seg-thumb {
+    background: linear-gradient(180deg, rgba(52, 211, 153, 0.24) 0%, rgba(16, 185, 129, 0.18) 100%);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3), inset 0 0 0 1px rgba(52, 211, 153, 0.38);
+  }
+
+  .seg-btn {
+    position: relative;
+    z-index: 1;
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    transition: color 180ms var(--ease);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .seg-btn:hover {
+    color: var(--text-1);
+  }
+
+  .seg-btn:focus-visible,
+  .cta-btn:focus-visible,
+  .nudge-btn:focus-visible,
+  .reset-btn:focus-visible {
+    outline: 2px solid var(--emerald);
+    outline-offset: 2px;
+  }
+
+  .seg-btn[aria-pressed="true"],
+  .seg-btn[aria-selected="true"] {
+    color: var(--text-1);
+    font-weight: 600;
+  }
+
+  .seg--billing .seg-btn[data-cycle="annual"][aria-pressed="true"] {
+    color: var(--emerald-bright);
+  }
+
+  .pct-chip {
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    padding: 2px 5px;
+    border-radius: 999px;
+    background: rgba(52, 211, 153, 0.16);
+    color: var(--emerald-bright);
+    letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .label-short {
+    display: none;
+  }
+
+  /* Main responsive grid */
+  .body-grid {
+    position: relative;
+    z-index: 1;
+    margin-top: 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.16fr) minmax(0, 0.84fr);
+    gap: 14px;
+    align-items: stretch;
+  }
+
+  .left-col {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  /* Plan header */
+  .plan-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .plan-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .plan-name {
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    color: var(--text-1);
+    white-space: nowrap;
+  }
+
+  .plan-tag {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+
+  .plan-tag.is-hot {
+    background: rgba(52, 211, 153, 0.13);
+    color: var(--emerald-bright);
+    border: 1px solid rgba(52, 211, 153, 0.22);
+  }
+
+  .daily-chip {
+    font-size: 11px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* Price row */
+  .price-row {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-height: 40px;
+  }
+
+  .price-main {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .currency {
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+
+  .amount {
+    font-size: 36px;
+    font-weight: 750;
+    line-height: 1;
+    letter-spacing: -0.035em;
+    color: var(--text-1);
+  }
+
+  .unit {
+    font-size: 12.5px;
+    color: var(--text-2);
+    margin-left: 2px;
+  }
+
+  .strike {
+    font-size: 13px;
+    color: var(--text-3);
+    text-decoration: line-through;
+    font-variant-numeric: tabular-nums;
+    margin-left: 4px;
+    transition: opacity 200ms var(--ease);
+  }
+
+  .strike.is-hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Annual savings visual module */
+  .savings-box {
+    border-radius: var(--radius-box);
+    padding: 9px 11px;
+    background: var(--emerald-bg);
+    border: 1px solid var(--emerald-border);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    transition: background-color 240ms var(--ease), border-color 240ms var(--ease);
+  }
+
+  .card[data-cycle="monthly"] .savings-box {
+    background: var(--surface-soft);
+    border-color: var(--border-soft);
+  }
+
+  .savings-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 20px;
+  }
+
+  .annual-billing {
+    font-size: 12px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .annual-billing strong {
+    color: var(--text-1);
+    font-weight: 600;
+  }
+
+  .save-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #052e16;
+    background: linear-gradient(135deg, #6ee7b7 0%, #34d399 100%);
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
+    box-shadow: 0 2px 10px rgba(52, 211, 153, 0.25);
+  }
+
+  .save-badge.pulse {
+    animation: pop 320ms var(--ease);
+  }
+
+  @keyframes pop {
+    0% { transform: scale(0.92); }
+    55% { transform: scale(1.06); }
+    100% { transform: scale(1); }
+  }
+
+  .nudge-btn {
+    appearance: none;
+    border: 1px solid rgba(52, 211, 153, 0.34);
+    background: rgba(52, 211, 153, 0.12);
+    color: var(--emerald-bright);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+    transition: background-color 180ms var(--ease), border-color 180ms var(--ease), transform 150ms var(--ease);
+  }
+
+  .nudge-btn:hover {
+    background: rgba(52, 211, 153, 0.2);
+    border-color: rgba(52, 211, 153, 0.52);
+  }
+
+  .nudge-btn:active {
+    transform: scale(0.97);
+  }
+
+  .bar-track {
+    position: relative;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+    display: flex;
+  }
+
+  .bar-paid {
+    height: 100%;
+    background: rgba(244, 244, 246, 0.34);
+    transition: width 300ms var(--ease), background-color 240ms var(--ease);
+  }
+
+  .bar-saved {
+    height: 100%;
+    background: linear-gradient(90deg, var(--emerald-deep), var(--emerald-bright));
+    box-shadow: 0 0 10px rgba(52, 211, 153, 0.45);
+    transition: width 300ms var(--ease), opacity 240ms var(--ease);
+  }
+
+  .card[data-cycle="monthly"] .bar-paid {
+    background: rgba(163, 163, 174, 0.28);
+  }
+
+  .card[data-cycle="monthly"] .bar-saved {
+    background: repeating-linear-gradient(
+      -45deg,
+      rgba(52, 211, 153, 0.42) 0 4px,
+      rgba(52, 211, 153, 0.14) 4px 8px
+    );
+    box-shadow: none;
+  }
+
+  .savings-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .card[data-cycle="annual"] .savings-foot .foot-accent {
+    color: var(--emerald-bright);
+  }
+
+  /* CTA / Confirmation bar */
+  .cta-wrap {
+    min-height: 38px;
+    display: flex;
+  }
+
+  .cta-btn {
+    width: 100%;
+    height: 38px;
+    appearance: none;
+    border: 0;
+    border-radius: 10px;
+    background: var(--cta-bg);
+    color: var(--cta-text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 650;
+    padding: 0 14px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-variant-numeric: tabular-nums;
+    transition: background-color 160ms var(--ease), transform 140ms var(--ease), box-shadow 180ms var(--ease);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  }
+
+  .cta-btn:hover {
+    background: var(--cta-hover);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
+  }
+
+  .cta-btn:active {
+    transform: scale(0.985);
+  }
+
+  .cta-btn svg {
+    width: 14px;
+    height: 14px;
+    transition: transform 180ms var(--ease);
+  }
+
+  .cta-btn:hover svg {
+    transform: translateX(2px);
+  }
+
+  .confirm-bar {
+    width: 100%;
+    height: 38px;
+    border-radius: 10px;
+    background: rgba(52, 211, 153, 0.14);
+    border: 1px solid rgba(52, 211, 153, 0.34);
+    padding: 0 8px 0 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .confirm-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--emerald-bright);
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .confirm-text svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+  }
+
+  .reset-btn {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-1);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 4px 9px;
+    border-radius: 7px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 160ms var(--ease);
+  }
+
+  .reset-btn:hover {
+    background: rgba(255, 255, 255, 0.13);
+  }
+
+  /* Right column features panel */
+  .features-panel {
+    background: var(--surface-soft);
+    border: 1px solid var(--border-soft);
+    border-radius: 12px;
+    padding: 12px 13px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .features-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-3);
+    letter-spacing: 0.04em;
+  }
+
+  .feature-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .feature-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    color: var(--text-1);
+    min-width: 0;
+  }
+
+  .feature-item span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .check-icon {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: rgba(52, 211, 153, 0.14);
+    color: var(--emerald);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .check-icon svg {
+    width: 9px;
+    height: 9px;
+  }
+
+  .features-note {
+    padding-top: 8px;
+    border-top: 1px solid var(--border-soft);
+    font-size: 11px;
+    color: var(--text-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hidden {
+    display: none !important;
+  }
+
+  /* Narrow viewport (290px - 479px): strict height < 380px */
+  @media (max-width: 479px) {
+    body {
+      padding: 8px;
+    }
+
+    .card {
+      padding: 12px;
+      border-radius: 14px;
+    }
+
+    .topbar {
+      padding-bottom: 9px;
+      gap: 6px;
+    }
+
+    .seg-btn {
+      font-size: 11.5px;
+      padding: 4px 8px;
+      gap: 4px;
+    }
+
+    .body-grid {
+      margin-top: 9px;
+      grid-template-columns: 1fr;
+      gap: 9px;
+    }
+
+    .left-col {
+      gap: 8px;
+    }
+
+    .plan-name {
+      font-size: 14px;
+    }
+
+    .price-row {
+      min-height: 34px;
+    }
+
+    .currency {
+      font-size: 16px;
+    }
+
+    .amount {
+      font-size: 32px;
+    }
+
+    .savings-box {
+      padding: 8px 10px;
+      gap: 6px;
+    }
+
+    .annual-billing {
+      font-size: 11.5px;
+    }
+
+    .save-badge,
+    .nudge-btn {
+      font-size: 11px;
+      padding: 2px 7px;
+    }
+
+    .bar-track {
+      height: 5px;
+    }
+
+    .savings-foot {
+      font-size: 10.5px;
+    }
+
+    .features-panel {
+      padding: 9px 10px;
+      gap: 0;
+    }
+
+    .features-title,
+    .features-note {
+      display: none;
+    }
+
+    .feature-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px 8px;
+    }
+
+    .feature-item {
+      font-size: 11.5px;
+      gap: 5px;
+    }
+
+    .check-icon {
+      width: 13px;
+      height: 13px;
+    }
+
+    .check-icon svg {
+      width: 8px;
+      height: 8px;
+    }
+
+    .cta-wrap {
+      min-height: 36px;
+    }
+
+    .cta-btn,
+    .confirm-bar {
+      height: 36px;
+      font-size: 12.5px;
+    }
+  }
+
+  @media (max-width: 375px) {
+    .label-full {
+      display: none;
+    }
+
+    .label-short {
+      display: inline;
+    }
+
+    .pct-chip {
+      display: none;
+    }
+
+    .seg-btn {
+      padding: 3.5px 7.5px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+  <article class="card" id="pricingCard" data-cycle="annual" aria-label="方案定价卡片">
+    <header class="topbar">
+      <div class="seg seg--tier" id="tierSeg" role="tablist" aria-label="选择版本">
+        <span class="seg-thumb" aria-hidden="true"></span>
+        <button class="seg-btn" type="button" role="tab" data-tier="starter" aria-selected="false">
+          <span class="label-full">个人版</span><span class="label-short">个人</span>
+        </button>
+        <button class="seg-btn" type="button" role="tab" data-tier="pro" aria-selected="true">
+          <span class="label-full">专业版</span><span class="label-short">专业</span>
+        </button>
+        <button class="seg-btn" type="button" role="tab" data-tier="team" aria-selected="false">
+          <span class="label-full">团队版</span><span class="label-short">团队</span>
+        </button>
+      </div>
+
+      <div class="seg seg--billing" id="billingSeg" data-active="annual" role="group" aria-label="计费周期">
+        <span class="seg-thumb" aria-hidden="true"></span>
+        <button class="seg-btn" type="button" data-cycle="monthly" aria-pressed="false">月付</button>
+        <button class="seg-btn" type="button" data-cycle="annual" aria-pressed="true">
+          <span>年付</span>
+          <span class="pct-chip" id="togglePct">省20%</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="body-grid">
+      <section class="left-col" aria-live="polite">
+        <div class="plan-head">
+          <div class="plan-title-wrap">
+            <h1 class="plan-name" id="planName">专业版 Pro</h1>
+            <span class="plan-tag is-hot" id="planTag">最受欢迎</span>
+          </div>
+          <span class="daily-chip" id="dailyPrice">折合 ¥2.6/天</span>
+        </div>
+
+        <div class="price-row">
+          <div class="price-main">
+            <span class="currency">¥</span>
+            <span class="amount" id="priceAmount">79</span>
+            <span class="unit">/ 月</span>
+          </div>
+          <span class="strike" id="strikePrice">¥99/月</span>
+        </div>
+
+        <div class="savings-box">
+          <div class="savings-top">
+            <span class="annual-billing" id="annualSummary">年付 <strong>¥948/年</strong></span>
+            <span class="save-badge" id="saveBadge">立省 ¥240/年</span>
+            <button class="nudge-btn hidden" id="nudgeBtn" type="button">年付省 ¥240 →</button>
+          </div>
+          <div class="bar-track" aria-hidden="true">
+            <span class="bar-paid" id="barPaid" style="width: 79.8%"></span>
+            <span class="bar-saved" id="barSaved" style="width: 20.2%"></span>
+          </div>
+          <div class="savings-foot">
+            <span id="footLeft">原按月合计 ¥1,188/年</span>
+            <span class="foot-accent" id="footRight">已省 20% · 约免 2.4 个月</span>
+          </div>
+        </div>
+
+        <div class="cta-wrap">
+          <button class="cta-btn" id="ctaBtn" type="button">
+            <span id="ctaLabel">立即开通专业版 · ¥948/年</span>
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M3.5 8h9m0 0-3.5-3.5M12.5 8 9 11.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <div class="confirm-bar hidden" id="confirmBar" role="status">
+            <span class="confirm-text">
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <circle cx="8" cy="8" r="7" fill="currentColor" fill-opacity="0.18"/>
+                <path d="M5 8.2 7 10.2 11.2 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span id="confirmLabel">已选 专业版年付 · 立省 ¥240</span>
+            </span>
+            <button class="reset-btn" id="resetBtn" type="button">修改</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="features-panel" aria-label="方案权益">
+        <div class="features-title">包含权益</div>
+        <ul class="feature-list" id="featureList"></ul>
+        <div class="features-note" id="featuresNote">支持电子发票 · 随时无忧取消</div>
+      </aside>
+    </div>
+  </article>
+
+<script>
+(() => {
+  const PLANS = {
+    starter: {
+      name: "个人版",
+      fullName: "个人版 Starter",
+      tag: "轻享起步",
+      hot: false,
+      monthly: 49,
+      annualMonthly: 39,
+      features: ["100GB 云端空间", "每日 50 次 AI", "多端实时同步", "标准邮件支持"],
+      note: "开箱即用 · 随时升级更高方案"
+    },
+    pro: {
+      name: "专业版",
+      fullName: "专业版 Pro",
+      tag: "最受欢迎",
+      hot: true,
+      monthly: 99,
+      annualMonthly: 79,
+      features: ["1TB 高速云空间", "无限 AI 工作流", "4K 无损导出", "7×24 优先支持"],
+      note: "支持电子发票 · 随时无忧取消"
+    },
+    team: {
+      name: "团队版",
+      fullName: "团队版 Team",
+      tag: "高效协作",
+      hot: false,
+      monthly: 249,
+      annualMonthly: 189,
+      features: ["5TB 团队共享盘", "成员权限与审计", "企业 SSO 与 API", "专属客户顾问"],
+      note: "支持对公转账与增值税专票"
+    }
+  };
+
+  const state = {
+    tier: "pro",
+    cycle: "annual",
+    confirmed: false,
+    shownPrice: PLANS.pro.annualMonthly
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const card = $("pricingCard");
+  const tierSeg = $("tierSeg");
+  const billingSeg = $("billingSeg");
+  const togglePct = $("togglePct");
+  const planName = $("planName");
+  const planTag = $("planTag");
+  const dailyPrice = $("dailyPrice");
+  const priceAmount = $("priceAmount");
+  const strikePrice = $("strikePrice");
+  const annualSummary = $("annualSummary");
+  const saveBadge = $("saveBadge");
+  const nudgeBtn = $("nudgeBtn");
+  const barPaid = $("barPaid");
+  const barSaved = $("barSaved");
+  const footLeft = $("footLeft");
+  const footRight = $("footRight");
+  const ctaBtn = $("ctaBtn");
+  const ctaLabel = $("ctaLabel");
+  const confirmBar = $("confirmBar");
+  const confirmLabel = $("confirmLabel");
+  const resetBtn = $("resetBtn");
+  const featureList = $("featureList");
+  const featuresNote = $("featuresNote");
+
+  const tierBtns = Array.from(tierSeg.querySelectorAll(".seg-btn"));
+  const cycleBtns = Array.from(billingSeg.querySelectorAll(".seg-btn"));
+
+  const fmt = (n) => n.toLocaleString("zh-CN");
+  let rafId = 0;
+
+  function animatePrice(target) {
+    cancelAnimationFrame(rafId);
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const start = state.shownPrice;
+    if (reduced || start === target) {
+      state.shownPrice = target;
+      priceAmount.textContent = fmt(target);
+      return;
+    }
+    const startTime = performance.now();
+    const duration = 220;
+    function step(now) {
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const val = Math.round(start + (target - start) * eased);
+      state.shownPrice = val;
+      priceAmount.textContent = fmt(val);
+      if (t < 1) {
+        rafId = requestAnimationFrame(step);
+      } else {
+        state.shownPrice = target;
+        priceAmount.textContent = fmt(target);
+      }
+    }
+    rafId = requestAnimationFrame(step);
+  }
+
+  function positionThumb(seg, activeBtn) {
+    const thumb = seg.querySelector(".seg-thumb");
+    if (!thumb || !activeBtn) return;
+    thumb.style.width = activeBtn.offsetWidth + "px";
+    thumb.style.transform = "translateX(" + activeBtn.offsetLeft + "px)";
+  }
+
+  function syncThumbs() {
+    const activeTierBtn = tierBtns.find((b) => b.dataset.tier === state.tier);
+    const activeCycleBtn = cycleBtns.find((b) => b.dataset.cycle === state.cycle);
+    positionThumb(tierSeg, activeTierBtn);
+    positionThumb(billingSeg, activeCycleBtn);
+  }
+
+  function renderFeatures(items) {
+    featureList.innerHTML = items.map((text) => (
+      '<li class="feature-item">' +
+        '<span class="check-icon" aria-hidden="true">' +
+          '<svg viewBox="0 0 12 12" fill="none">' +
+            '<path d="M2.2 6.2 4.8 8.8 9.8 3.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+          '</svg>' +
+        '</span>' +
+        '<span>' + text + '</span>' +
+      '</li>'
+    )).join("");
+  }
+
+  function render(opts = {}) {
+    const plan = PLANS[state.tier];
+    const isAnnual = state.cycle === "annual";
+    const monthlyYear = plan.monthly * 12;
+    const annualYear = plan.annualMonthly * 12;
+    const savedYear = monthlyYear - annualYear;
+    const pct = Math.round((savedYear / monthlyYear) * 100);
+    const freeMonths = (savedYear / plan.monthly).toFixed(1);
+    const activeUnitPrice = isAnnual ? plan.annualMonthly : plan.monthly;
+    const perDay = isAnnual ? (annualYear / 365).toFixed(1) : (plan.monthly / 30).toFixed(1);
+
+    card.dataset.cycle = state.cycle;
+    billingSeg.dataset.active = state.cycle;
+
+    tierBtns.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tier === state.tier)));
+    cycleBtns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cycle === state.cycle)));
+
+    togglePct.textContent = "省" + pct + "%";
+    planName.textContent = plan.fullName;
+    planTag.textContent = plan.tag;
+    planTag.classList.toggle("is-hot", plan.hot);
+    dailyPrice.textContent = "折合 ¥" + perDay + "/天";
+
+    animatePrice(activeUnitPrice);
+
+    strikePrice.textContent = "¥" + fmt(plan.monthly) + "/月";
+    strikePrice.classList.toggle("is-hidden", !isAnnual);
+
+    const paidRatio = ((annualYear / monthlyYear) * 100).toFixed(1);
+    const savedRatio = (100 - Number(paidRatio)).toFixed(1);
+    barPaid.style.width = paidRatio + "%";
+    barSaved.style.width = savedRatio + "%";
+
+    if (isAnnual) {
+      annualSummary.innerHTML = '年付 <strong>¥' + fmt(annualYear) + '/年</strong>';
+      saveBadge.textContent = "立省 ¥" + fmt(savedYear) + "/年";
+      saveBadge.classList.remove("hidden");
+      nudgeBtn.classList.add("hidden");
+      footLeft.textContent = "按月原价 ¥" + fmt(monthlyYear) + "/年";
+      footRight.textContent = "省 " + pct + "% · 约免 " + freeMonths + " 个月";
+      ctaLabel.textContent = "立即开通" + plan.name + " · ¥" + fmt(annualYear) + "/年";
+      confirmLabel.textContent = "已选 " + plan.name + "年付 · 立省 ¥" + fmt(savedYear);
+      if (opts.pulse) {
+        saveBadge.classList.remove("pulse");
+        void saveBadge.offsetWidth;
+        saveBadge.classList.add("pulse");
+      }
+    } else {
+      annualSummary.innerHTML = '按月 <strong>¥' + fmt(monthlyYear) + '/年</strong>';
+      saveBadge.classList.add("hidden");
+      nudgeBtn.textContent = "年付省 ¥" + fmt(savedYear) + " →";
+      nudgeBtn.classList.remove("hidden");
+      footLeft.textContent = "按月灵活续订";
+      footRight.textContent = "切年付享 " + ((100 - pct) / 10).toFixed(1).replace(/\.0$/, "") + " 折";
+      ctaLabel.textContent = "立即开通" + plan.name + " · ¥" + fmt(plan.monthly) + "/月";
+      confirmLabel.textContent = "已选 " + plan.name + "月付 · ¥" + fmt(plan.monthly) + "/月";
+    }
+
+    ctaBtn.classList.toggle("hidden", state.confirmed);
+    confirmBar.classList.toggle("hidden", !state.confirmed);
+
+    renderFeatures(plan.features);
+    featuresNote.textContent = plan.note;
+
+    syncThumbs();
+  }
+
+  tierBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (state.tier === btn.dataset.tier) return;
+      state.tier = btn.dataset.tier;
+      state.confirmed = false;
+      render({ pulse: state.cycle === "annual" });
+    });
+  });
+
+  cycleBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (state.cycle === btn.dataset.cycle) return;
+      state.cycle = btn.dataset.cycle;
+      state.confirmed = false;
+      render({ pulse: state.cycle === "annual" });
+    });
+  });
+
+  nudgeBtn.addEventListener("click", () => {
+    state.cycle = "annual";
+    state.confirmed = false;
+    render({ pulse: true });
+  });
+
+  ctaBtn.addEventListener("click", () => {
+    state.confirmed = true;
+    render();
+  });
+
+  resetBtn.addEventListener("click", () => {
+    state.confirmed = false;
+    render();
+  });
+
+  tierSeg.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const order = ["starter", "pro", "team"];
+    const next = (order.indexOf(state.tier) + (e.key === "ArrowRight" ? 1 : -1) + order.length) % order.length;
+    state.tier = order[next];
+    state.confirmed = false;
+    render({ pulse: state.cycle === "annual" });
+    tierBtns[next].focus();
+  });
+
+  billingSeg.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    state.cycle = state.cycle === "annual" ? "monthly" : "annual";
+    state.confirmed = false;
+    render({ pulse: state.cycle === "annual" });
+    const target = cycleBtns.find((b) => b.dataset.cycle === state.cycle);
+    if (target) target.focus();
+  });
+
+  render();
+  requestAnimationFrame(() => {
+    syncThumbs();
+    tierSeg.classList.add("ready");
+    billingSeg.classList.add("ready");
+  });
+
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(syncThumbs).observe(card);
+  } else {
+    window.addEventListener("resize", syncThumbs);
+  }
+})();
+</script>
+</body>
+</html>
