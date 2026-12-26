@@ -514,3 +514,35 @@ test("graph PR metadata matches exact tips and merge commits, and detects missin
   assert.deepEqual(await handle("gitGraphPulls", { root: tmpdir() }), { pulls: [] });
   assert.equal(ghCalls, 2);
 });
+
+test("image snapshots read only the selected Git blob, preserve bytes and reject missing or oversized versions", async () => {
+  const { root, git, cleanup } = await repository();
+  try {
+    const path = "preview 图.png";
+    const image = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 255, 32, 10]);
+    writeFileSync(join(root, path), image);
+    await git("add", "--", path);
+    await git("commit", "-m", "add image");
+    const oid = await git("rev-parse", "HEAD:" + path);
+    writeFileSync(join(root, path), "different workspace data");
+    const handle = createSourceControl();
+    for (const ref of [oid.slice(0, 7), oid, "HEAD"]) {
+      const result = await handle("gitImage", { root, path, oid: ref });
+      assert.deepEqual(result, { status: "ok", size: image.length, url: "data:image/png;base64," + image.toString("base64") });
+    }
+    for (const ref of ["0000000", "f".repeat(40), await git("rev-parse", "HEAD")]) {
+      assert.deepEqual(await handle("gitImage", { root, path, oid: ref }), { status: "missing" });
+    }
+    for (const ref of ["--help", "HEAD:private", "abc", "main", ""]) {
+      await assert.rejects(handle("gitImage", { root, path, oid: ref }), /Invalid image/);
+    }
+    await assert.rejects(handle("gitImage", { root, path: "../escape.png", oid }), /Invalid Git path/);
+    await assert.rejects(handle("gitImage", { root, path: "other.txt", oid }), /Invalid image/);
+    const ambiguous = createSourceControl({ run: async (file, args, options) =>
+      args.some(a => a.startsWith("--disambiguate=")) ? oid + "\n" + oid : runCommand(file, args, options) });
+    assert.equal((await ambiguous("gitImage", { root, path, oid: oid.slice(0, 7) })).status, "missing");
+    writeFileSync(join(root, path), Buffer.alloc(8 * 1024 * 1024 + 1));
+    const large = await git("hash-object", "-w", "--", path);
+    assert.equal((await handle("gitImage", { root, path, oid: large })).status, "large");
+  } finally { cleanup(); }
+});

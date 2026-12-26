@@ -36,4 +36,6 @@ const store = new Map();
 window.previewStorage = {getItem:key=>store.get(key)??null,setItem:(key,v)=>store.set(key,String(v)),removeItem:key=>store.delete(key)};
 ${code.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
 await writeFile(join(out, "index.html"), html);
-console.log("Open ui/output/navigation/index.html");
+await writeFile(join(out, "changes.html"), html.replace('<html lang=', '<html data-review lang=')
+  .replace("Cleo · 开发窗口交互对比", "Cleo · 变更审查"));
+console.log("Open ui/output/navigation/index.html or ui/output/navigation/changes.html");

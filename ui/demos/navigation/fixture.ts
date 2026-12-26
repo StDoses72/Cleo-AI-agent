@@ -74,7 +74,10 @@ export function seed() {
     return true;
   };
 
-  // Let the real tab menu and browser toolbar run offline, without Electron.
+}
+
+// Let the real tab menu and browser toolbar run offline, without Electron.
+export function installBrowser() {
   const contexts: Record<string, BrowserContextState> = {};
   const browser = { contexts, tabs: [], downloads: [], notices: [] };
   const state = { browser, threads: {}, control: {}, siteRequests: [], inflight: [] };

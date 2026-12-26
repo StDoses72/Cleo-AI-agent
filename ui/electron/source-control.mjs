@@ -14,17 +14,17 @@ const COMMAND_TIMEOUT_MS = 60_000;
 const NETWORK_TIMEOUT_MS = 120_000;
 const WORKTREE_DIR = join(".cleo", "worktrees");
 
-/** Run a program without a shell; resolves with trimmed stdout or rejects with its stderr. Without
- * `env` the program gets this process's environment. */
-export function runCommand(file, args, { cwd, timeout = COMMAND_TIMEOUT_MS, env } = {}) {
+/** Run without a shell. Preserve binary output byte-for-byte and trim text responses. */
+export function runCommand(file, args, { cwd, timeout = COMMAND_TIMEOUT_MS, env, binary = false } = {}) {
   return new Promise((resolvePromise, reject) => {
-    execFile(file, args, { cwd, timeout, env, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
+    const options = { cwd, timeout, env, encoding: binary ? "buffer" : "utf8", windowsHide: true, maxBuffer: 8 * 1024 * 1024 };
+    execFile(file, args, options, (error, stdout, stderr) => {
       if (error) {
         const message = String(stderr || error.message || "").trim().split(/\r?\n/).slice(-6).join("\n");
         reject(Object.assign(new Error(message || `${file} failed`), { code: error.code }));
         return;
       }
-      resolvePromise(String(stdout).trim());
+      resolvePromise(binary ? stdout : String(stdout).trim());
     });
   });
 }

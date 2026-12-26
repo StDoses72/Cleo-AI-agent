@@ -5507,6 +5507,78 @@
     "zh-CN": "撤销上一轮",
     "en": "Undo last turn"
   },
+  "changes.filter": {
+    "zh-CN": "筛选文件或路径",
+    "en": "Filter files or paths"
+  },
+  "changes.clear_filter": {
+    "zh-CN": "清除文件筛选",
+    "en": "Clear file filter"
+  },
+  "changes.no_match": {
+    "zh-CN": "没有匹配的文件",
+    "en": "No matching files"
+  },
+  "changes.expand": {
+    "zh-CN": "展开预览",
+    "en": "Expand preview"
+  },
+  "changes.restore_list": {
+    "zh-CN": "返回文件列表",
+    "en": "Show file list"
+  },
+  "changes.previous": {
+    "zh-CN": "上一个改动文件",
+    "en": "Previous changed file"
+  },
+  "changes.next": {
+    "zh-CN": "下一个改动文件",
+    "en": "Next changed file"
+  },
+  "changes.before": {
+    "zh-CN": "更改前",
+    "en": "Before"
+  },
+  "changes.after": {
+    "zh-CN": "更改后",
+    "en": "After"
+  },
+  "changes.picture": {
+    "zh-CN": "图片",
+    "en": "Image"
+  },
+  "changes.loading": {
+    "zh-CN": "正在读取图片…",
+    "en": "Loading image…"
+  },
+  "changes.metadata": {
+    "zh-CN": "Git 详情",
+    "en": "Git details"
+  },
+  "changes.too_large": {
+    "zh-CN": "图片超过 {p0} 的预览上限",
+    "en": "Image exceeds the {p0} preview limit"
+  },
+  "changes.missing_version": {
+    "zh-CN": "Git 中找不到这一版图片",
+    "en": "This image version is unavailable in Git"
+  },
+  "changes.decode_failed": {
+    "zh-CN": "无法解码这张图片",
+    "en": "Cannot decode this image"
+  },
+  "changes.unreadable": {
+    "zh-CN": "无法读取工作区图片",
+    "en": "Cannot read the workspace image"
+  },
+  "changes.omitted": {
+    "zh-CN": "文件内容因大小、数量或读取限制未包含在差异中",
+    "en": "File contents omitted due to size, count or read limits"
+  },
+  "changes.no_content": {
+    "zh-CN": "没有可预览的内容",
+    "en": "No preview available"
+  },
   "inspector.changed_files": {
     "zh-CN": "改动的文件",
     "en": "Changed files"

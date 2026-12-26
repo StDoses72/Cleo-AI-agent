@@ -10,6 +10,12 @@ node ui/demos/navigation/build.mjs
 
 用浏览器打开 `ui/output/navigation/index.html`。这个文件可以离线打开。演示用合成会话和浏览器状态，无需启动桌面后端。地址栏只模拟网页标签，输入的网址不会加载。
 
+## 变更审查
+
+同一命令也会生成 `ui/output/navigation/changes.html`，使用实际的变更面板和 84 个模拟文件。先打开 `checkout.png`，再选择下面两个同名的 `toolbar.png` 查看修改和删除。切到历史快照可查看对应版本。搜索 `section-52` 可试用路径筛选。提交、回退和图片读取都使用演示数据。
+
+在仓库根目录运行 `npm --prefix ui run smoke:changes`，用临时 Git 仓库和 Electron 验证实际的文件读取、图片预览及鼠标点击区域。
+
 ## 试一遍
 
 1. 在输入框写一行草稿。点侧栏另一项，当前标签会原地换成新内容。点回「优化工作区标签切换」查看刚才的草稿。

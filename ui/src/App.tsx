@@ -12,7 +12,7 @@ import { Conversation } from "./components/Conversation";
 import { Inspector, noteVersion, type InspectorTab } from "./components/Inspector";
 import { reviewCommentsPrompt, type BranchHold, type ReviewComment } from "./components/ReviewActions";
 import { isComputerTool, useComputerState } from "./components/ComputerPanel";
-import type { FileReveal } from "./components/FilesPanel";
+import { changeRoot, type FileReveal } from "./components/FilesPanel";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import {
   CommandPalette,
@@ -978,7 +978,16 @@ export function App() {
           onOpenExternalPath={(path) => void workspace.openLocalPath(path, conversationProject?.path ?? "").catch((error: unknown) => {
             notify(error instanceof Error ? error.message : tr("app.could_not_open_the_local_file"), "error");
           })}
-          onOpenFile={(path) => { setFileReveal({ path, line: null, nonce: Date.now() }); setInspectorTab("files"); }}
+          onOpenFile={path => {
+            const cwd = conversationThread?.cwd || conversationProject?.path;
+            if (!cwd || !conversationThread) return;
+            const threadId = conversationThread.id;
+            void changeRoot(cwd).then(root => {
+              if (workspaceRef.current.activeThreadId !== threadId) return;
+              setFileReveal({ path, line: null, nonce: Date.now(), checkout: { threadId, cwd, root } });
+              setInspectorTab("files");
+            }).catch(() => notify(tr("app.could_not_open_the_local_file"), "error"));
+          }}
           onUndo={conversationThread?.space === "productivity" && conversationThread.canUndo ? () => undoLatestTurn(workspace) : undefined}
           undoing={undoingChanges}
           computerAvailable={Boolean(window.cleoDesktop?.computer && (!computer.state?.browser.contexts || externalComputer))}

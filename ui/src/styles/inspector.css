@@ -179,11 +179,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.changed-files button {
-  height: 32px;
-  border-radius: var(--radius-sm);
-}
-
 .change-history-picker select {
   border-radius: var(--radius-sm);
 }

@@ -143,6 +143,17 @@ try {
   await input.waitFor();
   assert.equal(await input.inputValue(), "未发送的草稿");
   assert.equal(await tabs.count(), 1);
+  await page.goto(pathToFileURL(join(out, "changes.html")).href);
+  const change = page.locator(".changed-file");
+  await change.nth(83).waitFor({ state: "attached" });
+  assert.equal(await change.count(), 84);
+  await page.locator(".change-image img").waitFor();
+  assert.ok(await change.first().locator(".changed-file-revert").isEnabled());
+  await change.nth(1).locator(".changed-file-select").click();
+  await page.locator(".change-image img").nth(1).waitFor();
+  await page.locator(".change-filter input").fill("section-52");
+  assert.equal(await change.count(), 1);
+  await page.locator(".diff-viewer pre").waitFor();
   assert.deepEqual(errors, []);
   console.log("PASS: live design switch, details, narrow split, background progress and stop, sidebar and browser navigation");
 } finally {

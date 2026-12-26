@@ -8,6 +8,10 @@ Go from reading a change to opening a pull request without leaving the conversat
 
 The **Changes** tab on the right shows the diff of each turn and of the working tree, with line numbers and syntax highlighting. The change card at the end of a reply opens its files directly. The **Files** tab is the working directory's file tree, with previews for code, Markdown, images, and PDF.
 
+Select a file row to preview it. Filter by name or path, then use the up and down arrow keys or the arrows in the preview header to move between files. **Expand preview** hides the list and keeps your place when you return. Filtering only affects browsing. The commit form controls which files to commit.
+
+Changes shows new images, compares available versions of modified images and shows the old version of deleted images. The preview limit is 8 MB per image. Snapshots use only the corresponding Git objects. A missing or ambiguous version is marked unavailable. For a file still in the workspace, select the folder icon to open it in **Files**.
+
 ## Browse Git history
 
 Open **Git Graph** in the right Inspector. Select a color in the legend to highlight its branch or lane. Scroll down to load earlier commits. Search covers the loaded rows. Select a commit to inspect parents, changed files and patches. Merge commits list all parents and show changes against the first. Browsing history leaves the checkout and index untouched.
@@ -29,7 +33,7 @@ Notes are kept per repository and branch, and are marked when their line changes
 | Scope | Action |
 | --- | --- |
 | One hunk | **Revert hunk** |
-| One file | Revert that file |
+| One file | In the current workspace, select the red revert icon at the end of the file row and confirm |
 | Everything in the last turn | **Undo last turn** |
 
 ## Commit, push, and open a pull request
