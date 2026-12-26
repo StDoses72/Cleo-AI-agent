@@ -7,8 +7,6 @@ import {
   CircleAlert,
   CircleCheck,
   Clock3,
-  Copy,
-  FileCode2,
   FolderOpen,
   GitBranch,
   GitGraph,
@@ -29,6 +27,7 @@ import { accessLabel, approvalLabel, effortLabels, isGeneralProject, projectLabe
 import { SubtaskDetails } from "./SubtaskList";
 import type { SubtaskGroup } from "./useSubtaskBoard";
 import { ComputerPanel } from "./ComputerPanel";
+import { ChangesBrowser } from "./ChangesBrowser";
 import { GitGraphPanel } from "./GitGraphPanel";
 import { FilesPanel, type FileReveal } from "./FilesPanel";
 import { BranchHoldNotice, CommentForm, ReviewCommentsBar, SourceControlRow, type BranchHold, type ReviewComment, type RunSourceControl } from "./ReviewActions";
@@ -132,6 +131,9 @@ export function Inspector({
   wide = false,
   onToggleWide,
 }: InspectorProps) {
+  const cwd = thread?.cwd || project?.path || "";
+  const revealFile = !fileReveal?.checkout || (fileReveal.checkout.threadId === thread?.id && fileReveal.checkout.cwd === cwd)
+    ? fileReveal : null;
   // A conversation that ran a workflow, or is one of its node sessions, shows the run's graph;
   // the tab exists only then.
   const tabs: { id: InspectorTab; label: string; count?: number }[] = [
@@ -188,11 +190,12 @@ export function Inspector({
         ) : activeTab === "computer" ? (
           <ComputerPanel thread={thread} running={running} onStop={onStop} />
         ) : activeTab === "files" ? (
-          <FilesPanel root={project?.path || null} threadId={thread?.id ?? null} reveal={fileReveal} onNotify={onNotify} onCopyText={onCopyText}
+          <FilesPanel root={revealFile?.checkout?.root ?? project?.path ?? null} threadId={thread?.id ?? null} reveal={revealFile} onNotify={onNotify} onCopyText={onCopyText}
             onOpenExternal={(path) => (onOpenExternalPath ? onOpenExternalPath(path) : onRevealPath(path))}
             onOpenBrowser={() => onTabChange("computer")} />
         ) : activeTab === "changes" ? (
-          <ChangesPanel thread={thread} checkoutKey={JSON.stringify([thread?.cwd ?? project?.path, project?.branch])} reveal={changeReveal} onNotify={onNotify} onCopyText={onCopyText} onOpenFile={onOpenFile}
+          <ChangesPanel key={JSON.stringify([thread?.id, cwd, project?.branch])}
+            thread={thread} root={cwd} reveal={changeReveal} onNotify={onNotify} onCopyText={onCopyText} onOpenFile={onOpenFile}
             onUndo={onUndo} undoing={undoing} running={running} sourceBusy={sourceBusy} runSourceControl={runSourceControl}
             comments={reviewComments} branchHold={branchHold} onAddComment={onAddReviewComment} onRemoveComment={onRemoveReviewComment}
             onSendComments={onSendReviewComments} onClearComments={onClearReviewComments} />
@@ -305,11 +308,10 @@ export function hunkPatch(file: ChangeFile, hunkIndex: number): string {
 /** The last changes-card request the Changes tab acted on (the tab remounts when switched to). */
 let appliedChangeReveal = 0;
 
-function ChangesPanel({ thread, checkoutKey, reveal = null, onNotify, onCopyText, onOpenFile, onUndo, undoing, running, sourceBusy, runSourceControl,
+function ChangesPanel({ thread, root, reveal = null, onNotify, onCopyText, onOpenFile, onUndo, undoing, running, sourceBusy, runSourceControl,
   comments, branchHold, onAddComment, onRemoveComment, onSendComments, onClearComments }: {
   thread: Thread | null;
-  /** Restart the branch row on a checkout change even when the list of changed files is identical. */
-  checkoutKey: string;
+  root: string;
   reveal?: { path: string; nonce: number } | null;
   onNotify: (message: string, tone?: "success" | "error") => void;
   onCopyText: (value: string) => void;
@@ -351,11 +353,10 @@ function ChangesPanel({ thread, checkoutKey, reveal = null, onNotify, onCopyText
   const [selectedSetId, setSelectedSetId] = useState("workspace");
   const history = thread?.changeHistory ?? [];
   const selectedSet = history.find((changeSet) => changeSet.id === selectedSetId);
-  const changes = selectedSet?.changes ?? thread?.changes ?? [];
+  const workspace = selectedSetId === "workspace";
+  const changes = (workspace ? thread?.changes : selectedSet?.changes) ?? [];
   const [selectedPath, setSelectedPath] = useState(changes[0]?.path ?? "");
-  useEffect(() => {
-    setSelectedSetId("workspace");
-  }, [thread?.id]);
+
   useEffect(() => {
     setSelectedPath((current) => (
       changes.some((file) => file.path === current) ? current : changes[0]?.path ?? ""
@@ -369,24 +370,7 @@ function ChangesPanel({ thread, checkoutKey, reveal = null, onNotify, onCopyText
     setSelectedSetId("workspace");
     setSelectedPath(reveal.path);
   }, [reveal?.nonce]);
-  const selected = changes.find((file) => file.path === selectedPath) ?? changes[0];
-
-  if (!thread?.changes.length && !history.length) {
-    return (
-      <div className="changes-panel">
-        {runSourceControl && thread ? <SourceControlRow key={`${thread.id}:${checkoutKey}`} run={runSourceControl} paths={[]} busy={running || sourceBusy}
-          busyReason={sourceBusy ? tr("sourcecontrol.checkout_busy") : undefined} onNotify={onNotify} /> : null}
-        {branchHold ? <BranchHoldNotice hold={branchHold} /> : null}
-        <div className="inspector-empty">
-          <GitBranch size={20} />
-          <strong>{tr("inspector.no_file_changes")}</strong>
-        </div>
-      </div>
-    );
-  }
-
-  const additions = changes.reduce((total, file) => total + file.additions, 0);
-  const deletions = changes.reduce((total, file) => total + file.deletions, 0);
+  const busy = running || undoing || sourceBusy || reverting !== null;
   return (
     <div className="changes-panel">
       <div className="changes-toolbar">
@@ -399,7 +383,7 @@ function ChangesPanel({ thread, checkoutKey, reveal = null, onNotify, onCopyText
               value={selectedSetId}
               onChange={(event) => setSelectedSetId(event.target.value)}
             >
-              <option value="workspace">{tr("inspector.current_workspace")}{tr("conversation.value_files", { p0: thread?.changes.length ?? 0 })}</option>
+              <option value="workspace">{tr("inspector.current_workspace_title")}</option>
               {history.map((changeSet) => (
                 <option value={changeSet.id} key={changeSet.id}>
                   {changeSet.title} · {changeSet.createdAt} · {changeSet.changes.length} {tr("inspector.files_2")}</option>
@@ -407,70 +391,46 @@ function ChangesPanel({ thread, checkoutKey, reveal = null, onNotify, onCopyText
             </select>
           </label>
         ) : <span className="changes-scope">{tr("inspector.current_workspace_title")}</span>}
-        {onUndo && selectedSetId === "workspace" ? (
-          <button className="changes-undo" type="button" disabled={running || undoing} onClick={onUndo}
+        {onUndo && workspace ? (
+          <button className="changes-undo" type="button" disabled={busy} onClick={onUndo}
             title={tr("conversation.revert_project_git_changes_from_the_latest_turn_excludes_browser_and_desktop_actions")}>
             <RotateCcw className={undoing ? "spin" : ""} size={13} />
             <span>{undoing ? tr("conversation.reverting") : tr("inspector.undo_latest_turn")}</span>
           </button>
         ) : null}
       </div>
-      {runSourceControl && selectedSetId === "workspace" ? (
-        <SourceControlRow key={`${thread?.id}:${checkoutKey}`} run={runSourceControl} paths={(thread?.changes ?? []).map((file) => file.path)}
-          busy={running || undoing || sourceBusy} busyReason={sourceBusy ? tr("sourcecontrol.checkout_busy") : undefined} onNotify={onNotify} />
+      {runSourceControl && workspace ? (
+        <SourceControlRow run={runSourceControl} paths={(thread?.changes ?? []).map((file) => file.path)}
+          busy={busy} busyReason={sourceBusy ? tr("sourcecontrol.checkout_busy") : undefined} onNotify={onNotify} />
       ) : null}
-      {branchHold && selectedSetId === "workspace" ? <BranchHoldNotice hold={branchHold} /> : null}
-      {onSendComments && onClearComments ? <ReviewCommentsBar comments={comments} onSend={onSendComments} onClear={onClearComments} /> : null}
+      {branchHold && workspace ? <BranchHoldNotice hold={branchHold} /> : null}
+      {workspace && onSendComments && onClearComments ? <ReviewCommentsBar comments={comments} onSend={onSendComments} onClear={onClearComments} /> : null}
       {!changes.length ? (
         <div className="inspector-empty change-snapshot-empty">
           <GitBranch size={20} />
-          <strong>{tr("inspector.no_changes_in_the_current_workspace")}</strong>
+          <strong>{!workspace ? tr("changes.no_content") : history.length
+            ? tr("inspector.no_changes_in_the_current_workspace") : tr("inspector.no_file_changes")}</strong>
         </div>
-      ) : (
-        <>
-          <div className="change-summary">
-            <span>{tr("conversation.value_files", { p0: changes.length })}</span>
-            <div><strong>+{additions}</strong><em>-{deletions}</em></div>
-          </div>
-          <div className="changed-files" role="listbox" aria-label={tr("inspector.changed_files")}>
-            {changes.map((file) => (
-              <div className={`changed-file ${file.path === selected?.path ? "active" : ""}`} key={file.path}>
-                <button type="button" role="option" aria-selected={file.path === selected?.path} onClick={() => setSelectedPath(file.path)}>
-                  <small className={`change-status ${file.status}`} title={file.status}>{file.status.slice(0, 1).toUpperCase()}</small>
-                  <span title={file.path}><b>{file.path.split("/").at(-1)}</b><i>{file.path.split("/").slice(0, -1).join("/")}</i></span>
-                  {comments.some((comment) => comment.path === file.path) ? <MessageSquare size={12} className="file-comment-mark" /> : null}
-                  <em className="change-counts"><ins>+{file.additions}</ins><del>-{file.deletions}</del></em>
-                </button>
-                {runSourceControl && selectedSetId === "workspace" ? (
-                  <button type="button" className="changed-file-revert" disabled={running || undoing || sourceBusy || reverting !== null}
-                    aria-label={tr("review.revert_file_value", { p0: file.path })} title={tr("review.revert_file_value", { p0: file.path })}
-                    onClick={() => void revertFile(file.path)}>
-                    <RotateCcw className={reverting === file.path ? "spin" : ""} size={12} />
-                  </button>
-                ) : null}
-              </div>
-            ))}
-          </div>
-          {selected ? <DiffViewer file={selected} onNotify={onNotify} onCopyText={onCopyText} onOpenFile={onOpenFile}
-            comments={selectedSetId === "workspace" ? comments.filter((comment) => comment.path === selected.path) : []}
-            onAddComment={onAddComment && selectedSetId === "workspace"
-              ? (line, side, text, excerpt) => onAddComment({ path: selected.path, line, side, text, excerpt,
-                diffHash: hunkFingerprintAt(selected.diff, side, line, excerpt) ?? undefined }) : undefined}
-            onRemoveComment={onRemoveComment}
-            onRevertHunk={runSourceControl && selectedSetId === "workspace"
-              ? (index) => void revertHunk(selected.path, hunkPatch(selected, index)) : undefined}
-            revertDisabled={running || undoing || sourceBusy || reverting !== null} /> : null}
-        </>
-      )}
+      ) : <ChangesBrowser key={JSON.stringify([selectedSetId, reveal?.nonce])} root={root}
+        changes={changes} workspace={workspace} selectedPath={selectedPath} onSelect={setSelectedPath}
+        onOpenFile={onOpenFile} onCopy={path => { onCopyText(path); onNotify(tr("filespanel.file_path_copied")); }}
+        comments={workspace ? comments : []} busy={busy} reverting={reverting}
+        onRevert={runSourceControl && workspace ? revertFile : undefined}
+        renderDiff={selected => <DiffViewer file={selected}
+          comments={workspace ? comments.filter(comment => comment.path === selected.path) : []}
+          onAddComment={onAddComment && workspace
+            ? (line, side, text, excerpt) => onAddComment({ path: selected.path, line, side, text, excerpt,
+              diffHash: hunkFingerprintAt(selected.diff, side, line, excerpt) ?? undefined }) : undefined}
+          onRemoveComment={onRemoveComment}
+          onRevertHunk={runSourceControl && workspace
+            ? index => void revertHunk(selected.path, hunkPatch(selected, index)) : undefined}
+          revertDisabled={busy} />} />}
     </div>
   );
 }
 
-function DiffViewer({ file, onNotify, onCopyText, onOpenFile, comments = [], onAddComment, onRemoveComment, onRevertHunk, revertDisabled = false }: {
+function DiffViewer({ file, comments = [], onAddComment, onRemoveComment, onRevertHunk, revertDisabled = false }: {
   file: ChangeFile;
-  onNotify: (message: string, tone?: "success" | "error") => void;
-  onCopyText: (value: string) => void;
-  onOpenFile?: (path: string) => void;
   comments?: ReviewComment[];
   onAddComment?: (line: number, side: "old" | "new", text: string, excerpt: string) => void;
   onRemoveComment?: (id: string) => void;
@@ -484,11 +444,11 @@ function DiffViewer({ file, onNotify, onCopyText, onOpenFile, comments = [], onA
     let count = -1;
     return lines.map((line) => (line.kind === "hunk" ? ++count : -1));
   }, [lines]);
+  const firstHunk = lines.findIndex(line => line.kind === "hunk");
   const language = useMemo(() => languageOf(file.path), [file.path]);
   const [commenting, setCommenting] = useState<{ line: number; side: "old" | "new" } | null>(null);
   // Keyboard review: arrow keys move a line cursor, Enter or "c" opens a note on it.
   const [cursor, setCursor] = useState<number | null>(null);
-  useEffect(() => { setCommenting(null); setCursor(null); }, [file.path]);
   const numbered = lines.map((line, index) => ({ line, index })).filter(({ line }) => line.newLine !== null || line.oldLine !== null);
   const located = (comment: ReviewComment) => lines.some((line) => (comment.side === "new" ? line.newLine : line.oldLine) === comment.line
     && (line.newLine !== null ? "new" : "old") === comment.side && line.text === comment.excerpt);
@@ -515,19 +475,7 @@ function DiffViewer({ file, onNotify, onCopyText, onOpenFile, comments = [], onA
     }
   };
   return (
-    <div className="diff-viewer">
-      <header>
-        <div><FileCode2 size={13} /><span title={file.path}>{file.path}</span></div>
-        {onOpenFile && file.status !== "deleted" ? (
-          <button type="button" title={tr("inspector.open_in_files")} aria-label={tr("inspector.open_in_files")} onClick={() => onOpenFile(file.path)}>
-            <FolderOpen size={13} />
-          </button>
-        ) : null}
-        <button type="button" title={tr("filespanel.copy_path")} aria-label={tr("filespanel.copy_path")} onClick={() => {
-          onCopyText(file.path);
-          onNotify(tr("filespanel.file_path_copied"));
-        }}><Copy size={13} /></button>
-      </header>
+    <>
       {outdated.length ? (
         <div className="diff-outdated" role="note">
           <strong>{tr("review.outdated_comments", { p0: outdated.length })}</strong>
@@ -538,6 +486,8 @@ function DiffViewer({ file, onNotify, onCopyText, onOpenFile, comments = [], onA
       <pre ref={diffRef} tabIndex={0} role="region" aria-label={onAddComment ? tr("review.diff_keyboard_hint") : tr("inspector.code_diff")} onKeyDown={moveCursor}
         aria-activedescendant={cursor !== null ? `diff-line-${cursor}` : undefined}>
         {lines.map((line, index) => {
+          // Keep the original indices for keyboard review, comments and hunk patches.
+          if (index < firstHunk) return null;
           const side = line.newLine !== null ? "new" : "old";
           const number = line.newLine ?? line.oldLine;
           const notes = number === null ? [] : comments.filter((comment) => comment.line === number && comment.side === side && comment.excerpt === line.text);
@@ -575,7 +525,7 @@ function DiffViewer({ file, onNotify, onCopyText, onOpenFile, comments = [], onA
           );
         })}
       </pre>
-    </div>
+    </>
   );
 }
 

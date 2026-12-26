@@ -40,11 +40,34 @@ export function sessionLayout(tabs: Tabs, view: View): Tabs {
   const sessions = view.ids.filter((id) => !isPage(id));
   const selected = sessions[0] ?? tabs.panes[tabs.focus].selected;
   const right = sessions[1];
-  const ids = tabs.panes.flatMap((p) => p.ids);
+  const ids = [...new Set([...tabs.panes.flatMap((p) => p.ids), ...sessions])];
   const panes = [{ ids: ids.filter((id) => id !== right), selected, folded: [] as string[] }];
   if (right !== undefined) panes.push({ ids: [right], selected: right, folded: [] });
   const focus = right !== undefined ? view.focus : 0;
-  return { ...tabs, panes, focus };
+  const target = view.ids[view.focus];
+  return { ...tabs, panes, focus, focusedPage: isPage(target) ? target : undefined };
+}
+
+// A new page takes the focused slot unless explicitly added. The native
+// browser can keep working on a replaced page without showing another tab.
+// When only pages are visible, selected still identifies the backing session.
+export function openInDeck(tabs: Tabs, view: View, id: string, add = false) {
+  const current = view.ids[view.focus];
+  const known = tabs.pages.includes(id) || tabs.panes.some(p => p.ids.includes(id));
+  const replace = !known && !add;
+  const next = replace
+    ? { ids: view.ids.map((old, i) => i === view.focus ? id : old), focus: view.focus }
+    : activate(view, id);
+  const pages = replace ? tabs.pages.filter(page => page !== current) : [...tabs.pages];
+  if (isPage(id) && !known) pages.push(id);
+  const source = replace && !isPage(current) ? {
+    ...tabs,
+    pinned: tabs.pinned.filter(old => old !== current),
+    panes: tabs.panes.map(p => ({ ...p, ids: isPage(id)
+      ? p.ids.filter(old => old !== current)
+      : p.ids.map(old => old === current ? id : old) })),
+  } : tabs;
+  return { view: next, tabs: sessionLayout({ ...source, pages }, next) };
 }
 
 export function putAt(order: string[], key: string, anchor?: string, after = false) {

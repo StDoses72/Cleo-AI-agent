@@ -1,4 +1,4 @@
-import { Ban, ChevronRight, CircleDashed, CircleAlert, CircleCheck, GitFork, LoaderCircle, RotateCcw, Square, Workflow } from "lucide-react";
+import { Ban, ChevronRight, ChevronUp, CircleDashed, CircleAlert, CircleCheck, GitFork, LoaderCircle, RotateCcw, Square, Workflow } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { t as tr } from "../../electron/i18n.mjs";
 import { harnessLabel } from "../runtime-labels";
@@ -108,9 +108,13 @@ function taskRow(task: SwarmTask, thread: Thread | undefined): Row {
   };
 }
 
-function subtaskRows(run: SwarmRun | undefined, subtasks: Thread[]) {
+function taskRows(run: SwarmRun | undefined, subtasks: Thread[]) {
   const threads = new Map(subtasks.map(thread => [thread.id, thread]));
-  const tasks = (run?.tasks ?? []).map(task => taskRow(task, task.threadId ? threads.get(task.threadId) : undefined));
+  return (run?.tasks ?? []).map(task => taskRow(task, task.threadId ? threads.get(task.threadId) : undefined));
+}
+
+function subtaskRows(run: SwarmRun | undefined, subtasks: Thread[]) {
+  const tasks = taskRows(run, subtasks);
   const assigned = new Set(tasks.map(row => row.threadId));
   const rows = [...subtasks.filter(thread => !assigned.has(thread.id)).map(threadRow), ...tasks];
   return { tasks, rows };
@@ -259,19 +263,85 @@ export function SubtaskList({ run, batches, subtasks, onOpen, swarm, open, onTog
   );
 }
 
-/** Purpose: A shortcut in the header while a swarm runs: how far it is, and the way to its card. */
-export function SwarmProgress({ run, onShow, onStop }: { run?: SwarmRun; onShow: () => void; onStop?: () => void }) {
-  const done = run?.tasks.filter(task => task.status === "completed").length;
+// Keep the meter in assignment order, even as the list brings requests to the top.
+const priority: Record<RowState, number> = {
+  attention: 0, running: 1, failed: 2, blocked: 3, queued: 4, cancelled: 5, completed: 6,
+};
+
+function progressSummary(rows: Row[]) {
+  const first = rows[0];
+  if (!first) return tr("swarms.preparing");
+  if (first.state !== "running") return tr("swarms.task_status", { p0: first.part, p1: first.label });
+  const running = rows.filter(row => row.state === "running").length;
+  return tr("swarms.working", { p0: running, p1: first.part });
+}
+
+/** A persistent shortcut to the original batch and its live child conversations. */
+export function SwarmProgress({ run, subtasks, onOpen, onShow, onStop }: {
+  run?: SwarmRun;
+  subtasks: Thread[];
+  onOpen?: (id: string) => void;
+  onShow: () => void;
+  onStop?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  const tasks = taskRows(run, subtasks);
+  const rows = [...tasks].sort((a, b) => priority[a.state] - priority[b.state]);
+  const done = tasks.filter(row => row.state === "completed").length;
+  const summary = progressSummary(rows);
+  const state = rows[0]?.state ?? "running";
+  const Lead = icons[state];
+  const expanded = open && rows.length > 0;
+  const toggleLabel = tr(expanded ? "swarms.collapse" : "swarms.expand");
+
   return (
-    <div className="swarm-progress">
-      <button type="button" data-testid="swarm-progress" disabled={!run} title={tr("swarms.show")} onClick={onShow}>
-        <LoaderCircle className="spin" size={13} aria-hidden="true" />
-        <span>{tr("conversation.subtasks")}</span>
-        {run && <small>{done}/{run.tasks.length}</small>}
-      </button>
-      {onStop && <button type="button" data-testid="stop-swarm" title={tr("swarms.stop")} aria-label={tr("swarms.stop")} onClick={onStop}>
-        <Square size={11} fill="currentColor" />
-      </button>}
+    <div className="swarm-progress" onKeyDown={event => {
+      if (event.key !== "Escape" || !expanded) return;
+      event.stopPropagation();
+      setOpen(false);
+      toggle.current?.focus();
+    }}>
+      {expanded && <div className="subtask-rows" id={listId} role="group" aria-label={tr("conversation.subtasks")}>
+        {rows.map(row => {
+          const Icon = icons[row.state];
+          const canOpen = Boolean(row.threadId && onOpen);
+          return <button key={row.key} className="subtask-row" type="button" disabled={!canOpen}
+            data-status={row.state} title={[row.part, row.by, row.failure].filter(Boolean).join("\n")}
+            onClick={() => row.threadId && onOpen?.(row.threadId)}>
+            <Icon size={13} className={row.state === "running" ? "spin" : undefined} aria-hidden="true" />
+            <strong>{row.part}</strong>
+            <small>{row.label}</small>
+            {canOpen && <ChevronRight size={13} aria-hidden="true" />}
+          </button>;
+        })}
+      </div>}
+      <div className="swarm-progress-bar">
+        <button type="button" className="swarm-summary" data-testid="swarm-progress" disabled={!run}
+          title={run ? [summary, tr("swarms.show")].join("\n") : summary}
+          onClick={() => { setOpen(false); onShow(); }}>
+          <Lead size={13} className={state === "running" ? "spin" : undefined} data-status={state} aria-hidden="true" />
+          <span>{summary}</span>
+          {tasks.length > 0 && <small aria-live="polite" aria-atomic="true">
+            {done}/{tasks.length} <span>{tr("swarms.completed")}</span>
+          </small>}
+        </button>
+        {tasks.length > 0 && <button ref={toggle} type="button" className="icon-button swarm-toggle"
+          aria-label={toggleLabel} title={toggleLabel} aria-expanded={expanded} aria-controls={expanded ? listId : undefined}
+          onClick={() => setOpen(!open)}>
+          <ChevronUp size={14} aria-hidden="true" />
+        </button>}
+        {onStop && <button type="button" className="swarm-stop" data-testid="stop-swarm"
+          title={tr("swarms.stop")} aria-label={tr("swarms.stop")} onClick={onStop}>
+          <Square size={9} fill="currentColor" aria-hidden="true" />
+          <span>{tr("swarms.stop_all")}</span>
+          <span className="swarm-stop-short">{tr("swarms.stop_short")}</span>
+        </button>}
+      </div>
+      {tasks.length > 0 && <div className="swarm-meter" aria-hidden="true">
+        {tasks.map(row => <i key={row.key} data-status={row.state} />)}
+      </div>}
     </div>
   );
 }

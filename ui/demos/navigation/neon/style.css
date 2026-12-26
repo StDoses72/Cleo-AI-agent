@@ -1,0 +1,994 @@
+/* ============================================================================
+ * Neon Navigation Demo Variant
+ * 1. Docked segmented subtask status track + task detail popover (.neon-swarm-*)
+ * 2. Scoped tab-bar / global + / sidebar drag feedback (html[data-design="neon"])
+ * ============================================================================ */
+
+/* ---------- Part 1: Docked Segmented Subtask Status Track ---------- */
+
+.neon-swarm-root {
+  --neon-running: #3769c8;
+  --neon-running-soft: color-mix(in srgb, var(--neon-running) 14%, transparent);
+  --neon-completed: var(--success);
+  --neon-failed: var(--danger);
+  --neon-blocked: var(--warning);
+  --neon-queued: color-mix(in srgb, var(--text) 16%, transparent);
+  --neon-cancelled: color-mix(in srgb, var(--muted) 26%, transparent);
+
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  container-type: inline-size;
+  pointer-events: auto;
+  font-family: var(--font-ui);
+}
+
+:root[data-theme="dark"] .neon-swarm-root,
+html[data-theme="dark"] .neon-swarm-root {
+  --neon-running: #8ab4f8;
+  --neon-running-soft: color-mix(in srgb, var(--neon-running) 18%, transparent);
+  --neon-queued: color-mix(in srgb, var(--text) 18%, transparent);
+}
+
+.neon-swarm-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 6px 0 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-soft);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.neon-swarm-root.is-open .neon-swarm-bar {
+  border-color: color-mix(in srgb, var(--neon-running) 42%, var(--border-strong));
+}
+
+/* Jump to conversation card button (data-testid="swarm-progress") */
+.neon-swarm-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--font-size-caption);
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.neon-swarm-jump:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.neon-swarm-jump:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.neon-jump-icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.neon-swarm-root[data-state="running"] .neon-jump-icon { color: var(--neon-running); }
+.neon-swarm-root[data-state="completed"] .neon-jump-icon { color: var(--neon-completed); }
+.neon-swarm-root[data-state="failed"] .neon-jump-icon { color: var(--neon-failed); }
+.neon-swarm-root[data-state="blocked"] .neon-jump-icon { color: var(--neon-blocked); }
+
+.neon-jump-count {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.neon-jump-arrow {
+  color: var(--muted-2);
+  opacity: 0.65;
+  transition: opacity 120ms ease, transform 120ms ease, color 120ms ease;
+}
+
+.neon-swarm-jump:hover:not(:disabled) .neon-jump-arrow {
+  opacity: 1;
+  color: var(--text);
+  transform: translate(1px, -1px);
+}
+
+.neon-bar-sep {
+  width: 1px;
+  height: 14px;
+  flex: none;
+  background: var(--border);
+}
+
+/* Middle: segmented status track + live caption */
+.neon-swarm-middle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.neon-swarm-track {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 1 148px;
+  min-width: 52px;
+  max-width: 210px;
+}
+
+.neon-swarm-track[data-dense="true"] {
+  gap: 2px;
+  flex-basis: 176px;
+}
+
+.neon-track-seg {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 5px;
+  height: 24px;
+  padding: 0;
+  border-radius: 3px;
+  background: transparent;
+}
+
+.neon-track-seg:focus-visible {
+  outline: 1.5px solid var(--neon-running);
+  outline-offset: -1px;
+}
+
+.neon-track-pill {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--neon-queued);
+  overflow: hidden;
+  transition: height 120ms ease, transform 120ms ease, background 140ms ease, box-shadow 120ms ease;
+}
+
+.neon-track-seg:hover .neon-track-pill,
+.neon-track-seg[data-hovered="true"] .neon-track-pill,
+.neon-track-seg[data-selected="true"] .neon-track-pill {
+  height: 7px;
+}
+
+.neon-track-seg[data-selected="true"] .neon-track-pill {
+  box-shadow: 0 0 0 1.5px var(--surface-raised), 0 0 0 3px color-mix(in srgb, var(--text) 32%, transparent);
+}
+
+.neon-track-seg[data-status="completed"] .neon-track-pill {
+  background: var(--neon-completed);
+}
+
+.neon-track-seg[data-status="failed"] .neon-track-pill {
+  background: var(--neon-failed);
+}
+
+.neon-track-seg[data-status="blocked"] .neon-track-pill {
+  background: var(--neon-blocked);
+}
+
+.neon-track-seg[data-status="cancelled"] .neon-track-pill {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--neon-cancelled) 0 3px,
+    transparent 3px 6px
+  );
+}
+
+.neon-track-seg[data-status="running"] .neon-track-pill {
+  background: color-mix(in srgb, var(--neon-running) 26%, var(--surface-active));
+}
+
+.neon-track-seg[data-status="running"] .neon-track-pill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--neon-running) 45%,
+    color-mix(in srgb, var(--neon-running) 72%, #fff) 55%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: neon-track-shimmer 1.5s ease-in-out infinite;
+}
+
+.neon-swarm-track.is-loading {
+  flex: 0 1 88px;
+}
+
+.neon-track-skeleton {
+  flex: 1 1 0;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--neon-queued);
+  animation: neon-skeleton-pulse 1.3s ease-in-out infinite;
+}
+
+.neon-track-skeleton:nth-child(2) { animation-delay: 0.18s; }
+.neon-track-skeleton:nth-child(3) { animation-delay: 0.36s; }
+
+/* Live hovered / active task caption */
+.neon-swarm-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  color: var(--text-soft);
+  font-size: var(--font-size-caption);
+  text-align: left;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.neon-swarm-caption:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.neon-swarm-caption:disabled {
+  cursor: default;
+}
+
+.neon-caption-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--muted-2);
+}
+
+.neon-caption-dot[data-status="running"] {
+  background: var(--neon-running);
+  box-shadow: 0 0 0 2.5px var(--neon-running-soft);
+}
+.neon-caption-dot[data-status="completed"] { background: var(--neon-completed); }
+.neon-caption-dot[data-status="failed"] { background: var(--neon-failed); }
+.neon-caption-dot[data-status="blocked"] { background: var(--neon-blocked); }
+
+.neon-caption-text {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.neon-caption-text.is-muted {
+  color: var(--muted);
+}
+
+.neon-caption-state {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.neon-caption-state[data-status="running"] { color: var(--neon-running); }
+.neon-caption-state[data-status="failed"] { color: var(--neon-failed); }
+.neon-caption-state[data-status="blocked"] { color: var(--neon-blocked); }
+
+/* Right controls: expand popover + stop batch */
+.neon-swarm-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.neon-swarm-expand {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.neon-swarm-expand:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.neon-swarm-expand.active {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.neon-swarm-expand:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.neon-swarm-expand svg {
+  transition: transform 160ms var(--ease-out);
+}
+
+.neon-swarm-expand.active svg {
+  transform: rotate(180deg);
+}
+
+.neon-swarm-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--border));
+  border-radius: var(--radius-sm);
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 7%, var(--surface-raised));
+  font-size: 11.5px;
+  font-weight: 560;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.neon-swarm-stop:hover {
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--border));
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface-raised));
+}
+
+.neon-swarm-stop:active {
+  background: color-mix(in srgb, var(--danger) 20%, var(--surface-raised));
+}
+
+/* ---------- Floating Task Detail Popover ---------- */
+
+.neon-swarm-popover {
+  position: absolute;
+  z-index: 45;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 7px);
+  display: flex;
+  flex-direction: column;
+  max-height: min(52vh, 360px);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popup);
+  animation: neon-popover-in 150ms var(--ease-out) both;
+}
+
+.neon-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.neon-popover-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--font-size-caption);
+}
+
+.neon-popover-title strong {
+  color: var(--text);
+  font-weight: 620;
+  white-space: nowrap;
+}
+
+.neon-popover-ratio {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.neon-popover-concurrency {
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.neon-popover-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.neon-popover-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--radius-xs);
+  color: var(--text-soft);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.neon-popover-jump:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.neon-popover-close {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-xs);
+  color: var(--muted);
+}
+
+.neon-popover-close:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.neon-popover-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 60%, var(--surface-raised));
+}
+
+.neon-summary-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.neon-summary-chip i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted-2);
+}
+
+.neon-summary-chip[data-status="running"] { color: var(--neon-running); }
+.neon-summary-chip[data-status="running"] i { background: var(--neon-running); }
+.neon-summary-chip[data-status="completed"] i { background: var(--neon-completed); }
+.neon-summary-chip[data-status="failed"] { color: var(--neon-failed); }
+.neon-summary-chip[data-status="failed"] i { background: var(--neon-failed); }
+.neon-summary-chip[data-status="blocked"] { color: var(--neon-blocked); }
+.neon-summary-chip[data-status="blocked"] i { background: var(--neon-blocked); }
+
+.neon-popover-list {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 5px;
+}
+
+.neon-task-item {
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  transition: background 110ms ease, border-color 110ms ease;
+}
+
+.neon-task-item + .neon-task-item {
+  margin-top: 2px;
+}
+
+.neon-task-item:hover,
+.neon-task-item[data-previewed="true"] {
+  background: var(--surface-hover);
+}
+
+.neon-task-item[data-focused="true"] {
+  background: color-mix(in srgb, var(--surface-active) 76%, var(--surface-raised));
+  border-color: var(--border);
+}
+
+.neon-task-row {
+  display: grid;
+  grid-template-columns: 18px 14px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 8px;
+  text-align: left;
+  color: var(--text-soft);
+}
+
+.neon-task-index {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--font-code);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.neon-task-icon {
+  margin-top: 2px;
+  color: var(--muted-2);
+}
+
+.neon-task-item[data-status="running"] .neon-task-icon { color: var(--neon-running); }
+.neon-task-item[data-status="completed"] .neon-task-icon { color: var(--neon-completed); }
+.neon-task-item[data-status="failed"] .neon-task-icon { color: var(--neon-failed); }
+.neon-task-item[data-status="blocked"] .neon-task-icon { color: var(--neon-blocked); }
+
+.neon-task-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.neon-task-title {
+  color: var(--text);
+  font-size: var(--font-size-control);
+  font-weight: 520;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.neon-task-item[data-focused="true"] .neon-task-title {
+  -webkit-line-clamp: unset;
+}
+
+.neon-task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.neon-task-badge {
+  flex: none;
+  margin-top: 1px;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.neon-task-badge[data-status="running"] {
+  color: var(--neon-running);
+  background: var(--neon-running-soft);
+}
+.neon-task-badge[data-status="completed"] {
+  color: var(--neon-completed);
+  background: color-mix(in srgb, var(--neon-completed) 13%, transparent);
+}
+.neon-task-badge[data-status="failed"] {
+  color: var(--neon-failed);
+  background: color-mix(in srgb, var(--neon-failed) 13%, transparent);
+}
+.neon-task-badge[data-status="blocked"] {
+  color: var(--neon-blocked);
+  background: color-mix(in srgb, var(--neon-blocked) 14%, transparent);
+}
+
+.neon-task-error,
+.neon-task-output {
+  margin: 0 8px 8px 39px;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.neon-task-error {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 24%, transparent);
+}
+
+.neon-task-output {
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  max-height: 92px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+/* Container responsiveness down to 320px */
+@container (max-width: 500px) {
+  .neon-swarm-caption {
+    display: none;
+  }
+  .neon-swarm-track {
+    flex: 1 1 0;
+    max-width: none;
+  }
+}
+
+@container (max-width: 420px) {
+  .neon-swarm-bar {
+    gap: 5px;
+    padding: 0 5px 0 4px;
+  }
+  .neon-swarm-jump {
+    gap: 4px;
+    padding: 0 5px;
+  }
+  .neon-jump-arrow {
+    display: none;
+  }
+  .neon-stop-extra {
+    display: none;
+  }
+  .neon-swarm-stop {
+    padding: 0 7px;
+  }
+  .neon-popover-concurrency {
+    display: none;
+  }
+}
+
+@container (max-width: 340px) {
+  .neon-bar-sep {
+    display: none;
+  }
+  .neon-swarm-expand {
+    width: 24px;
+  }
+  .neon-task-row {
+    grid-template-columns: 16px 13px minmax(0, 1fr);
+    gap: 6px;
+  }
+  .neon-task-badge {
+    grid-column: 3;
+    justify-self: start;
+    margin-top: 2px;
+  }
+  .neon-task-error,
+  .neon-task-output {
+    margin-left: 28px;
+  }
+}
+
+@keyframes neon-track-shimmer {
+  0% { background-position: 140% 0; }
+  100% { background-position: -60% 0; }
+}
+
+@keyframes neon-skeleton-pulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 0.9; }
+}
+
+@keyframes neon-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* ============================================================================
+ * Part 2: Scoped Tab Bar / Global + / Sidebar Drag Feedback
+ * Strict scope: html[data-design="neon"]
+ * Mental model: Sidebar click or regular New replaces current tab slot;
+ *               only sidebar drag-out or top-right global + opens a new tab.
+ * ============================================================================ */
+
+/* --- 2A. Active Tab as the "Current Replaceable Viewport Slot" --- */
+
+html[data-design="neon"] .workspace-deck .session-group {
+  transition: border-color 140ms ease, background 140ms ease, opacity 140ms ease;
+}
+
+html[data-design="neon"] .workspace-deck .session-group.current {
+  border-color: color-mix(in srgb, var(--tab-blue) 26%, var(--border-strong));
+  background: color-mix(in srgb, var(--tab-blue) 4%, color-mix(in srgb, var(--text) 4%, var(--chrome)));
+}
+
+html[data-design="neon"] .workspace-deck .session-tab {
+  transition: background 130ms ease, color 130ms ease, border-color 130ms ease, opacity 130ms ease, box-shadow 130ms ease;
+}
+
+html[data-design="neon"] .workspace-deck .session-tab[aria-selected="false"] {
+  opacity: 0.78;
+}
+
+html[data-design="neon"] .workspace-deck .session-tab[aria-selected="false"]:hover {
+  opacity: 1;
+}
+
+/* Active tab: crisp architectural framing + bottom rail anchoring it to the pane below */
+html[data-design="neon"] .workspace-deck .session-tab[aria-selected="true"] {
+  position: relative;
+  color: var(--text);
+  background: var(--canvas);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--text) 12%, var(--border-strong)),
+    0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+html[data-design="neon"][data-theme="dark"] .workspace-deck .session-tab[aria-selected="true"] {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--text) 15%, var(--border-strong)),
+    0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+html[data-design="neon"] .workspace-deck .session-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  bottom: 1px;
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 34%, transparent);
+  pointer-events: none;
+}
+
+/* Focused active slot gets the signature live indicator rail */
+html[data-design="neon"] .workspace-deck .session-tab[aria-selected="true"][data-focus="true"] {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--tab-blue) 36%, var(--border-strong)),
+    0 1px 3px color-mix(in srgb, var(--tab-blue) 12%, transparent);
+}
+
+html[data-design="neon"] .workspace-deck .session-tab[aria-selected="true"][data-focus="true"]::after {
+  background: var(--tab-blue);
+}
+
+/* Standalone browser tab when selected keeps the same active slot rail */
+html[data-design="neon"] .workspace-deck .session-scroll > .loose[aria-selected="true"]::after {
+  bottom: 2px;
+  left: 9px;
+  right: 9px;
+}
+
+/* Subtle left link on active sidebar row echoing the active tab slot */
+html[data-design="neon"] .thread-row.active {
+  box-shadow: inset 2px 0 0 var(--tab-blue);
+}
+
+/* Quiet drag-affordance micro-grip on hoverable sidebar rows (no layout shift) */
+html[data-design="neon"] .thread-row-select[draggable="true"] {
+  position: relative;
+}
+
+html[data-design="neon"] .thread-row-select[draggable="true"]:active {
+  cursor: grabbing;
+}
+
+html[data-design="neon"] .thread-row:hover .thread-row-select[draggable="true"]::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  width: 2px;
+  height: 10px;
+  transform: translateY(-50%);
+  border-radius: 1px;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--muted-2) 0 2px,
+    transparent 2px 4px
+  );
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+/* --- 2B. Top-Right Global + as Intentional "Open Extra Tab" Action --- */
+
+html[data-design="neon"] .workspace-deck .strip-controls {
+  gap: 4px;
+}
+
+html[data-design="neon"] .workspace-deck .strip-controls .global-add {
+  width: auto;
+  min-width: 25px;
+  height: 25px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--tab-blue) 32%, var(--border-strong));
+  border-radius: 7px;
+  color: var(--tab-blue);
+  background: color-mix(in srgb, var(--tab-blue) 10%, var(--surface-raised));
+  font-size: 11px;
+  font-weight: 560;
+  white-space: nowrap;
+  transition: background 130ms ease, border-color 130ms ease, box-shadow 130ms ease, color 130ms ease;
+}
+
+html[data-design="neon"] .workspace-deck .strip-controls .global-add svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+@media (min-width: 720px) {
+  html[data-design="neon"] .workspace-deck .strip-controls .global-add {
+    padding: 0 8px 0 6px;
+  }
+  html[data-design="neon"] .workspace-deck .strip-controls .global-add::after {
+    content: "新标签";
+    line-height: 1;
+  }
+}
+
+html[data-design="neon"] .workspace-deck .strip-controls .global-add:hover {
+  border-color: color-mix(in srgb, var(--tab-blue) 56%, var(--border-strong));
+  background: color-mix(in srgb, var(--tab-blue) 18%, var(--surface-raised));
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--tab-blue) 18%, transparent);
+}
+
+html[data-design="neon"] .workspace-deck .strip-controls .global-add:active {
+  background: color-mix(in srgb, var(--tab-blue) 24%, var(--surface-raised));
+}
+
+/* Keep group-level + visibly secondary compared to global "新标签" */
+html[data-design="neon"] .workspace-deck .group-add {
+  border-radius: 5px;
+}
+
+/* --- 2C. Sidebar Drag-Out Feedback (.session-deck[data-sidebar-drag="true"]) --- */
+
+html[data-design="neon"] .app-shell:has(.session-deck[data-sidebar-drag="true"]) .thread-sidebar {
+  border-right-color: color-mix(in srgb, var(--tab-blue) 45%, var(--border));
+}
+
+/* Tab strip illuminates as the "open extra tab" drop runway */
+html[data-design="neon"] .session-deck[data-sidebar-drag="true"] .session-strip {
+  background: color-mix(in srgb, var(--tab-blue) 8%, var(--chrome));
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--tab-blue) 75%, transparent);
+  -webkit-app-region: no-drag;
+}
+
+html[data-design="neon"] .session-deck[data-sidebar-drag="true"] .session-group:not(.drop-target),
+html[data-design="neon"] .session-deck[data-sidebar-drag="true"] .session-scroll > .loose:not(.drop-target) {
+  opacity: 0.72;
+}
+
+/* Dashed "Drop to open new tab" slot appears at the tail of the tab strip */
+html[data-design="neon"] .session-deck[data-sidebar-drag="true"] .session-scroll::after {
+  content: "+ 拖到此处新开标签";
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 27px;
+  padding: 0 10px;
+  border: 1.5px dashed color-mix(in srgb, var(--tab-blue) 70%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--tab-blue) 12%, var(--canvas));
+  color: var(--tab-blue);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: neon-drop-slot-pulse 1.5s ease-in-out infinite;
+}
+
+/* Reinforce the top-right global + while dragging from sidebar */
+html[data-design="neon"] .session-deck[data-sidebar-drag="true"] .strip-controls .global-add {
+  border-color: var(--tab-blue);
+  background: color-mix(in srgb, var(--tab-blue) 20%, var(--surface-raised));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--tab-blue) 16%, transparent);
+}
+
+/* Subtle workspace frame when sidebar drag is active without an active place-layer */
+html[data-design="neon"] .session-deck[data-sidebar-drag="true"] .deck-area:not(:has(.place-layer))::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  z-index: 30;
+  border: 1.5px dashed color-mix(in srgb, var(--tab-blue) 38%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--tab-blue) 3%, transparent);
+  pointer-events: none;
+}
+
+html[data-design="neon"] .session-deck[data-sidebar-drag="true"] .deck-area:not(:has(.place-layer))::before {
+  content: "松开到标签栏新开标签 · 拖至左右边缘分屏";
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 31;
+  padding: 4px 11px;
+  border: 1px solid color-mix(in srgb, var(--tab-blue) 36%, var(--border-strong));
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  color: var(--tab-blue);
+  box-shadow: var(--shadow-sm);
+  font-size: 11.5px;
+  font-weight: 560;
+  white-space: nowrap;
+  max-width: calc(100% - 28px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+/* Refine placement overlay (split/replace zones) to feel native in both light & dark themes */
+html[data-design="neon"] .session-deck .placement {
+  border: 1.5px dashed color-mix(in srgb, var(--tab-blue) 42%, transparent);
+  background: color-mix(in srgb, var(--tab-blue) 4%, transparent);
+}
+
+html[data-design="neon"] .session-deck .placement > div {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-popup);
+}
+
+html[data-design="neon"] .session-deck .placement.chosen {
+  border: 2px solid var(--tab-blue);
+  background: color-mix(in srgb, var(--tab-blue) 12%, transparent);
+}
+
+html[data-design="neon"] .session-deck .placement.chosen > div {
+  border-color: color-mix(in srgb, var(--tab-blue) 56%, var(--border-strong));
+  background: color-mix(in srgb, var(--tab-blue) 16%, var(--surface-raised));
+  color: var(--tab-blue);
+  box-shadow: var(--shadow-popup);
+}
+
+@keyframes neon-drop-slot-pulse {
+  0%, 100% {
+    background: color-mix(in srgb, var(--tab-blue) 10%, var(--canvas));
+    border-color: color-mix(in srgb, var(--tab-blue) 62%, transparent);
+  }
+  50% {
+    background: color-mix(in srgb, var(--tab-blue) 17%, var(--canvas));
+    border-color: var(--tab-blue);
+  }
+}

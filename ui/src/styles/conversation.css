@@ -1380,28 +1380,85 @@
 .subtask-row[data-status="failed"] > svg:first-child,
 .subtask-row[data-status="failed"] em { color: var(--danger); }
 
-/* A compact jump and stop control in the header leaves the composer clear. */
-.swarm-progress { display: flex; align-items: center; gap: 3px; }
-@media (max-width: 800px) { .swarm-progress span { display: none; } }
-
-.swarm-progress button {
-  display: inline-flex;
-  height: 28px;
-  align-items: center;
-  gap: 7px;
-  padding: 0 11px 0 9px;
-  border: 1px solid var(--border-strong);
-  border-radius: 14px;
-  color: var(--text-soft);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-sm);
-  font-size: var(--font-size-control);
-  font-variant-numeric: tabular-nums;
+/* Keep progress in the measured composer area, including narrow split panes. */
+.swarm-bar-slot {
+  width: var(--reading-width);
+  margin: 0 auto 6px;
   pointer-events: auto;
 }
-
-.swarm-progress button:hover { background: var(--surface-hover); }
-.swarm-progress small { color: var(--muted); font-size: inherit; }
+.swarm-progress {
+  container: swarm / inline-size;
+  overflow: hidden;
+  color: var(--text-soft);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  font-size: var(--font-size-caption);
+}
+.swarm-progress-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+}
+.swarm-progress button:focus-visible { outline-offset: -2px; }
+.swarm-summary, .swarm-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+.swarm-summary { flex: 1; min-width: 0; text-align: left; }
+.swarm-summary:disabled { cursor: default; }
+.swarm-summary:hover:enabled { color: var(--text); background: var(--surface-hover); }
+.swarm-summary > span { overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.swarm-summary > svg { flex: none; color: var(--muted); }
+.swarm-summary small {
+  flex: none;
+  margin-left: auto;
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.swarm-toggle svg { transition: transform 160ms var(--ease-standard); }
+.swarm-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.swarm-stop { flex: none; color: var(--muted); }
+.swarm-stop:hover, .swarm-stop:focus-visible {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+}
+.swarm-meter { display: flex; height: 2px; margin-inline: 10px; gap: 2px; }
+.swarm-meter i { flex: 1; border-radius: 2px; background: var(--border-strong); }
+.swarm-meter [data-status="running"] { background: var(--tab-blue); }
+.swarm-meter [data-status="completed"] { background: var(--success); }
+.swarm-meter [data-status="attention"] { background: var(--warning); }
+.swarm-meter :is([data-status="failed"], [data-status="blocked"]) { background: var(--danger); }
+.swarm-progress .subtask-rows {
+  max-height: min(176px, 30cqh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.swarm-progress .subtask-row {
+  grid-template-columns: 13px minmax(0, 1fr) auto 13px;
+  padding: 6px 7px;
+  font-size: inherit;
+}
+.swarm-progress .subtask-row > svg:last-child { color: var(--muted-2); }
+.swarm-progress .subtask-row[data-status="running"] > svg:first-child { color: var(--tab-blue); }
+.swarm-summary [data-status="attention"], .swarm-progress [data-status="attention"] small { color: var(--warning); }
+.swarm-summary :is([data-status="failed"], [data-status="blocked"]),
+.swarm-progress .subtask-row:is([data-status="failed"], [data-status="blocked"]) small { color: var(--danger); }
+.swarm-stop-short { display: none; }
+@container swarm (max-width: 420px) {
+  .swarm-summary small span, .swarm-stop span:first-of-type { display: none; }
+  .swarm-stop-short { display: inline; }
+  .swarm-stop, .swarm-summary { gap: 5px; padding-inline: 5px; }
+}
 
 /* A subtask's header names the conversation that started it. */
 .breadcrumb-parent {
@@ -1472,7 +1529,7 @@
 .checkout-menu .checkout-reveal { margin-top: 4px; border-top: 1px solid var(--border); }
 @container (max-width: 530px) {
   .checkout-picker .branch-button { gap: 4px; }
-  .header-actions .swarm-progress span, .checkout-picker .branch-button > svg:last-child { display: none; }
+  .checkout-picker .branch-button > svg:last-child { display: none; }
   .conversation-header .breadcrumb-project, .conversation-header .breadcrumb-project + svg { display: none; }
 }
 

@@ -363,7 +363,7 @@ export function ThreadSidebar({
           collapsed={collapsed.includes(DEVELOPMENT)} onToggle={() => toggleCollapsed(DEVELOPMENT)}
           action={(
             <button type="button" onClick={onCreateThread} aria-label={tr("conversation.new_task")} title={tr("conversation.new_task")}
-              data-testid="new-task-in-section"><Plus size={14} /></button>
+              className="section-add" data-testid="new-task-in-section"><Plus size={14} /></button>
           )}>
           {folders.map((group) => renderFolder(group, draftProject, false))}
           {folders.length && (loose.length || draftIsLoose) ? <div className="list-section-label">{tr("threadsidebar.standalone_value", { p0: noun })}</div> : null}

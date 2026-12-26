@@ -9,7 +9,16 @@ import { ChevronDown, ChevronRight, CircleAlert, Copy, ExternalLink, File, Folde
 import type { WorkspaceEntry, WorkspaceFilePreview } from "../computer-types";
 import "./files-panel.css";
 
-export interface FileReveal { path: string; line: number | null; nonce: number }
+export interface FileReveal {
+  path: string; line: number | null; nonce: number;
+  checkout?: { threadId: string; cwd: string; root: string };
+}
+
+/** Paths in the Changes tab start at the Git root, including for tasks in a subfolder. */
+export async function changeRoot(cwd: string) {
+  const repo = await window.cleoDesktop?.git?.<{ root: string | null }>("root", { root: cwd });
+  return repo?.root ?? cwd;
+}
 
 interface Listing { entries: WorkspaceEntry[]; truncated: boolean; error?: string }
 

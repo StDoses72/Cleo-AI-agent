@@ -36,7 +36,7 @@ export const sectionLabel = (section: PullSection) => ({
 })[section];
 
 /** The mark for a pull request's state: its shape and label say it, the colour only repeats it. */
-function pullMark(state: PullRequestState, draft: boolean) {
+export function pullMark(state: PullRequestState, draft: boolean) {
   if (state === "merged") return { icon: GitMerge, tone: "merged", label: tr("review.pull_request_merged") };
   if (state === "closed") return { icon: GitPullRequestClosed, tone: "closed", label: tr("review.pull_request_closed") };
   return draft ? { icon: GitPullRequestDraft, tone: "draft", label: tr("review.pull_request_draft") }

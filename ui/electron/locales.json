@@ -5507,6 +5507,78 @@
     "zh-CN": "撤销上一轮",
     "en": "Undo last turn"
   },
+  "changes.filter": {
+    "zh-CN": "筛选文件或路径",
+    "en": "Filter files or paths"
+  },
+  "changes.clear_filter": {
+    "zh-CN": "清除文件筛选",
+    "en": "Clear file filter"
+  },
+  "changes.no_match": {
+    "zh-CN": "没有匹配的文件",
+    "en": "No matching files"
+  },
+  "changes.expand": {
+    "zh-CN": "展开预览",
+    "en": "Expand preview"
+  },
+  "changes.restore_list": {
+    "zh-CN": "返回文件列表",
+    "en": "Show file list"
+  },
+  "changes.previous": {
+    "zh-CN": "上一个改动文件",
+    "en": "Previous changed file"
+  },
+  "changes.next": {
+    "zh-CN": "下一个改动文件",
+    "en": "Next changed file"
+  },
+  "changes.before": {
+    "zh-CN": "更改前",
+    "en": "Before"
+  },
+  "changes.after": {
+    "zh-CN": "更改后",
+    "en": "After"
+  },
+  "changes.picture": {
+    "zh-CN": "图片",
+    "en": "Image"
+  },
+  "changes.loading": {
+    "zh-CN": "正在读取图片…",
+    "en": "Loading image…"
+  },
+  "changes.metadata": {
+    "zh-CN": "Git 详情",
+    "en": "Git details"
+  },
+  "changes.too_large": {
+    "zh-CN": "图片超过 {p0} 的预览上限",
+    "en": "Image exceeds the {p0} preview limit"
+  },
+  "changes.missing_version": {
+    "zh-CN": "Git 中找不到这一版图片",
+    "en": "This image version is unavailable in Git"
+  },
+  "changes.decode_failed": {
+    "zh-CN": "无法解码这张图片",
+    "en": "Cannot decode this image"
+  },
+  "changes.unreadable": {
+    "zh-CN": "无法读取工作区图片",
+    "en": "Cannot read the workspace image"
+  },
+  "changes.omitted": {
+    "zh-CN": "文件内容因大小、数量或读取限制未包含在差异中",
+    "en": "File contents omitted due to size, count or read limits"
+  },
+  "changes.no_content": {
+    "zh-CN": "没有可预览的内容",
+    "en": "No preview available"
+  },
   "inspector.changed_files": {
     "zh-CN": "改动的文件",
     "en": "Changed files"
@@ -5562,6 +5634,10 @@
   "review.pushed_value": {
     "zh-CN": "已推送到 {p0}",
     "en": "Pushed {p0}"
+  },
+  "review.pr_created_sync_failed": {
+    "zh-CN": "PR 已创建，分支尚未同步。可在 Git Graph 刷新。",
+    "en": "PR created. Refresh Git Graph to retry syncing the branch."
   },
   "review.pull_request_opened_value": {
     "zh-CN": "已创建 PR：{p0}",
@@ -7303,13 +7379,45 @@
     "zh-CN": "验证者",
     "en": "Verifier"
   },
+  "swarms.preparing": {
+    "zh-CN": "正在准备子任务…",
+    "en": "Preparing subtasks…"
+  },
+  "swarms.task_status": {
+    "zh-CN": "{p1} · {p0}",
+    "en": "{p1} · {p0}"
+  },
+  "swarms.working_one": {
+    "zh-CN": "正在处理「{p1}」",
+    "en": "Working on “{p1}”"
+  },
+  "swarms.working": {
+    "zh-CN": "正在处理「{p1}」等 {p0} 项",
+    "en": "Working on {p0} tasks, including “{p1}”"
+  },
+  "swarms.expand": {
+    "zh-CN": "展开子任务清单",
+    "en": "Expand subtasks"
+  },
+  "swarms.collapse": {
+    "zh-CN": "收起子任务清单",
+    "en": "Collapse subtasks"
+  },
+  "swarms.stop_short": {
+    "zh-CN": "停止全部",
+    "en": "Stop all"
+  },
+  "swarms.stop_all": {
+    "zh-CN": "停止全部子任务",
+    "en": "Stop all subtasks"
+  },
   "swarms.stop": {
-    "zh-CN": "停止后台蜂群",
-    "en": "Stop background Swarm"
+    "zh-CN": "停止当前会话的全部后台子任务",
+    "en": "Stop all background subtasks in this conversation"
   },
   "swarms.show": {
-    "zh-CN": "查看子任务",
-    "en": "Show subtasks"
+    "zh-CN": "跳到子任务卡片",
+    "en": "Jump to the subtask card"
   },
   "swarms.retry_warning": {
     "zh-CN": "保留已完成的结果。未完成的任务可能已经修改了文件，重试前可打开子会话查看。",
@@ -8303,9 +8411,13 @@
     "zh-CN": "向右滚动",
     "en": "Scroll right"
   },
+  "tabs.drop_to_add": {
+    "zh-CN": "松开以在新标签打开",
+    "en": "Drop to open in a new tab"
+  },
   "tabs.add_to": {
-    "zh-CN": "添加到 ",
-    "en": "Add to "
+    "zh-CN": "替换当前标签 · ",
+    "en": "Replace current tab · "
   },
   "tabs.add": {
     "zh-CN": "添加标签",

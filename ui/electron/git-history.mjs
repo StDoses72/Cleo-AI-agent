@@ -1,7 +1,8 @@
 // Read-only object queries for the active task's worktree. No checkout, index
 // refresh, remote discovery, external diff drivers or text conversion filters.
 import { createHash } from "node:crypto";
-import { win32 } from "node:path";
+import { extname, win32 } from "node:path";
+import imageTypes from "./image-types.json" with { type: "json" };
 
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const MAX_FILES = 1000;
@@ -54,10 +55,10 @@ function changedFiles(raw) {
 }
 
 export function createHistoryReads({ run, checkedRoot, insideGitFolder }) {
-  const git = (cwd, args) => run("git", [
+  const git = (cwd, args, binary = false) => run("git", [
     "--no-optional-locks", "--no-pager", "--literal-pathspecs",
     "-c", "log.showSignature=false", "-c", "color.ui=false", ...args,
-  ], { cwd, timeout: 20_000, env: { ...process.env, GIT_NO_LAZY_FETCH: "1" } });
+  ], { cwd, binary, timeout: 20_000, env: { ...process.env, GIT_NO_LAZY_FETCH: "1" } });
   const top = async root => {
     const cwd = checkedRoot(root);
     try { return await git(cwd, ["rev-parse", "--show-toplevel"]); }
@@ -146,5 +147,33 @@ export function createHistoryReads({ run, checkedRoot, insideGitFolder }) {
     return { patch: text.slice(0, PATCH_LIMIT), truncated: text.length > PATCH_LIMIT };
   }
 
-  return { gitHistory, gitCommit, gitPatch };
+  // The index line of a saved diff identifies exact versions, often by an
+  // abbreviated blob ID. Never interpret it as a ref, revision expression or path.
+  async function gitImage({ root, path, oid }) {
+    if (typeof path !== "string" || win32.isAbsolute(path) || path.includes("\0")
+      || path.split(/[\\/]/).some(part => !part || part === ".." || part === ".")) throw new Error("Invalid Git path.");
+    const mime = imageTypes.mime[extname(path).toLowerCase()];
+    if (!mime || typeof oid !== "string" || !/^(?:HEAD|[0-9a-f]{4,64})$/.test(oid)) throw new Error("Invalid image reference.");
+    const cwd = await top(root);
+    if (!cwd) return { status: "missing" };
+    let id;
+    if (oid === "HEAD") {
+      // Only requested for a workspace comparison with no old ID in the diff.
+      const entry = await git(cwd, ["ls-tree", "-z", "HEAD", "--", path]);
+      id = /^100[0-7]{3} blob ([a-f0-9]+)\t/.exec(entry)?.[1];
+    } else if (!/^0+$/.test(oid)) {
+      id = await git(cwd, ["rev-parse", "--disambiguate=" + oid]);
+    }
+    if (!id || !SHA.test(id)) return { status: "missing" };
+    const read = (...args) => ["--no-replace-objects", "cat-file", ...args, id];
+    if (await git(cwd, read("-t")) !== "blob") return { status: "missing" };
+    const size = Number(await git(cwd, read("-s")));
+    if (!Number.isSafeInteger(size) || size < 1) return { status: "missing" };
+    if (size > imageTypes.maxPreviewBytes) return { status: "large", size };
+    const bytes = await git(cwd, read("blob"), true);
+    if (bytes.length !== size) return { status: "missing" };
+    return { status: "ok", size, url: `data:${mime};base64,${bytes.toString("base64")}` };
+  }
+
+  return { gitHistory, gitCommit, gitPatch, gitImage };
 }

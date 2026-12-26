@@ -43,6 +43,7 @@
     "smoke:approvals": "npm run build && node scripts/smoke-approvals.mjs",
     "smoke:ux": "npm run build && node scripts/smoke-ux.mjs",
     "smoke:inspector": "npm run build && node scripts/smoke-inspector.mjs",
+    "smoke:changes": "npm run build && node tests/changes.smoke.mjs",
     "smoke:real": "npm run build && node scripts/smoke-real.mjs",
     "smoke:packaged": "node scripts/smoke-packaged.mjs",
     "smoke:package-launch": "node scripts/smoke-package-launch.mjs",
@@ -53,6 +54,7 @@
     "smoke:workflows": "node tests/workflows.smoke.mjs",
     "smoke:swarm": "node tests/swarm.smoke.mjs && node tests/subtask-details.smoke.mjs",
     "smoke:github": "node tests/github-usage.smoke.mjs",
+    "smoke:git-graph": "node tests/git-graph.smoke.mjs",
     "smoke:inline-demo": "node tests/inline-demo.smoke.mjs"
   },
   "dependencies": {

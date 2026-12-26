@@ -5,7 +5,9 @@ import { relativeTime } from "../../electron/i18n.mjs";
 import { dateTime, getLanguage, useLanguage } from "../i18n";
 import { cleoClient } from "../services/cleoClient";
 import type { Project, Thread } from "../types";
-import { layoutGraph, type GitDetail, type GitFile, type GitPatch, type GitRow, type GraphRow, type HistoryPage, type Track } from "./gitGraph";
+import { graphSyncEvent, type GitSyncStatus } from "../git-pull-sync";
+import { pullMark } from "./github/GitHubItems";
+import { layoutGraph, pullsByCommit, type GraphPull, type GitDetail, type GitFile, type GitPatch, type GitRow, type GraphRow, type HistoryPage, type Track } from "./gitGraph";
 import "./git-graph.css";
 
 type Translate = (key: keyof typeof messages) => string;
@@ -21,6 +23,13 @@ function age(time: number, text: Translate) {
   if (Math.abs(minutes) < 1440) return relativeTime(Math.round(minutes / 60), "hour");
   if (Math.abs(minutes) < 10080) return relativeTime(Math.round(minutes / 1440), "day");
   return new Date(time).toLocaleDateString(getLanguage(), { month: "short", day: "numeric" });
+}
+
+function PullBadge({ pull }: { pull: GraphPull }) {
+  const { icon: Icon, tone, label } = pullMark(pull.state, pull.draft);
+  return <b className="gg-pull" data-state={tone} title={pull.title}>
+    <Icon size={11} aria-hidden="true" />#{pull.number} {label}
+  </b>;
 }
 
 function Badges({ commit, history }: { commit: GitRow; history: HistoryPage }) {
@@ -66,8 +75,8 @@ function Patch({ root, sha, file, text }: { root: string; sha: string; file: Git
     : text("emptyPatch")}{patch.truncated && <p>{text("shortened")}</p>}</div>;
 }
 
-function Detail({ sha, root, text, rows, jump }: {
-  sha: string; root: string; text: Translate; rows: GraphRow[]; jump: (sha: string) => void;
+function Detail({ sha, root, text, rows, pulls, jump }: {
+  pulls?: GraphPull[]; sha: string; root: string; text: Translate; rows: GraphRow[]; jump: (sha: string) => void;
 }) {
   const [detail, setDetail] = useState<GitDetail | null>();
   const [files, setFiles] = useState<string[]>([]);
@@ -83,6 +92,10 @@ function Detail({ sha, root, text, rows, jump }: {
   return <div className="gg-info">
     <h3>{subject || short(sha)}</h3>
     <div className="gg-author">{detail.author} · {dateTime(detail.time)}</div>
+    {!!pulls?.length && <div className="gg-details-refs">{pulls.map(pull =>
+      <a className="gg-pull-link" key={pull.number} href={pull.url} target="_blank" rel="noreferrer">
+        <PullBadge pull={pull} />{pull.title}
+      </a>)}</div>}
     {!!refs?.length && <div className="gg-details-refs">{refs.map(ref =>
       <span className={"gg-ref " + ref.type} key={ref.type + ref.name}>{ref.name}</span>)}</div>}
     {body.join("\n").trim() && <p>{body.join("\n").trim()}</p>}
@@ -119,15 +132,21 @@ export function GitGraphPanel({ thread, project, onCopyText }: GraphProps) {
   const language = useLanguage();
   const text: Translate = key => messages[key][language];
   const root = project?.managed ? null : thread?.cwd || project?.path;
-  const [generation, setGeneration] = useState(0);
   if (!root || !window.cleoDesktop?.git) return <div className="gg-state"><GitGraph size={18}/>{text(!root ? "noRepo" : "desktopOnly")}</div>;
-  return <History key={JSON.stringify([thread?.id, project?.id, root, project?.branch, generation])}
-    root={root} name={project?.name || root} text={text} onCopyText={onCopyText} refresh={() => setGeneration(value => value + 1)} />;
+  return <History key={JSON.stringify([thread?.id, project?.id, root, project?.branch])}
+    root={root} name={project?.name || root} text={text} onCopyText={onCopyText} />;
 }
 
-function History({ root, name, text, onCopyText, refresh }: {
-  root: string; name: string; text: Translate; onCopyText: GraphProps["onCopyText"]; refresh: () => void;
+function History({ root, name, text, onCopyText }: {
+  root: string; name: string; text: Translate; onCopyText: GraphProps["onCopyText"];
 }) {
+  const [generation, setGeneration] = useState(0);
+  const [pullRevision, setPullRevision] = useState(0);
+  const [sync, setSync] = useState<GitSyncStatus | "pending">();
+  const syncing = useRef(false);
+  const [pulls, setPulls] = useState<GraphPull[]>([]);
+  const [pullsFailed, setPullsFailed] = useState(false);
+  const byCommit = useMemo(() => pullsByCommit(pulls), [pulls]);
   const [history, setHistory] = useState<HistoryPage>();
   const [error, setError] = useState<"failed" | "stale">();
   const [search, setSearch] = useState<string | null>(null);
@@ -143,8 +162,42 @@ function History({ root, name, text, onCopyText, refresh }: {
   const filter = search?.toLowerCase().trim();
   const cursor = useRef<HistoryPage["cursor"]>(null);
 
-  // Only one page at a time. Changing task, worktree, branch or refresh
-  // generation remounts History; old promises can never update the new graph.
+  // Reload from page one after a fetch. A response for the old ref snapshot
+  // cannot be appended to the new generation, even during a project switch.
+  function reload() {
+    setPinned(undefined);
+    setHovered(undefined);
+    setRowHover(undefined);
+    cursor.current = null;
+    setError(undefined);
+    setHistory(undefined);
+    setPage(0);
+    setGeneration(value => value + 1);
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }
+  async function refresh(pullUrl?: string) {
+    if (syncing.current) return;
+    syncing.current = true;
+    setSync("pending");
+    const result = await cleoClient.sourceControl<{ status: GitSyncStatus }>("gitSync", { root, pullUrl })
+      .catch(() => ({ status: "failed" as const }));
+    syncing.current = false;
+    setSync(result.status);
+    if (!pullUrl) setPullRevision(value => value + 1);
+    reload();
+  }
+  useEffect(() => {
+    const updated = (event: Event) => {
+      const detail = (event as CustomEvent<{ root: string; status: GitSyncStatus }>).detail;
+      if (detail.root !== root || syncing.current) return;
+      setSync(detail.status);
+      setPullRevision(value => value + 1);
+      reload();
+    };
+    window.addEventListener(graphSyncEvent, updated);
+    return () => window.removeEventListener(graphSyncEvent, updated);
+  }, [root]);
+
   useEffect(() => {
     let live = true;
     void cleoClient.sourceControl<HistoryPage>("gitHistory", { root, cursor: cursor.current })
@@ -155,7 +208,26 @@ function History({ root, name, text, onCopyText, refresh }: {
         setHistory(current => ({ ...next, commits: [...(current?.commits ?? []), ...next.commits] }));
       }, () => { if (live) setError("failed"); });
     return () => { live = false; };
-  }, [root, page]);
+  }, [root, page, generation]);
+
+  // GitHub is optional. Its response must not block local history or cause a
+  // network request on every page, search, file expansion or parent jump.
+  useEffect(() => {
+    let live = true;
+    // Skip transient mounts when the user switches projects quickly.
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await cleoClient.sourceControl<{ pulls: GraphPull[]; missingPullUrl?: string }>("gitGraphPulls", { root });
+        if (!live) return;
+        setPulls(result.pulls);
+        setPullsFailed(false);
+        if (!pullRevision && result.missingPullUrl) void refresh(result.missingPullUrl);
+      } catch {
+        if (live) { setPulls([]); setPullsFailed(true); }
+      }
+    }, 100);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [root, pullRevision]);
 
   useLayoutEffect(() => {
     const element = scroll.current!;
@@ -178,7 +250,8 @@ function History({ root, name, text, onCopyText, refresh }: {
 
   const { rows, width } = useMemo(() => layoutGraph(history?.commits ?? [], history?.head ?? null, history?.branch ?? null), [history]);
   const visible = filter ? rows.filter(({ commit, track }) =>
-    [commit.subject, commit.author, commit.sha, track.name, ...commit.refs.map(r => r.name)]
+    [commit.subject, commit.author, commit.sha, track.name, ...commit.refs.map(r => r.name),
+      ...(byCommit.get(commit.sha) ?? []).map(pull => `PR #${pull.number} ${pull.title}`)]
       .some(s => s.toLowerCase().includes(filter))) : rows;
   const offset = Math.floor(viewport.top / ROW);
   const size = Math.ceil(viewport.height / ROW) + 1;
@@ -214,8 +287,14 @@ function History({ root, name, text, onCopyText, refresh }: {
       {history?.repository && <code title={history.branch || text("detached")}>{history.branch || text("detached")}</code>}
       <button type="button" disabled={!!sha} className={"icon-button" + (search !== null ? " active" : "")} aria-label={text("search")} title={text("search")}
         onClick={() => changeSearch(search === null ? "" : null)}><Search size={14}/></button>
-      <button type="button" className="icon-button" aria-label={text("refresh")} title={text("refresh")} onClick={refresh}><RefreshCw size={14}/></button>
+      <button type="button" className="icon-button" disabled={sync === "pending"}
+        aria-label={text("refresh")} title={text(sync === "pending" ? "syncing" : "refresh")} onClick={() => void refresh()}>
+        <RefreshCw className={sync === "pending" ? "spin" : undefined} size={14}/>
+      </button>
     </header>
+    {(sync === "failed" || sync === "no_remote" || pullsFailed) && <div className="gg-warning" role="status">
+      {text(sync === "failed" ? "syncFailed" : sync === "no_remote" ? "noRemote" : "pullsFailed")}
+    </div>}
     <div className="gg-view">
       <div className="gg-list" inert={!!sha}>
         {search !== null && <input className="gg-search" autoFocus value={search} placeholder={text("search")} aria-label={text("search")}
@@ -232,6 +311,7 @@ function History({ root, name, text, onCopyText, refresh }: {
             {rendered.map((row, i) => {
               const c = row.commit;
               const isHead = c.sha === history?.head;
+              const linked = byCommit.get(c.sha);
               return <button key={c.sha} type="button" data-sha={c.sha}
                 className={"gg-row" + (isHead ? " head" : "") + (parents?.includes(c.sha) ? " related" : "")}
                 style={{ ...tint(row.track), top: (start + i) * ROW, paddingLeft: railWidth }}
@@ -241,13 +321,15 @@ function History({ root, name, text, onCopyText, refresh }: {
                 {!filter && <Rails row={row} width={railWidth} highlighted={current} head={isHead} />}
                 <span className="gg-subject">{c.subject || short(c.sha)}</span>
                 <span className="gg-meta">
+                  {linked && <PullBadge pull={linked[0]} />}
+                  {linked && linked.length > 1 && <small>+{linked.length - 1}</small>}
                   <Badges commit={c} history={history ?? empty} />
                   <code>{short(c.sha)}</code><span>{c.author}</span><time title={dateTime(c.time)}>{age(c.time, text)}</time>
                 </span>
               </button>;
             })}
           </div>}
-          {error ? <div className="gg-state" role="status">{text(error)}<button type="button" onClick={refresh}>{text("retry")}</button></div>
+          {error ? <div className="gg-state" role="status">{text(error)}<button type="button" onClick={reload}>{text("retry")}</button></div>
             : !history || (!filter && history.cursor) ? <div className="gg-state" role="status"><LoaderCircle className="spin" size={14}/>{text("loading")}</div>
               : !visible.length ? <div className="gg-state" role="status">{text(filter ? "nothing" : history.repository ? "noCommits" : "noRepo")}</div> : null}
         </div>
@@ -260,7 +342,7 @@ function History({ root, name, text, onCopyText, refresh }: {
           <button type="button" className="icon-button" title={text("older")} disabled={active < 0 || active >= rows.length - 1} onClick={() => setStack([rows[active + 1].commit.sha])}><ChevronDown size={14}/></button>
           <button type="button" className="icon-button" title={text("close")} onClick={() => setStack([])}><X size={14}/></button>
         </div>
-        <Detail key={sha} root={root} sha={sha} text={text} rows={rows} jump={next => setStack([...stack, next])} />
+        <Detail key={sha} root={root} sha={sha} text={text} rows={rows} pulls={byCommit.get(sha)} jump={next => setStack([...stack, next])} />
       </section>}
     </div>
   </section>;

@@ -19,6 +19,8 @@ A swarm divides one goal between several agents: a planner splits the work, work
 2. Independent tasks start together, each in its own session. A task starts as soon as everything it depends on is done.
 3. The verifier checks the actual output, fixes omissions within scope, and gives the conclusion.
 
+While subtasks run, the bar above the message box shows the current work and a completion count. Select the arrow to expand the list. Tasks waiting for your approval or answer appear first. Select a row with an arrow to open its conversation. Press Esc to collapse the list. Select the summary to jump to the original task card. If the card is outside the loaded history, Cleo opens **Details**.
+
 Batches launched in the same turn share a **Subtasks** card and a progress count in that turn. **Details** lists all subtasks in this conversation, most recent batch first. Expand a batch to see the original assignment order. Select a row to open its session. Older tasks with no known starting turn appear only in **Details**.
 
 Workers share the project directory; the planner assigns an owner to each file and orders the work. To keep the whole swarm apart from your current directory, start the task in a [separate worktree](review.en.md#work-in-a-separate-worktree).
@@ -38,7 +40,7 @@ Manual `/swarm` commands still deliver their own results. Synchronous calls rece
 | To | Do this |
 | --- | --- |
 | Stop the current reply | The stop button in the message box |
-| Stop the swarm | The stop button beside subtask progress in the conversation header |
+| Stop the swarm | **Stop all subtasks** above the message box (**Stop all** in a narrow pane) |
 | Steer the main conversation | Select **Steer** there |
 | Steer one worker | Open its session from the card and select **Steer** there |
 | Handle approvals and questions | Select the task marked as waiting in its project to open the conversation that asked |
