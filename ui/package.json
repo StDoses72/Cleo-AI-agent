@@ -53,6 +53,7 @@
     "smoke:workflows": "node tests/workflows.smoke.mjs",
     "smoke:swarm": "node tests/swarm.smoke.mjs && node tests/subtask-details.smoke.mjs",
     "smoke:github": "node tests/github-usage.smoke.mjs",
+    "smoke:git-graph": "node tests/git-graph.smoke.mjs",
     "smoke:inline-demo": "node tests/inline-demo.smoke.mjs"
   },
   "dependencies": {

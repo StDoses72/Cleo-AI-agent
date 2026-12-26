@@ -12,6 +12,10 @@ The **Changes** tab on the right shows the diff of each turn and of the working 
 
 Open **Git Graph** in the right Inspector. Select a color in the legend to highlight its branch or lane. Scroll down to load earlier commits. Search covers the loaded rows. Select a commit to inspect parents, changed files and patches. Merge commits list all parents and show changes against the first. Browsing history leaves the checkout and index untouched.
 
+Select **Refresh** at the top right to fetch branches from `origin` and reload the graph. Refresh leaves local branches, files, the index and old remote-tracking refs in place. Local history remains available offline.
+
+If `origin` points to GitHub.com and you are signed in with `gh`, PR numbers and states appear beside each PR’s head and merge commits. Search loaded rows by number (such as `#323`) or title. Select a commit, then the PR title to open it on GitHub. Each lookup covers the 100 most recently updated open PRs (including drafts), 50 merged PRs and 50 PRs closed without merging.
+
 ## Comment
 
 1. Click a line in the diff, or move with the arrow keys and press Enter or C.
@@ -33,6 +37,8 @@ Notes are kept per repository and branch, and are marked when their line changes
 Write a message under **Changes** and commit. By default only the files this task changed are committed. You can also commit every change in the working tree, or turn on **Push after commit**.
 
 **Pull request** opens one for the current branch through the [GitHub CLI](https://cli.github.com), then shows its status and checks here. Sign in with `gh auth login` first.
+
+Cleo fetches `origin` after creating the PR. A successful GitHub tool or `gh pr create` call in a conversation also triggers a fetch when it returns a PR link for this repository. When you open Git Graph, Cleo checks your open PRs and fetches missing or outdated branches from the same repository. If syncing fails, refresh the graph to retry. The PR already exists.
 
 ## Work in a separate worktree
 

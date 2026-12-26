@@ -4,6 +4,7 @@ import { t as tr } from "../electron/i18n.mjs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { approvalOrigin, requestKey } from "./request-key";
 import { cleoClient } from "./services/cleoClient";
+import { createdPullUrl, notifyGraph, type GitSyncStatus } from "./git-pull-sync";
 import { boundTimeline, placeLiveItem } from "./timeline-cache";
 import { useTimelineHistory } from "./useTimelineHistory";
 import { useQuestions } from "./useQuestions";
@@ -1229,6 +1230,8 @@ export function useCleoWorkspace() {
       const subtaskPoll = window.setInterval(() => { if (delegating && Date.now() - lastListRefresh > 4000) refreshSubtasks(); }, 4000);
       // The workflow node sessions this run carried live output for.
       const nodeThreads = new Set<string>();
+      const syncedPulls = new Set<string>();
+      const gitRoot = targetProject?.managed ? undefined : thread.cwd || targetProject?.path;
       try {
         const timing = { clickedAt, requestedAt: Date.now(), stages: windowStages };
         for await (const event of cleoClient.streamTurn(threadId, prompt, pendingAttachments, token, timing)) {
@@ -1287,6 +1290,12 @@ export function useCleoWorkspace() {
             const projected = { ...event.item, turnId: event.item.turnId ?? turnId };
             upsertTimelineItem(threadId, projected);
             noteWorkflowRun(projected);
+            const pullUrl = createdPullUrl(projected);
+            if (gitRoot && pullUrl && !syncedPulls.has(pullUrl)) {
+              syncedPulls.add(pullUrl);
+              void cleoClient.sourceControl<{ status: GitSyncStatus }>("gitSync", { root: gitRoot, pullUrl })
+                .then(result => notifyGraph(gitRoot, result.status), () => notifyGraph(gitRoot, "failed"));
+            }
             if (event.item.type === "tool" && /subtask|swarm/i.test(event.item.name)) {
               delegating = true;
               if (/swarm_cancel/i.test(event.item.name) || Date.now() - lastListRefresh > 1500) refreshSubtasks();
@@ -2002,6 +2011,10 @@ export function useCleoWorkspace() {
       try {
         const cwd = activeThread?.cwd ?? project.path;
         const result = await cleoClient.sourceControl<T>(op, { ...params, root: cwd, threadId: activeThread?.id ?? null });
+        if (op === "createPullRequest") {
+          const sync = (result as { sync?: GitSyncStatus })?.sync;
+          if (sync) notifyGraph(cwd, sync);
+        }
         if (cwd === project.path && (op === "pullRequest" || op === "createPullRequest" || op === "switchBranch")) {
           const pr = (result as {pullRequest?: {number:number; state:string}} | null)?.pullRequest;
           const number = pr?.state === "OPEN" ? pr.number : null;

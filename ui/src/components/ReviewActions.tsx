@@ -129,7 +129,9 @@ export function SourceControlRow({ run, paths, busy, busyReason, onNotify }: {
         if (pushAfter) await run("push").then(() => onNotify(tr("review.pushed_value", { p0: status.branch ?? "" })));
       } else if (op === "push") onNotify(tr("review.pushed_value", { p0: String(result.branch ?? "") }));
       else if (op === "createPullRequest") {
-        onNotify(result.url ? tr("review.pull_request_opened_value", { p0: String(result.url) }) : tr("review.pull_request_opened"));
+        onNotify(result.sync === "failed" || result.sync === "no_remote"
+          ? tr("review.pr_created_sync_failed")
+          : result.url ? tr("review.pull_request_opened_value", { p0: String(result.url) }) : tr("review.pull_request_opened"));
         if (typeof result.url === "string") window.open(result.url, "_blank", "noopener");
       }
     } catch (error) {

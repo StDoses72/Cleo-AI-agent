@@ -5563,6 +5563,10 @@
     "zh-CN": "已推送到 {p0}",
     "en": "Pushed {p0}"
   },
+  "review.pr_created_sync_failed": {
+    "zh-CN": "PR 已创建，分支尚未同步。可在 Git Graph 刷新。",
+    "en": "PR created. Refresh Git Graph to retry syncing the branch."
+  },
   "review.pull_request_opened_value": {
     "zh-CN": "已创建 PR：{p0}",
     "en": "Pull request opened: {p0}"

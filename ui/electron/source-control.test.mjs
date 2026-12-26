@@ -402,3 +402,115 @@ test("Git Graph distinguishes new projects from empty repositories and rejects i
     await assert.rejects(handle("toString", {}), /Unsupported/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test("graph refresh and PR creation fetch origin without changing the checkout, index, tags or FETCH_HEAD", async () => {
+  const local = await repository();
+  const remote = await repository();
+  const { root, git } = local;
+  const url = "https://github.com/acme/demo/pull/42";
+  try {
+    let fail = false, creations = 0;
+    const handle = createSourceControl({ run: async (file, args, options) => {
+      if (file === "gh") {
+        assert.deepEqual(args.slice(0, 2), ["pr", "create"]);
+        creations++;
+        return url;
+      }
+      if (args[0] === "fetch" && fail) throw new Error("offline");
+      return runCommand(file, args, options);
+    } });
+    assert.equal((await handle("gitSync", { root })).status, "no_remote");
+    await git("remote", "add", "origin", remote.root);
+    // Even an unconventional configured mapping must not write refs/heads.
+    await git("config", "remote.origin.fetch", "+refs/heads/*:refs/heads/*");
+    await remote.git("commit", "--allow-empty", "-m", "remote-only change");
+    await remote.git("branch", "topic/preview");
+    await remote.git("tag", "remote-only");
+    const sha = await remote.git("rev-parse", "HEAD");
+    const before = await git("rev-parse", "HEAD");
+    writeFileSync(join(root, "app.txt"), "staged\n");
+    await git("add", "app.txt");
+    writeFileSync(join(root, "app.txt"), "unsaved\n");
+    const index = readFileSync(join(root, ".git", "index"));
+    const fetchHead = join(root, ".git", "FETCH_HEAD");
+    writeFileSync(fetchHead, "unchanged");
+    assert.equal((await handle("gitHistory", { root })).commits.length, 1);
+    assert.deepEqual(await handle("createPullRequest", { root }), { url, sync: "synced" });
+    assert.equal(await git("rev-parse", "origin/topic/preview"), sha);
+    const history = await handle("gitHistory", { root });
+    assert.ok(history.commits.some(c => c.sha === sha && c.refs.some(ref => ref.name === "origin/topic/preview")));
+    await remote.git("commit", "--allow-empty", "-m", "next push");
+    assert.equal((await handle("gitSync", { root })).status, "synced");
+    assert.equal(await git("rev-parse", "origin/main"), await remote.git("rev-parse", "HEAD"));
+    assert.equal(await git("symbolic-ref", "HEAD"), "refs/heads/main");
+    assert.equal(await git("rev-parse", "HEAD"), before);
+    assert.equal(await git("tag"), "");
+    assert.equal(readFileSync(fetchHead, "utf8"), "unchanged");
+    assert.deepEqual(readFileSync(join(root, ".git", "index")), index);
+    assert.equal(readFileSync(join(root, "app.txt"), "utf8"), "unsaved\n");
+    fail = true;
+    assert.deepEqual(await handle("createPullRequest", { root }), { url, sync: "failed" });
+    assert.equal(creations, 2);
+    assert.equal((await handle("gitHistory", { root })).head, before);
+  } finally { local.cleanup(); remote.cleanup(); }
+});
+
+test("only successful PR creation tools with a result URL trigger repository-scoped synchronization", async () => {
+  const { createdPullUrl } = await import("../src/git-pull-sync.ts");
+  const url = "https://github.com/acme/demo/pull/42";
+  const item = { type: "tool", name: "mcp__codex_apps__github_create_pull_request", status: "done", command: "", output: JSON.stringify({ url }) };
+  assert.equal(createdPullUrl(item), url);
+  assert.equal(createdPullUrl({ ...item, name: "Bash", command: "git push && gh pr create --fill" }), url);
+  assert.equal(createdPullUrl({ ...item, name: "exec", command: "await tools.mcp__codex_apps__github_create_pull_request({})" }), url);
+  for (const change of [{ type: "message" }, { status: "error" }, { exitCode: 1 }, { name: "github_fetch_pr" },
+    { name: "Bash", command: "echo 'gh pr create'" }, { output: "no URL" }]) {
+    assert.equal(createdPullUrl({ ...item, ...change }), undefined);
+  }
+  const repo = await repository();
+  try {
+    await repo.git("remote", "add", "origin", "git@github.com:acme/demo.git");
+    const fetches = [];
+    const handle = createSourceControl({ run: async (file, args, options) => {
+      if (args[0] !== "fetch") return runCommand(file, args, options);
+      fetches.push(args);
+      assert.equal(options.env.GIT_TERMINAL_PROMPT, "0");
+    } });
+    for (const pullUrl of [url.replace("acme", "unrelated"), url + "/files", "file:///tmp/other"]) {
+      assert.equal((await handle("gitSync", { root: repo.root, pullUrl })).status, "unrelated");
+    }
+    assert.equal((await handle("gitSync", { root: repo.root, pullUrl: url })).status, "synced");
+    assert.equal(fetches.length, 1);
+    assert.deepEqual(fetches[0].slice(-2), ["origin", "+refs/heads/*:refs/remotes/origin/*"]);
+  } finally { repo.cleanup(); }
+});
+
+test("graph PR metadata matches exact tips and merge commits, and detects missing same-repository author branches", async () => {
+  const { pullsByCommit } = await import("../src/components/gitGraph.ts");
+  const a = "a".repeat(40), b = "b".repeat(40), c = "c".repeat(40);
+  const own = { number: 42, headRefOid: a, state: "OPEN", isDraft: true, isCrossRepository: false,
+    viewerDidAuthor: true, headRef: { name: "feature" }, title: "Graph changes" };
+  let refs = "", ghCalls = 0, remote = "https://github.com/acme/demo.git";
+  const handle = createSourceControl({ run: async (file, args) => {
+    if (file === "git") return args[0] === "remote" ? remote : refs;
+    ghCalls++;
+    return JSON.stringify({ data: { repository: {
+      open: { nodes: [own, { ...own, number: 43, headRefOid: c, isCrossRepository: true },
+        { ...own, number: 44, headRefOid: b, viewerDidAuthor: false }] },
+      merged: { nodes: [{ number: 17, state: "MERGED", headRefOid: b, mergeCommit: { oid: c } }] },
+      closed: { nodes: [{ number: 9, state: "CLOSED", headRefOid: b, mergeCommit: { oid: a } }] },
+    } } });
+  } });
+  const result = await handle("gitGraphPulls", { root: tmpdir() });
+  assert.equal(ghCalls, 1);
+  assert.equal(result.missingPullUrl, "https://github.com/acme/demo/pull/42");
+  const linked = pullsByCommit(result.pulls);
+  assert.deepEqual(linked.get(a).map(p => p.number), [42]);
+  assert.equal(linked.get(a)[0].draft, true);
+  assert.deepEqual(linked.get(c).map(p => p.number), [43, 17]);
+  assert.deepEqual(linked.get(b).map(p => p.state), ["open", "merged", "closed"]);
+  refs = "refs/remotes/origin/feature\0" + a;
+  assert.equal((await handle("gitGraphPulls", { root: tmpdir() })).missingPullUrl, undefined);
+  remote = "https://example.test/acme/demo";
+  assert.deepEqual(await handle("gitGraphPulls", { root: tmpdir() }), { pulls: [] });
+  assert.equal(ghCalls, 2);
+});

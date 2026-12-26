@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, appendFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
-import { countChecks, createGitHubReads } from "./github.mjs";
+import { countChecks, createGitHubReads, repositorySlug } from "./github.mjs";
 import { createHistoryReads } from "./git-history.mjs";
 
 const COMMAND_TIMEOUT_MS = 60_000;
@@ -317,6 +317,30 @@ export function createSourceControl({ run = runCommand } = {}) {
     return { branch };
   }
 
+  // Explicit refresh and confirmed PR creation only. A configured fetch refspec
+  // must never redirect these writes into local branches or tags.
+  const fetching = new Map();
+  async function gitSync({ root, pullUrl }) {
+    const cwd = await topLevel(checkedRoot(root));
+    const remote = await git(cwd, ["remote", "get-url", "origin"]).catch(() => "");
+    if (!remote) return { status: "no_remote" };
+    if (pullUrl !== undefined) {
+      // Agent output is only a signal. Never fetch a URL or ref supplied by a tool.
+      const slug = repositorySlug(remote);
+      const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/[1-9]\d*$/i.exec(pullUrl);
+      if (!slug || slug.toLowerCase() !== match?.[1].toLowerCase()) return { status: "unrelated" };
+    }
+    const key = resolve(cwd, await git(cwd, ["rev-parse", "--git-common-dir"]));
+    if (fetching.has(key)) return fetching.get(key);
+    const fetch = run("git", ["fetch", "--quiet", "--no-tags", "--no-prune", "--no-write-fetch-head",
+      "--no-recurse-submodules", "--refmap=", "origin", "+refs/heads/*:refs/remotes/origin/*"], {
+      cwd, timeout: 30_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" },
+    }).then(() => ({ status: "synced" }), () => ({ status: "failed" }))
+      .finally(() => fetching.delete(key));
+    fetching.set(key, fetch);
+    return fetch;
+  }
+
   async function createPullRequest({ root, title, body, draft = false }) {
     const cwd = checkedRoot(root);
     const args = ["pr", "create"];
@@ -326,7 +350,9 @@ export function createSourceControl({ run = runCommand } = {}) {
     if (draft) args.push("--draft");
     const output = await run("gh", args, { cwd, timeout: NETWORK_TIMEOUT_MS });
     const url = output.split(/\r?\n/).reverse().find((line) => /^https?:\/\//.test(line.trim()))?.trim() ?? null;
-    return { url };
+    // Creation has already succeeded. Fetch failure must not invite a second PR.
+    const sync = await gitSync({ root: cwd }).catch(() => ({ status: "failed" }));
+    return { url, sync: sync.status };
   }
 
   /** The open pull request for the current branch and a count of its checks (GitHub CLI). A branch
@@ -408,7 +434,7 @@ export function createSourceControl({ run = runCommand } = {}) {
     return { path: cwd };
   }
 
-  const ops = { status, root, checkout, checkoutOptions, switchBranch, revertFile, revertHunk, commit, push, createPullRequest, pullRequest, listFiles, createWorktree, removeWorktree,
+  const ops = { status, root, gitSync, checkout, checkoutOptions, switchBranch, revertFile, revertHunk, commit, push, createPullRequest, pullRequest, listFiles, createWorktree, removeWorktree,
     ...createGitHubReads({ run, checkedRoot }), ...createHistoryReads({ run, checkedRoot, insideGitFolder }) };
   return async function handle(op, params = {}) {
     const action = Object.hasOwn(ops, op) ? ops[op] : undefined;
