@@ -32,8 +32,14 @@ def _lines(stream, reverse, block_size=65536):
 
 def messages(path: Path, kind: str, *, reverse=False):
     """Yield byte offsets, roles and visible text. Skip partial writes and tool results."""
+    for _, offset, role, content, _, _ in message_records(path, kind, reverse=reverse):
+        yield offset, role, content
+
+
+def message_records(path: Path, kind: str, *, reverse=False):
+    """Include physical line (forward reads), native message ID and event time."""
     with path.open("rb") as stream:
-        for offset, line in _lines(stream, reverse):
+        for number, (offset, line) in enumerate(_lines(stream, reverse), 1):
             # A valid record needs a message key (Claude) or a message type
             # (Codex). Escaped JSON strings still go through the parser.
             if b'"message"' not in line and b"\\u" not in line:
@@ -65,4 +71,9 @@ def messages(path: Path, kind: str, *, reverse=False):
                     and isinstance(part.get("text"), str)
                 )
             if isinstance(content, str) and content:
-                yield offset, role, content
+                identifier = (message.get("id") if kind == "codex" else
+                              event.get("uuid") or message.get("id"))
+                timestamp = event.get("timestamp")
+                yield (None if reverse else number, offset, role, content,
+                       identifier if isinstance(identifier, str) else None,
+                       timestamp if isinstance(timestamp, str) else None)

@@ -101,12 +101,41 @@
           "open_world_hint": false,
           "read_only_hint": true
         },
-        "description": "Find literal text in native Codex/Claude messages, newest files first.\n\nUse project_path for an exact workspace match. Read more via memory_read_source\nwith the returned source, entry, version and byte offset. Follow next_offset for more.",
+        "description": "Find past discussions. Supply a literal query and/or distinct keywords in one call.\n\nReturns exact_matches, keyword_matches and metadata-only conversations. Join by\nsession_ref/ref. Use file + line (1-based) for targeted local inspection, or\nmemory_read_source with source, relative entry, version and byte_offset. Messages\nare not evidence of tool execution. Repeat the same search with next_cursor as cursor.\nOptional source: codex/claude, role: user/assistant, project_path: exact directory.\nSet exclude_current_session=false to include this session. Maximum 5000 tokens.",
         "input_schema": {
           "additionalProperties": false,
           "properties": {
+            "cursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "exclude_current_session": {
+              "default": true,
+              "type": "boolean"
+            },
+            "keywords": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "limit": {
-              "default": 10,
+              "default": 5,
               "type": "integer"
             },
             "offset": {
@@ -125,7 +154,37 @@
               "default": null
             },
             "query": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "role": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "source_id": {
               "anyOf": [
@@ -137,11 +196,12 @@
                 }
               ],
               "default": null
+            },
+            "token_budget": {
+              "default": 2000,
+              "type": "integer"
             }
           },
-          "required": [
-            "query"
-          ],
           "type": "object"
         },
         "name": "memory_search_history"

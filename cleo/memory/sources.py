@@ -45,7 +45,11 @@ def _native_reference(root: Path, path: Path) -> bool:
 
 
 class MemorySources:
-    def __init__(self, memory_root: str | Path, *, instructions: str = SOURCE_INSTRUCTIONS):
+    def __init__(self, memory_root: str | Path, *, instructions: str = SOURCE_INSTRUCTIONS,
+                 index_path: str | Path | None = None, parent_key: str | None = None):
+        self.memory_root = Path(memory_root).resolve()
+        self.index_path = Path(index_path) if index_path else self.memory_root / "sessions.sqlite3"
+        self.parent_key = parent_key
         self._instructions = instructions
         self.config_dir = Path(memory_root).resolve().parent / "config"
 
@@ -313,8 +317,13 @@ class MemorySources:
 
     @staticmethod
     def _history_project(path: Path, kind: str) -> str | None:
+        return MemorySources._history_header(path, kind)[0]
+
+    @staticmethod
+    def _history_header(path: Path, kind: str):
+        cwd = session = created = None
         if kind not in {"codex", "claude"}:
-            return None
+            return cwd, session, created
         with path.open("r", encoding="utf-8-sig") as stream:
             # Directory inspection reads metadata only, never the whole transcript.
             for _ in range(8):
@@ -327,10 +336,23 @@ class MemorySources:
                     continue
                 event = _object(event, "Native transcript event")
                 metadata = event.get("payload", {}) if kind == "codex" else event
-                if (isinstance(metadata, dict) and isinstance(metadata.get("cwd"), str)
-                        and metadata["cwd"]):
-                    return metadata["cwd"]
-        return None
+                if not isinstance(metadata, dict):
+                    continue
+                if isinstance(metadata.get("cwd"), str):
+                    cwd = cwd or metadata["cwd"] or None
+                if isinstance(event.get("timestamp"), str):
+                    created = created or event["timestamp"]
+                if kind == "claude":
+                    identifier = event.get("sessionId")
+                elif event.get("type") == "session_meta":
+                    identifier = metadata.get("id")
+                else:
+                    identifier = None
+                if isinstance(identifier, str):
+                    session = session or identifier
+                if cwd and session:
+                    break
+        return cwd, session, created
 
     def browse_source(self, source_id: str, offset: int = 0, limit: int = 50,
                              project_path: str | None = None) -> dict:
@@ -387,6 +409,29 @@ class MemorySources:
             return {"status": "read_error", "source": source_id, "error": str(error)}
 
     def search_history(
+        self, query: str | None = None, source_id: str | None = None,
+        project_path: str | None = None, limit: int = 5, offset: int = 0,
+        keywords: list[str] | None = None, source: str | None = None, role: str | None = None,
+        exclude_current_session: bool = True, cursor: str | None = None,
+        token_budget: int = 2000,
+    ) -> dict:
+        """Find past discussions. Supply a literal query and/or distinct keywords in one call.
+
+        Returns exact_matches, keyword_matches and metadata-only conversations. Join by
+        session_ref/ref. Use file + line (1-based) for targeted local inspection, or
+        memory_read_source with source, relative entry, version and byte_offset. Messages
+        are not evidence of tool execution. Repeat the same search with next_cursor as cursor.
+        Optional source: codex/claude, role: user/assistant, project_path: exact directory.
+        Set exclude_current_session=false to include this session. Maximum 5000 tokens.
+        """
+        from cleo.memory.history_search import search
+
+        if source and source_id and source != source_id:
+            raise ValueError("Conflicting sources")
+        return search(self, query, keywords, source or source_id, project_path, role,
+                      exclude_current_session, limit, token_budget, cursor, offset)
+
+    def legacy_search_history(
         self, query: str, source_id: str | None = None, project_path: str | None = None,
         limit: int = 10, offset: int = 0,
     ) -> dict:

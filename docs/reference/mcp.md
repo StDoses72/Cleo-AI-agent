@@ -12,8 +12,21 @@ Cleo 为每个会话启动名为 `cleo` 的本地 MCP 服务，提供当前任�
 | --- | --- |
 | `memory_list_sources` | 列出可用来源和读取状态 |
 | `memory_browse_source` | 分页列出文件、版本、大小和项目路径 |
-| `memory_search_history` | 在用户消息和回复中搜索，从新到旧，用 `next_offset` 翻页 |
+| `memory_search_history` | 按短语和多个关键词查找消息及相关会话 |
 | `memory_read_source` | 按路径、版本和偏移读取原文 |
+
+### 历史搜索
+
+```json
+{"query":"docker build","keywords":["docker","amd64","course-project"]}
+```
+
+至少提供 `query`（连续短语）或 `keywords`（独立关键词）之一，匹配时忽略大小写。可用 `source`（`codex` 或 `claude`）、`role`（`user` 或 `assistant`）和精确的 `project_path` 限制范围。默认排除已绑定的当前原生会话，无法识别时返回 `current_session: "unbound"`。查本轮时传 `exclude_current_session: false`。
+
+- `exact_matches` 返回含短语的消息。`keyword_matches` 返回其余至少命中两个不同关键词的消息，只传一个关键词时命中该词即可。
+- `conversations` 仅返回元数据，包括跨消息、标题和工作目录的命中。用本页的 `session_ref` 关联 `ref`。消息上的 `file` 和 `version` 优先于会话上的同名字段。`line` 是原文件行号，`message_index` 是过滤查询条件前的可见消息序号，都从 1 开始。`byte_offset` 从 0 开始。用 `memory_read_source` 回读时，传来源根目录下的相对路径、版本和字节偏移。
+- `limit` 默认每组 5 条，关联会话会随消息一起返回。单条正文最多 200 tokens。`token_budget` 默认 2,000，允许 512–5,000，按紧凑 JSON 和 o200k_base 计量。缺少本地词表时用 UTF-8 字节数保守计量，不下载词表。
+- `totals` 是分页前的命中数。保留原参数并把 `next_cursor` 传给 `cursor` 翻页。返回 `stale` 时重新查询。只传短语且省略 `keywords` 时兼容 `matches`、`source_id`、`offset` 和 `next_offset`。
 
 ## 蜂群
 
