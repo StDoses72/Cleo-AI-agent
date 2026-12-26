@@ -73,6 +73,20 @@ try {
   const bar = await page.locator(".swarm-progress").boundingBox();
   const composer = await page.getByTestId("composer").boundingBox();
   assert.ok(bar.height <= 36 && bar.y + bar.height <= composer.y && Math.abs(bar.width - composer.width) < 1);
+  const summary = page.getByTestId("swarm-progress");
+  const toggle = page.locator(".swarm-toggle");
+  const list = page.locator(".swarm-progress .subtask-rows");
+  assert.match(await summary.innerText(), /等待审批 · 更新界面/);
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  await toggle.press("Enter");
+  await list.waitFor();
+  assert.equal(await toggle.getAttribute("aria-controls"), await list.getAttribute("id"));
+  assert.deepEqual(await list.locator("strong").allTextContents(), ["更新界面", "安装脚本", "安装验证"]);
+  assert.ok(await list.getByRole("button", { name: /安装验证/ }).isDisabled());
+  assert.equal((await page.getByTestId("composer").boundingBox()).y, composer.y);
+  await toggle.press("Escape");
+  assert.equal(await list.count(), 0);
+  assert.ok(await toggle.evaluate(el => document.activeElement === el));
   const positions = await page.locator("[data-row-id]").evaluateAll(nodes => nodes.map(n=>n.dataset.rowId));
   for (const [key,anchor,next] of [["batch1","a","b"],["batch3","c","d"]]) {
     const position=positions.indexOf("swarm-"+key);
@@ -90,10 +104,16 @@ try {
   await panel.getByText("另一批验证").waitFor();
   assert.equal(await page.getByTestId("subtask-list").count(),2);
   assert.match(await page.getByTestId("swarm-progress").innerText(), /0\/4/);
+  await toggle.click();
+  await list.getByText("另一批验证").waitFor();
   await page.evaluate(()=>window.cancelTask());
   await panel.getByText("更新界面").waitFor({state:"detached"});
   assert.match(await page.getByTestId("swarm-progress").innerText(), /0\/3/);
   assert.equal(await page.getByTestId("swarm-task").filter({hasText:"更新界面"}).count(),0);
+  assert.match(await summary.innerText(), /正在处理「安装脚本」/);
+  assert.equal(await list.getByText("更新界面").count(), 0);
+  await summary.click();
+  assert.equal(await list.count(), 0);
   await panel.getByRole("button",{name:/安装脚本/}).click();
   await page.locator(".breadcrumb strong").filter({hasText:"安装脚本"}).waitFor();
   assert.deepEqual(errors,[]);

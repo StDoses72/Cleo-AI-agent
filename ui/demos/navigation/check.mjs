@@ -18,6 +18,8 @@ try {
   const pick = id => page.locator(`[data-choice="${id}"]`).click();
   const shot = name => page.screenshot({path: join(out, name + ".png"), animations: "disabled"});
   await progress.waitFor();
+  assert.equal(await page.locator("html").getAttribute("data-design"), "base");
+  assert.match(await progress.innerText(), /正在处理「草稿恢复」等 2 项/);
   await input.fill("先看一下分屏时的效果。");
   for (const id of ["neon", "opus", "astra", "base"]) {
     await pick(id);
@@ -28,7 +30,13 @@ try {
     assert.ok(bar.height <= 40 && bar.y + bar.height <= (await input.boundingBox()).y);
     await shot(id);
     await page.locator(".swarm-bar-slot").screenshot({path: join(out, id + "-bar.png"), animations: "disabled"});
-    if (id === "neon") {
+    if (id === "base") {
+      const meter = page.locator(".swarm-meter i");
+      assert.deepEqual(await meter.evaluateAll(els => els.map(el => el.dataset.status)),
+        ["completed", "running", "running", "queued"]);
+      await page.locator(".swarm-toggle").click();
+      await page.locator(".swarm-progress .subtask-rows").waitFor();
+    } else if (id === "neon") {
       await page.locator(".neon-track-seg").first().click();
       await page.locator(".neon-swarm-popover").waitFor();
     } else if (id === "opus") {
@@ -39,7 +47,13 @@ try {
       assert.match(await page.locator('.astra-tasks [aria-pressed=true]').innerText(), /分屏拖放/);
     }
     await page.waitForTimeout(210);
-    if (id !== "base") await shot(id + "-detail");
+    await shot(id + "-detail");
+    if (id === "base") {
+      await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+      await page.mouse.move(0, 0);
+      await shot("base-dark");
+      await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    }
     await progress.click();
   }
   // Capture the real drag feedback over the top strip for every candidate.
@@ -74,11 +88,26 @@ try {
     await page.waitForTimeout(160);
     assert.ok(await page.locator(".swarm-bar-slot").evaluate(el => el.scrollWidth <= el.clientWidth + 1), id + " overflows");
     await shot(id + "-split");
+    if (id === "base") {
+      assert.equal(await page.getByTestId("stop-swarm").innerText(), "停止全部");
+      await page.locator(".swarm-toggle").click();
+      const list = page.locator(".swarm-progress .subtask-rows");
+      assert.ok(await list.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      await shot("base-split-expanded");
+      await page.locator(".swarm-toggle").press("Escape");
+    }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByTestId("toggle-split").click();
   await row("desktop-ui").click();
-  await pick("neon");
+  await pick("base");
+  await page.locator(".swarm-toggle").click();
+  await page.locator(".swarm-progress .subtask-row").filter({hasText: "草稿恢复"}).click();
+  await page.locator(".breadcrumb strong").filter({hasText:"草稿恢复"}).waitFor();
+  await page.getByTestId("subtask-parent").click();
+  await progress.waitFor();
+  assert.equal(await input.inputValue(), "先看一下分屏时的效果。");
+  assert.equal(await page.locator(".swarm-toggle").getAttribute("aria-expanded"), "false");
   await page.getByText("推进进度").click();
   await progress.getByText("3/4").waitFor();
   await page.getByTestId("stop-swarm").click();

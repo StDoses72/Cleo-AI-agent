@@ -827,7 +827,8 @@ export function Conversation({
 
       {/* A conversation that is only read has nothing to write in. */}
       {readOnly ? null : <Composer
-        swarmProgress={activeSwarm || thread?.backgroundRunId ? <SwarmProgress run={activeSwarm}
+        swarmProgress={activeSwarm || thread?.backgroundRunId ? <SwarmProgress key={activeSwarm?.id} run={activeSwarm}
+          subtasks={subtasks} onOpen={onOpenThread}
           onShow={() => activeSwarm && showSwarm(activeSwarm.id)}
           onStop={thread?.backgroundRunId ? onCancelBackground : undefined} /> : null}
         key={thread?.id ?? `new:${project?.id}`}

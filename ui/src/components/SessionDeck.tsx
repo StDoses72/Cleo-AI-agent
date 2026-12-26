@@ -846,7 +846,9 @@ export function SessionDeck({
           }}
         >
           {row.map((unit) => ("items" in unit ? renderGroup(unit) : renderTab(unit)))}
-          {sidebarDrag && <span className="sidebar-drop-label"><Plus size={13} />{tr("tabs.drop_to_add")}</span>}
+          <span className="sidebar-drop-label" aria-hidden="true">
+            <Plus size={13} />{tr(sidebarDrag ? "tabs.drop_to_add" : "tabs.add")}
+          </span>
         </div>
         {edges.some(Boolean) && (
           <button
@@ -869,6 +871,7 @@ export function SessionDeck({
             type="button"
             aria-label={tr("tabs.add")}
             className="icon-button global-add"
+            aria-expanded={Boolean(menu && !menu.group && menu.target === undefined)}
             title={tr("tabs.add")}
             onClick={(e) => addMenu(e)}
             aria-haspopup="menu"

@@ -8,7 +8,7 @@ import { advance, seed } from "./fixture";
 import "./preview.css";
 
 const entry = location.hash.slice(1) as Design;
-const initial = Object.hasOwn(designs, entry) ? entry : "neon";
+const initial = Object.hasOwn(designs, entry) ? entry : "base";
 document.documentElement.dataset.platform = "darwin";
 document.documentElement.dataset.design = initial;
 seed();

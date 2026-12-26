@@ -7303,6 +7303,34 @@
     "zh-CN": "验证者",
     "en": "Verifier"
   },
+  "swarms.preparing": {
+    "zh-CN": "正在准备子任务…",
+    "en": "Preparing subtasks…"
+  },
+  "swarms.task_status": {
+    "zh-CN": "{p1} · {p0}",
+    "en": "{p1} · {p0}"
+  },
+  "swarms.working_one": {
+    "zh-CN": "正在处理「{p1}」",
+    "en": "Working on “{p1}”"
+  },
+  "swarms.working": {
+    "zh-CN": "正在处理「{p1}」等 {p0} 项",
+    "en": "Working on {p0} tasks, including “{p1}”"
+  },
+  "swarms.expand": {
+    "zh-CN": "展开子任务清单",
+    "en": "Expand subtasks"
+  },
+  "swarms.collapse": {
+    "zh-CN": "收起子任务清单",
+    "en": "Collapse subtasks"
+  },
+  "swarms.stop_short": {
+    "zh-CN": "停止全部",
+    "en": "Stop all"
+  },
   "swarms.stop_all": {
     "zh-CN": "停止全部子任务",
     "en": "Stop all subtasks"
@@ -7312,8 +7340,8 @@
     "en": "Stop all background subtasks in this conversation"
   },
   "swarms.show": {
-    "zh-CN": "查看子任务",
-    "en": "Show subtasks"
+    "zh-CN": "跳到子任务卡片",
+    "en": "Jump to the subtask card"
   },
   "swarms.retry_warning": {
     "zh-CN": "保留已完成的结果。未完成的任务可能已经修改了文件，重试前可打开子会话查看。",

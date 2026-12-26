@@ -24,4 +24,5 @@
 .browser-viewport::before { content: "离线演示 · 仅模拟网页标签"; color: var(--muted); margin: auto; font-size: 13px; }
 @media (max-width: 930px) { .design-tools strong, .design-tools button span { display: none; } }
 /* Each candidate has its own drop indicator. */
-html:not([data-design="base"]) .workspace-deck .sidebar-drop-label { display: none; }
+html:not([data-design="base"]) .workspace-deck .session-strip .session-scroll .sidebar-drop-label,
+html:not([data-design="base"]) .workspace-deck .session-tab[data-focus="true"]::before { display: none; }
