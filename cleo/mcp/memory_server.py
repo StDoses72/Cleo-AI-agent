@@ -84,17 +84,20 @@ def create_server(memory_root: str, index_path: str | None = None,
     if role in (None, "memory"):
         from cleo.memory.sources import SOURCE_INSTRUCTIONS, SOURCE_TOOLS, MemorySources
 
-        sources = MemorySources(memory_root, instructions=(
-            _v1_instructions(SOURCE_INSTRUCTIONS) if legacy else SOURCE_INSTRUCTIONS))
+        sources = MemorySources(
+            memory_root, index_path=index_path, parent_key=parent,
+            instructions=_v1_instructions(SOURCE_INSTRUCTIONS) if legacy else SOURCE_INSTRUCTIONS,
+        )
         instructions.append(sources.instructions())
         if legacy and not host_guidance:
             from cleo.harnesses.guidance import DEMO_INSTRUCTIONS
 
             instructions.append(DEMO_INSTRUCTIONS)
         for name in SOURCE_TOOLS:
-            tools.tool(name=name, annotations=_READ_ONLY)(
-                getattr(sources, name.removeprefix("memory_"))
-            )
+            handler = getattr(sources, name.removeprefix("memory_"))
+            if legacy and name == "memory_search_history":
+                handler = sources.legacy_search_history
+            tools.tool(name=name, annotations=_READ_ONLY)(handler)
 
     if workflow_receipt:
         from cleo.workflows.receipts import register_tools
