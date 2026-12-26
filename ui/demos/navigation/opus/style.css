@@ -1,0 +1,161 @@
+/* ---------- Subtask strip, right above the composer ---------- */
+.opus-swarm {
+  container-type: inline-size;
+  position: relative;
+  width: calc(100% - 20px);
+  margin: 0 auto 6px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--surface-raised) 88%, var(--surface));
+  box-shadow: var(--shadow-sm);
+  color: var(--text-soft);
+  font-size: var(--font-size-caption);
+  pointer-events: auto;
+  backdrop-filter: blur(10px);
+  animation: opus-swarm-in 180ms var(--ease-out, ease-out);
+}
+@keyframes opus-swarm-in { from { opacity: 0; transform: translateY(4px); } }
+
+.opus-swarm-bar { position: relative; display: flex; align-items: center; gap: 2px; min-height: 34px; padding: 0 4px 0 2px; }
+
+.opus-swarm button {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font: inherit;
+}
+.opus-swarm button:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
+.opus-swarm button:focus-visible { outline: 1px solid var(--tab-blue, var(--accent)); outline-offset: -1px; }
+
+.opus-swarm-main { flex: 1; gap: 8px; height: 28px; padding: 0 8px; text-align: left; }
+.opus-swarm-main:disabled { cursor: default; }
+.opus-swarm-main > svg { flex: none; color: var(--muted-2); }
+.opus-swarm[data-tone="done"] .opus-swarm-main > svg { color: var(--success); }
+.opus-swarm[data-tone="warn"] .opus-swarm-main > svg { color: var(--warning); }
+.opus-swarm-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 520; }
+.opus-swarm[data-tone="loading"] .opus-swarm-text { color: var(--muted); font-weight: 450; }
+.opus-swarm-count { flex: none; margin-left: auto; padding-left: 6px; color: var(--muted); font-size: inherit; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.opus-swarm-count b { color: var(--text-soft); font-weight: 600; }
+.opus-swarm-count i { font-style: normal; }
+
+.opus-swarm .opus-swarm-toggle { flex: none; justify-content: center; width: 26px; height: 26px; color: var(--muted); }
+.opus-swarm-toggle svg { transition: transform 160ms var(--ease-standard, ease); }
+.opus-swarm-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+.opus-swarm .opus-swarm-stop { flex: none; gap: 6px; height: 24px; margin-left: 2px; padding: 0 9px; border: 1px solid var(--border-strong); white-space: nowrap; }
+.opus-swarm .opus-swarm-stop:hover:not(:disabled) { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--border-strong)); background: color-mix(in srgb, var(--danger) 8%, transparent); }
+
+/* One quiet segment per subtask along the bottom edge. */
+.opus-swarm-meter { position: absolute; inset: auto 10px 0; display: flex; gap: 2px; height: 2px; pointer-events: none; }
+.opus-swarm-meter i { flex: 1; border-radius: 2px; background: var(--border-strong); transition: background 240ms ease; }
+.opus-swarm-meter i[data-status="running"] { background: color-mix(in srgb, var(--tab-blue, var(--accent)) 70%, transparent); animation: opus-swarm-pulse 1.4s ease-in-out infinite; }
+.opus-swarm-meter i[data-status="completed"] { background: var(--success); }
+.opus-swarm-meter i:is([data-status="failed"], [data-status="blocked"]) { background: var(--danger); }
+@keyframes opus-swarm-pulse { 50% { opacity: 0.45; } }
+
+.opus-swarm-list {
+  display: flex;
+  flex-direction: column;
+  max-height: min(176px, 32vh);
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border-bottom: 1px solid var(--border);
+  overscroll-behavior: contain;
+  animation: opus-swarm-in 160ms var(--ease-out, ease-out);
+}
+.opus-swarm-list li { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 26px; padding: 0 8px 0 6px; border-radius: var(--radius-sm); }
+.opus-swarm-list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opus-swarm-list li small { color: var(--muted-2); font-size: 11px; white-space: nowrap; }
+.opus-swarm-list li svg { color: var(--muted-2); }
+.opus-swarm-list li[data-status="running"] { color: var(--text); background: var(--surface-hover); }
+.opus-swarm-list li[data-status="running"] :is(svg, small) { color: var(--tab-blue, var(--text)); }
+.opus-swarm-list li[data-status="completed"] { color: var(--muted); }
+.opus-swarm-list li[data-status="completed"] svg { color: var(--success); }
+.opus-swarm-list li:is([data-status="failed"], [data-status="blocked"]) :is(svg, small) { color: var(--danger); }
+
+@container (max-width: 380px) {
+  .opus-swarm-count i, .opus-swarm-stop span { display: none; }
+  .opus-swarm .opus-swarm-stop { width: 26px; justify-content: center; padding: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .opus-swarm, .opus-swarm-list, .opus-swarm-meter i { animation: none; }
+}
+
+/* ---------- Tab strip: replace the current page vs. open another tab ---------- */
+/* The current tab is the page that a sidebar click or a plain "new" replaces. */
+html[data-design="opus"] .workspace-deck .session-tab[aria-selected="true"]:not(.before-unit, .after-unit)::after {
+  content: "";
+  position: absolute;
+  inset: auto 9px 1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--tab-blue);
+  opacity: 0.75;
+  transition: inset 160ms var(--ease-out, ease-out), opacity 160ms ease;
+  pointer-events: none;
+}
+/* Hovering a sidebar row or the plain "new" previews where it lands: in place. */
+html[data-design="opus"] body:has(:is(.thread-row-select, [data-testid="new-thread"]):hover)
+  .session-deck:not([data-sidebar-drag="true"]) .session-tab[aria-selected="true"] {
+  box-shadow: 0 1px 3px #0002, inset 0 0 0 1px color-mix(in srgb, var(--tab-blue) 45%, transparent);
+}
+html[data-design="opus"] body:has(:is(.thread-row-select, [data-testid="new-thread"]):hover)
+  .session-deck:not([data-sidebar-drag="true"]) .session-tab[aria-selected="true"]:not(.before-unit, .after-unit)::after {
+  inset-inline: 4px;
+  opacity: 1;
+}
+
+/* The global + is the one control that always adds a tab. */
+html[data-design="opus"] .workspace-deck .global-add {
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+}
+html[data-design="opus"] .workspace-deck .global-add:hover {
+  color: var(--tab-blue);
+  border-color: color-mix(in srgb, var(--tab-blue) 40%, var(--border-strong));
+  background: color-mix(in srgb, var(--tab-blue) 9%, var(--surface-raised));
+}
+/* Hovering it shows the empty slot a new tab will take. */
+html[data-design="opus"] .session-strip:has(.global-add:hover) .session-scroll::after,
+html[data-design="opus"] .session-deck[data-sidebar-drag="true"] .session-scroll::after {
+  content: "+ 新标签";
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 29px;
+  padding: 0 12px;
+  border: 1px dashed color-mix(in srgb, var(--tab-blue) 55%, transparent);
+  border-radius: 9px;
+  color: var(--tab-blue);
+  background: color-mix(in srgb, var(--tab-blue) 6%, transparent);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: opus-swarm-in 140ms var(--ease-out, ease-out);
+}
+
+/* Dragging a row out of the sidebar opens it as an extra tab; nothing is replaced. */
+html[data-design="opus"] .session-deck[data-sidebar-drag="true"] .session-strip {
+  background: linear-gradient(color-mix(in srgb, var(--tab-blue) 7%, transparent), transparent);
+}
+html[data-design="opus"] .session-deck[data-sidebar-drag="true"] .session-scroll::after {
+  content: "松开 · 在新标签打开";
+  border-style: solid;
+  border-width: 1.5px;
+  font-weight: 560;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tab-blue) 12%, transparent);
+}
+html[data-design="opus"] .session-deck[data-sidebar-drag="true"] .global-add {
+  color: var(--tab-blue);
+  border-color: var(--tab-blue);
+  background: color-mix(in srgb, var(--tab-blue) 12%, var(--surface-raised));
+}
+html[data-design="opus"] .session-deck[data-sidebar-drag="true"] .session-tab[aria-selected="true"]:not(.before-unit, .after-unit)::after { opacity: 0.3; }
