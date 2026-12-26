@@ -526,3 +526,20 @@ html[data-theme="light"] .workspace-deck .deck-pr .session-folder small {
     display: none;
   }
 }
+
+.workspace-deck[data-sidebar-drag="true"] .session-strip {
+  background: var(--tab-tint);
+  box-shadow: inset 0 -2px var(--tab-blue);
+  -webkit-app-region: no-drag;
+}
+.workspace-deck .sidebar-drop-label {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px dashed var(--tab-blue);
+  border-radius: 7px;
+  color: var(--tab-blue);
+  pointer-events: none;
+}

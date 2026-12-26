@@ -1380,28 +1380,53 @@
 .subtask-row[data-status="failed"] > svg:first-child,
 .subtask-row[data-status="failed"] em { color: var(--danger); }
 
-/* A compact jump and stop control in the header leaves the composer clear. */
-.swarm-progress { display: flex; align-items: center; gap: 3px; }
-@media (max-width: 800px) { .swarm-progress span { display: none; } }
-
-.swarm-progress button {
-  display: inline-flex;
-  height: 28px;
-  align-items: center;
-  gap: 7px;
-  padding: 0 11px 0 9px;
-  border: 1px solid var(--border-strong);
-  border-radius: 14px;
-  color: var(--text-soft);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-sm);
-  font-size: var(--font-size-control);
-  font-variant-numeric: tabular-nums;
+/* Keep progress in the measured composer area, including narrow split panes. */
+.swarm-bar-slot {
+  width: var(--reading-width);
+  margin: 0 auto 6px;
   pointer-events: auto;
 }
-
+.swarm-progress {
+  display: flex;
+  align-items: center;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+.swarm-progress button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: inherit;
+  color: var(--text-soft);
+  font-size: var(--font-size-caption);
+  white-space: nowrap;
+}
+.swarm-progress button:first-child { flex: 1; min-width: 0; }
 .swarm-progress button:hover { background: var(--surface-hover); }
-.swarm-progress small { color: var(--muted); font-size: inherit; }
+.swarm-progress button + button:hover { color: var(--danger); }
+.swarm-progress small { font-size: inherit; font-variant-numeric: tabular-nums; }
+.swarm-progress .swarm-current { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.swarm-progress progress {
+  appearance: none;
+  width: 18%;
+  height: 4px;
+  margin-left: auto;
+  border: none;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--surface-active);
+}
+.swarm-progress progress::-webkit-progress-bar { background: var(--surface-active); }
+.swarm-progress progress::-webkit-progress-value { background: var(--success); }
+.swarm-progress button + button svg { color: var(--danger); }
+@container (max-width: 420px) {
+  .swarm-progress .swarm-current, .swarm-progress progress { display: none; }
+  .swarm-progress button { padding: 0 6px; gap: 4px; }
+}
 
 /* A subtask's header names the conversation that started it. */
 .breadcrumb-parent {
@@ -1472,7 +1497,7 @@
 .checkout-menu .checkout-reveal { margin-top: 4px; border-top: 1px solid var(--border); }
 @container (max-width: 530px) {
   .checkout-picker .branch-button { gap: 4px; }
-  .header-actions .swarm-progress span, .checkout-picker .branch-button > svg:last-child { display: none; }
+  .checkout-picker .branch-button > svg:last-child { display: none; }
   .conversation-header .breadcrumb-project, .conversation-header .breadcrumb-project + svg { display: none; }
 }
 

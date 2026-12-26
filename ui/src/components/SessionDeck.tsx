@@ -40,7 +40,7 @@ import { closeTab, selectedTab, TAB_MIME, worktreeParentPath, type Tabs } from "
 import { projectLabel } from "../runtime-labels";
 import { pages, useBrowserViews, WorkspaceBrowser, type WebTab, type Computer } from "./WorkspaceBrowser";
 import { t as tr } from "../../electron/i18n.mjs";
-import { activate, dropInto, isPage, putAt, sessionLayout, single, type View, type Zone } from "../workspace-layout";
+import { activate, dropInto, isPage, openInDeck, putAt, sessionLayout, single, type View, type Zone } from "../workspace-layout";
 import { AllTabs, type TabItem } from "./AllTabs";
 type Props = {
   tabs: Tabs;
@@ -122,8 +122,10 @@ export function SessionDeck({
   const area = useRef<HTMLDivElement>(null),
     allButton = useRef<HTMLButtonElement>(null);
   const activeId = selectedTab(tabs);
-  const [view, setView] = useState<View>(() => ({ ids: tabs.panes.map((p) => p.selected), focus: tabs.focus }));
-  const [opening, setOpening] = useState<{ owner: string; tabId: string; group?: string | null }>();
+  const [view, setView] = useState<View>(() => tabs.focusedPage ? single(tabs.focusedPage)
+    : { ids: tabs.panes.map((p) => p.selected), focus: tabs.focus });
+  const [sidebarDrag, setSidebarDrag] = useState(false);
+  const [opening, setOpening] = useState<{ owner: string; tabId: string; group?: string | null; add?: boolean }>();
   const [folded, setFolded] = useState(() => new Set(tabs.panes[0].folded));
   const [menu, setMenu] = useState<Menu>(),
     [all, setAll] = useState(false);
@@ -136,11 +138,12 @@ export function SessionDeck({
   const [width, setWidth] = useState(0);
   const [webPins, setPins] = useState<string[]>([]);
   const [order, setOrder] = useState<string[]>([]);
-  const [sessionOrder, setSessionOrder] = useState(() => tabs.panes.flatMap((p) => p.ids));
+  const [sessionOrder, setSessionOrder] = useState<string[]>([]);
   const lastTarget = useRef<string | undefined>(undefined);
   const byId = new Map(threads.map((t) => [t.id, t]));
   const projectId = byId.get(activeId)?.projectId || tabs.draftProject || projects[0]?.id;
-  const web = pages(computer.state, byId, assignments);
+  const browserPages = pages(computer.state, byId, assignments);
+  const web = browserPages.filter(page => tabs.pages.includes(page.id));
   const targetId = activeId || "draft:" + tabs.draftProject;
   const badgeFor = (p?: Project) => {
     const number = p && pullRequests[p.id];
@@ -154,7 +157,7 @@ export function SessionDeck({
   const compact = width > 0 && width < 615;
   const focused = view.ids[view.focus];
   const hasWeb = view.ids.some(isPage);
-  useBrowserViews(area, activeId, !!computer.state?.browser.contexts, !!drag || isResizing || all || !!menu);
+  useBrowserViews(area, activeId, !!computer.state?.browser.contexts, !!drag || sidebarDrag || isResizing || all || !!menu);
   const groupFor = (id: string) =>
     isPage(id) ? web.find((t) => t.id === id)?.group : byId.get(id)?.projectId || tabs.draftProject;
   const side = (id: string) =>
@@ -263,10 +266,13 @@ export function SessionDeck({
   }, [computer.error]);
   useEffect(() => () => clearTimeout(timer.current), []);
   function applyView(next: View, source = tabs) {
-    const native = sessionLayout(source, next);
+    present(next, sessionLayout(source, next), source !== tabs);
+  }
+  function present(next: View, native: Tabs, layoutChanged: boolean) {
     setView(next);
     if (
-      source !== tabs ||
+      layoutChanged ||
+      tabs.focusedPage !== native.focusedPage ||
       tabs.focus !== native.focus ||
       tabs.panes.length !== native.panes.length ||
       tabs.panes.some((p, i) => p.selected !== native.panes[i].selected)
@@ -277,40 +283,50 @@ export function SessionDeck({
     if (group) expand(group);
     reveal(target);
   }
+  function openTab(id: string, add = false, from = view) {
+    const next = openInDeck(tabs, from, id, add);
+    present(next.view, next.tabs, true);
+  }
   // Sidebar selection, new sessions, and closes from outside the strip.
   const previousSession = useRef(activeId);
   useLayoutEffect(() => {
     const changed = activeId !== previousSession.current;
     previousSession.current = activeId;
-    const missing = view.ids.filter((id) => !isPage(id) && !allSessions.includes(id));
+    const missing = view.ids.filter((id) => isPage(id) ? !tabs.pages.includes(id) : !openSessions.has(id));
+    // Keep an in-place replacement in its original position after a manual reorder.
+    if (sessionOrder.length && missing.length) {
+      setSessionOrder(allSessions.includes(activeId) && !sessionOrder.includes(activeId)
+        ? sessionOrder.map(id => id === missing[0] ? activeId : id).filter(id => openSessions.has(id))
+        : sessionOrder.filter(id => openSessions.has(id)));
+    }
     if (missing.length) {
       const kept = view.ids.filter((id) => !missing.includes(id));
       if (kept.length && kept.includes(activeId)) applyView(single(activeId));
       else if (kept.length) applyView(dropInto(view, activeId, view.ids[0] === missing[0] ? "left" : "right"));
       else applyView(single(activeId));
-    } else if (changed && !view.ids.includes(activeId)) {
+    } else if (changed && !tabs.focusedPage && !view.ids.includes(activeId)) {
       applyView(activate(view, activeId));
-    } else if (changed && !isPage(focused) && focused !== activeId) {
+    } else if (changed && !tabs.focusedPage && focused !== activeId) {
       setView({ ...view, focus: view.ids.indexOf(activeId) });
     }
-  }, [activeId, allSessions.join("|")]);
+  }, [activeId, allSessions.join("|"), tabs.pages]);
 
   function focusSlot(index: number) {
     if (view.focus === index || drag) return;
-    setView({ ...view, focus: index });
-    if (tabs.panes.length === 2) onChange({ ...tabs, focus: index });
+    applyView({ ...view, focus: index });
   }
   function hideSlot(id: string) {
     const other = view.ids.find((item) => item !== id);
-    applyView(single(other ?? activeId));
+    if (other !== undefined) applyView(single(other));
+    else openTab(activeId);
   }
   function select(id: string) {
     setAll(false);
     setMenu(undefined);
-    const page = web.find((t) => t.id === id);
+    const page = browserPages.find((t) => t.id === id);
     if (page && !page.active && !page.context.hibernated)
       void computer.act("browser", { action: "activate", threadId: page.owner, tabId: page.nativeId });
-    applyView(activate(view, id));
+    openTab(id);
   }
   // Grouping only changes the strip. Storage and permissions stay with the
   // original browser context, even when dragging the page to another project.
@@ -318,7 +334,7 @@ export function SessionDeck({
     const session = !group || group === projectId ? activeId : allSessions.find((id) => byId.get(id)?.projectId === group);
     const owner = session || "!manual-" + crypto.randomUUID();
     const state = await computer.act("browser", { action: "newTab", threadId: owner });
-    if (state?.createdTabId) setOpening({ owner, tabId: state.createdTabId, group });
+    if (state?.createdTabId) setOpening({ owner, tabId: state.createdTabId, group, add: group === null });
   }
   useEffect(() => {
     const open = (event: Event) => setOpening((event as CustomEvent).detail);
@@ -335,50 +351,58 @@ export function SessionDeck({
   const elements = computer.state?.elements;
   useLayoutEffect(() => {
     if (!computer.state?.browser.contexts) return;
-    const openIds = new Set(web.map((t) => t.id));
+    const openIds = new Set(browserPages.map((t) => t.id));
     if (Object.keys(assignments).some((id) => !openIds.has(id)))
       setAssignments((old) => Object.fromEntries(Object.entries(old).filter(([id]) => openIds.has(id))));
     const selection = elements?.selectionId;
     const changed = selection !== undefined && picked.current !== undefined && selection > picked.current;
     picked.current = selection;
     if (changed && elements?.lastTargetId === targetId) {
-      if (!view.ids.includes(activeId))
+      if (!openSessions.has(activeId)) openTab(activeId);
+      else if (!view.ids.includes(activeId))
         applyView(split ? dropInto(view, activeId, view.focus === 0 ? "right" : "left") : dropInto(view, activeId, "left"));
       else if (compact) select(activeId);
       return;
     }
     if (opening) {
-      const page = web.find((t) => t.owner === opening.owner && t.nativeId === opening.tabId);
+      const page = browserPages.find((t) => t.owner === opening.owner && t.nativeId === opening.tabId);
       if (page) {
         if (opening.group !== undefined) setAssignments((old) => ({ ...old, [page.id]: opening.group! }));
         setOpening(undefined);
-        applyView(activate(view, page.id));
+        openTab(page.id, opening.add);
         return;
       }
     }
-    const visible = view.ids.filter((id) => !isPage(id) || web.some((t) => t.id === id));
-    if (visible.length !== view.ids.length) {
-      applyView(single(visible[0] ?? activeId));
+    const remaining = tabs.pages.filter(id => openIds.has(id));
+    if (remaining.length !== tabs.pages.length) {
+      const visible = view.ids.filter(id => !isPage(id) || openIds.has(id));
+      applyView(visible.length === view.ids.length ? view : single(visible[0] ?? remaining[0] ?? activeId),
+        { ...tabs, pages: remaining });
       return;
     }
-    const agentPage = web.find((t) => t.owner === activeId && t.engaged && !t.paused);
+    const agentPage = browserPages.find((t) => t.owner === activeId && t.engaged && !t.paused);
     if (!computer.state.threads[activeId]?.running) presented.current.delete(activeId);
     if (agentPage) {
       const key = byId.get(activeId)?.activeRunId || agentPage.id;
       if (presented.current.get(activeId) !== key) {
         presented.current.set(activeId, key);
-        if (!view.ids.includes(agentPage.id) && !split) applyView(activate(view, agentPage.id));
+        if (!view.ids.includes(agentPage.id) && !split) openTab(agentPage.id);
       } else if (hasWeb && !view.ids.includes(agentPage.id)) {
         const old = web.find((t) => t.owner === activeId && view.ids.includes(t.id));
-        if (old) applyView(dropInto(view, agentPage.id, split ? (view.ids[0] === old.id ? "left" : "right") : "center"));
+        if (old) {
+          openTab(agentPage.id, false, { ...view, focus: view.ids.indexOf(old.id) });
+        }
       }
     }
   }, [computer.state, opening, activeId]);
   function close(id: string) {
     const browser = isPage(id);
-    const nextTabs = browser ? tabs : closeTab(tabs, id);
+    const lastSession = !browser && nativeIds.length === 1 && tabs.pages.length > 0;
+    const nextTabs = browser ? { ...tabs, pages: tabs.pages.filter(page => page !== id) }
+      : lastSession ? { ...tabs, pinned: [], panes: [{ ...tabs.panes[0], ids: [] }] }
+      : closeTab(tabs, id);
     if (browser) {
-      const page = web.find((t) => t.id === id);
+      const page = browserPages.find((t) => t.id === id);
       if (page) void computer.act("browser", { action: "close", threadId: page.owner, tabId: page.nativeId });
       setPins((old) => old.filter((t) => t !== id));
     }
@@ -388,10 +412,10 @@ export function SessionDeck({
       applyView(
         replacement !== undefined
           ? dropInto(view, replacement, id === view.ids[0] ? "left" : "right")
-          : single(keep ?? selectedTab(nextTabs)),
+          : single(keep ?? (lastSession || !nativeIds.length ? nextTabs.pages[0] : undefined) ?? selectedTab(nextTabs)),
         nextTabs,
       );
-    } else if (!browser) {
+    } else {
       // With two web views the native workspace still has a background session.
       // Closing it must not be interpreted as a request to display its neighbour.
       previousSession.current = selectedTab(nextTabs);
@@ -420,8 +444,8 @@ export function SessionDeck({
   function newSession(id?: string) {
     setMenu(undefined);
     if (id) expand(id);
+    openTab("", !menu?.group);
     onNew(id);
-    if (!activeId && !view.ids.includes(activeId)) applyView(activate(view, activeId));
   }
   function moveWeb(id: string, dest: string, anchor?: string, after = false) {
     const group = dest === FREE ? null : dest;
@@ -437,7 +461,11 @@ export function SessionDeck({
   }
 
   useEffect(() => {
+    const start = (e: globalThis.DragEvent) => {
+      if (e.dataTransfer?.types.includes(TAB_MIME)) setSidebarDrag(true);
+    };
     const clear = () => {
+      setSidebarDrag(false);
       setDrag(undefined);
       setAll(false);
     };
@@ -455,11 +483,13 @@ export function SessionDeck({
         setAll((v) => !v);
       }
     };
+    window.addEventListener("dragstart", start);
     window.addEventListener("drop", clear);
     window.addEventListener("dragend", clear);
     window.addEventListener("pointerdown", outside);
     window.addEventListener("keydown", key, true);
     return () => {
+      window.removeEventListener("dragstart", start);
       window.removeEventListener("drop", clear);
       window.removeEventListener("dragend", clear);
       window.removeEventListener("pointerdown", outside);
@@ -497,8 +527,20 @@ export function SessionDeck({
     const after = dx >= r.width / 2;
     return { key: (after ? "after:" : "before:") + unit, anchor: unit, after };
   }
+  function sidebarSession(e: DragEvent) {
+    try {
+      const ids = JSON.parse(e.dataTransfer.getData(TAB_MIME));
+      if (Array.isArray(ids) && ids.length === 1 && byId.has(ids[0])) return ids[0] as string;
+    } catch { /* Not a local sidebar session. */ }
+  }
   function dropOnRail(e: DragEvent) {
-    if (!drag) return;
+    if (!drag) {
+      if (!e.dataTransfer.types.includes(TAB_MIME)) return;
+      e.preventDefault();
+      const id = sidebarSession(e);
+      if (id) openTab(id, true);
+      return;
+    }
     const dest = railTarget(e);
     e.preventDefault();
     if (!dest) return;
@@ -531,21 +573,13 @@ export function SessionDeck({
     if (!canPlace(e)) return;
     e.preventDefault();
     e.stopPropagation();
-    let id = drag?.id;
-    if (!drag) {
-      try {
-        const data = JSON.parse(e.dataTransfer.getData(TAB_MIME));
-        if (Array.isArray(data) && data.length === 1) id = data[0];
-      } catch {
-        return;
-      }
-    }
-    if (typeof id !== "string" || (!byId.has(id) && !isPage(id) && id !== "")) return;
+    const id = drag?.id ?? sidebarSession(e);
+    setSidebarDrag(false);
+    if (id === undefined) return;
     const zone = paneTarget(e);
-    if (!allSessions.includes(id) && byId.has(id)) {
-      const added = { ...tabs, panes: tabs.panes.map((p, i) => (i === 0 ? { ...p, ids: [...p.ids, id] } : p)) };
-      applyView(dropInto(view, id, zone), added);
-    } else if (itemById(id)) placeTab(id, zone);
+    if (!drag && zone === "center") openTab(id, true);
+    else if (drag && isPage(id) && !tabs.pages.includes(id)) openTab(id);
+    else if (!drag || itemById(id)) placeTab(id, zone);
   }
 
   function renderTab(t: TabItem) {
@@ -779,8 +813,10 @@ export function SessionDeck({
     if (draggingWeb) over(e, "chooser", true);
   };
   return (
-    <div className="session-deck workspace-deck" ref={root} data-testid="session-deck" data-dragging={!!drag}>
-      <div className="session-strip">
+    <div className="session-deck workspace-deck" ref={root} data-testid="session-deck" data-dragging={!!drag} data-sidebar-drag={sidebarDrag}>
+      <div className="session-strip" onDragOver={e => {
+        if (e.dataTransfer.types.includes(TAB_MIME)) over(e, "strip");
+      }} onDrop={dropOnRail}>
         {edges.some(Boolean) && (
           <button
             disabled={!edges[0]}
@@ -808,9 +844,9 @@ export function SessionDeck({
             if (e.clientX < r.left + 28) e.currentTarget.scrollLeft -= 18;
             if (e.clientX > r.right - 28) e.currentTarget.scrollLeft += 18;
           }}
-          onDrop={dropOnRail}
         >
           {row.map((unit) => ("items" in unit ? renderGroup(unit) : renderTab(unit)))}
+          {sidebarDrag && <span className="sidebar-drop-label"><Plus size={13} />{tr("tabs.drop_to_add")}</span>}
         </div>
         {edges.some(Boolean) && (
           <button
@@ -988,7 +1024,7 @@ export function SessionDeck({
       {all && allButton.current && (
         <AllTabs
           anchor={allButton.current}
-          items={items}
+          items={[...items, ...browserPages.filter(page => !tabs.pages.includes(page.id)).map(page => buildWebTab(page))]}
           onSelect={select}
           onClose={close}
           onDragTab={(id) => setDrag({ id })}

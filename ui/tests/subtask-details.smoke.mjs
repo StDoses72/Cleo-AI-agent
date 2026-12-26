@@ -68,7 +68,11 @@ try {
   assert.equal(await panel.locator(".task-entry small svg").count(),6);
   assert.equal(await panel.getByText("等待审批").count(),1);
   assert.equal(await page.getByTestId("inspector").getByText("当前任务用量").count(),0);
-  assert.equal(await page.locator(".composer-dock .swarm-progress").count(),0);
+  assert.equal(await page.locator(".header-actions .swarm-progress").count(),0);
+  assert.equal(await page.locator(".composer-dock .swarm-bar-slot + .composer").count(),1);
+  const bar = await page.locator(".swarm-progress").boundingBox();
+  const composer = await page.getByTestId("composer").boundingBox();
+  assert.ok(bar.height <= 36 && bar.y + bar.height <= composer.y && Math.abs(bar.width - composer.width) < 1);
   const positions = await page.locator("[data-row-id]").evaluateAll(nodes => nodes.map(n=>n.dataset.rowId));
   for (const [key,anchor,next] of [["batch1","a","b"],["batch3","c","d"]]) {
     const position=positions.indexOf("swarm-"+key);

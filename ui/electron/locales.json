@@ -7303,9 +7303,13 @@
     "zh-CN": "验证者",
     "en": "Verifier"
   },
+  "swarms.stop_all": {
+    "zh-CN": "停止全部子任务",
+    "en": "Stop all subtasks"
+  },
   "swarms.stop": {
-    "zh-CN": "停止后台蜂群",
-    "en": "Stop background Swarm"
+    "zh-CN": "停止当前会话的全部后台子任务",
+    "en": "Stop all background subtasks in this conversation"
   },
   "swarms.show": {
     "zh-CN": "查看子任务",
@@ -8303,9 +8307,13 @@
     "zh-CN": "向右滚动",
     "en": "Scroll right"
   },
+  "tabs.drop_to_add": {
+    "zh-CN": "松开以在新标签打开",
+    "en": "Drop to open in a new tab"
+  },
   "tabs.add_to": {
-    "zh-CN": "添加到 ",
-    "en": "Add to "
+    "zh-CN": "替换当前标签 · ",
+    "en": "Replace current tab · "
   },
   "tabs.add": {
     "zh-CN": "添加标签",

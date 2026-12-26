@@ -755,9 +755,6 @@ export function Conversation({
     <LinkMenu.Provider value={onLinkMenu}>
     <main className="conversation-shell" data-testid="conversation" data-cache-count={thread?.items.length ?? 0} data-cache-first={thread?.items[0]?.id ?? ""} data-cache-last={thread?.items.at(-1)?.id ?? ""}>
       <div className="conversation-chrome"><ConversationHeader
-        swarmProgress={activeSwarm || thread?.backgroundRunId ? <SwarmProgress run={activeSwarm}
-          onShow={() => activeSwarm && showSwarm(activeSwarm.id)}
-          onStop={thread?.backgroundRunId ? onCancelBackground : undefined} /> : null}
         thread={thread}
         project={project}
         running={running}
@@ -830,6 +827,9 @@ export function Conversation({
 
       {/* A conversation that is only read has nothing to write in. */}
       {readOnly ? null : <Composer
+        swarmProgress={activeSwarm || thread?.backgroundRunId ? <SwarmProgress run={activeSwarm}
+          onShow={() => activeSwarm && showSwarm(activeSwarm.id)}
+          onStop={thread?.backgroundRunId ? onCancelBackground : undefined} /> : null}
         key={thread?.id ?? `new:${project?.id}`}
         prompt={prompt}
         onPromptChange={onPromptChange}
@@ -890,7 +890,6 @@ export function Conversation({
 }
 
 function ConversationHeader({
-  swarmProgress,
   thread,
   project,
   running,
@@ -932,7 +931,7 @@ function ConversationHeader({
   | "checkout"
   | "onMoveToProject"
   | "onOpenSettings"
-> & { busy: boolean; swarmProgress?: ReactNode }) {
+> & { busy: boolean }) {
   const [threadMenuOpen, setThreadMenuOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -997,7 +996,6 @@ function ConversationHeader({
         </div>
       </div>
       <div className="header-actions">
-        {swarmProgress}
         {checkout && project && <CheckoutPicker key={JSON.stringify([thread?.id, project.path, thread?.cwd])}
           path={thread?.cwd ?? project.path} actions={checkout} draft={!thread} busy={busy || undoing}
           onReveal={onRevealPath} />}
@@ -1932,6 +1930,7 @@ const canSteerFiles = (files: Attachment[]) => files.every(file =>
   ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(file.mimeType));
 
 function Composer({
+  swarmProgress,
   prompt,
   drafting = false,
   worktree,
@@ -2024,7 +2023,7 @@ function Composer({
   | "onSelectProject"
   | "onChooseWorkspace"
   | "choosingWorkspace"
-> & { steerReady?: boolean; drafting?: boolean; worktree?: ConversationProps["worktree"]; usage?: Usage;
+> & { swarmProgress?: ReactNode; steerReady?: boolean; drafting?: boolean; worktree?: ConversationProps["worktree"]; usage?: Usage;
   onListFiles?: ConversationProps["onListFiles"]; fileListKey?: string; onSteerDraft?: ConversationProps["onSteerDraft"];
   computerThreadId?: string | null }) {
   const elementRefs = useElementReferences(computerThreadId || "draft:" + activeProjectId);
@@ -2236,6 +2235,7 @@ function Composer({
       />
       <ComputerApprovals threadId={computerThreadId} />
       <ElementReferences refsState={elementRefs} />
+      {swarmProgress && <div className="swarm-bar-slot">{swarmProgress}</div>}
       <div
         className={`composer ${running ? "running" : ""} ${draggingFiles ? "dragging-files" : ""}`}
         data-testid="composer"

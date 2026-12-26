@@ -259,18 +259,21 @@ export function SubtaskList({ run, batches, subtasks, onOpen, swarm, open, onTog
   );
 }
 
-/** Purpose: A shortcut in the header while a swarm runs: how far it is, and the way to its card. */
+/** Purpose: Show live progress above the input and link to the original batch. */
 export function SwarmProgress({ run, onShow, onStop }: { run?: SwarmRun; onShow: () => void; onStop?: () => void }) {
-  const done = run?.tasks.filter(task => task.status === "completed").length;
+  const done = run?.tasks.filter(task => task.status === "completed").length ?? 0;
+  const current = run?.tasks.find(task => task.status === "running");
   return (
     <div className="swarm-progress">
       <button type="button" data-testid="swarm-progress" disabled={!run} title={tr("swarms.show")} onClick={onShow}>
         <LoaderCircle className="spin" size={13} aria-hidden="true" />
         <span>{tr("conversation.subtasks")}</span>
-        {run && <small>{done}/{run.tasks.length}</small>}
+        {run && <small aria-live="polite">{done}/{run.tasks.length}</small>}
+        {current && <span className="swarm-current">{current.part}</span>}
+        {run && run.tasks.length > 0 && <progress aria-hidden="true" value={done} max={run.tasks.length} />}
       </button>
       {onStop && <button type="button" data-testid="stop-swarm" title={tr("swarms.stop")} aria-label={tr("swarms.stop")} onClick={onStop}>
-        <Square size={11} fill="currentColor" />
+        <Square size={10} fill="currentColor" aria-hidden="true" />{tr("swarms.stop_all")}
       </button>}
     </div>
   );

@@ -881,7 +881,7 @@ export function useCleoWorkspace() {
     selectionRef.current++;
     clearLoadingError();
     setActiveThreadId(id || null);
-    const existingDraft = tabs.panes.some(p => p.selected === DRAFT);
+    const existingDraft = tabs.panes.some(p => p.ids.includes(DRAFT));
     setActiveProjectId(threads.get(id)?.projectId ?? (existingDraft ? next.draftProject : activeProjectId));
     markThreadRead(id);
   };
