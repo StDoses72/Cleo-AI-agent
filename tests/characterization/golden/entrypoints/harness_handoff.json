@@ -101,7 +101,7 @@
           "open_world_hint": false,
           "read_only_hint": true
         },
-        "description": "Find past discussions. Supply a literal query and/or distinct keywords in one call.\n\nReturns exact_matches, keyword_matches and metadata-only conversations. Join by\nsession_ref/ref. Use file + line (1-based) for targeted local inspection, or\nmemory_read_source with source, relative entry, version and byte_offset. Messages\nare not evidence of tool execution. Repeat the same search with next_cursor as cursor.\nOptional source: codex/claude, role: user/assistant, project_path: exact directory.\nSet exclude_current_session=false to include this session. Maximum 5000 tokens.",
+        "description": "Find past discussions. Supply a literal query and/or distinct keywords in one call.\n\nReturns exact_matches, keyword_matches and metadata-only conversations. Join by\nsession_ref/ref. Inspect file at line (1-based), using the message's file if given.\nVerify actual execution separately. Repeat the search with next_cursor as cursor.\nPass keywords=[] for compact phrase-only results without legacy matches.\nOptional source: codex/claude, role: user/assistant, project_path: exact directory.\nSet exclude_current_session=false to include this session. Maximum 5000 tokens.",
         "input_schema": {
           "additionalProperties": false,
           "properties": {

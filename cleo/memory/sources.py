@@ -9,8 +9,10 @@ import os
 import shutil
 import tomllib
 from pathlib import Path
+from weakref import finalize
 
 from cleo.integrations.harness_home import harness_home
+from cleo.memory.history_cache import HistoryPageCache
 
 SOURCE_TOOLS = ("memory_list_sources", "memory_browse_source",
                 "memory_read_source", "memory_search_history")
@@ -50,6 +52,8 @@ class MemorySources:
         self.memory_root = Path(memory_root).resolve()
         self.index_path = Path(index_path) if index_path else self.memory_root / "sessions.sqlite3"
         self.parent_key = parent_key
+        self._history_cache = HistoryPageCache()
+        finalize(self, self._history_cache.clear)
         self._instructions = instructions
         self.config_dir = Path(memory_root).resolve().parent / "config"
 
@@ -418,9 +422,9 @@ class MemorySources:
         """Find past discussions. Supply a literal query and/or distinct keywords in one call.
 
         Returns exact_matches, keyword_matches and metadata-only conversations. Join by
-        session_ref/ref. Use file + line (1-based) for targeted local inspection, or
-        memory_read_source with source, relative entry, version and byte_offset. Messages
-        are not evidence of tool execution. Repeat the same search with next_cursor as cursor.
+        session_ref/ref. Inspect file at line (1-based), using the message's file if given.
+        Verify actual execution separately. Repeat the search with next_cursor as cursor.
+        Pass keywords=[] for compact phrase-only results without legacy matches.
         Optional source: codex/claude, role: user/assistant, project_path: exact directory.
         Set exclude_current_session=false to include this session. Maximum 5000 tokens.
         """

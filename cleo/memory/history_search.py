@@ -17,7 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from cleo.memory.native import message_records
-from cleo.memory.sources import _version
+from cleo.memory.sources import _native_reference, _version
 from cleo.routing.scope import parent_binding_path
 
 
@@ -113,6 +113,11 @@ def _catalog(store):
     return titles, current
 
 
+# Python 3.12 non-ASCII characters with at least one ASCII character in casefold().
+# Include partial folds too, e.g. "s" can match one of the two letters in "ß".
+_ASCII_FOLDS = "ßİŉſǰẖẗẘẙẚẞKﬀﬁﬂﬃﬄﬅﬆ"
+
+
 def _candidates(files, terms):
     """rg is a prefilter only. Escapes may conceal matches, so keep those files too."""
     rg = shutil.which("rg")
@@ -121,8 +126,16 @@ def _candidates(files, terms):
     args = [rg, "--no-config", "--no-ignore", "-0", "-ilF", "--text"]
     # Include Unicode escapes for characters of the literal (but not ubiquitous ANSI
     # escapes in shell outputs, which would force parsing almost every large session).
-    letters = "".join(terms)
-    for char in sorted(set(letters + letters.upper())):
+    letters = set("".join(terms))
+    # rg uses simple folding. Let Python verify candidates with expanding folds,
+    # including literal and JSON-escaped forms of the same character.
+    variants = {c for c in _ASCII_FOLDS if not letters.isdisjoint(c.casefold())}
+    for char in sorted(variants):
+        # Simple folds are already covered by -i. A standalone Kelvin sign pattern
+        # would also select every file containing an ordinary "k".
+        if len(char.casefold()) > 1:
+            args.extend(("-e", char))
+    for char in sorted(letters | {c.upper() for c in letters} | variants):
         args.extend(("-e", f"\\u{ord(char):04x}"))
     for term in terms:
         args.extend(("-e", json.dumps(term)[1:-1]))
@@ -159,6 +172,8 @@ class Hit:
     key: tuple
     score: tuple
     exact: bool
+    multiple_terms: bool
+    offset: int  # For the legacy matches array only.
     fields: dict
     window: str
     position: int
@@ -172,18 +187,32 @@ class Hit:
         return result
 
 
-def _scan(path, kind, key, cwd, title, created, version, phrase, words, role, read_body):
+@dataclass
+class Conversation:
+    """Only info is returned. Keep coverage for ranking across transcript files."""
+
+    info: dict
+    hits: list[Hit]
+    coverage: set[str]
+    tie_breakers: tuple
+
+    @property
+    def score(self):
+        return len(self.coverage), *self.tie_breakers
+
+
+def _scan(path, kind, key, cwd, title, created, phrase, words, role, read_body):
     location = (cwd or "").casefold()
-    meta = location + "\n" + (title or "").casefold()
-    coverage = {w for w in words if w in meta}
+    heading = (title or "").casefold()
+    coverage = {w for w in words if w in heading}
+    path_terms = {w for w in words if w in location}
     hits, lines, seen = [], [], set()
     updated = None
     question_matched = False
     subagent = kind == "claude" and path.parent.name == "subagents"
-    path_hits = sum(w in location for w in words)
+    path_hits = len(path_terms)
     if read_body:
-        for index, record in enumerate(message_records(path, kind), 1):
-            line, offset, actor, text, identifier, stamp = record
+        for line, offset, actor, text, stamp in message_records(path, kind):
             updated = stamp or updated
             if role and actor != role:
                 continue
@@ -207,31 +236,45 @@ def _scan(path, kind, key, cwd, title, created, version, phrase, words, role, re
             if not exact and len(matched) < min(2, len(words)):
                 continue
             pos = folded.index(phrase) if exact else min(folded.index(w) for w in matched)
+            nearby = sum(w in folded[max(pos - 120, 0):pos + 240] for w in matched)
+            if len(text) != len(folded):
+                # Convert the position in the expanded string back to a source position.
+                remaining = pos
+                for original, char in enumerate(text):
+                    remaining -= len(char.casefold())
+                    if remaining < 0:
+                        pos = original
+                        break
             start = max(0, pos - 240)
             window = text[start:pos + 1200]
-            fields = dict(message_id=identifier, message_index=index, line=line,
-                          byte_offset=offset, timestamp=stamp, role=actor,
-                          matched_keywords=matched)
+            fields = dict(line=line, role=actor)
+            if stamp:
+                fields["timestamp"] = stamp
             if subagent:
                 fields["subagent"] = True
             # A brief original question should beat a long reply restating more aliases.
-            nearby = sum(w in folded[max(pos - 120, 0):pos + 240] for w in matched)
             score = (actor == "user", question_matched, len(matched), path_hits, nearby,
                      stamp or "", key, line)
-            hits.append(Hit(key, score, exact, fields, window, pos - start,
-                            len(window) < len(text)))
-    related = phrase and phrase in meta or words and len(coverage) >= min(2, len(words))
+            hits.append(Hit(key, score, exact, len(matched) >= 2, offset, fields,
+                            window, pos - start, len(window) < len(text)))
+    # A path-only match needs its project context. Other hits already have the
+    # transcript filename for looking up the original messages.
+    path_phrase = bool(phrase and phrase in location and phrase not in heading
+                       and not any(hit.exact for hit in hits))
+    show_cwd = path_phrase or bool(path_terms - coverage)
+    coverage.update(path_terms)
+    related = path_phrase or (phrase and phrase in heading) or (
+        words and len(coverage) >= min(2, len(words)))
     if not hits and not related:
         return None
     if role and not lines:
         return None
-    score = (len(coverage), path_hits, bool(hits), updated or created or "", key)
-    info = dict(source=kind, session_id=key[1], title=title, cwd=cwd, file=str(path),
-                created_at=created, updated_at=updated,
-                matched_keywords=[w for w in words if w in coverage], matched_messages=len(lines),
-                matched_lines=[x[-1] for x in sorted(lines, reverse=True)[:5]],
-                file_size=path.stat().st_size, version=version)
-    return score, info, hits
+    info = dict(source=kind, file=str(path), matched_messages=len(lines),
+                matched_lines=[x[-1] for x in sorted(lines, reverse=True)[:5]])
+    if show_cwd:
+        info["cwd"] = cwd
+    tie_breakers = (path_hits, bool(hits), updated or created or "", key)
+    return Conversation(info, hits, coverage, tie_breakers)
 
 
 def _rank(hits):
@@ -241,7 +284,7 @@ def _rank(hits):
     def rank(hit):
         counts[hit.key] += 1
         # A lone literal mention with no other clues should not crowd out stronger hits.
-        return len(hit.fields["matched_keywords"]) < 2, counts[hit.key]
+        return not hit.multiple_terms, counts[hit.key]
 
     return sorted(sorted(hits, key=lambda h: h.score, reverse=True), key=rank)
 
@@ -249,27 +292,24 @@ def _rank(hits):
 def _merge(left, right):
     """Native snapshots and Claude subagent files can share a session ID.
 
-    Keep one conversation reference. Hits unique to another file must carry their own
-    position and version rather than pointing to the same line in the main transcript.
+    Keep one conversation reference. Extra hits point to their own file and line.
     """
     def priority(item):
-        path = Path(item[1]["file"])
-        return path.parent.name != "subagents", item[0], str(path)
+        path = Path(item.info["file"])
+        return path.parent.name != "subagents", item.score, str(path)
 
     primary, extra = sorted((left, right), key=priority, reverse=True)
-    score, info, hits = primary
-    _, other, more = extra
-    known = {(h.fields["role"], h.window) for h in hits}
-    for hit in more:
+    known = {(h.fields["role"], h.window) for h in primary.hits}
+    for hit in extra.hits:
         if (hit.fields["role"], hit.window) in known:
             continue
-        hit.fields.setdefault("file", other["file"])
-        hit.fields.setdefault("version", other["version"])
-        hits.append(hit)
-        info["matched_messages"] += 1
-    info["matched_keywords"] = list(dict.fromkeys(
-        info["matched_keywords"] + other["matched_keywords"]))
-    return (len(info["matched_keywords"]), *score[1:]), info, hits
+        hit.fields.setdefault("file", extra.info["file"])
+        primary.hits.append(hit)
+        primary.info["matched_messages"] += 1
+    if "cwd" in extra.info:
+        primary.info.setdefault("cwd", extra.info["cwd"])
+    primary.coverage.update(extra.coverage)
+    return primary
 
 
 def _collect(store, sources, selected, phrase, words, role, excluded, titles):
@@ -295,47 +335,83 @@ def _collect(store, sources, selected, phrase, words, role, excluded, titles):
         except OSError as exc:
             errors.append(str(exc))
     candidates = _candidates(list(files), [t for t in (phrase, *words) if t])
+    # Keep the complete file bindings private, including secondary transcripts.
+    bindings = {}
     for path, (key, cwd, created, version) in files.items():
         try:
-            result = _scan(path, key[0], key, cwd, titles.get(key), created, version,
+            result = _scan(path, key[0], key, cwd, titles.get(key), created,
                            phrase, words, role, candidates is None or path in candidates)
             if _version(path) != version:
                 errors.append("Transcript changed during search")
                 continue
             if result:
+                bindings[str(path)] = cwd, version
                 if key in conversations:
                     result = _merge(conversations[key], result)
                 conversations[key] = result
         except (OSError, ValueError) as exc:
             errors.append(str(exc))
-    return conversations, errors
+    return conversations, bindings, errors
 
 
-def _page(store, conversations, errors, scope, exclusion, limit, budget, cursor, offset, compat):
-    hits = [h for _, _, group in conversations.values() for h in group]
-    order = sorted(conversations, key=lambda k: conversations[k][0], reverse=True)
+def _digest(value):
+    return hashlib.sha256(_json(value).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class HistorySnapshot:
+    """Rank once. Each page has its own positions, references and token budget."""
+
+    tag: str
+    scope: str
+    metadata: dict
+    bindings: dict
+    streams: list
+    title_digest: str
+
+    def valid(self, roots, titles):
+        if self.title_digest != _digest([titles.get(key) for key in self.metadata]):
+            return False
+        try:
+            for filename, (_, version) in self.bindings.items():
+                path = Path(filename)
+                if not any(path.is_relative_to(root) and _native_reference(root, path)
+                           for root in roots):
+                    return False
+                if _version(path) != version:
+                    return False
+        except (OSError, RuntimeError, ValueError):
+            return False
+        return True
+
+
+def _snapshot(conversations, bindings, scope, cache_scope, titles):
+    hits = [h for conversation in conversations.values() for h in conversation.hits]
+    order = sorted(conversations, key=lambda k: conversations[k].score, reverse=True)
     # Message hits carry their conversation with them. The third stream also discovers
     # sessions in which the terms are spread across different messages or metadata.
     streams = [_rank(h for h in hits if h.exact), _rank(h for h in hits if not h.exact),
-               [k for k in order if not conversations[k][2]]]
-    versions = sorted({h.fields["version"] for h in hits if "version" in h.fields})
-    state = [scope, [conversations[k][1] for k in order], versions]
-    snapshot = hashlib.sha256(_json(state).encode()).hexdigest()[:16]
-    positions = [max(offset, 0), 0, 0]
-    if cursor:
-        tag, *values = cursor.split(".")
-        if tag != snapshot:
-            return dict(status="stale", error="Search scope or results changed. Search again.",
-                        exact_matches=[], keyword_matches=[], conversations=[], next_cursor=None,
-                        trust="reference_only")
-        if len(values) != 3 or not all(v.isdecimal() for v in values):
-            raise ValueError("Invalid history cursor")
-        positions = [int(v) for v in values]
+               [k for k in order if not conversations[k].hits]]
+    metadata = {k: conversations[k].info for k in order}
+    title_digest = _digest([titles.get(k) for k in order])
+    # Keep the cursor reproducible without a cache, including pre-cache cursors.
+    tag = _digest([scope, list(metadata.values()), sorted(bindings.items())])[:16]
+    return HistorySnapshot(tag, cache_scope, metadata, bindings, streams, title_digest)
+
+
+def _stale():
+    return dict(status="stale", error="Search scope or results changed. Search again.",
+                exact_matches=[], keyword_matches=[], conversations=[], next_cursor=None,
+                trust="reference_only")
+
+
+def _page(store, snapshot, errors, exclusion, limit, budget, positions, compat):
+    streams = snapshot.streams
     first = positions.copy()
-    result = dict(status="partial" if errors else "ok" if order else "no_match",
+    result = dict(status="partial" if errors else "ok" if snapshot.metadata else "no_match",
                   exact_matches=[], keyword_matches=[], conversations=[],
                   totals=dict(exact=len(streams[0]), keyword=len(streams[1]),
-                              conversations=len(order)),
+                              conversations=len(snapshot.metadata)),
                   current_session=exclusion, next_cursor=None, trust="reference_only")
     if _encoder() is None:
         result["budget_unit"] = "utf8_bytes"
@@ -350,7 +426,7 @@ def _page(store, conversations, errors, scope, exclusion, limit, budget, cursor,
 
     def continuation():
         more = any(pos < len(stream) for pos, stream in zip(positions, streams, strict=True))
-        result["next_cursor"] = ".".join([snapshot, *map(str, positions)]) if more else None
+        result["next_cursor"] = ".".join([snapshot.tag, *map(str, positions)]) if more else None
         if compat:
             result["next_offset"] = positions[0] if positions[0] < len(streams[0]) else None
 
@@ -361,21 +437,24 @@ def _page(store, conversations, errors, scope, exclusion, limit, budget, cursor,
                 continue
             item = stream[positions[i]]
             key = item if i == 2 else item.key
-            meta = conversations[key][1]
+            meta = snapshot.metadata[key]
             new = key not in refs
             if new:
                 refs[key] = f"S{len(refs)+1}"
-                result["conversations"].append(dict(ref=refs[key], **meta))
+                # The caller must not acquire a mutable reference into the cache.
+                info = dict(ref=refs[key], **meta)
+                info["matched_lines"] = meta["matched_lines"].copy()
+                result["conversations"].append(info)
             if i != 2:
                 msg = item.render(refs[key])
                 groups[i].append(msg)
                 if compat:
                     root = store._source(key[0])["root"]
+                    file = msg.get("file", meta["file"])
+                    cwd, version = snapshot.bindings[file]
                     result["matches"].append(dict(
-                        source=key[0],
-                        entry=Path(msg.get("file", meta["file"])).relative_to(root).as_posix(),
-                        project_path=meta["cwd"], offset=msg["byte_offset"],
-                        version=msg.get("version", meta["version"]),
+                        source=key[0], entry=Path(file).relative_to(root).as_posix(),
+                        project_path=cwd, offset=item.offset, version=version,
                         role=msg["role"], excerpt=msg["text"]))
             positions[i] += 1
             continuation()
@@ -419,8 +498,38 @@ def search(store, query, keywords, source, project_path, role, exclude, limit, b
     titles, current = _catalog(store)
     excluded = current if exclude else None
     exclusion = "included" if not exclude else "excluded" if current else "unbound"
-    conversations, errors = _collect(
-        store, sources, selected, phrase, words, role, excluded, titles)
+    roots = [Path(s["root"]) for s in sources if s["kind"] in ("codex", "claude")]
     scope = [phrase, words, source, str(selected), role, exclusion, excluded]
-    return _page(store, conversations, errors, scope, exclusion, min(max(limit, 1), 30),
-                 budget, cursor, offset, keywords is None)
+    cache_scope = _digest([scope, keywords is None, list(map(str, roots))])
+    cache = store._history_cache
+    positions = [max(offset, 0), 0, 0]
+    tag = None
+    if cursor:
+        tag, *values = cursor.split(".")
+        if len(values) != 3 or not all(v.isdecimal() for v in values):
+            raise ValueError("Invalid history cursor")
+        positions = [int(v) for v in values]
+
+    cached = cache.get(tag, cache_scope) if tag else None
+    errors = []
+    if cached is not None:
+        if not cached.valid(roots, titles):
+            cache.discard(cached)
+            return _stale()
+        snapshot = cached
+    else:
+        # A fresh query always scans. After expiry or restart, resume only if the
+        # rebuilt snapshot still corresponds to the original cursor.
+        conversations, bindings, errors = _collect(
+            store, sources, selected, phrase, words, role, excluded, titles)
+        snapshot = _snapshot(conversations, bindings, scope, cache_scope, titles)
+        if cursor and tag != snapshot.tag:
+            return _stale()
+
+    result = _page(store, snapshot, errors, exclusion, min(max(limit, 1), 30),
+                   budget, positions, keywords is None)
+    if not result["next_cursor"]:
+        cache.discard(snapshot)
+    elif cached is None and not errors:
+        cache.put(snapshot)
+    return result

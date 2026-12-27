@@ -24,9 +24,13 @@ Cleo 为每个会话启动名为 `cleo` 的本地 MCP 服务，提供当前任�
 至少提供 `query`（连续短语）或 `keywords`（独立关键词）之一，匹配时忽略大小写。可用 `source`（`codex` 或 `claude`）、`role`（`user` 或 `assistant`）和精确的 `project_path` 限制范围。默认排除已绑定的当前原生会话，无法识别时返回 `current_session: "unbound"`。查本轮时传 `exclude_current_session: false`。
 
 - `exact_matches` 返回含短语的消息。`keyword_matches` 返回其余至少命中两个不同关键词的消息，只传一个关键词时命中该词即可。
-- `conversations` 仅返回元数据，包括跨消息、标题和工作目录的命中。用本页的 `session_ref` 关联 `ref`。消息上的 `file` 和 `version` 优先于会话上的同名字段。`line` 是原文件行号，`message_index` 是过滤查询条件前的可见消息序号，都从 1 开始。`byte_offset` 从 0 开始。用 `memory_read_source` 回读时，传来源根目录下的相对路径、版本和字节偏移。
+- `conversations` 仅返回元数据，支持跨消息、标题和工作目录匹配。用本页的 `session_ref` 关联 `ref`。会话的 `file` 指向原始记录，消息另带 `file` 时优先使用消息上的路径。只有工作目录提供了标题和正文缺少的匹配线索时才返回 `cwd`。
+- 用 `file` 和 `line` 核对原文。行号从 1 开始，`matched_lines` 最多列出会话文件中的 5 个相关行号。`timestamp` 保留原记录中的消息时间（如果有）。标题和关键词仍参与检索，结果中省略标题、命中词列表和消息序号。文件变化后请重新搜索以确认位置。
 - `limit` 默认每组 5 条，关联会话会随消息一起返回。单条正文最多 200 tokens。`token_budget` 默认 2,000，允许 512–5,000，按紧凑 JSON 和 o200k_base 计量。缺少本地词表时用 UTF-8 字节数保守计量，不下载词表。
-- `totals` 是分页前的命中数。保留原参数并把 `next_cursor` 传给 `cursor` 翻页。返回 `stale` 时重新查询。只传短语且省略 `keywords` 时兼容 `matches`、`source_id`、`offset` 和 `next_offset`。
+- `totals` 是分页前的命中数。保留原参数并把 `next_cursor` 传给 `cursor` 翻页。返回 `stale` 时重新查询。
+- 只有带 `cursor` 的请求会复用本次搜索的排序结果。翻页时会校验命中文件，文件变化或消失时返回 `stale`。不带游标重新搜索即可看到新增会话。
+- 每个 MCP 会话在内存中最多缓存 3 次搜索，合计上限 2 MiB。翻完末页或闲置 120 秒后释放。容量不足时优先淘汰最久未用的结果。单页、部分失败或过大的结果不缓存。缓存失效或进程重启后，Cleo 会重新搜索并校验游标。
+- 仅搜短语时传 `keywords: []` 即可精简输出。省略 `keywords` 时另附旧版 `matches`，保留 `source_id`、`offset` 和 `next_offset` 的兼容性。旧版命中的 `entry`、`version` 和字节偏移 `offset` 可用于 `memory_read_source` 回读。
 
 ## 蜂群
 

@@ -74,14 +74,21 @@ def test_mcp_retrieves_old_evidence_by_native_binding(home):
     result = asyncio.run(exercise())
     assert result["current_session"] == "excluded"
     assert result["totals"] == {"exact": 2, "keyword": 0, "conversations": 2}
-    assert [m["message_id"] for m in result["exact_matches"]] == ["m1", "u0"]
+    assert [m["text"] for m in result["exact_matches"]] == [
+        "BuildX demo-app", "buildx old question"]
+    refs = {c["ref"]: c for c in result["conversations"]}
+    for ref in refs.values():
+        assert set(ref) == {"ref", "source", "file", "matched_messages", "matched_lines"}
     msg = result["exact_matches"][0]
-    assert (msg["line"], msg["message_index"]) == (4, 2)
-    assert json.loads(before[msg["byte_offset"]:].splitlines()[0])["payload"]["id"] == "m1"
+    assert set(msg) == {"session_ref", "line", "role", "text"}
+    assert msg["line"] == 4
+    assert refs[msg["session_ref"]]["matched_lines"] == [4]
+    assert refs[msg["session_ref"]]["file"] == str(path)
+    assert json.loads(before.splitlines()[msg["line"] - 1])["payload"]["id"] == "m1"
     assert path.read_bytes() == before
     assert home.search_history(query="repeated", keywords=[])["status"] == "no_match"
     included = home.search_history(query="repeated", keywords=[], exclude_current_session=False)
-    assert included["conversations"][0]["title"] == "Live title"
+    assert "title" not in included["conversations"][0]
     assert len(included["exact_matches"]) == 1
 
 
@@ -98,7 +105,7 @@ def test_independent_conversations_and_no_tool_or_generated_text(home):
     assert result["current_session"] == "unbound"
     assert result["exact_matches"][0]["text"] == "部署 Docker Buildx"
     assert [m["text"] for m in result["keyword_matches"]] == ["docker 构建 amd64"]
-    assert {m["session_id"] for m in result["conversations"]} == {"a", "b"}
+    assert {Path(m["file"]).stem for m in result["conversations"]} == {"a", "b"}
     assert "only" not in json.dumps(result["conversations"]).replace("reference_only", "")
     assert not any("messages" in item for item in result["conversations"])
     assert home.search_history(keywords=["secret", "private"])["status"] == "no_match"
@@ -112,21 +119,21 @@ def test_keyword_page_budget_references_and_stale_cursor(home):
         ("user", "前" * 700 + "docker 构建 " + str(i) + "后" * 700) for i in range(13)])
     args = dict(keywords=["Docker", "构建"], limit=5)
     cursor = None
-    indices = set()
+    lines = set()
     for _ in range(14):
         page = home.search_history(**args, cursor=cursor)
         assert _tokens(json.dumps(page, ensure_ascii=False, separators=(",", ":"))) <= 2000
         assert 1 <= len(page["keyword_matches"]) <= 5
         for hit in page["keyword_matches"]:
-            assert hit["message_index"] not in indices
-            indices.add(hit["message_index"])
+            assert hit["line"] not in lines
+            lines.add(hit["line"])
             assert hit["session_ref"] == page["conversations"][0]["ref"]
             assert hit["truncated"] and _tokens(hit["text"]) <= 200
             assert "docker 构建" in hit["text"]
         cursor = page["next_cursor"]
         if cursor is None:
             break
-    assert indices == set(range(1, 14))
+    assert lines == set(range(3, 16))  # Two non-message records precede the messages.
     first = home.search_history(**args)
     assert home.search_history(query="other", cursor=first["next_cursor"])["status"] == "stale"
     path.write_bytes(path.read_bytes() + b"{}\n")
@@ -143,7 +150,11 @@ def test_literal_legacy_and_current_use_same_visible_messages(home, monkeypatch)
     old = home.legacy_search_history("buildx")
     new = home.search_history("buildx")
     assert new["matches"] == old["matches"]
-    assert new["exact_matches"][0]["message_id"] == "u0"
+    compact = home.search_history("buildx", keywords=[])
+    assert "matches" not in compact
+    assert new["exact_matches"] == compact["exact_matches"]
+    assert "byte_offset" not in compact["exact_matches"][0]
+    assert "version" not in compact["conversations"][0]
     assert not home.memory_root.exists()
 
 
@@ -180,3 +191,221 @@ def test_offline_budget_and_token_cap(home, monkeypatch):
     assert page["budget_unit"] == "utf8_bytes"
     assert len(json.dumps(page, separators=(",", ":"), ensure_ascii=False).encode()) <= 2000
     assert page["next_cursor"]
+
+
+def test_project_directory_only_when_it_explains_a_match(home):
+    path = write(home, "codex", "one", [("user", "build image")], cwd="/work/demo")
+    args = dict(keywords=["demo", "image"])
+    result = home.search_history(**args)
+    assert not result["keyword_matches"]
+    ref, = result["conversations"]
+    assert ref["cwd"] == "/work/demo" and ref["file"] == str(path)
+    assert ref["matched_lines"] == [3]
+    path_only = home.search_history(query="demo", keywords=[])
+    assert path_only["conversations"][0]["cwd"] == "/work/demo"
+    write(home, "codex", "one", [("user", "demo build image")], cwd="/work/demo")
+    assert "cwd" not in home.search_history(**args)["conversations"][0]
+
+
+def test_title_and_terms_rank_privately_but_keep_message_time_and_line(home):
+    bind(home, "live", "Release checklist")
+    path = write(home, "codex", "live", [("user", "docker image")])
+    stamp = "2026-12-25T15:42:11.123Z"
+    records = [json.loads(line) for line in path.read_bytes().splitlines()]
+    records[-1]["timestamp"] = stamp
+    path.write_text("".join(json.dumps(row) + "\n" for row in records))
+    by_title = home.search_history(query="Release", keywords=[], exclude_current_session=False)
+    assert by_title["conversations"][0]["file"] == str(path)
+    assert "title" not in by_title["conversations"][0]
+
+    result = home.search_history(keywords=["docker", "image"], exclude_current_session=False)
+    ref, = result["conversations"]
+    assert set(ref) == {"ref", "source", "file", "matched_messages", "matched_lines"}
+    assert ref["matched_lines"] == [3]
+    assert result["keyword_matches"] == [
+        dict(session_ref=ref["ref"], line=3, role="user", timestamp=stamp, text="docker image")]
+
+
+def test_secondary_file_keeps_legacy_reader_and_invalidates_cursor(home):
+    main = write(home, "claude", "one", [("user", "check buildx")])
+    sub = main.parent / "one/subagents/agent-1.jsonl"
+    sub.parent.mkdir(parents=True)
+    sub.write_text(json.dumps(dict(type="assistant", sessionId="one", cwd="/work",
+                                   message=dict(content="checked buildx"))) + "\n")
+    result = home.search_history("buildx", limit=1)
+    cursor = result["next_cursor"]
+    second = home.search_history("buildx", cursor=cursor, limit=1)
+    hit, = second["exact_matches"]
+    assert hit["file"] == str(sub) and "version" not in hit
+    legacy, = second["matches"]
+    read = home.read_source(legacy["source"], legacy["entry"], legacy["version"], legacy["offset"])
+    assert "checked buildx" in read["content"]
+    sub.write_bytes(sub.read_bytes() + b"{}\n")
+    assert home.search_history("buildx", cursor=cursor)["status"] == "stale"
+    stale = home.read_source(legacy["source"], legacy["entry"], legacy["version"])
+    assert stale["status"] == "stale"
+
+
+@pytest.mark.parametrize("escaped", [False, True])
+def test_prefilter_preserves_full_casefold_and_excerpt_position(home, escaped, monkeypatch):
+    path = write(home, "codex", "one", [("user", "ß" * 500 + " Straße")])
+    if not escaped:
+        path.write_bytes(path.read_bytes().replace(b"\\u00df", "ß".encode()))
+    args = dict(query="strasse", keywords=[])
+    filtered = home.search_history(**args)
+    monkeypatch.setattr("cleo.memory.history_search.shutil.which", lambda _: None)
+    assert filtered == home.search_history(**args)
+    hit, = filtered["exact_matches"]
+    assert "Straße" in hit["text"]
+
+
+def test_cached_continuation_freezes_results_and_releases_on_last_page(home, monkeypatch):
+    write(home, "codex", "a", [("user", f"buildx {i}") for i in range(3)])
+    args = dict(query="buildx", keywords=[], limit=1)
+    first = home.search_history(**args)
+    cursor = first["next_cursor"]
+    cache = home._history_cache
+    assert len(cache._entries) == 1
+    first["conversations"][0]["matched_lines"].clear()
+    write(home, "claude", "b", [("user", "buildx new")])
+
+    with monkeypatch.context() as patch:
+        patch.setattr(home, "_paths", lambda *_: pytest.fail("Rescanned native files"))
+        patch.setattr("cleo.memory.history_search._rank", lambda *_: pytest.fail("Re-ranked"))
+        second = home.search_history(**args, cursor=cursor)
+        assert second["totals"]["exact"] == 3
+        assert len(second["conversations"][0]["matched_lines"]) == 3
+        assert home.search_history(**args, cursor=cursor) == second
+        third = home.search_history(**args, cursor=second["next_cursor"])
+        assert not third["next_cursor"]
+    assert not cache._entries and cache._timer is None
+    assert home.search_history(**args, cursor=cursor)["status"] == "stale"
+    fresh = home.search_history(query="buildx", keywords=[], limit=5, token_budget=5000)
+    assert fresh["totals"]["exact"] == 4 and not fresh["next_cursor"]
+    assert not cache._entries and cache._timer is None
+
+
+def test_fresh_search_ignores_cache_and_expired_cursor_rebuilds(home, monkeypatch):
+    from cleo.memory import history_cache
+
+    now = 0
+    monkeypatch.setattr(history_cache, "monotonic", lambda: now)
+    write(home, "claude", "one", [("user", f"recall {i}") for i in range(4)])
+    args = dict(query="recall", limit=1, keywords=[])
+    first = home.search_history(**args)
+    cursor = first["next_cursor"]
+    now = 119
+    second = home.search_history(**args, cursor=cursor)
+    now = 121
+    with monkeypatch.context() as patch:
+        patch.setattr(home, "_paths", lambda *_: pytest.fail("Did not extend TTL"))
+        assert home.search_history(**args, cursor=cursor) == second
+    now = 242
+    calls = []
+    paths = home._paths
+
+    def count(*args):
+        calls.append(1)
+        return paths(*args)
+
+    monkeypatch.setattr(home, "_paths", count)
+    assert home.search_history(**args, cursor=cursor) == second
+    assert len(calls) == 1
+    assert home.search_history(**args) == first
+    assert len(calls) == 2
+    restarted = MemorySources(home.memory_root, index_path=home.index_path)
+    assert restarted.search_history(**args, cursor=cursor) == second
+    assert home.search_history(**args, role="assistant", cursor=cursor)["status"] == "stale"
+
+
+def test_idle_timer_frees_snapshot_without_another_request(home, monkeypatch):
+    monkeypatch.setattr("cleo.memory.history_cache.SEARCH_CACHE_TTL", 0.1)
+    write(home, "codex", "a", [("user", "one build"), ("user", "two build")])
+    page = home.search_history("build", limit=1, keywords=[])
+    assert page["next_cursor"]
+    cache = home._history_cache
+    timer = cache._timer
+    if timer:
+        timer.join(timeout=3)
+    assert not cache._entries and cache._timer is None
+
+
+def test_cache_lru_byte_cap_and_oversized_fallback(home, monkeypatch):
+    from cleo.memory import history_cache
+
+    write(home, "codex", "a", [
+        ("user", f"red blue green cyan {i}") for i in range(3)])
+    cache = home._history_cache
+    args = dict(limit=1, keywords=[])
+    red, blue, green = [home.search_history(word, **args)["next_cursor"]
+                        for word in ("red", "blue", "green")]
+    second = home.search_history("red", **args, cursor=red)
+    cyan = home.search_history("cyan", **args)["next_cursor"]
+    assert list(cache._entries) == [c.split(".")[0] for c in (green, red, cyan)]
+    assert blue.split(".")[0] not in cache._entries
+
+    max_size = max(size for _, size, _ in cache._entries.values())
+    monkeypatch.setattr(history_cache, "SEARCH_CACHE_MAX_BYTES", max_size + 256)
+    assert home.search_history("red", **args)["next_cursor"] == red
+    assert list(cache._entries) == [red.split(".")[0]]
+    write(home, "claude", "b", [("assistant", "huge" + "x" * 1000 + str(i)) for i in range(30)])
+    big = home.search_history("huge", **args)
+    assert big["next_cursor"]
+    assert list(cache._entries) == [red.split(".")[0]]
+    other = home.search_history("huge", **args, cursor=big["next_cursor"])
+    assert other["exact_matches"][0]["line"] != big["exact_matches"][0]["line"]
+    assert list(cache._entries) == [red.split(".")[0]]
+    assert home.search_history("red", **args, cursor=red) == second
+
+
+def test_deletion_invalidates_cached_pages_without_leaking_excerpts(home):
+    path = write(home, "codex", "a", [("user", "docker one"), ("user", "docker two")])
+    args = dict(query="docker", limit=1, keywords=[])
+    cursor = home.search_history(**args)["next_cursor"]
+    path.unlink()
+    result = home.search_history(**args, cursor=cursor)
+    assert result["status"] == "stale" and "docker" not in json.dumps(result)
+    assert not home._history_cache._entries
+
+
+def test_partial_results_do_not_seed_cache(home):
+    write(home, "codex", "a", [("user", "docker one"), ("user", "docker two")])
+    bad = write(home, "codex", "b", [])
+    bad.write_bytes(b'[]\n')
+    page = home.search_history(query="docker", keywords=[], limit=1)
+    assert page["status"] == "partial" and page["next_cursor"]
+    assert not home._history_cache._entries
+
+
+def test_cache_is_per_owner_and_checks_matched_titles(home):
+    import gc
+
+    bind(home, "one", "First title")
+    write(home, "codex", "one", [("user", f"build {n}") for n in range(3)])
+    args = dict(query="build", keywords=[], limit=1, exclude_current_session=False)
+    cursor = home.search_history(**args)["next_cursor"]
+    other = MemorySources(home.memory_root, index_path=home.index_path)
+    assert not other._history_cache._entries
+    other.search_history(**args, cursor=cursor)
+    cache = other._history_cache
+    assert len(cache._entries) == 1
+    del other
+    gc.collect()
+    assert not cache._entries and cache._timer is None
+    assert len(home._history_cache._entries) == 1
+    SessionStore(home.memory_root, home.index_path).rename_session("local", "Updated title")
+    assert home.search_history(**args, cursor=cursor)["status"] == "stale"
+    assert not home._history_cache._entries
+
+
+def test_parallel_readers_use_independent_positions(home, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    write(home, "codex", "one", [("user", f"build {n}") for n in range(7)])
+    args = dict(query="build", keywords=[], limit=1)
+    cursor = home.search_history(**args)["next_cursor"]
+    monkeypatch.setattr(home, "_paths", lambda *_: pytest.fail("Re-scanned while cached"))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        pages = list(pool.map(lambda _: home.search_history(**args, cursor=cursor), range(8)))
+    assert pages[0]["next_cursor"] != cursor and all(p == pages[0] for p in pages)
+    assert len(home._history_cache._entries) == 1
