@@ -30,7 +30,9 @@
 
 主界面、控制器和恢复界面由 `ui/electron/program-launch.mjs` 启动，保持窗口可见；后台 Python 和安装工具静默启动。
 
-Windows 正式版健康启动后，`launcher-refresh.mjs` 更新 `%LOCALAPPDATA%\Programs\Cleo` 中的启动器和「Cleo 恢复」快捷方式。文件被占用时，`launcherRefresh` 记录下次重试所需的信息。
+macOS 正式包通过 `stable_mac_entry` 标记支持固定安装入口。控制器从保留的旧版本启动，等待旧窗口退出后，验证已登记的同渠道应用和待切换副本，以 `RENAME_SWAP` 交换两个 `Contents` 目录。外层应用目录和书签保持原样。`installedLauncher` 记录实际安装路径、版本和构建 ID。只有与当前选择一致的安装才能直接启动。启动检查失败时先停止进程并恢复原目录内容，再按原事务回退。旧控制器首次交接到支持此功能的版本时，新程序确认健康后为下一次冷启动准备安装入口。
+
+Windows 正式版健康启动后，`launcher-refresh.mjs` 更新 `%LOCALAPPDATA%\Programs\Cleo` 中的启动器。「Cleo 恢复」使用固定安装路径和 `--cleo-recovery` 参数。文件被占用时，`launcherRefresh` 记录下次重试所需的信息。
 
 手动运行新版安装包后，首次启动通过同一流程切换到新程序。当前使用旧版保存的本地构建、或仍有未完成的本地修改时，沿用现有程序。
 
@@ -85,5 +87,6 @@ macOS 上，`/Library/Application Support/Cleo/runtimes/online` 里退役的环�
 
 ```sh
 npm --prefix ui run test:versions
+npm --prefix ui run smoke:macos-entry
 npm --prefix ui run smoke:program-updates
 ```

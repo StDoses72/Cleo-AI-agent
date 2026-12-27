@@ -328,6 +328,8 @@ def build(*, locked_dependencies: bool = False, online: bool = False) -> None:
             )["version"],
             "created_at": datetime.now(UTC).isoformat(),
         }
+        if sys.platform == "darwin":
+            metadata["stable_mac_entry"] = True
         metadata_file = (
             resources / "release.json"
             if sys.platform == "darwin"

@@ -49,7 +49,7 @@ function channelOf(version) {
  * CLEO_HOME is a supported override, so the data home (or a linked data entry) can sit inside Programs\Cleo, and either
  * side may be reached through a junction: both are compared by real path, and a root that cannot be resolved is refused.
  */
-async function overlapsUserData(alias, store, filesystem) {
+export async function overlapsUserData(alias, store, filesystem) {
   let root;
   try { root = await filesystem.realpath(alias); }
   catch { return true; }
@@ -126,10 +126,11 @@ export async function configureLaunchShortcuts({
       console.error(`Cleo shortcut ${path}:`, error.message);
     }
   }
+  return launcher;
 }
 
-/** Point Cleo's existing recovery shortcut at the current build once the original backup can be retired. */
-export async function configureRecoveryShortcut({ store, desktop, shell, alpha, executable = process.execPath }) {
+/** Migrate an old per-build recovery link once. Never recreate a removed or custom link. */
+export async function configureRecoveryShortcut({ store, desktop, shell, alpha, launcher, executable = process.execPath }) {
   const state = await store.read();
   if (!state.active || state.baseline !== state.active) return;
   const current = await store.build(state.active);
@@ -142,7 +143,9 @@ export async function configureRecoveryShortcut({ store, desktop, shell, alpha, 
     if (link.args !== "--cleo-recovery" || outside(builds, link.target)) return;
     const parts = relative(builds, link.target).split(/[\\/]/);
     if (parts.length !== 3 || parts.slice(1).join("/").toLowerCase() !== MANAGED_PROGRAM) return;
-    if (!shell.writeShortcutLink(path, "update", { target: current.executable })) throw new Error("Windows declined the update");
+    const target = launcher || current.executable;
+    if (normalize(link.target, "win32") === normalize(target, "win32")) return;
+    if (!shell.writeShortcutLink(path, "update", { target })) throw new Error("Windows declined the update");
   } catch (error) {
     console.error(`Cleo recovery shortcut ${path}:`, error.message);
   }

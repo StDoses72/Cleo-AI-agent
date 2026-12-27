@@ -166,7 +166,7 @@ try {
   await setUpdate({ phase: "ready", operationBusy: false });
   await closeSettings();
   await notice.getByRole("button", { name: "重启安装", exact: true }).click();
-  await notice.getByText("正在校验并解压更新…", { exact: true }).waitFor();
+  await notice.getByText("正在准备更新…", { exact: true }).waitFor();
   await assertNoEnabledInstall();
   await assertDisabled(send, true, "Install preparation permits a new turn");
   await input.press("Enter");
@@ -178,9 +178,15 @@ try {
   assert.match(await settings.innerText(), /校验失败，请重试/);
   await assertDisabled(updateAction, false, "Failed preparation cannot be retried");
   await updateAction.click();
-  await notice.getByText("正在校验并解压更新…", { exact: true }).waitFor();
+  await notice.getByText("正在准备更新…", { exact: true }).waitFor();
   await assertNoEnabledInstall();
   assert.equal((await counts()).install, 2, "Install retry did not use the same action");
+  for (const [installStage, label] of [["verifying", "正在校验更新…"], ["extracting", "正在解压更新…"]]) {
+    await setUpdate({ installStage });
+    await notice.getByText(label, { exact: true }).waitFor();
+    await assertDisabled(send, true);
+    await assertNoEnabledInstall();
+  }
   await setUpdate({ installStage: "restarting" });
   await notice.getByText("正在启动新版本…", { exact: true }).waitFor();
   assert.match(await settings.innerText(), /正在启动新版本/);
@@ -209,7 +215,7 @@ try {
       await checkGeometry(`${label}-ready`);
       await captureScreenshot(`program-updates-${label}-ready.png`);
       await setUpdate({ phase: "installing", operationBusy: true, blocksTasks: true, installStage: "preparing" });
-      await notice.getByText("正在校验并解压更新…", { exact: true }).waitFor();
+      await notice.getByText("正在准备更新…", { exact: true }).waitFor();
       await checkGeometry(`${label}-preparing`);
       await closeSettings();
       await checkGeometry(`${label}-notice`);

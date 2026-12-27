@@ -106,6 +106,15 @@ export function updateTimings(state) {
     startupMs: at(tx.healthyAt) - at(tx.activatedAt), switchMs: at(tx.healthyAt) - at(tx.createdAt) };
 }
 
+// Only the installation published for this exact selection can stay in its
+// own process. An independent install of the same version still follows the registry.
+export function isSelectedMacEntry(state, executable, version) {
+  const entry = state.installedLauncher;
+  return Boolean(entry && entry.path === resolve(executable) && entry.build === state.active
+    && entry.version === version && state.installedReleases?.[entry.path] === version
+    && state.builds.some(b => b.id === state.active && b.kind === "official" && b.version === version));
+}
+
 /** Purpose: Persist retained programs and recoverable activation transactions in the control directory. */
 export class ProgramStore {
   constructor(root, dataHome) {
@@ -361,7 +370,7 @@ export class ProgramStore {
   /** Acknowledge startup and make the healthy official build the sole persistent recovery entry.
    * The baseline pointer is still read by older versions and by an update in progress.
    */
-  async healthy(transactionId, { executable = process.execPath, beforePrune } = {}) {
+  async healthy(transactionId, { executable = process.execPath, installedVersion, beforePrune } = {}) {
     const state = await this.read();
     let patch = {};
     if (transactionId) {
@@ -372,7 +381,8 @@ export class ProgramStore {
     const current = state.builds.find(build => build.id === state.active);
     if (current?.kind === "official" && state.baseline !== current.id) {
       const build = await this.build(current.id).catch(() => null);
-      if (build && !relative(build.executable, executable)) {
+      if (build && (!relative(build.executable, executable) || (process.platform === "darwin"
+          && installedVersion && isSelectedMacEntry(state, executable, installedVersion)))) {
         const oldBaseline = state.builds.find(item => item.id === state.baseline && item.baseline);
         if (oldBaseline) {
           // The original backup may never have launched and registered its runtime. Record its plan before removing the bundle.

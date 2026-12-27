@@ -12,7 +12,11 @@ Cleo checks for a new version every six hours, and you decide when to download a
 
 Unchanged dependencies are reused and only the differences are installed. Packages are verified by platform, version, length, and SHA-256.
 
-On macOS, pin Cleo from Applications to the Dock. If an existing pin points into a version folder due for cleanup, Cleo redirects it to the installed launcher for the same release channel after a successful startup. The Dock briefly refreshes and the icon stays in place.
+**macOS**. Keep Cleo from Applications in the Dock. For registered, writable installations on the same channel, Cleo verifies the signature and updates the contents of the existing `.app` directory. If startup fails, Cleo restores the previous contents. The first restart from a pre-1.1.1 updater may still use a version folder. Quit fully and open the same icon again to run directly from Applications.
+
+If the installation is read-only, in use or the selected release lacks in-place launch support, Cleo retains the existing launcher and runs from a version folder. Only a legacy pin pointing into a disposable version folder needs a one-time repair.
+
+**Windows**. Setup preserves existing Start menu shortcuts. The recovery shortcut uses the installed executable. Legacy links to disposable version folders migrate once when a verified installation is available.
 
 **Other versions** lists earlier versions and prereleases, with the same steps. All versions share one set of data; switching changes only the program.
 

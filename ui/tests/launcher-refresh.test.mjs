@@ -78,6 +78,30 @@ test("the Windows recovery shortcut follows the current build when the original 
   assert.deepEqual(writes, [[shortcut, "update", { target: current }]]);
 });
 
+test("saved Windows recovery links migrate once and keep the installed target on later switches", async t => {
+  const { root, store, active, launcher } = await fixture(t);
+  await store.update({ baseline: (await store.read()).active });
+  const desktop = join(root, "Desktop");
+  await mkdir(desktop);
+  const path = join(desktop, "Cleo 恢复.lnk");
+  let link = { target: join(store.root, "builds/old/Cleo/Cleo.exe"), args: "--cleo-recovery", description: "Personal" };
+  const writes = [];
+  const shell = { readShortcutLink: () => link, writeShortcutLink(file, op, options) {
+    writes.push([file, op, options]); Object.assign(link, options); return true;
+  } };
+  const configure = () => configureRecoveryShortcut({ store, desktop, shell, launcher, alpha: false, executable: active });
+  await configure();
+  assert.deepEqual(writes, [], "never recreate a shortcut the user removed");
+  await writeFile(path, "existing");
+  await configure();
+  await configure();
+  assert.deepEqual(writes, [[path, "update", { target: launcher }]]);
+  assert.equal(link.description, "Personal");
+  link = { target: join(root, "Other.exe"), args: "--cleo-recovery" };
+  await configure();
+  assert.equal(writes.length, 1);
+});
+
 test("a healthy official activation replaces the installed launcher with the running build", async (t) => {
   const { store, builds, active, installRoot, launcher, refresh, registry } = await fixture(t);
   const result = await refresh();

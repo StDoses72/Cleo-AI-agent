@@ -95,6 +95,10 @@ export async function applyFromController(store, parent, { progress: existingPro
       if (!app.requestSingleInstanceLock()) throw new Error(tr("evolution_recovery.another_cleo_instance_is_running_close_it_and_retry"));
       try { return await action(); } finally { app.releaseSingleInstanceLock(); }
     },
+    prepareEntry: process.platform === "darwin" ? async build => {
+      const { prepareMacEntry } = await import("./macos-entry.mjs");
+      return prepareMacEntry({ store, build });
+    } : undefined,
     launch: (build, transaction) => launchBuild(build, store, transaction),
     waitHealthy: (child, transaction, selected) => waitHealthy(store, child, transaction, selected),
     stop: stopFailedBuild,

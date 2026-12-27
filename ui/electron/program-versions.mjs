@@ -203,8 +203,10 @@ export class ProgramVersions {
       const { shell } = createRequire(import.meta.url)("electron");
       const shortcut = join(this.app.getPath("desktop"), isAlphaVersion(this.app.getVersion())
         ? "Cleo Alpha 恢复.lnk" : "Cleo 恢复.lnk");
-      if (!shell.writeShortcutLink(shortcut, "create", {
-        target: baseline.executable, args: "--cleo-recovery",
+      // The installation handles --cleo-recovery before loading the selected
+      // build. Keep a user's existing shortcut and its custom properties intact.
+      if (!await exists(shortcut) && !shell.writeShortcutLink(shortcut, "create", {
+        target: this.executable, args: "--cleo-recovery",
       })) throw new Error(tr("evolution.could_not_create_the_cleo_recovery_shortcut"));
     }
     return baseline;
