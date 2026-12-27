@@ -17,6 +17,10 @@ An agent learns which sources exist when its session starts, and decides when to
 
 Paths are relative to `~/.codex` and `~/.claude`, or to `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. Searching is read-only and covers all projects by default; name the project in your request to narrow it. See [MCP tools](../reference/mcp.en.md#memory-and-history) for the tools.
 
+For example, ask “How did I build the Docker image for the course project?” The agent can search for `docker build` alongside the course name and target platform. Cleo returns excerpts and metadata-only references to relevant sessions, even when different messages contain different keywords. To confirm that a command succeeded, the agent can inspect the original call and result at the referenced location.
+
+Search tries to exclude the current native session by default. Ask to include it to find something you just said. Logs kept only in a project folder require a separate check.
+
 ## Where conversations are stored
 
 | Content | Location |
