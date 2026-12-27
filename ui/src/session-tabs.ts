@@ -13,10 +13,13 @@ export interface Tabs {
   focus: number;
   pinned: string[];
   draftProject: string;
+  // Browser views have a separate lifetime and must never be loaded as threads.
+  pages: string[];
+  focusedPage?: string;
 }
 
 const pane = (id: string): Pane => ({ ids: [id], selected: id, folded: [] });
-export const initialTabs = (): Tabs => ({ panes: [pane(DRAFT)], focus: 0, pinned: [], draftProject: "" });
+export const initialTabs = (): Tabs => ({ panes: [pane(DRAFT)], focus: 0, pinned: [], draftProject: "", pages: [] });
 export const selectedTab = (tabs: Tabs) => tabs.panes[tabs.focus].selected;
 
 export function worktreeParentPath(project: Project) {
@@ -76,6 +79,7 @@ export function mergeTabs(tabs: Tabs): Tabs {
 // archiving, etc.) with the same tab model. Never give two panes the same thread.
 export function syncTabs(tabs: Tabs, threads: Map<string, Thread>, active: string, project: string): Tabs {
   const removed = new Set(tabs.panes.flatMap(p => p.ids).filter(id => id && !threads.has(id)));
+  const replacingRemoved = removed.has(selectedTab(tabs));
   if (removed.size) tabs = tidy(tabs, tabs.panes.map(p => omit(p, removed)), tabs.focus);
   if (active === DRAFT && tabs.draftProject !== project) tabs = { ...tabs, draftProject: project };
   const existing = tabs.panes.findIndex(p => p.ids.includes(active));
@@ -83,15 +87,23 @@ export function syncTabs(tabs: Tabs, threads: Map<string, Thread>, active: strin
   if (selectedTab(tabs) !== active || focus !== tabs.focus) {
     const panes = tabs.panes.slice();
     const current = panes[focus];
-    panes[focus] = { ...current, selected: active, ids: existing < 0 ? [...current.ids, active] : current.ids,
+    // Explicit additions are already in the layout. All other entry points
+    // reuse the focused slot, including a draft becoming a saved thread.
+    const replace = existing < 0 && !tabs.focusedPage && (!replacingRemoved || current.selected === DRAFT);
+    const ids = existing >= 0 ? current.ids : replace && current.ids.includes(current.selected)
+      ? current.ids.map(id => id === current.selected ? active : id)
+      : [...current.ids, active];
+    panes[focus] = { ...current, selected: active, ids,
       folded: current.folded.filter(id => id !== project) };
-    tabs = { ...tabs, panes, focus };
+    tabs = { ...tabs, panes, focus, focusedPage: undefined,
+      pages: existing < 0 && tabs.focusedPage ? tabs.pages.filter(id => id !== tabs.focusedPage) : tabs.pages,
+      pinned: replace ? tabs.pinned.filter(id => id !== current.selected) : tabs.pinned };
   }
   // Keep the underlying order identical to what is on screen, including after
   // moving a thread to another folder. Closing a tab selects its visual neighbour.
   const panes = tabs.panes.map(p => {
     const groups = groupsOf(p, tabs, threads);
-    const ids = [...groups.values()].flat().filter(id => id || p.selected === DRAFT);
+    const ids = [...groups.values()].flat();
     const folded = p.folded.filter(id => groups.has(id));
     return ids.length === p.ids.length && ids.every((id, i) => p.ids[i] === id) && folded.length === p.folded.length
       ? p : { ...p, ids, folded };

@@ -38,7 +38,32 @@ try {
   assert.equal(await right.count(), 0);
   await input(left).fill("First draft");
   await row(b).click();
+  assert.equal(await tab(a).count(), 0, "A sidebar click replaces the current tab");
   await input(left).fill("Other draft");
+  await page.getByTestId("new-thread").click();
+  assert.equal(await strip.locator(".session-tab").count(), 1);
+  await row(a).click();
+  assert.equal(await input(left).inputValue(), "First draft");
+  await page.locator(".global-add").click();
+  await page.getByRole("menuitem").first().click();
+  assert.equal(await strip.locator(".session-tab").count(), 2);
+  await row(b).click();
+  assert.equal(await input(left).inputValue(), "Other draft");
+  assert.equal(await strip.locator(".session-tab").count(), 2);
+  await tab(b).getByTitle("关闭标签，保留会话").click();
+  // The entire strip accepts a sidebar drop, even over the tab or the +.
+  for (const target of [tab(a), strip.locator(".global-add")]) {
+    await drag(row(b), target);
+    assert.equal(await strip.locator(".session-tab").count(), 2);
+    assert.equal(await input(left).inputValue(), "Other draft");
+    await drag(row(b), tab(a));
+    assert.equal(await tab(b).count(), 1);
+    assert.equal(await strip.locator(".session-tab").count(), 2);
+    await tab(b).getByTitle("关闭标签，保留会话").click();
+  }
+  await drag(row(b), strip);
+  assert.equal(await strip.locator(".session-tab").count(), 2);
+  assert.equal(await input(left).inputValue(), "Other draft");
   await tab(b).click({ button: "right" });
   await page.getByRole("menuitem", { name: "固定标签" }).click();
   assert.equal(await strip.locator(".session-tab").first().getAttribute("data-tab-id"), b);
@@ -97,7 +122,7 @@ try {
   });
   const before = await position();
   await input(left).focus();
-  await row(c).click();
+  await drag(row(c), left.getByTestId("conversation"));
   await strip.locator(".session-group.worktree").waitFor();
   assert.equal(await strip.locator(".session-group").count(), 2);
   await tab(a).click();
@@ -149,7 +174,7 @@ try {
   await right.getByText("session-hub live", { exact: true }).waitFor();
   await page.keyboard.press("Control+l");
   assert.ok(await input(left).evaluate(node => document.activeElement === node));
-  await row(c).click();
+  await drag(row(c), left.getByTestId("conversation"));
   await drag(tab(c), right.getByTestId("conversation"));
   assert.equal(await strip.locator(".session-tab").count(), 3);
   assert.equal(await strip.locator(".session-group.worktree").count(), 1, "Moving a tab changed its worktree");
@@ -169,7 +194,7 @@ try {
   assert.equal(await input(left).inputValue(), "Unsent A");
   await tab(a).getByTitle("关闭标签，保留会话").click();
   assert.equal(await page.evaluate(() => window.runs.has("desktop-ui")), true);
-  await row(a).click();
+  await drag(row(a), strip);
   assert.equal(await input(left).inputValue(), "Unsent A");
   assert.equal(await tab(a).count(), 1);
   await page.getByTestId("toggle-split").click();

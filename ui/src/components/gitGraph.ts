@@ -1,3 +1,19 @@
+import type { GitHubPullRequest } from "../github-types";
+
+export type GraphPull = Pick<GitHubPullRequest, "number" | "title" | "state" | "draft" | "url"> & {
+  head: string; merge: string | null;
+};
+
+export function pullsByCommit(pulls: GraphPull[]) {
+  const result = new Map<string, GraphPull[]>();
+  for (const pull of pulls) {
+    for (const sha of new Set([pull.head, pull.merge])) {
+      if (sha) result.set(sha, [...(result.get(sha) ?? []), pull]);
+    }
+  }
+  return result;
+}
+
 export type GitRef = { type: "branch" | "remote" | "tag"; name: string };
 export type GitRow = {
   sha: string; parents: string[]; author: string; subject: string; time: number; refs: GitRef[];

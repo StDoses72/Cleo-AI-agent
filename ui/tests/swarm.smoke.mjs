@@ -102,7 +102,7 @@ try {
   assert.equal(await input.inputValue(), "/swarm ");
   await send("/swarm 检查兼容性，交叉验证");
   await progress.waitFor();
-  assert.match(await progress.innerText(), /子任务\s*\d\/3/);
+  assert.match(await progress.innerText(), /正在处理「(调查需求|检查边界|交叉验证)」[\s\S]*\d\/3/);
   const live = await current();
   assert.equal(await toggle(live).getAttribute("aria-expanded"), "true", "A running swarm is open");
   await page.locator(".conversation-viewport").evaluate(view => { view.scrollTop = 0; });

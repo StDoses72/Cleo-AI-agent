@@ -106,3 +106,17 @@
   .inspector-tabs:has([data-tab=graph]):has(button:nth-child(5)) button:not(.active) svg { display: block; }
   :root .inspector-header .inspector-tabs:has([data-tab=graph]):has(button:nth-child(5)) button:not(.active) :is(small,span) { display: none; }
 }
+
+.gg-warning { padding: 6px 12px; color: var(--muted); font-size: 11px; border-bottom: 1px solid var(--border); }
+.gg-pull {
+  display: inline-flex; flex: none; gap: 3px; align-items: center;
+  font: 500 10.5px/16px var(--font-ui); color: var(--muted); white-space: nowrap;
+}
+.gg-pull[data-state="open"] { color: color-mix(in srgb, var(--success) 72%, var(--text)); }
+.gg-pull[data-state="merged"] { color: color-mix(in srgb, var(--purple) 72%, var(--text)); }
+.gg-pull[data-state="closed"] { color: color-mix(in srgb, var(--danger) 72%, var(--text)); }
+.gg-pull-link { display: flex; align-items: baseline; gap: 6px; color: var(--text-soft); font-size: 11.5px; text-decoration: none; }
+.gg-pull-link:hover { text-decoration: underline; }
+@container (max-width: 380px) {
+  .gg-meta:has(.gg-pull) time { display: none; }
+}

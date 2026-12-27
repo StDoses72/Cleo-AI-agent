@@ -1,0 +1,142 @@
+.astra-progress {
+  container: astra / inline-size;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-soft);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.astra-progress button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+}
+.astra-progress button:disabled { cursor: default; }
+.astra-progress button:enabled:hover { background: var(--surface-hover); }
+.astra-progress button:focus-visible { outline-offset: -2px; }
+.astra-progress svg, .astra-progress small { flex: none; }
+.astra-jump strong { font-weight: 550; font-variant-numeric: tabular-nums; }
+.astra-jump svg:last-child { color: var(--muted); }
+
+.astra-rail, .astra-tasks {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+}
+.astra-rail {
+  border-left: 1px solid var(--border-strong);
+  padding-left: 5px;
+  color: var(--muted);
+}
+.astra-rail > button { width: 24px; padding: 0; }
+.astra-tasks > span { padding-left: 6px; }
+.astra-tasks button {
+  --state-color: var(--muted);
+  flex: 0 1 auto;
+  min-width: min(100%, 80px);
+  max-width: 11em;
+  justify-content: flex-start;
+  color: var(--text-soft);
+}
+.astra-tasks [data-status="running"] { --state-color: var(--tab-blue, var(--text)); }
+.astra-tasks [data-status="completed"] { --state-color: var(--success); }
+.astra-tasks [data-status="blocked"] { --state-color: var(--warning); }
+.astra-tasks [data-status="failed"] { --state-color: var(--danger); }
+.astra-tasks svg { color: var(--state-color); }
+.astra-tasks button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.astra-tasks button[aria-pressed="true"] {
+  min-width: min(100%, 124px);
+  max-width: 18em;
+  color: var(--text);
+  background: color-mix(in srgb, var(--state-color) 10%, var(--surface-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--state-color) 20%, transparent);
+  font-weight: 550;
+}
+.astra-tasks small {
+  color: color-mix(in srgb, var(--state-color) 65%, var(--text));
+  font-size: 11px;
+  font-weight: 500;
+}
+.astra-progress .astra-stop {
+  color: var(--text-soft);
+  font-size: 11.5px;
+}
+.astra-stop svg { color: var(--danger); }
+.astra-progress .astra-stop:hover {
+  color: color-mix(in srgb, var(--danger) 70%, var(--text));
+  background: color-mix(in srgb, var(--danger) 11%, transparent);
+}
+
+@container astra (max-width: 450px) {
+  .astra-jump span, .astra-jump svg:last-child { display: none; }
+  .astra-progress button { padding-inline: 4px; gap: 4px; }
+  .astra-rail { padding-left: 2px; }
+  .astra-rail > button { width: 20px; padding: 0; }
+  .astra-tasks button[aria-pressed="true"] { flex-grow: 1; justify-content: center; }
+}
+@container astra (max-width: 268px) {
+  .astra-jump:enabled svg, .astra-stop svg { display: none; }
+  .astra-tasks small { display: none; }
+}
+
+/* The current page and the sidebar share a marker. Extra tabs use blue. */
+html[data-design="astra"] .session-deck .session-tab.talk-tab[data-focus="true"] {
+  background: var(--surface-raised);
+  box-shadow: inset 0 -2px var(--success), var(--shadow-sm);
+}
+html[data-design="astra"] .thread-sidebar .thread-row.active {
+  box-shadow: inset 2px 0 var(--success);
+}
+html[data-design="astra"] .app-shell:has(.thread-sidebar :is(.thread-row-select, .folder-add,
+  [data-testid="new-thread"], [data-testid="new-task-in-section"]):is(:hover, :focus-visible))
+  .session-deck:not([data-sidebar-drag="true"]) .talk-tab[data-focus="true"] {
+  background: color-mix(in srgb, var(--success) 12%, var(--surface-raised));
+  outline: 1px solid color-mix(in srgb, var(--success) 55%, transparent);
+}
+html[data-design="astra"] .session-deck .global-add {
+  position: relative;
+  color: var(--tab-blue);
+  background: var(--tab-tint);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tab-blue) 30%, transparent);
+}
+html[data-design="astra"] .session-deck .global-add:is(:hover, :focus-visible),
+html[data-design="astra"] .session-deck[data-sidebar-drag="true"] .global-add {
+  background: var(--tab-blue);
+  color: var(--canvas);
+}
+html[data-design="astra"] .session-deck[data-sidebar-drag="true"] .session-scroll {
+  outline: 1px dashed var(--tab-blue);
+  outline-offset: -2px;
+  border-radius: var(--radius-lg);
+  background: var(--tab-tint);
+}
+html[data-design="astra"] .session-deck[data-sidebar-drag="true"] .global-add::after {
+  content: "松开以在新标签页中打开";
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: var(--tab-tint);
+  color: var(--tab-blue);
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+  pointer-events: none;
+}

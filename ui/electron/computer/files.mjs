@@ -1,4 +1,5 @@
 import { t as tr } from "../i18n.mjs";
+import imageTypes from "../image-types.json" with { type: "json" };
 /** Workspace file access for the Files sidebar and built-in browser previews.
  *
  * Every request names a workspace root registered by Cleo's own UI. Paths are resolved to real
@@ -19,13 +20,11 @@ const MAX_ENTRIES = 2000;
 
 const MIME = {
   ".html": "text/html", ".htm": "text/html", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript",
-  ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-  ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".ico": "image/x-icon", ".avif": "image/avif",
+  ".json": "application/json", ...imageTypes.mime,
   ".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown", ".xml": "application/xml",
   ".wasm": "application/wasm", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf",
   ".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".csv": "text/csv",
 };
-const IMAGE = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".avif", ".svg"]);
 const MARKDOWN = new Set([".md", ".markdown", ".mdx"]);
 
 function inside(root, target) {
@@ -86,7 +85,7 @@ export class WorkspaceFiles {
     const extension = extname(target).toLowerCase();
     const url = `${FILE_SCHEME}://${id}/${rel.split("/").map(encodeURIComponent).join("/")}`;
     const base = { path: rel, size: info.size, modified: info.mtimeMs, url };
-    if (IMAGE.has(extension)) return { ...base, kind: "image" };
+    if (Object.hasOwn(imageTypes.mime, extension)) return { ...base, kind: "image" };
     if (extension === ".pdf") return { ...base, kind: "pdf" };
     const handle = await open(target, "r");
     try {

@@ -4,7 +4,21 @@ import { closeTab, groupsOf, initialTabs, mergeTabs, moveTabs, selectedTab, sync
 
 const threads = new Map(["a", "b", "c", "d", "e"].map((id, i) => [id, { id, projectId: ["root", "other", "root", "tree", "tree"][i] }]));
 const open = (tabs, id) => syncTabs(tabs, threads, id, threads.get(id)?.projectId ?? "root");
-const start = (...ids) => ids.reduce(open, initialTabs());
+const start = (first, ...ids) => ids.reduce((tabs, id) =>
+  open(moveTabs(tabs, [id], tabs.focus), id), open(initialTabs(), first));
+
+test("navigation reuses one tab, including drafts, pinned sessions and split panes", () => {
+  const tabs = start("a", "c");
+  const next = open({ ...tabs, pinned: ["c"] }, "d");
+  assert.deepEqual(next.panes[0].ids, ["a", "d"]);
+  assert.deepEqual(next.pinned, []);
+  assert.deepEqual(open(next, "a").panes[0].ids, ["a", "d"]);
+  const split = moveTabs(next, ["d"], 1);
+  const draft = open(split, "");
+  assert.deepEqual(draft.panes.map(p => p.ids), [["a"], [""]]);
+  assert.deepEqual(open(draft, "c").panes.map(p => p.ids), [["a"], ["c"]]);
+  assert.equal(open(split, "a").focus, 0);
+});
 
 test("project identity survives equal branch names, a folder move and pinning", () => {
   const tabs = start("a", "b", "c", "d");
@@ -53,7 +67,7 @@ test("moving a lone tab never creates a duplicate or an empty pane", () => {
   assert.equal(closeTab(next, "a").focus, 0);
 });
 
-import { activate, dropInto, sessionLayout, single, putAt } from "../src/workspace-layout.ts";
+import { activate, dropInto, sessionLayout, single, putAt, openInDeck } from "../src/workspace-layout.ts";
 
 test("drag replaces one slot or swaps two, keeping sessions and page identities separate", () => {
   const pageA = "@browser:a:t1", pageB = "@browser:b:t1";
@@ -75,4 +89,26 @@ test("drag replaces one slot or swaps two, keeping sessions and page identities 
   assert.deepEqual(restored.panes.map(p=>p.selected),["c","b"]);
   assert.deepEqual(restored.panes.flatMap(p=>p.ids).sort(),["a","b","c"]);
   assert.deepEqual(putAt(["root",pageA,"tree",pageB],pageB,"root",true),["root",pageB,pageA,"tree"]);
+});
+
+test("only explicit adds keep the current page, regardless of tab kind", () => {
+  const groupDraft = openInDeck(open(start("a", "c"), "a"), single("a"), "");
+  assert.deepEqual(groupDraft.tabs.panes[0].ids, ["", "c"]);
+  const first = openInDeck(start("a"), single("a"), "@browser:one");
+  assert.deepEqual(first.tabs.panes[0].ids, []);
+  assert.equal(selectedTab(first.tabs), "a");
+  assert.deepEqual(first.view.ids, ["@browser:one"]);
+  const next = openInDeck(first.tabs, first.view, "@browser:two");
+  assert.deepEqual(next.tabs.pages, ["@browser:two"]);
+  const saved = openInDeck(next.tabs, next.view, "b", true);
+  assert.deepEqual(saved.tabs.pages, ["@browser:two"]);
+  assert.deepEqual(saved.tabs.panes[0].ids, ["b"]);
+  const split = openInDeck(start("a"), single("a"), "@browser:three", true);
+  assert.deepEqual(split.view.ids, ["a", "@browser:three"]);
+  const changed = open(split.tabs, "c");
+  assert.deepEqual(changed.pages, []);
+  assert.deepEqual(changed.panes[0].ids, ["a", "c"]);
+  const draft = openInDeck(split.tabs, split.view, "", true);
+  assert.deepEqual(draft.tabs.panes[0].ids, ["a", ""]);
+  assert.deepEqual(draft.tabs.pages, ["@browser:three"]);
 });

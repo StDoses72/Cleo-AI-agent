@@ -12,7 +12,7 @@ import { Conversation } from "./components/Conversation";
 import { Inspector, noteVersion, type InspectorTab } from "./components/Inspector";
 import { reviewCommentsPrompt, type BranchHold, type ReviewComment } from "./components/ReviewActions";
 import { isComputerTool, useComputerState } from "./components/ComputerPanel";
-import type { FileReveal } from "./components/FilesPanel";
+import { changeRoot, type FileReveal } from "./components/FilesPanel";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import {
   CommandPalette,
@@ -82,9 +82,14 @@ export function App() {
     // The selection is a complete request. Leave the project's unsent composer draft alone.
     void workspace.sendPrompt(examples.prompt, undefined, { attachments: [], preserveDraft: true });
   }, [examples, showWorkflows, workspace.activeThreadId, workspace.activeProjectId]);
-  const startTaskWith = (prompt: string, projectId?: string) => {
+  const newTask = (projectId?: string) => {
     setWorkflowsOpen(false);
-    void workspace.createThread(projectId);
+    // A browser can cover the draft without changing its backing thread id.
+    if (!workspace.activeThreadId) window.dispatchEvent(new Event("cleo:reveal-session"));
+    workspace.createThread(projectId);
+  };
+  const startTaskWith = (prompt: string, projectId?: string) => {
+    newTask(projectId);
     setPendingPrompt(prompt);
   };
   const runWorkflow = (workflowId: string) => startTaskWith(`/workflow ${workflowId} `);
@@ -98,11 +103,6 @@ export function App() {
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('[data-pane-focus="true"] .composer [data-testid="composer-input"]')?.focus());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingPrompt, workspace.activeThreadId, workspace.activeProjectId, showWorkflows]);
-  /** New task, ⌘N and the development section's "+": an empty task where the user is. */
-  const newTask = () => {
-    setWorkflowsOpen(false);
-    void workspace.createThread();
-  };
   /** Open a conversation from anywhere, leaving the workflows page if it is on screen. */
   const openThread = (threadId: string) => {
     setWorkflowsOpen(false);
@@ -898,10 +898,7 @@ export function App() {
         threads={workspace.snapshot.threads}
         activeProjectId={workspace.activeProjectId}
         activeThreadId={workspace.activeThreadId}
-        onStartThread={(projectId) => {
-          setWorkflowsOpen(false);
-          void workspace.createThread(projectId);
-        }}
+        onStartThread={newTask}
         onRemoveProject={project => { setRemoveError(null); setProjectPendingRemoval(project); }}
         onRemoveWorktree={project => {
           if (!window.confirm(tr("sidebar.remove_worktree_confirm", { p0: project.branch ?? project.name }))) return;
@@ -920,7 +917,7 @@ export function App() {
         onDeleteThread={thread => { setDeleteError(null); setThreadPendingDeletion(thread); }}
         onArchiveThread={thread => archive("thread", thread.id, thread.title)}
         onArchiveProject={project => archive("project", project.id, projectLabel(project))}
-        onCreateThread={newTask}
+        onCreateThread={() => newTask()}
         onOpenSearch={() => setCommandOpen(true)}
         onOpenWorkflows={workflowClient ? () => setWorkflowsOpen(true) : undefined}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -936,8 +933,7 @@ export function App() {
           projects={workspace.snapshot.projects}
           activeProjectId={workspace.activeProjectId}
           onLearn={(projectId, ids, intent) => {
-            setWorkflowsOpen(false);
-            workspace.createThread(projectId);
+            newTask(projectId);
             setExamples({ projectId, prompt: `${CREATE_WORKFLOW_SKILL} @examples ${ids.join(",")} ${intent}`.trim() });
           }}
           screen={workflowScreen}
@@ -982,7 +978,16 @@ export function App() {
           onOpenExternalPath={(path) => void workspace.openLocalPath(path, conversationProject?.path ?? "").catch((error: unknown) => {
             notify(error instanceof Error ? error.message : tr("app.could_not_open_the_local_file"), "error");
           })}
-          onOpenFile={(path) => { setFileReveal({ path, line: null, nonce: Date.now() }); setInspectorTab("files"); }}
+          onOpenFile={path => {
+            const cwd = conversationThread?.cwd || conversationProject?.path;
+            if (!cwd || !conversationThread) return;
+            const threadId = conversationThread.id;
+            void changeRoot(cwd).then(root => {
+              if (workspaceRef.current.activeThreadId !== threadId) return;
+              setFileReveal({ path, line: null, nonce: Date.now(), checkout: { threadId, cwd, root } });
+              setInspectorTab("files");
+            }).catch(() => notify(tr("app.could_not_open_the_local_file"), "error"));
+          }}
           onUndo={conversationThread?.space === "productivity" && conversationThread.canUndo ? () => undoLatestTurn(workspace) : undefined}
           undoing={undoingChanges}
           computerAvailable={Boolean(window.cleoDesktop?.computer && (!computer.state?.browser.contexts || externalComputer))}

@@ -241,7 +241,7 @@ export interface CheckoutOptions extends Checkout {
 
 export type SourceControlOp = "checkout" | "checkoutOptions" | "switchBranch" | "status" | "root" | "revertFile" | "revertHunk" | "commit" | "push" | "createPullRequest" | "pullRequest"
   | "listFiles" | "createWorktree" | "removeWorktree" | "githubRepositories" | "githubPullRequests" | "githubIssues"
-  | "gitHistory" | "gitCommit" | "gitPatch";
+  | "gitHistory" | "gitCommit" | "gitPatch" | "gitImage" | "gitSync" | "gitGraphPulls";
 
 /** What the review toolbar needs to know about a task's repository. */
 export interface SourceControlStatus {

@@ -44,6 +44,18 @@ function unavailableReason(error) {
 const CHECKS = "commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { conclusion } ... on StatusContext { state } } } } } } }";
 const NEWEST = "orderBy: { field: UPDATED_AT, direction: DESC }";
 
+// A single small query for the entire graph, independent of history pagination.
+// Never label a commit by branch name: different forks can use the same name.
+const GRAPH_PULLS_QUERY = `
+query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    open: pullRequests(states: OPEN, first: ${OPEN_LIMIT}, ${NEWEST}) { nodes { ...tip viewerDidAuthor isCrossRepository headRef { name } } }
+    merged: pullRequests(states: MERGED, first: ${PAST_LIMIT}, ${NEWEST}) { nodes { ...tip mergeCommit { oid } } }
+    closed: pullRequests(states: CLOSED, first: ${PAST_LIMIT}, ${NEWEST}) { nodes { ...tip } }
+  }
+}
+fragment tip on PullRequest { number title state isDraft headRefOid }`;
+
 const PULLS_QUERY = `
 query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
@@ -169,6 +181,31 @@ export function createGitHubReads({ run, checkedRoot }) {
   }
   const total = (connection) => count(connection?.totalCount);
 
+  // Only inspect origin, the remote that Git Graph can actually fetch.
+  async function gitGraphPulls({ root }) {
+    const cwd = checkedRoot(root);
+    const remote = await run("git", ["remote", "get-url", "origin"], { cwd }).catch(() => "");
+    const slug = repositorySlug(remote);
+    if (!slug) return { pulls: [] };
+    const found = await repository(slug, GRAPH_PULLS_QUERY);
+    const pulls = [...nodes(found.open), ...nodes(found.merged), ...nodes(found.closed)]
+      .filter(node => Number.isSafeInteger(node.number) && node.number > 0)
+      .map(node => ({
+        number: node.number, title: text(node.title), state: pullState(node.state), draft: Boolean(node.isDraft),
+        head: text(node.headRefOid), merge: node.state === "MERGED" ? node.mergeCommit?.oid ?? null : null,
+        url: `https://github.com/${slug}/pull/${node.number}`,
+      }));
+    // A provider can create the PR outside the desktop bridge. Reconcile only
+    // the viewer's live, same-repository heads, never fork or deleted refs.
+    const owned = nodes(found.open).filter(node => node.viewerDidAuthor && node.isCrossRepository === false
+      && node.headRef?.name && node.headRefOid);
+    if (!owned.length) return { pulls };
+    const refs = await run("git", ["for-each-ref", "--format=%(refname)%00%(objectname)", "refs/remotes/origin/"], { cwd });
+    const tips = new Set(refs.split(/\r?\n/));
+    const missing = owned.find(node => !tips.has(`refs/remotes/origin/${node.headRef.name}\0${node.headRefOid}`));
+    return { pulls, missingPullUrl: missing && pulls.find(pull => pull.number === missing.number)?.url };
+  }
+
   /** A repository's pull requests: the open ones, and the most recently updated merged and closed
    * ones. `totals` says how many GitHub has of each, which can be more than were read. */
   async function githubPullRequests({ slug }) {
@@ -187,5 +224,5 @@ export function createGitHubReads({ run, checkedRoot }) {
     };
   }
 
-  return { githubRepositories, githubPullRequests, githubIssues };
+  return { githubRepositories, githubPullRequests, githubIssues, gitGraphPulls };
 }

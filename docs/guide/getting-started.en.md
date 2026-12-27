@@ -31,9 +31,11 @@ Then ask for a change, and open **Changes** to read the diff, comment, and commi
 
 ### Work side by side
 
-Open a task from the sidebar to add a tab. Tabs are grouped by project folder. Select the folder name to collapse the group. A dashed blue outline marks a worktree created by Cleo. Right-click a tab to pin it. Closing a tab keeps the conversation and any running task.
+Selecting a task in the sidebar, opening a search result or choosing **New task** reuses the current tab. In a split, only the focused pane changes. If the task is already open, Cleo switches to it. Replacing or closing a tab keeps the conversation, unsent draft and running task.
 
-Select **+** at the top right to add a session or a standalone page. Hover over a group for its own **+**, or drag a page into the group. **All tabs** searches titles, URLs, projects and branches.
+To keep the current tab, drag a sidebar task onto the **tab strip** or the conversation area. The **+ at the top right** adds a session or a standalone page. The **+ beside a project** opens a session or page for that project in the current tab. New tasks share one draft tab, which becomes a session on first send.
+
+Tabs are grouped by project folder. Select the folder name to collapse the group. A dashed blue outline marks a Cleo worktree. Pinning a tab moves it to the front of the group and still allows in-place replacement. **All tabs** searches titles, URLs, projects and branches, including pages still running in the built-in browser.
 
 Drag a session or page to either edge to split the workspace. With both panes open, drop a tab onto the pane to replace. Its previous tab stays open. Drag a visible tab onto the opposite pane to swap them. Drag the divider to resize the panes or double-click it for equal widths. Choose **Merge panes** at the top right to return to one pane. Moving a tab or group keeps its working directory. Tasks in the same directory can still edit the same files.
 
