@@ -2,6 +2,13 @@
 
 User-visible changes in each Cleo release. Each version links to its full release notes in [docs/releases](docs/releases/). Releases before v0.8.0 are on [GitHub Releases](https://github.com/StDoses72/Cleo-AI-agent/releases).
 
+## [1.1.1](docs/releases/v1.1.1.md) — 2026-12-27
+
+- Keep saved app shortcuts across updates. Compatible Mac installations run directly from the same app bundle, and Windows preserves Start menu links.
+- Reuse the focused tab for ordinary navigation. Drag a task from the sidebar or use the top-right **+** to keep the current tab.
+- Follow subtasks above the message box, compare changed images, and see pull requests in Git Graph.
+- Find earlier discussions by phrase or keywords and page through compact results with source references.
+
 ## [1.1.0](docs/releases/v1.1.0.md) — 2026-12-24
 
 - Work with sessions and browser pages in one tab strip. Drag to group, replace a pane or swap sides.

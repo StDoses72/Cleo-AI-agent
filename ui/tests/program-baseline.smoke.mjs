@@ -40,7 +40,7 @@ try {
     '  const second = await manager.ensureBaseline();',
     '  if (process.platform === "win32") {',
     '    const shortcut = shell.readShortcutLink(join(root, "desktop", "Cleo 恢复.lnk"));',
-    '    if (await physical.realpath(shortcut.target) !== await physical.realpath(first.executable) || shortcut.args !== "--cleo-recovery") throw new Error("Recovery shortcut did not preserve its Unicode name and target.");',
+    '    if (await physical.realpath(shortcut.target) !== await physical.realpath(process.env.CLEO_SMOKE_EXECUTABLE) || shortcut.args !== "--cleo-recovery") throw new Error("Recovery shortcut did not preserve its Unicode name and target.");',
     '  }',
     '  if (first.id !== second.id) throw new Error("Repeated preparation replaced the baseline.");',
     '  const obsolete = join(root, "registry/builds/obsolete");',

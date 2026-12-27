@@ -2,16 +2,7 @@
 set -eu
 destination=/Applications/Cleo.app
 temporary=$(mktemp -d /Applications/.cleo-install.XXXXXXXX)
-complete=false
-cleanup() {
-    if [ -d "$temporary/previous.app" ] && [ "$complete" != true ]; then
-        if [ -e "$destination" ] || ! mv "$temporary/previous.app" "$destination"; then
-            echo "Previous Cleo retained at $temporary/previous.app" >&2
-            return
-        fi
-    fi
-    rm -rf "$temporary"
-}
+cleanup() { rm -rf "$temporary"; }
 trap cleanup 0
 trap 'exit 1' HUP INT TERM
 archive="$temporary/program.zip"
@@ -33,7 +24,16 @@ if pgrep -x Cleo >/dev/null; then echo 'Quit Cleo and retry installation.' >&2; 
 [ ! -L "$destination" ] || { echo 'Refusing to replace a linked application.' >&2; exit 1; }
 if [ -e "$destination" ]; then
     [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$destination/Contents/Info.plist")" = ai.cleo.desktop ] || exit 1
-    mv "$destination" "$temporary/previous.app"
+    [ -d "$destination/Contents" ] && [ ! -L "$destination/Contents" ] || exit 1
+    # Preserve the bundle directory and the bookmarks that identify it. The
+    # previous Contents is retired with the temporary package after the swap.
+    /usr/bin/osascript -l JavaScript - "$candidate/Contents" "$destination/Contents" <<'JXA'
+ObjC.import("Foundation");
+ObjC.bindFunction("renamex_np", ["int", ["char *", "char *", "unsigned int"]]);
+function run(argv) {
+    if ($.renamex_np(argv[0], argv[1], 2) !== 0) throw Error("Cannot exchange Cleo Contents");
+}
+JXA
+else
+    mv "$candidate" "$destination"
 fi
-mv "$candidate" "$destination"
-complete=true

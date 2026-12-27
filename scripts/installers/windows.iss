@@ -28,7 +28,7 @@ Source: "{#Bootstrap}\*"; DestDir: "{tmp}\Cleo-bootstrap"; Flags: dontcopy
 Source: "{tmp}\Cleo\*"; DestDir: "{app}"; ExternalSize: {#BundleSize}; Flags: external recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{userprograms}\Cleo"; Filename: "{app}\Cleo.exe"
+Name: "{userprograms}\Cleo"; Filename: "{app}\Cleo.exe"; Check: NeedsStartShortcut
 
 [Run]
 Filename: "{app}\Cleo.exe"; Description: "Open Cleo"; Flags: postinstall nowait skipifsilent unchecked
@@ -55,6 +55,11 @@ function GetExitCodeProcess(hProcess: THandle; var lpExitCode: DWORD): BOOL;
   external 'GetExitCodeProcess@kernel32.dll stdcall';
 function CloseHandle(hObject: THandle): BOOL;
   external 'CloseHandle@kernel32.dll stdcall';
+
+function NeedsStartShortcut: Boolean;
+begin
+  Result := not FileExists(ExpandConstant('{userprograms}\Cleo.lnk'));
+end;
 
 procedure InitializeWizard;
 begin

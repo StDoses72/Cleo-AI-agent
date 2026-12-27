@@ -2,7 +2,7 @@ import { t as tr } from "./i18n.mjs";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { CONTROL_DIRECTORY, ProgramStore, readJson } from "./program-store.mjs";
+import { CONTROL_DIRECTORY, ProgramStore, isSelectedMacEntry, readJson } from "./program-store.mjs";
 import { desktopDataHome } from "./platform.mjs";
 import { configureReleaseChannel } from "./release-channel.mjs";
 import { setLanguage } from "./i18n.mjs";
@@ -15,11 +15,13 @@ const dataHome = desktopDataHome({ platform: process.platform, environment: proc
 const store = new ProgramStore(root, dataHome);
 const recovery = process.argv.includes("--cleo-recovery");
 const parentArgument = process.argv.find((argument) => argument.startsWith("--cleo-apply-parent="));
+// The restart controller has a progress window, not another Dock item.
+if (process.platform === "darwin" && parentArgument && app.isPackaged) app.setActivationPolicy("accessory");
 // The restart and recovery windows wear the theme the main window handed over.
 const themeArgument = process.argv.find((argument) => argument.startsWith("--cleo-theme="))?.slice("--cleo-theme=".length);
 if (themeArgument === "light" || themeArgument === "dark") nativeTheme.themeSource = themeArgument;
 
-/** Windows locks the previous executable until the restart controller reads the health journal and exits. */
+/** Let the controller finish the handoff before retiring its bundle. */
 async function waitForRestartController(pid) {
   if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) return;
   const deadline = Date.now() + 5000;
@@ -82,21 +84,36 @@ async function boot() {
       }
       progress.finish();
     }
-    const selected = await store.build((await store.read()).active);
-    if (resolve(selected.executable) !== resolve(process.execPath)) {
+    const selection = await store.read();
+    const selected = await store.build(selection.active);
+    const installedHere = process.platform === "darwin" && isSelectedMacEntry(selection, process.execPath, app.getVersion());
+    if (!installedHere && resolve(selected.executable) !== resolve(process.execPath)) {
       const { launchBuild } = await import("./program-recovery.mjs");
       await launchBuild(selected, store); app.quit(); return;
     }
   }
   const transactionId = process.env.CLEO_EVOLUTION_TRANSACTION;
   ipcMain.handle("cleo:program:healthy", async (event) => {
-    const handoff = process.platform === "win32" && /^[a-f0-9-]{36}$/i.test(transactionId || "")
+    const handoff = ["darwin", "win32"].includes(process.platform) && /^[a-f0-9-]{36}$/i.test(transactionId || "")
       ? await readJson(join(root, "handoffs", `${transactionId}.json`)).catch(() => null) : null;
-    await store.exclusive(() => store.healthy(transactionId, { beforePrune: async () => {
+    await store.exclusive(() => store.healthy(transactionId, { installedVersion: app.getVersion(), beforePrune: async () => {
       await waitForRestartController(handoff?.pid);
       if (process.platform === "darwin") {
-        // The Dock can pin the managed child instead of the installed launcher.
-        // Repair that reference while the previous bundle still exists.
+        // A previous release's controller knows only the per-build executable.
+        // After its first successful launch, publish the same release for the
+        // next Dock launch. Never replace the running installed application.
+        if (transactionId) {
+          try {
+            const ready = await store.read();
+            const build = await store.build(ready.active);
+            if (build.executable === process.execPath && ready.lastApplication?.id === transactionId) {
+              const { prepareMacEntry } = await import("./macos-entry.mjs");
+              const entry = await prepareMacEntry({ store, build });
+              await entry?.finish();
+            }
+          } catch (error) { console.error("Cleo installation:", error.message); }
+        }
+        // Migrate legacy pins only if they point to a disposable bundle.
         try {
           const { repairMacDock } = await import("./macos-dock.mjs");
           await repairMacDock({ store });
@@ -110,10 +127,10 @@ async function boot() {
       const window = BrowserWindow.fromWebContents(event.sender);
       void import("./launcher-refresh.mjs")
         .then(async ({ refreshInstalledLauncher, configureLaunchShortcuts, configureRecoveryShortcut }) => {
-          await configureRecoveryShortcut({ store, shell, desktop: app.getPath("desktop"), alpha: alphaChannel });
           const { results } = await refreshInstalledLauncher({ store, log: (text) => console.error(text) });
-          await configureLaunchShortcuts({ results, root, shell, window,
+          const launcher = await configureLaunchShortcuts({ results, root, shell, window,
             appData: app.getPath("appData"), desktop: app.getPath("desktop"), alpha: alphaChannel });
+          await configureRecoveryShortcut({ store, shell, launcher, desktop: app.getPath("desktop"), alpha: alphaChannel });
         })
         .catch((error) => console.error("Launcher refresh:", error.message))
         .finally(() => app.emit("cleo:healthy", transactionId));

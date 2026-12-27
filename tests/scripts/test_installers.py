@@ -108,7 +108,9 @@ def test_macos_installer_has_architecture_guard_and_complete_bundle_replacement(
         assert "echo 'Cleo installer: Extracting Cleo'" in postinstall
         assert "/v0.6.1/Cleo-macos-arm64.zip" in postinstall
         assert "a" * 64 in postinstall
-        assert "previous.app" in postinstall
+        assert 'renamex_np' in postinstall
+        assert '"$candidate/Contents" "$destination/Contents"' in postinstall
+        assert 'mv "$destination"' not in postinstall
         Path(command[-1]).write_bytes(b"native package fixture")
 
     monkeypatch.setattr(builder, "run", run)
@@ -124,6 +126,8 @@ def source(path):
 
 def test_windows_installer_waits_silently_and_polls_cancellable_progress_interactively():
     script = source("scripts/installers/windows.iss")
+    assert "Check: NeedsStartShortcut" in script
+    assert r"not FileExists(ExpandConstant('{userprograms}\Cleo.lnk'))" in script
     code = script.split("[Code]", 1)[1]
     # No local compiler runs in tests, so check block balance with strings and comments removed.
     stripped = re.sub(r"'(?:[^']|'')*'|\{[^}]*\}|//[^\n]*", "''", code).lower()

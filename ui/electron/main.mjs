@@ -161,7 +161,10 @@ async function applyVersion(id) {
   if (state.active === id) return true;
   const tx = await versions.stage(id);
   try {
-    const controller = await launchDesktop(process.execPath,
+    // The Mac controller must outlive the old UI without occupying the
+    // installed bundle whose Contents it is about to exchange.
+    const previous = process.platform === "darwin" && tx.from ? await versions.store.build(tx.from) : null;
+    const controller = await launchDesktop(previous?.version === app.getVersion() ? previous.executable : process.execPath,
       [`--cleo-apply-parent=${process.pid}`, `--user-data-dir=${app.getPath("userData")}`,
         ...(windowTheme ? [`--cleo-theme=${windowTheme}`] : [])],
       { ...process.env, CLEO_HOME: versions.store.dataHome });
