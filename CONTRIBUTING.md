@@ -46,4 +46,4 @@ Follow [Run from source](docs/guide/getting-started.en.md#run-from-source). You 
 5. Review `git status --short` and `git diff --check`, and leave out local configuration, credentials, logs, and caches.
 6. Open a pull request that says what changes for the user and which checks you ran.
 
-Cleo is released under the [MIT License](LICENSE).
+Cleo is released under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). See [NOTICE](NOTICE) for earlier MIT-licensed contributions.

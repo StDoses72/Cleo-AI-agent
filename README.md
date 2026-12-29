@@ -137,4 +137,6 @@ Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers 
 
 ## License
 
-[MIT](LICENSE)
+Cleo is available under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Section 2 excludes Anthropic and its affiliates. Independent users can still choose their own tools, including Claude Code, for their own purposes unrelated to Anthropic.
+
+See [NOTICE](NOTICE) for earlier MIT-licensed contributions.

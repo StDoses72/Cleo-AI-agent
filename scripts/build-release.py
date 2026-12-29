@@ -205,6 +205,8 @@ def build(*, locked_dependencies: bool = False, online: bool = False) -> None:
         resources = staged_bundle / target["resources"]
         (resources / "default_app.asar").unlink(missing_ok=True)
         shutil.copy2(ui / "public/cleo.png", resources / "cleo.png")
+        for name in ("LICENSE", "NOTICE"):
+            shutil.copy2(ROOT / name, resources / name)
         staging = scratch / "app-staging"
         staging.mkdir()
         for name in ("electron", "dist"):
@@ -213,9 +215,8 @@ def build(*, locked_dependencies: bool = False, online: bool = False) -> None:
         run(ui / "node_modules/.bin/asar", "pack", staging, resources / "app.asar", cwd=ui)
         python_source = scratch / "python-source"
         python_source.mkdir()
-        for name in ("pyproject.toml", "README.md", "LICENSE"):
-            if (ROOT / name).exists():
-                shutil.copy2(ROOT / name, python_source / name)
+        for name in ("pyproject.toml", "README.md", "LICENSE", "NOTICE"):
+            shutil.copy2(ROOT / name, python_source / name)
         shutil.copytree(
             ROOT / "cleo",
             python_source / "cleo",

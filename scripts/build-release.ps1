@@ -209,11 +209,8 @@ try {
     New-Item -ItemType Directory -Path $electronDist -Force | Out-Null
     Expand-Archive -LiteralPath $electronArchive -DestinationPath $electronDist
 
-    foreach ($relativePath in @("pyproject.toml", "README.md", "LICENSE")) {
-        $source = Join-Path $sourceRoot $relativePath
-        if (Test-Path -LiteralPath $source) {
-            Copy-Item -LiteralPath $source -Destination $pythonSourceRoot
-        }
+    foreach ($relativePath in @("pyproject.toml", "README.md", "LICENSE", "NOTICE")) {
+        Copy-Item -LiteralPath (Join-Path $sourceRoot $relativePath) -Destination $pythonSourceRoot
     }
     Copy-Item -LiteralPath (Join-Path $sourceRoot "cleo") -Destination $pythonSourceRoot -Recurse
 
@@ -280,6 +277,9 @@ try {
     Copy-Item -LiteralPath (Join-Path $freshUiRoot "dist") -Destination $stagePath -Recurse
     Copy-Item -Path (Join-Path $freshUiRoot "node_modules\electron\dist\*") -Destination $appBuildPath -Recurse
     Remove-Item -LiteralPath (Join-Path $resourcesPath "default_app.asar") -ErrorAction SilentlyContinue
+    foreach ($name in @("LICENSE", "NOTICE")) {
+        Copy-Item -LiteralPath (Join-Path $sourceRoot $name) -Destination $resourcesPath
+    }
     Copy-Item -LiteralPath (Join-Path $freshUiRoot "public\cleo.png") -Destination (Join-Path $resourcesPath "cleo.png")
     Copy-Item -LiteralPath (Join-Path $freshUiRoot "public\cleo.ico") -Destination (Join-Path $resourcesPath "cleo.ico")
     Copy-Item -LiteralPath $runtimePython.DirectoryName -Destination (Join-Path $resourcesPath "python") -Recurse

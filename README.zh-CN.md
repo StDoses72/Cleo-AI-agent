@@ -137,4 +137,6 @@ Cleo 运行在你的电脑上。任务、设置和运行记录保存在[本机�
 
 ## 许可证
 
-[MIT](LICENSE)
+Cleo 采用 [MIT + NO CLAUDE 许可证（MITNC-1.0）](LICENSE)。第 2 条将 Anthropic 及其关联方排除在授权范围之外。独立用户为自身目的使用 Cleo，且用途与 Anthropic 无关时，仍可自行选择工具，包括 Claude Code。
+
+此前按 MIT 许可证发布的贡献见 [NOTICE](NOTICE)。
