@@ -2,7 +2,9 @@
 
 [Documentation](../README.en.md) · [简体中文](computer-use.md)
 
-Type `/computeruse request` in a task, and the agent works through screenshots, mouse, and keyboard. It chooses one of three targets for the job:
+In a Claude Code or Codex task, ask the agent to “open a browser” to get a new workspace tab. To check a UI change, try “Open localhost:5173, go to Settings and see whether the dialog covers the Save button.” If the page is already open, refer to “this page” or select elements and send them to the conversation.
+
+You can also use `/computeruse request` to ask explicitly for computer control. The agent chooses a target for the task.
 
 | Target | Suited to | Setup |
 | --- | --- | --- |

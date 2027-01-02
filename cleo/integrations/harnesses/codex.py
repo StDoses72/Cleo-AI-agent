@@ -46,7 +46,7 @@ from cleo.harnesses.control import (
     SessionOptions,
     SteerRejected,
 )
-from cleo.harnesses.guidance import codex_developer_instructions
+from cleo.harnesses.guidance import HostContext, codex_developer_instructions
 from cleo.harnesses.models import AgentEvent, EventCallback, emit_event
 from cleo.harnesses.provider import (
     NativeSessionBusyError,
@@ -259,9 +259,13 @@ class CodexProvider:
 
     async def _open_thread(self, client, operation, project_path, options, thread_id=None):
         config = await self._context_config(client, project_path, options.model)
+        # A fork or reconnect can open outside the role scope that configured this client.
+        host = getattr(client, "_cleo_host_context", HostContext())
+        instructions = codex_developer_instructions(context=host)
         if options.approval_mode == "user":
             return await self._manual_thread(
                 client, operation, project_path, options, thread_id, config=config,
+                instructions=instructions,
             )
         method = getattr(client, operation)
         return await method(
@@ -271,7 +275,7 @@ class CodexProvider:
             cwd=project_path, model=options.model,
             sandbox=Sandbox(options.sandbox) if options.sandbox else None,
             # The user's own developer instructions, then Cleo's guidance (ADR 0028).
-            developer_instructions=codex_developer_instructions(),
+            developer_instructions=instructions,
             **({"config": config} if config else {}),
         )
 
@@ -1428,17 +1432,23 @@ class CodexProvider:
         )
         # The computer broker and the bound Cleo tools share this session identity.
         computer_client = computer_client or secrets.token_hex(16)
-        config = (memory.codex_config(approval_mode=approval_mode or self._approval_mode,
-                                      computer_client=computer_client)
-                  if memory else None)
+        mode = approval_mode or self._approval_mode
+        if isinstance(memory, MemoryMcp):
+            config, host = memory.codex_launch(approval_mode=mode, computer_client=computer_client)
+        else:
+            # Subscription assessments can supply a Codex config without any Cleo tools.
+            config = (memory.codex_config(approval_mode=mode, computer_client=computer_client)
+                      if memory else None)
+            host = HostContext(role=current_swarm_role.get())
         # In default mode Codex otherwise omits the question tool from the model's
         # catalog. Only interactive Cleo roots have a user to answer it.
-        if isinstance(memory, MemoryMcp) and current_swarm_role.get() == "root":
+        if host.memory and host.role == "root":
             config = replace(config, config_overrides=(
                 *config.config_overrides, "features.default_mode_request_user_input=true",
             ))
         client = self._client(config, legacy=legacy)
         client._cleo_computer_client = computer_client
+        client._cleo_host_context = host
         async_client = getattr(client, "_client", None)
         sync_client = getattr(async_client, "_sync", None)
         if sync_client is None or not hasattr(sync_client, "_approval_handler"):
@@ -1455,7 +1465,7 @@ class CodexProvider:
 
     @staticmethod
     async def _manual_thread(
-        client, operation, cwd, options, thread_id=None, *, config=None,
+        client, operation, cwd, options, thread_id=None, *, instructions, config=None,
     ) -> AsyncThread:
         # The high-level SDK only exposes automatic review and deny-all presets.
         await client._ensure_initialized()
@@ -1464,7 +1474,7 @@ class CodexProvider:
             "model": options.model,
             "sandbox": ("danger-full-access"
                         if options.sandbox == "full-access" else options.sandbox),
-            "developerInstructions": codex_developer_instructions(),
+            "developerInstructions": instructions,
         }
         if config:
             params["config"] = config

@@ -235,6 +235,11 @@ def test_claude_reconnect_keeps_process_local_mcp(tmp_path, monkeypatch, role):
     asyncio.run(exercise())
     assert len(captured) == 2
     assert all(options.resume == "native" for options in captured)
+    for options in captured:
+        guidance = options.system_prompt["append"]
+        assert ("swarm_start" in guidance) == (role in {"root", "planner"})
+        assert ("AskUserQuestion" in guidance) == (role == "root")
+        assert "cleo_computer" not in guidance
 
 
 def test_acp_create_and_resume_receive_session_mcp(tmp_path, monkeypatch):
@@ -297,18 +302,22 @@ def codex_clients(tmp_path, monkeypatch):
                 request=AsyncMock(return_value=SimpleNamespace(requirements=None)),
             )
             self.closed = False
+            self.instructions = []
             clients.append(self)
 
         async def __aenter__(self):
             return self
 
         async def thread_start(self, **kwargs):
+            self.instructions.append(kwargs["developer_instructions"])
             return SimpleNamespace(id=f"new-{len(clients)}")
 
         async def thread_resume(self, thread_id, **kwargs):
+            self.instructions.append(kwargs["developer_instructions"])
             return SimpleNamespace(id=thread_id)
 
         async def thread_fork(self, thread_id, **kwargs):
+            self.instructions.append(kwargs["developer_instructions"])
             return SimpleNamespace(id="fork")
 
         async def close(self):
@@ -386,6 +395,10 @@ def test_prewarmed_root_and_resumed_worker_never_share_codex_tools(tmp_path, cod
         assert ("--swarm-parent-key" in config["mcp_servers"]["cleo"]["args"]) is (index == 0)
         enabled = config.get("features", {}).get("default_mode_request_user_input", False)
         assert enabled is (index == 0)
+        guidance, = client.instructions
+        assert ("swarm_start" in guidance) is (index == 0)
+        assert ("request_user_input" in guidance) is (index == 0)
+        assert "cleo_computer" not in guidance
         assert client.closed
 
 
@@ -413,6 +426,9 @@ def test_codex_reconnect_and_rollback_preserve_the_host_scope(tmp_path, codex_cl
 
     asyncio.run(exercise())
     assert len(codex_clients) == 4
+    guidance, = codex_clients[-1].instructions
+    assert ("swarm_start" in guidance) == (role == "planner")
+    assert "request_user_input" not in guidance
     for client in codex_clients:
         config = tomllib.loads("\n".join(client.config.config_overrides))
         args = config["mcp_servers"]["cleo"]["args"]
@@ -423,6 +439,32 @@ def test_codex_reconnect_and_rollback_preserve_the_host_scope(tmp_path, codex_cl
         else:
             assert args == memory.args
         assert client.closed
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_codex_browser_and_handoff_guidance_follow_the_bound_services(
+    tmp_path, codex_clients, broken,
+):
+    from cleo.harnesses.context import ContextBinding
+
+    path = tmp_path / "computer.json"
+    if broken:
+        path.write_text("{", encoding="utf-8")
+    memory = MemoryMcp(tmp_path / "memory", computer_config_path=path)
+    provider = CodexProvider(None, memory_mcp=memory)
+
+    async def exercise():
+        session = await provider.create_context_session(
+            str(tmp_path), None, ContextBinding("session", "a" * 64),
+        )
+        await provider.close(session.id)
+
+    asyncio.run(exercise())
+    client, = codex_clients
+    guidance, = client.instructions
+    servers = tomllib.loads("\n".join(client.config.config_overrides))["mcp_servers"]
+    assert ("cleo_computer" in servers) == ("browser_tabs" in guidance) == (not broken)
+    assert "handoff_read" in guidance and "memory_search_history" in guidance
 
 
 def test_claude_failed_mcp_disconnects_without_creating_session(tmp_path, monkeypatch):

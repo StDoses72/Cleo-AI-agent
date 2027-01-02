@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cleo.harnesses.context import ContextBinding
+from cleo.harnesses.guidance import HostContext
 from cleo.mcp import PROTOCOL_ARGS
 from cleo.routing.scope import can_delegate, current_swarm_role
 
@@ -70,10 +71,25 @@ class MemoryMcp:
     def codex_config(
         self, *, approval_mode: str = "deny_all", computer_client: str | None = None,
     ) -> CodexConfig:
+        config, _ = self.codex_launch(approval_mode=approval_mode, computer_client=computer_client)
+        return config
+
+    def host_context(self, *, computer: bool) -> HostContext:
+        """Use the same role and bindings as session_args, even for prewarmed clients."""
+        from cleo.workflows.receipts import current_receipt
+
+        return HostContext(
+            role="workflow" if current_receipt.get() else current_swarm_role.get(),
+            memory=True, computer=computer, handoff=self.context is not None,
+        )
+
+    def codex_launch(
+        self, *, approval_mode: str, computer_client: str | None,
+    ) -> tuple[CodexConfig, HostContext]:
         """Purpose: Match owned desktop tool grants to the session's native approval policy.
 
         Input: Bound settings, approval mode and the session's computer client key.
-        Output: Process-local Codex MCP overrides. Native user/auto review requests must not
+        Output: Process-local Codex MCP overrides and guidance. Native review requests must not
         be bypassed by the deny-all desktop grant.
         """
         from cleo.integrations.computer import COMPUTER_TOOLS, read_settings, server_configuration
@@ -113,7 +129,8 @@ class MemoryMcp:
                 f'mcp_servers.cleo.tools.{name}.approval_mode="approve"'
                 for name in (VERDICT_TOOL, ITEMS_TOOL)
             )
-        return CodexConfig(config_overrides=(*overrides, *computer, *computer_permissions))
+        config = CodexConfig(config_overrides=(*overrides, *computer, *computer_permissions))
+        return config, self.host_context(computer=bool(computer))
 
     def stdio_servers(self, computer_client: str | None = None) -> dict:
         """Resolve commands and session bindings once for all stdio clients."""

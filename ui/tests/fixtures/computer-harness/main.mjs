@@ -41,11 +41,16 @@ app.whenReady().then(async () => {
   await window.loadURL("data:text/html,<body style='margin:0;background:%23222'></body>");
   if (process.env.CLEO_HARNESS_SHOW !== "0") window.showInactive();
   computer.browser.setViewport({ x: 20, y: 60, width: 900, height: 640 });
+  const shownBrowser = () => computer.browser.forThread(computer.browser.foregroundId);
   computer.broker.on("takeover", event => write({ event: "takeover", ...event }));
 
   const commands = {
     state: () => computer.state(),
-    owner: ({ key, thread }) => { owners.set(key, thread); return true; },
+    owner: ({ key, thread }) => {
+      owners.set(key, thread);
+      computer.browser.setForeground(thread);
+      return true;
+    },
     turn: ({ thread, running }) => { if (running) computer.broker.turnStarted(thread, "run"); else computer.broker.turnEnded(thread); return true; },
     takeover: ({ target = "browser" }) => computer.broker.takeover(target).then(() => true),
     handback: ({ target = "browser" }) => computer.broker.handback(target).then(() => true),
@@ -53,11 +58,11 @@ app.whenReady().then(async () => {
     mode: ({ thread, mode, confirmed }) => computer.broker.setMode(thread, mode, { confirmed }).then(() => true),
     authorize: ({ granted }) => computer.broker.answerAuthorization(computer.broker.authorization?.id, granted).then(() => true),
     viewport: ({ rect }) => { computer.browser.setViewport(rect); return true; },
-    zoom: ({ factor }) => computer.browser.setZoom(computer.browser.activeId, factor),
+    zoom: ({ factor }) => shownBrowser().setZoom(shownBrowser().activeId, factor),
     userNavigate: ({ url }) => computer.browserAction(window, { action: "navigate", url }).then(() => true),
     minimize: () => { window.minimize(); return true; },
     restore: () => { window.restore(); window.showInactive(); return true; },
-    eval: async ({ script }) => computer.browser.activeTab().wc.executeJavaScript(script),
+    eval: async ({ script }) => shownBrowser().activeTab().wc.executeJavaScript(script),
     uiEval: async ({ script }) => window.webContents.executeJavaScript(script),
     preview: ({ root, path }) => computer.handle(window, "preview", { root, path }).then(() => true),
     fileUrl: ({ root, path }) => computer.files.read(root, path).then(file => file.url),

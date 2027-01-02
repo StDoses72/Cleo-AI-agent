@@ -340,6 +340,41 @@ def test_bound_mcp_swarms_with_or_without_legacy_routing(service_factory, monkey
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("state,expected", [
+    ({"runtime_options": {"routing_mode": "manual"}}, "routing_disabled"),
+    ({"swarm_waking": "batch"}, "busy"),
+    ({"swarm_background_run_id": "batch"}, "busy"),
+])
+def test_swarm_options_match_blocked_start_before_looking_up_models(
+    service_factory, monkeypatch, state, expected,
+):
+    service, _ = service_factory()
+    service.store.update_manifest("parent", **state)
+
+    def unexpected_lookup(service):
+        pytest.fail("Blocked delegation should not query candidates or prior agents")
+
+    monkeypatch.setattr("cleo.routing.swarm_reference.swarm_reference", unexpected_lookup)
+    monkeypatch.setattr(swarm, "recent_agents", unexpected_lookup)
+    functions = {f.__name__: f for f in tools.tool_functions(lambda: "parent", lambda _: service)}
+    options = asyncio.run(functions["swarm_runtime_options"]())
+    assert options["status"] == expected
+    assert options == asyncio.run(functions["swarm_start"]([task("check")]))
+    if expected == "routing_disabled":
+        assert options == {"status": "routing_disabled"}
+
+
+def test_swarm_options_honor_explicit_model_without_alternatives(service_factory, monkeypatch):
+    service, _ = service_factory()
+    service.selection = {"provider": "strong", "model": "requested"}
+    monkeypatch.setattr("cleo.routing.swarm_reference.swarm_reference",
+                        lambda _: pytest.fail("Do not look up alternatives"))
+    functions = {f.__name__: f for f in tools.tool_functions(lambda: "parent", lambda _: service)}
+    options = asyncio.run(functions["swarm_runtime_options"]())
+    assert options["user_selection"] == service.selection
+    assert options["recent_agents"] == []
+
+
 def test_goal_is_shared_and_retained_on_retry_without_replaying_started_work(service_factory):
     service, _ = service_factory()
     service.manual_swarm = True

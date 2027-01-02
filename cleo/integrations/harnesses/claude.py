@@ -33,7 +33,7 @@ from cleo.harnesses.approvals import PermissionBroker
 from cleo.harnesses.capabilities import PROVIDER_CAPABILITIES
 from cleo.harnesses.control import HarnessModel, SessionOptions, SteerRejected, SteerViaPaths
 from cleo.harnesses.events import context_usage_data, request_input_tokens
-from cleo.harnesses.guidance import host_guidance, with_local_files
+from cleo.harnesses.guidance import HostContext, host_guidance, with_local_files
 from cleo.harnesses.models import AgentEvent, EventCallback, emit_event
 from cleo.harnesses.provider import ProviderSession, ProviderTurn, TurnRejectedError
 from cleo.harnesses.questions import QuestionBroker, normalize_questions
@@ -1452,6 +1452,9 @@ class ClaudeProvider:
         # Task identity belongs to the logical runtime, not its replaceable SDK stream.
         # The bound MCP servers must retain the key already registered by bind_parent.
         computer_client = computer_client or secrets.token_hex(16)
+        servers = memory.claude_servers(computer_client) if memory else {}
+        host = (memory.host_context(computer="cleo_computer" in servers) if memory
+                else HostContext(role=current_swarm_role.get()))
         options = ClaudeAgentOptions(
             max_buffer_size=CLAUDE_MESSAGE_BUFFER_BYTES,
             cwd=project_path,
@@ -1460,7 +1463,7 @@ class ClaudeProvider:
             # Claude Code's own system prompt, with Cleo's guidance after it (ADR 0028). Left
             # unset, the SDK would start Claude with an empty system prompt instead.
             system_prompt={"type": "preset", "preset": "claude_code",
-                           "append": host_guidance()},
+                           "append": host_guidance(context=host)},
             model=model or self._default_model,
             effort=effort,
             permission_mode=permission_mode or self._permission_mode,
@@ -1474,7 +1477,7 @@ class ClaudeProvider:
             resume=resume,
             # The SDK overlays this onto the inherited environment.
             env=claude_environment(external=external_home),
-            mcp_servers=memory.claude_servers(computer_client) if memory else {},
+            mcp_servers=servers,
             can_use_tool=can_use_tool,
             **({"allowed_tools": receipt_tools} if receipt_tools else {}),
             hooks={"PreToolUse": [HookMatcher(matcher="AskUserQuestion", hooks=[ask_hook])]},
