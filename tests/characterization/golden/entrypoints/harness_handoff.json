@@ -253,7 +253,7 @@
       },
       {
         "annotations": null,
-        "description": "Read recent agents for follow-ups, runtime selection and local model options.",
+        "description": "Check once before delegating, including when the user requested a model.\n\nStop on routing_disabled or busy. Otherwise use the user's selection or the available\nruntimes, plus recent_agents for follow-ups.",
         "input_schema": {
           "additionalProperties": false,
           "properties": {},
@@ -263,7 +263,7 @@
       },
       {
         "annotations": null,
-        "description": "Run tasks in this workspace and return their identities and bounded replies.\n\nEach task requires id (1–80 letters, digits, _ or -) and prompt. Optional role is\nworker (default), planner (can launch further Swarms), or verifier. Optional after\nlists predecessor IDs whose results are passed on success. Optional provider,\nmodel and effort select a runtime. Optional part labels the work (≤80 characters).\nFor re-review and follow-ups set resume_agent_id to an earlier agentId with the\nsame role. This reopens its original conversation. Each agent may appear once.\nOn desktop, queued work runs alongside your reply. Set background=false\nto wait here. If still running, continue with swarm_status on the same ID.\nUse positive concurrency. Failures block dependants only. No automatic retries.",
+        "description": "Delegate parallel work or independent checks to Cleo agents in this workspace.\n\nCheck swarm_runtime_options once first. Stop on routing_disabled or busy.\nEach task needs id (1–80 letters, digits, _ or -) and a self-contained prompt.\nOptional fields include part (label, ≤80 chars), role (worker, planner or verifier),\nafter (predecessor IDs whose successful results are passed on), provider, model and\neffort. To resume, set resume_agent_id to a prior agentId with the same role, once\nper graph. Omit provider and model to keep that runtime. Use positive concurrency.\nDesktop batches marked queued continue after your reply. Set background=false to\nwait here and follow running with swarm_status. Failures block only dependants.",
         "input_schema": {
           "additionalProperties": false,
           "properties": {
@@ -345,7 +345,7 @@
     "cleo_computer": [
       {
         "annotations": null,
-        "description": "Execute one tool returned by list_tools, for example browser_screenshot,\nuser_browser_click with tab_id and screenshot_id, or computer_mode to switch targets.\nTake a screenshot before acting.",
+        "description": "Run one tool returned by list_tools for the current target, such as browser_tabs, browser_navigate or computer_mode. Check the page after navigation. For input, use the latest screenshot_id and the matching tab_id where required.",
         "input_schema": {
           "additionalProperties": false,
           "properties": {
@@ -367,7 +367,7 @@
       },
       {
         "annotations": null,
-        "description": "List the current computer target (built-in browser, the user's connected browser or the\nauthorized local desktop) and its tools with input schemas. No action is performed.",
+        "description": "Start here to open a site or localhost, inspect a rendered page or operate an app.\n\nList the current browser or desktop target and tool schemas without acting.\nCheck again after switching targets.",
         "input_schema": {
           "additionalProperties": false,
           "properties": {},

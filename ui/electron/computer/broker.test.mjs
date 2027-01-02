@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { getLanguage, setLanguage } from "../i18n.mjs";
 import { ComputerBroker } from "./broker.mjs";
 import { normalizeAddress } from "./browser.mjs";
 import { parseShortcut, stopAccelerator } from "./keys.mjs";
@@ -133,6 +134,29 @@ test("catalog follows the task's mode and never offers desktop tools without aut
   await assert.rejects(broker.call(T, "browser_screenshot", {}), /本机电脑/);
   const other = setup({ platform: "darwin" });
   await assert.rejects(other.broker.setMode("thread-a", "host", { confirmed: true }), /仅支持 Windows/);
+});
+
+test("the browser catalog explains how to open a page before the first screenshot", async (t) => {
+  const previous = getLanguage();
+  t.after(() => setLanguage(previous));
+  const { broker, browser } = setup();
+  for (const language of ["zh-CN", "en"]) {
+    setLanguage(language);
+    const catalog = await broker.catalog(T);
+    const help = catalog[1].text;
+    assert.match(help, /browser_tabs.*action=new/);
+    assert.match(help, /browser_navigate/);
+    assert.doesNotMatch(help, /先调用 browser_screenshot|Call browser_screenshot first/i);
+  }
+  assert.equal(browser.activeId, null);
+  const opened = json(await broker.call(T, "browser_tabs", { action: "new", url: "localhost:5173" }));
+  const tab = opened.tabs.find(item => item.active).tab_id;
+  await broker.call(T, "browser_navigate", { url: "localhost:5173/demo" });
+  assert.deepEqual(browser.actions, [
+    ["navigate", tab, "http://localhost:5173/"],
+    ["navigate", tab, "http://localhost:5173/demo"],
+  ]);
+  assert.equal((await screenshot(broker)).tab, tab);
 });
 
 test("browser input requires a current screenshot of the displayed tab", async () => {

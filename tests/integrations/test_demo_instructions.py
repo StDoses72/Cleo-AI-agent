@@ -10,11 +10,12 @@ import sys
 import tomllib
 from types import SimpleNamespace
 
+import pytest
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
 
 from cleo.harnesses.control import SessionOptions
-from cleo.harnesses.guidance import codex_developer_instructions, host_guidance
+from cleo.harnesses.guidance import HostContext, codex_developer_instructions, host_guidance
 from cleo.integrations.harnesses.claude import ClaudeProvider
 from cleo.integrations.harnesses.codex import CodexProvider
 from cleo.integrations.harnesses.codex_approvals import CodexApprovalBroker
@@ -32,7 +33,8 @@ def _served_instructions(command: str, args: list[str], cwd) -> str:
 
 
 def _assert_demo_format(text: str) -> None:
-    for term in ("prefer a working inline demo", "skip the demo", "implement it in the project", "cleo-demo", "self-contained HTML", "no network", "256 KB"):
+    for term in ("prefer a working inline demo", "skip the demo", "implement it in the project",
+                 "cleo-demo", "self-contained HTML", "no network", "256 KB"):
         assert term in text
     assert re.search(r"top[ -]level", text)  # a fence nested in a list never closes for Cleo
 
@@ -42,6 +44,42 @@ def test_the_guidance_states_the_demo_format_and_the_interface_language() -> Non
     assert "interface language is Simplified Chinese" in host_guidance("zh-CN")
     assert "interface language is English" in host_guidance("en")
     assert "{language}" not in host_guidance("en")
+
+
+@pytest.mark.parametrize("codex", [True, False])
+def test_workspace_guidance_names_real_entry_points_only_when_bound(codex):
+    plain = host_guidance("en", codex=codex)
+    tools = HostContext(memory=True, computer=True, handoff=True)
+    text = host_guidance("en", codex=codex, context=tools)
+    for name in ("memory_search_history", "handoff_read", "handoff_search", "task_set_title",
+                 "task_set_worktree",
+                 "swarm_runtime_options", "swarm_start", "cleo_computer.list_tools",
+                 "cleo_computer.call", "browser_tabs", "browser_navigate", "browser_read",
+                 "browser_screenshot", "computer_mode", "user_browser"):
+        assert name in text and name not in plain
+    assert text.index("handoff_search") < text.index("memory_search_history")
+    assert text.index("swarm_runtime_options") < text.index("swarm_start")
+    assert text.index("cleo_computer.list_tools") < text.index("browser_tabs")
+    assert 'cleo_computer.call(name="browser_tabs", arguments={"action":"new"})' in text
+    assert ("ToolSearch" in text) is not codex
+    assert "queued" in text and "outlive your reply" in text
+    assert "stopped when your turn ends" not in text
+    for cue in ("open a browser", "localhost", "source-only", "detached", "review comments",
+                "Attached local files:", "Current user request:", "src/api.py:42"):
+        assert cue in text
+
+
+@pytest.mark.parametrize("role", ["planner", "worker", "verifier", "workflow"])
+def test_child_guidance_keeps_the_role_and_omits_interactive_root_actions(role):
+    context = HostContext(role=role, memory=True, computer=True)
+    text = host_guidance("en", context=context)
+    assert role in text and "memory_search_history" in text
+    assert ("swarm_start" in text) == (role == "planner")
+    for term in ("task_set_title", "task_set_worktree", "AskUserQuestion", "/create-workflow",
+                 "browser_tabs", "cleo-demo"):
+        assert term not in text
+    if role == "workflow":
+        assert "Do not ask questions" in text
 
 
 def test_claude_code_keeps_its_own_system_prompt_with_cleo_guidance_after_it(
@@ -63,7 +101,8 @@ def test_claude_code_keeps_its_own_system_prompt_with_cleo_guidance_after_it(
                                    for n in captured[-1].mcp_servers]}
 
     monkeypatch.setattr("cleo.integrations.harnesses.claude.ClaudeSDKClient", FakeClient)
-    provider = ClaudeProvider(memory_mcp=MemoryMcp(tmp_path / "memory"))
+    memory = MemoryMcp(tmp_path / "memory", computer_config_path=tmp_path / "computer.json")
+    provider = ClaudeProvider(memory_mcp=memory)
 
     async def start():
         session = await provider.resume_session("native", str(tmp_path))
@@ -73,6 +112,8 @@ def test_claude_code_keeps_its_own_system_prompt_with_cleo_guidance_after_it(
     prompt = captured[0].system_prompt
     assert prompt["type"] == "preset" and prompt["preset"] == "claude_code"
     _assert_demo_format(prompt["append"])
+    assert "ToolSearch" in prompt["append"] and "browser_tabs" in prompt["append"]
+    assert "swarm_start" in prompt["append"] and "handoff_read" not in prompt["append"]
     # The memory server does not repeat what the system prompt already says.
     server = captured[0].mcp_servers["cleo"]
     served = _served_instructions(server["command"], server["args"], tmp_path)
@@ -86,7 +127,8 @@ def test_codex_threads_start_and_resume_with_the_users_instructions_then_cleos(
     (tmp_path / "codex" / "config.toml").write_text(
         'developer_instructions = "Answer tersely."\n', encoding="utf-8")
     monkeypatch.setenv("OPENAI_BASE_URL", "http://localhost")  # no context-window probe
-    expected = codex_developer_instructions()
+    host = HostContext(memory=True, computer=True)
+    expected = codex_developer_instructions(context=host)
     assert expected.startswith("Answer tersely.\n\n# Running inside Cleo")
     _assert_demo_format(expected)
     assert "`request_user_input`" in expected and "`AskUserQuestion`" not in expected
@@ -105,6 +147,7 @@ def test_codex_threads_start_and_resume_with_the_users_instructions_then_cleos(
 
     class Fake:
         _client = Raw()
+        _cleo_host_context = host
 
         async def _ensure_initialized(self):
             pass

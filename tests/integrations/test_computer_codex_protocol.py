@@ -69,7 +69,7 @@ def test_agent_can_use_owned_computer_tools_without_approval(
         )
     requests = []
     calls = [("list_tools", {}),
-             ("call", {"name": "browser_screenshot", "arguments": {}})]
+             ("call", {"name": "browser_tabs", "arguments": {"action": "new"}})]
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args):
@@ -178,8 +178,14 @@ def test_agent_can_use_owned_computer_tools_without_approval(
                     approvals.append(('mcpServer/elicitation/request', request))
                     assert not request.get('unsupportedReason'), request
                     await provider.resolve_approval(session.id, request['id'], 'accept')
-            result = await provider.prompt(session.id, 'Use computer tools for this test.', emit)
+            result = await provider.prompt(session.id, '打开浏览器', emit)
             assert result.status == 'completed', result.error
+            # The model must see the opening gesture before it searches for deferred tools.
+            # Its tool calls here are scripted, so check the initial request independently.
+            first_input = json.dumps(requests[0]["input"], ensure_ascii=False)
+            for cue in ("打开浏览器", "cleo_computer.list_tools",
+                        "browser_tabs", "browser_navigate"):
+                assert cue in first_input
             # Changing the policy after a real turn must retain its native transcript.
             await provider.update_session_options(session.id, approval_mode='deny_all',
                                                   sandbox='full-access')

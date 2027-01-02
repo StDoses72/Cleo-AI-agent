@@ -2,6 +2,13 @@
 
 User-visible changes in each Cleo release. Each version links to its full release notes in [docs/releases](docs/releases/). Releases before v0.8.0 are on [GitHub Releases](https://github.com/StDoses72/Cleo-AI-agent/releases).
 
+## [1.1.2](docs/releases/v1.1.2.md) — 2027-01-02
+
+- Ask Claude Code or Codex to open a browser, preview a local app or check a UI change in the current Cleo workspace.
+- Give each session guidance that matches its role and connected tools. Agents can look up earlier decisions, check handoff evidence and choose when to use Swarm.
+- Check for disabled or busy Swarm sessions before looking up models or dispatching work.
+- Cleo now uses [MITNC-1.0](LICENSE). The [NOTICE](NOTICE) file retains prior MIT notices.
+
 ## [1.1.1](docs/releases/v1.1.1.md) — 2026-12-27
 
 - Keep saved app shortcuts across updates. Compatible Mac installations run directly from the same app bundle, and Windows preserves Start menu links.

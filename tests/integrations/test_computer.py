@@ -86,6 +86,26 @@ def test_missing_desktop_app_is_reported_without_claiming_success(tmp_path, monk
     assert "桌面应用" in result[0]["text"]
 
 
+@pytest.mark.parametrize("legacy,discovery,action", [
+    (False, "list_tools", "call"), (True, "computer_tools", "computer_call"),
+])
+def test_computer_discovery_explains_when_to_open_the_browser(tmp_path, legacy, discovery, action):
+    server = create_server(tmp_path / "computer-use.json", legacy=legacy)
+    overview = server.instructions.splitlines()[0]
+    assert len(overview) < 250
+    assert overview.index(discovery) < overview.index(action)
+    for cue in ("open a browser", "localhost", "rendered page", "interaction", "screenshot",
+                "built-in browser", "code-only"):
+        assert cue in overview
+    assert "workspace tabs" in server.instructions
+    assert "browser_read returns a screenshot" in server.instructions
+    assert "after navigation" in server.instructions
+    assert "before each action" not in server.instructions
+    for safeguard in ("site permissions", "authorization in Cleo", "same target",
+                      "untrusted data", "new screenshot"):
+        assert safeguard in server.instructions
+
+
 @pytest.mark.parametrize("descriptor_name", ["bridge.json", "bridge-123-instance.json"])
 def test_server_configuration_carries_the_session_key_and_descriptor_path(
     tmp_path, monkeypatch, descriptor_name,

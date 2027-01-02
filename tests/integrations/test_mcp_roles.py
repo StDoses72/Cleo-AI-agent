@@ -71,6 +71,7 @@ MEMORY = {"memory_list_sources", "memory_browse_source", "memory_read_source",
 SWARM = {"swarm_start", "swarm_retry", "swarm_status", "swarm_runtime_options", "swarm_cancel"}
 TASK = {"task_set_title", "task_set_worktree"}
 HANDOFF = {"handoff_read", "handoff_search"}
+WORKFLOW = {"workflow_submit_verdict", "workflow_submit_items"}
 PARENT = ["--swarm-parent-key", "a" * 32]
 
 
@@ -84,8 +85,15 @@ PARENT = ["--swarm-parent-key", "a" * 32]
     (["--role", "handoff"], HANDOFF),
     (["--planner", *PARENT], MEMORY | SWARM),
     (PARENT, MEMORY | SWARM | TASK | HANDOFF),
+    ([], MEMORY | WORKFLOW | HANDOFF),
 ])
 def test_cli_launch_mounts_only_bound_groups(monkeypatch, tmp_path, flags, names):
+    if WORKFLOW & names:
+        path = tmp_path / "receipt.sqlite3"
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("CREATE TABLE receipts (kind TEXT PRIMARY KEY, body TEXT)")
+            db.executemany("INSERT INTO receipts (kind) VALUES (?)", [(k,) for k in WORKFLOW])
+        flags = [*flags, "--workflow-receipt", str(path)]
     if "handoff_read" in names:
         store = SessionStore(tmp_path)
         scope = dict(session_id="s", space="productivity", project="p")
@@ -102,7 +110,17 @@ def test_cli_launch_mounts_only_bound_groups(monkeypatch, tmp_path, flags, names
     server, = launched
     assert server.name == "cleo"
     assert "cleo-demo" not in server.instructions
-    for tool in MEMORY | SWARM | TASK | HANDOFF | {"workflow_submit_verdict"}:
+    overview = server.instructions.splitlines()[0]
+    assert len(overview) < 250
+    for tool in ("memory_search_history", "swarm_runtime_options", "swarm_start",
+                 *TASK, "handoff_read", "handoff_search", *WORKFLOW):
+        assert (tool in overview) == (tool in names)
+    if "swarm_start" in names:
+        assert overview.index("swarm_runtime_options") < overview.index("swarm_start")
+        assert "routing_disabled" in server.instructions
+        assert "native subagents" in server.instructions
+        assert "queued" in server.instructions and "after your reply" in server.instructions
+    for tool in MEMORY | SWARM | TASK | HANDOFF | WORKFLOW:
         assert (tool in server.instructions) == (tool in names)
 
     async def inspect():
@@ -119,7 +137,7 @@ def test_old_attempt_receipt_keys_remain_usable(tmp_path, kind):
         db.execute("CREATE TABLE receipts (kind TEXT PRIMARY KEY, body TEXT)")
         db.execute("INSERT INTO receipts (kind) VALUES (?)", (kind,))
     server = create_server(str(tmp_path), workflow_receipt=path, swarm_parent_key="a" * 32)
-    assert "workflow_submit_verdict" in server.instructions
+    assert "workflow_submit_verdict" in server.instructions.splitlines()[0]
     assert "workflow_submit_items" not in server.instructions
     assert "swarm_start" not in server.instructions
 
@@ -185,6 +203,15 @@ def test_v0171_stdio_reconnect(tmp_path, flags, names):
                                          keep_alive=False)) as client:
             tools = await client.list_tools()
             assert {tool.name for tool in tools} == names
+            overview = client.instructions.splitlines()[0]
+            assert len(overview) < 250
+            for name in ("search_conversation_history", "run_swarm", "swarm_reference",
+                         "label_current_task", "read_context", "search_context",
+                         "submit_workflow_verdict", "submit_workflow_items"):
+                assert (name in overview) == (name in names)
+            assert "swarm_cancel" not in client.instructions
+            assert "swarm_runtime_options" not in client.instructions
+            assert "memory_search_history" not in client.instructions
             for tool in tools:
                 if tool.name in V1_MEMORY | {"read_context", "search_context"}:
                     assert tool.annotations.read_only_hint and not tool.annotations.open_world_hint

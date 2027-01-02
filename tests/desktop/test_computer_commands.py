@@ -4,7 +4,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from cleo.desktop.projection import visible_user_prompt
 from cleo.desktop.service import PRODUCTIVITY_COMMANDS, DesktopService
+from cleo.i18n import language_context
 
 
 def test_legacy_computer_messages_are_concise_without_changing_saved_content():
@@ -44,16 +46,27 @@ def test_computeruse_dispatches_without_switch_or_configuration_write(tmp_path, 
     assert service.settings.PROFILE_DIR.read_text() == '{"model":"original"}'
 
 
-def test_computeruse_prompt_targets_the_built_in_browser_by_default(tmp_path):
+@pytest.mark.parametrize("language", ["zh-CN", "en"])
+def test_computeruse_prompt_targets_the_built_in_browser_by_default(tmp_path, language):
     service = DesktopService.__new__(DesktopService)
     service.settings = SimpleNamespace(PROFILE_DIR=tmp_path / "cleo.json")
     manifest = {"id": "task"}
-    prompt = asyncio.run(service._computer_command(manifest, "/computeruse 查询天气", AsyncMock()))
-    assert "内置浏览器" in prompt and "授权" in prompt and prompt.endswith("用户任务：查询天气")
+    command = "/computeruse 打开 localhost:5173"
+    with language_context(language):
+        prompt = asyncio.run(service._computer_command(manifest, command, AsyncMock()))
+        prefix = "Computer use：" if language == "zh-CN" else "Computer use: "
+        assert visible_user_prompt(prompt) == prefix + "打开 localhost:5173"
+        (tmp_path / "computer-use.json").write_text('{"command":"custom-mcp"}')
+        custom = asyncio.run(service._computer_command(manifest, command, AsyncMock()))
+    expected = ("browser_tabs", "action=new", "browser_navigate", "computer_mode",
+                "user_browser", "desktop")
+    assert all(term in prompt for term in expected)
+    assert "每次操作前先截图" not in prompt and "before each action" not in prompt
+    assert ("内置浏览器" if language == "zh-CN" else "built-in browser") in prompt
+    assert ("授权" if language == "zh-CN" else "authorization") in prompt
     assert "Docker" not in prompt and "Snapshot" not in prompt
-    (tmp_path / "computer-use.json").write_text('{"command":"custom-mcp"}')
-    custom = asyncio.run(service._computer_command(manifest, "/computeruse 查询天气", AsyncMock()))
-    assert "自定义" in custom
+    assert ("自定义" if language == "zh-CN" else "custom") in custom
+    assert "browser_tabs" not in custom and "browser_navigate" not in custom
     assert not hasattr(service, "computer_desktop")
 
 

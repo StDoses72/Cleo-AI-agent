@@ -122,7 +122,8 @@ class Harness:
         # Electron's main process does not read piped stdin on Windows; the harness prints a
         # loopback test port and token instead.
         self.process = subprocess.Popen(
-            [ELECTRON, str(HARNESS)],
+            # The fixture compares screenshot pixels with sRGB colors from the test page.
+            [ELECTRON, "--force-color-profile=srgb", str(HARNESS)],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -257,7 +258,7 @@ def magenta_center(block: dict) -> tuple[int, int]:
 
 
 def test_fresh_blank_tab_screenshot_returns(tmp_path):
-    """The model's required first screenshot must work before any navigation."""
+    """Clients that request a screenshot before navigation still get a blank tab."""
     from cleo.computer.bridge import request
 
     harness = Harness(tmp_path)
@@ -348,16 +349,14 @@ def test_built_in_browser_end_to_end(tmp_path):
                     texts
                 )  # host tools unavailable without authorization
 
-                texts, images = await call("browser_screenshot")
-                assert images, "The real MCP channel must screenshot before navigation"
-                assert payload(texts)["target"]["mode"] == "browser"
-                report["first_blank_screenshot"] = True
-
+                # Follow the discovery instructions. Open the requested page in a single tab.
                 texts, _ = await call("browser_tabs", action="new", url=f"{base}/target")
+                opened, = payload(texts)["tabs"]
                 await asyncio.sleep(1.0)
                 texts, images = await call("browser_screenshot")
                 shot = payload(texts)
                 tab, sid = shot["target"]["tab_id"], shot["screenshot"]["screenshot_id"]
+                assert shot["target"]["mode"] == "browser" and tab == opened["tab_id"]
                 assert (shot["screenshot"]["width"], shot["screenshot"]["height"]) == (900, 640)
                 x, y = magenta_center(images[0])
                 await call("browser_click", tab_id=tab, screenshot_id=sid, x=x, y=y)
@@ -396,8 +395,11 @@ def test_built_in_browser_end_to_end(tmp_path):
                     harness.send("eval", script="document.getElementById('text').value")
                     == "你好，Cleo"
                 )
+                # macOS CDP does not run the native Select All menu shortcut. The caret
+                # is at the end of this one-line input, so select back to the start.
                 await call(
-                    "browser_key", tab_id=tab, screenshot_id=read["screenshot_id"], keys="ctrl+a"
+                    "browser_key", tab_id=tab, screenshot_id=read["screenshot_id"],
+                    keys="shift+home" if sys.platform == "darwin" else "ctrl+a",
                 )
                 await call(
                     "browser_key", tab_id=tab, screenshot_id=read["screenshot_id"], keys="Backspace"
@@ -612,17 +614,23 @@ def test_built_in_browser_end_to_end(tmp_path):
                 report["minimized"] = True
 
                 # Host authorization cannot be granted by the model; cross-target ids are refused.
-                texts, _ = await call("browser_screenshot")
-                sid = payload(texts)["screenshot"]["screenshot_id"]
-                harness.send("mode", thread="thread-smoke", mode="host", confirmed=True)
-                texts, _ = await call("desktop_click", screenshot_id=sid, x=1, y=1)
-                assert "来自内置浏览器" in texts[0], texts
-                harness.send("mode", thread="thread-smoke", mode="browser")
-                request = asyncio.create_task(call("request_desktop_control", reason="测试"))
-                await asyncio.sleep(0.5)
-                harness.send("authorize", granted=False)
-                texts, _ = await request
-                assert "拒绝" in texts[0], texts
+                if sys.platform == "win32":
+                    texts, _ = await call("browser_screenshot")
+                    sid = payload(texts)["screenshot"]["screenshot_id"]
+                    harness.send("mode", thread="thread-smoke", mode="host", confirmed=True)
+                    texts, _ = await call("desktop_click", screenshot_id=sid, x=1, y=1)
+                    assert "来自内置浏览器" in texts[0], texts
+                    harness.send("mode", thread="thread-smoke", mode="browser")
+                    request = asyncio.create_task(
+                        call("computer_mode", target="desktop", reason="测试")
+                    )
+                    await asyncio.sleep(0.5)
+                    harness.send("authorize", granted=False)
+                    texts, _ = await request
+                    assert "拒绝" in texts[0], texts
+                else:
+                    texts, _ = await call("computer_mode", target="desktop", reason="测试")
+                    assert "仅支持 Windows" in texts[0], texts
                 assert harness.send("state")["threads"]["thread-smoke"]["mode"] == "browser"
                 report["authorization"] = True
 
